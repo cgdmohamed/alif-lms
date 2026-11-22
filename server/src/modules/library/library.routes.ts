@@ -1,4 +1,5 @@
 import { unlink } from 'node:fs/promises';
+import path from 'node:path';
 import { Router } from 'express';
 import { dbContext, requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
@@ -9,6 +10,8 @@ import {
   createLessonSchema,
   createModuleSchema,
   createQuestionSchema,
+  createSubmissionSchema,
+  gradeSubmissionSchema,
   updateQuestionSchema,
   reorderLessonsSchema,
   reorderModulesSchema,
@@ -34,8 +37,17 @@ import {
   updateLesson,
   updateQuestion,
 } from './library.service.js';
+import { listMyCourseAssignments } from './my-course-assignments.service.js';
 import { listMyQuizzes } from './my-quizzes.service.js';
-import { videoUpload } from './video-upload.js';
+import { SUBMISSION_KEY_PATTERN, submissionUpload } from './submission-upload.js';
+import {
+  createSubmission,
+  getMySubmission,
+  getSubmissionFileKey,
+  gradeSubmission,
+  listAssignmentSubmissions,
+} from './submission.service.js';
+import { mediaDirPath, videoUpload } from './video-upload.js';
 
 export const libraryRouter = Router();
 
@@ -46,6 +58,14 @@ libraryRouter.get(
   '/quizzes/me',
   asyncHandler(async (req, res) => {
     res.json(await listMyQuizzes(dbContext(req)));
+  }),
+);
+
+/** Assignment content items the signed-in user is allowed to open. */
+libraryRouter.get(
+  '/assignments/me',
+  asyncHandler(async (req, res) => {
+    res.json(await listMyCourseAssignments(dbContext(req)));
   }),
 );
 
@@ -62,6 +82,69 @@ libraryRouter.post(
   validate(submitQuizSchema),
   asyncHandler(async (req, res) => {
     res.json(await submitQuiz(req.params.id, req.body, dbContext(req)));
+  }),
+);
+
+/** Assignment hand-ins. Text is a multipart field so one request can carry a file too. */
+libraryRouter.post(
+  '/lessons/:id/submissions',
+  submissionUpload.single('file'),
+  validate(createSubmissionSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.file && !req.body.text?.trim()) throw badRequest('أدخل إجابة أو أرفق ملفاً');
+    const file = req.file
+      ? { key: req.file.filename, name: req.file.originalname }
+      : undefined;
+    try {
+      const result = await createSubmission(
+        req.params.id,
+        req.body,
+        file,
+        dbContext(req),
+      );
+      if (result.previousFileKey) {
+        await unlink(path.join(mediaDirPath, result.previousFileKey)).catch(() => undefined);
+      }
+      res.status(201).json(result.submission);
+    } catch (error) {
+      if (req.file) await unlink(req.file.path).catch(() => undefined);
+      throw error;
+    }
+  }),
+);
+
+libraryRouter.get(
+  '/lessons/:id/submissions/me',
+  asyncHandler(async (req, res) => {
+    res.json(await getMySubmission(req.params.id, dbContext(req)));
+  }),
+);
+
+libraryRouter.get(
+  '/lessons/:id/submissions',
+  asyncHandler(async (req, res) => {
+    res.json(await listAssignmentSubmissions(req.params.id, dbContext(req)));
+  }),
+);
+
+libraryRouter.patch(
+  '/submissions/:id/grade',
+  validate(gradeSubmissionSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await gradeSubmission(req.params.id, req.body, dbContext(req)));
+  }),
+);
+
+/** Authenticated download: raw storage keys are never exposed as public URLs. */
+libraryRouter.get(
+  '/submissions/:id/file',
+  asyncHandler(async (req, res) => {
+    const { key, name } = await getSubmissionFileKey(req.params.id, dbContext(req));
+    if (!SUBMISSION_KEY_PATTERN.test(key)) throw badRequest('مفتاح الملف غير صالح');
+    const safeName = path.basename(name).replace(/[\r\n"]/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(key, { root: mediaDirPath, dotfiles: 'deny' });
   }),
 );
 

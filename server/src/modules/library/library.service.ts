@@ -149,8 +149,14 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
         content: sanitizeLessonContent(input.content),
         order: input.order,
         type: input.type,
+        kind: input.kind,
         videoKey: input.videoKey,
         durationSeconds: input.durationSeconds,
+        instructions: sanitizeLessonContent(input.instructions),
+        dueAt: input.dueAt,
+        submissionType: input.submissionType,
+        maxPoints: input.maxPoints,
+        timeLimitMinutes: input.timeLimitMinutes,
       },
     });
   });
@@ -160,12 +166,13 @@ export function updateLesson(lessonId: string, input: UpdateLessonInput) {
   return withSystem(async (tx) => {
     const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
     if (!lesson) throw notFound('الدرس غير موجود');
-    const { content, ...rest } = input;
+    const { content, instructions, ...rest } = input;
     return tx.lesson.update({
       where: { id: lessonId },
       data: {
         ...rest,
         ...(content === undefined ? {} : { content: sanitizeLessonContent(content) }),
+        ...(instructions === undefined ? {} : { instructions: sanitizeLessonContent(instructions) }),
       },
     });
   });

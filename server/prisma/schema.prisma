@@ -48,6 +48,25 @@ enum LessonType {
   LIVE_RECORDING
 }
 
+/** Content items inside a module, ordered together by the course builder. */
+enum LessonKind {
+  LESSON
+  QUIZ
+  ASSIGNMENT
+}
+
+enum SubmissionType {
+  TEXT
+  FILE
+  BOTH
+}
+
+enum SubmissionStatus {
+  SUBMITTED
+  GRADED
+  RETURNED
+}
+
 enum InvoiceStatus {
   DRAFT
   AWAITING_TRANSFER
@@ -101,6 +120,8 @@ model User {
   createdOffers        SubscriptionOffer[]  @relation("OfferCreator")
   assignmentStudents   Assignment[]         @relation("AssignmentStudent")
   assignmentCreators   Assignment[]         @relation("AssignmentCreator")
+  submissions          Submission[]         @relation("SubmissionStudent")
+  gradedSubmissions    Submission[]         @relation("SubmissionGrader")
 }
 
 model RefreshToken {
@@ -140,6 +161,7 @@ model School {
   attempts        Attempt[]
   progress        Progress[]
   auditLogs       AuditLog[]
+  submissions     Submission[]
 }
 
 model SchoolMembership {
@@ -209,19 +231,26 @@ model Module {
 }
 
 model Lesson {
-  id              String     @id @default(uuid()) @db.Uuid
-  moduleId        String     @db.Uuid
-  title           String
-  content         String?    @db.Text
-  order           Int        @default(0)
-  type            LessonType @default(VIDEO)
-  videoKey        String?
-  durationSeconds Int?
-  createdAt       DateTime   @default(now())
+  id               String         @id @default(uuid()) @db.Uuid
+  moduleId         String         @db.Uuid
+  title            String
+  content          String?        @db.Text
+  order            Int            @default(0)
+  type             LessonType     @default(VIDEO)
+  kind             LessonKind     @default(LESSON)
+  videoKey         String?
+  durationSeconds  Int?
+  instructions     String?        @db.Text
+  dueAt            DateTime?
+  submissionType   SubmissionType @default(BOTH)
+  maxPoints        Int?
+  timeLimitMinutes Int?
+  createdAt        DateTime       @default(now())
 
-  module    Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  questions Question[]
-  attempts  Attempt[]
+  module      Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  questions   Question[]
+  attempts    Attempt[]
+  submissions Submission[]
 
   @@index([moduleId, order])
 }
@@ -240,6 +269,31 @@ model Question {
   attempts Attempt[]
 
   @@index([lessonId, order])
+}
+
+model Submission {
+  id          String           @id @default(uuid()) @db.Uuid
+  schoolId    String           @db.Uuid
+  lessonId    String           @db.Uuid
+  studentId   String           @db.Uuid
+  text        String?          @db.Text
+  fileKey     String?
+  fileName    String?
+  status      SubmissionStatus @default(SUBMITTED)
+  points      Int?
+  feedback    String?          @db.Text
+  gradedById  String?          @db.Uuid
+  submittedAt DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+  gradedAt    DateTime?
+
+  school  School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  lesson  Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  student User   @relation("SubmissionStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  grader  User?  @relation("SubmissionGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+
+  @@unique([lessonId, studentId])
+  @@index([schoolId, lessonId])
 }
 
 // -------------------------- Billing & licenses ------------------------------

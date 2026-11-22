@@ -1,6 +1,9 @@
 export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT';
+export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
+export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
 
@@ -49,9 +52,27 @@ export type Lesson = {
   title: string;
   content?: string | null;
   type: 'VIDEO' | 'LIVE_RECORDING';
+  kind: LessonKind;
   videoKey?: string;
   durationSeconds?: number;
+  instructions?: string | null;
+  dueAt?: string | null;
+  submissionType: SubmissionType;
+  maxPoints?: number | null;
+  timeLimitMinutes?: number | null;
   questions: Question[];
+};
+
+export type Submission = {
+  id: string;
+  lessonId: string;
+  text?: string | null;
+  fileName?: string | null;
+  status: SubmissionStatus;
+  points?: number | null;
+  feedback?: string | null;
+  submittedAt: string;
+  gradedAt?: string | null;
 };
 
 export type Module = { id: string; title: string; order: number; lessons: Lesson[] };
@@ -81,6 +102,18 @@ export type MyAssignment = {
   createdAt: string;
   course: { id: string; title: string; status: CourseStatus };
   classGroup?: { id: string; name: string } | null;
+};
+
+export type MyCourseAssignment = {
+  id: string;
+  title: string;
+  courseId: string;
+  courseTitle: string;
+  moduleId: string;
+  moduleTitle: string;
+  dueAt: string | null;
+  maxPoints: number | null;
+  submissionStatus: 'SUBMITTED' | 'GRADED' | 'RETURNED' | null;
 };
 
 export type MyQuiz = {

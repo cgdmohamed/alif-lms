@@ -4,6 +4,9 @@ export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type LessonType = 'VIDEO' | 'LIVE_RECORDING';
+export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT';
+export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
+export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
 export type InvoiceStatus = 'DRAFT' | 'AWAITING_TRANSFER' | 'PARTIAL' | 'PAID' | 'VOID';
 export type LicenseStatus = 'PENDING' | 'ACTIVE' | 'EXPIRED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
@@ -95,10 +98,30 @@ export type Lesson = {
   title: string;
   content?: string | null;
   type: LessonType;
+  kind: LessonKind;
   videoKey?: string;
   durationSeconds?: number;
   order: number;
+  instructions?: string | null;
+  dueAt?: string | null;
+  submissionType: SubmissionType;
+  maxPoints?: number | null;
+  timeLimitMinutes?: number | null;
   questions: Question[];
+};
+
+export type Submission = {
+  id: string;
+  lessonId: string;
+  studentId: string;
+  text?: string | null;
+  fileName?: string | null;
+  status: SubmissionStatus;
+  points?: number | null;
+  feedback?: string | null;
+  submittedAt: string;
+  gradedAt?: string | null;
+  student?: { id: string; name: string; email: string };
 };
 
 export type Module = {

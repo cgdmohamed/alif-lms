@@ -1,4 +1,4 @@
-import { CourseStatus, LessonType } from '@prisma/client';
+import { CourseStatus, LessonKind, LessonType, SubmissionStatus, SubmissionType } from '@prisma/client';
 import { z } from 'zod';
 
 export const createCourseSchema = z.object({
@@ -18,11 +18,13 @@ export const createModuleSchema = z.object({
 const LESSON_VIDEO_KEY_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
 
-export const createLessonSchema = z.object({
+const lessonFields = z.object({
   title: z.string().min(2).max(200),
   content: z.string().max(50000).optional(),
   order: z.number().int().min(0).default(0),
   type: z.nativeEnum(LessonType).default(LessonType.VIDEO),
+  /** Distinguishes regular lessons from quiz and assignment content items. */
+  kind: z.nativeEnum(LessonKind).default(LessonKind.LESSON),
   videoKey: z
     .string()
     .max(1000)
@@ -33,11 +35,34 @@ export const createLessonSchema = z.object({
       'أدخل رابط فيديو صحيحاً أو ارفع ملف فيديو',
     ),
   durationSeconds: z.number().int().positive().optional(),
+  /** Assignment-only fields; ignored for other content kinds. */
+  instructions: z.string().max(20000).optional(),
+  dueAt: z.coerce.date().optional(),
+  submissionType: z.nativeEnum(SubmissionType).default(SubmissionType.BOTH),
+  maxPoints: z.number().int().positive().max(1000).optional(),
+  timeLimitMinutes: z.number().int().positive().max(1440).optional(),
 });
 
-export const updateLessonSchema = createLessonSchema
+export const createLessonSchema = lessonFields;
+
+/** Content kind and delivery type are fixed at creation time. */
+export const updateLessonSchema = lessonFields
   .partial()
-  .extend({ content: z.string().max(50000).nullable().optional() });
+  .omit({ kind: true, type: true })
+  .extend({
+    content: z.string().max(50000).nullable().optional(),
+  });
+
+/** Text is always accepted; file uploads are optional and validated separately. */
+export const createSubmissionSchema = z.object({
+  text: z.string().max(50000).optional(),
+});
+
+export const gradeSubmissionSchema = z.object({
+  points: z.number().int().min(0).max(1000),
+  feedback: z.string().max(20000).optional(),
+  status: z.nativeEnum(SubmissionStatus).default(SubmissionStatus.GRADED),
+});
 
 const questionFields = z.object({
   prompt: z.string().min(2).max(1000),
@@ -84,3 +109,5 @@ export type UpdateQuestionInput = z.infer<typeof updateQuestionSchema>;
 export type ReorderModulesInput = z.infer<typeof reorderModulesSchema>;
 export type ReorderLessonsInput = z.infer<typeof reorderLessonsSchema>;
 export type SubmitQuizInput = z.infer<typeof submitQuizSchema>;
+export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
+export type GradeSubmissionInput = z.infer<typeof gradeSubmissionSchema>;

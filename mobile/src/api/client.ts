@@ -142,6 +142,24 @@ export async function api<T>(path: string, options: ApiOptions = {}, retry = tru
   return (await response.json()) as T;
 }
 
+/** Multipart call for assignment file hand-ins, with the same token refresh as api(). */
+export async function apiForm<T>(path: string, form: FormData, retry = true): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (session?.accessToken) headers.Authorization = `Bearer ${session.accessToken}`;
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, { method: 'POST', headers, body: form });
+  } catch {
+    throw new ApiError('تعذر الاتصال بالسيرفر. تحقق من عنوان API والشبكة.', 0, 'NETWORK');
+  }
+  if (response.status === 401 && retry) {
+    if (await refreshSession()) return apiForm<T>(path, form, false);
+    await saveSession(null);
+  }
+  if (!response.ok) throw await parseError(response);
+  return (await response.json()) as T;
+}
+
 /** Gregorian date/time with ASCII digits (0123456789), independent of device locale. */
 export const formatDate = (value: string): string =>
   new Intl.DateTimeFormat('en-GB', {

@@ -148,11 +148,17 @@
 
 ### `GET /library/quizzes/me`
 
-قائمة دروس الاختبارات (الدروس التي تحتوي أسئلة) التي يحق للمستخدم فتحها، بالشكل `{ id, title, courseId, courseTitle, moduleId, moduleTitle, questionCount }`. يرى الطالب اختبارات الدورات المنشورة التي تملك مدرسته ترخيصاً نشطاً وله مقعد مؤكَّد فيها فقط؛ ويرى مدير المنصة اختبارات كل الدورات المنشورة. لا تُرسل الأسئلة ولا الإجابات الصحيحة من هذه النقطة.
+قائمة عناصر الاختبار التي يحق للمستخدم فتحها، بالشكل `{ id, title, courseId, courseTitle, moduleId, moduleTitle, questionCount }`. تشمل الدروس التي تحمل `kind: "QUIZ"` والدروس القديمة التي تحتوي أسئلة. يرى الطالب اختبارات الدورات المنشورة التي تملك مدرسته ترخيصاً نشطاً وله مقعد مؤكَّد فيها فقط؛ ويرى مدير المنصة اختبارات كل الدورات المنشورة. لا تُرسل الأسئلة ولا الإجابات الصحيحة من هذه النقطة.
+
+### `GET /library/assignments/me`
+
+قائمة عناصر التكليف داخل الدورات التي يحق للمستخدم فتحها، بالشكل `{ id, title, courseId, courseTitle, moduleId, moduleTitle, dueAt, maxPoints, submissionStatus }`. قيمة `submissionStatus` إمّا `SUBMITTED` أو `GRADED` أو `RETURNED` أو `null` إن لم يسلّم الطالب بعد. تخضع القائمة للترخيص والمقاعد والتعيين مثل بقية محتوى الدورة، ومدير المنصة يرى تكليفات كل الدورات المنشورة. هذه النقطة مكمّلة لـ `GET /assignments/me` الخاص بتعيينات المدرسة، ولا تُرسل تعليمات التكليف ولا تسليمات الطلاب.
 
 ### `GET /library/courses/:id`
 
-تفاصيل الدورة مع الوحدات والدروس والأسئلة (بدون الإجابة الصحيحة). يحتاج الطالب إلى تعيين صالح ضمن مقاعد الترخيص؛ ويُمنع الوصول إن لم يكن هناك ترخيص نشط أو إذا تجاوزت المقاعد حدّ الترخيص. لا توجد فترة سماح بعد الانتهاء.
+تفاصيل الدورة مع الوحدات وعناصر المحتوى والأسئلة (بدون الإجابة الصحيحة). يحتاج الطالب إلى تعيين صالح ضمن مقاعد الترخيص؛ ويُمنع الوصول إن لم يكن هناك ترخيص نشط أو إذا تجاوزت المقاعد حدّ الترخيص. لا توجد فترة سماح بعد الانتهاء.
+
+كل عنصر داخل الوحدة يحمل `kind`: إمّا `LESSON` (درس عادي) أو `QUIZ` (اختبار) أو `ASSIGNMENT` (تكليف). تُترتَّب الأنواع الثلاثة معاً في الحقل `order` نفسه، وتُسحب معاً في منشئ الدورات. يحمل عنصر `ASSIGNMENT` أيضاً `instructions` (HTML منظَّف أو `null`) و`dueAt` و`submissionType` (`TEXT` أو `FILE` أو `BOTH`) و`maxPoints` و`timeLimitMinutes`. أسئلة الاختبار تُدار عبر نقاط `/questions` نفسها، ولا تُكشف الإجابة الصحيحة للعميل.
 
 حقل `videoKey` في الدرس يُستهلك داخلياً فقط لحلّ مصدر الفيديو في المشغّل؛ الواجهات لا تعرضه ولا تطلب إدخاله. يقبل السيرفر رابطاً خارجياً `http(s)` أو مفتاح رفع محلياً بصيغة `<uuid>.<ext>`. الروابط الخارجية تُمرَّر إلى المشغّل كما هي، ومفاتيح الرفع تُحلَّل إلى المسار العام `/media/:key`. أسماء ملفات تسجيل Agora تُبقى داخلية ولا تُحوَّل إلى روابط تشغيل.
 
@@ -193,6 +199,20 @@
 }
 ```
 
+### تسليمات التكليفات — `/library/submissions`
+
+تُقبَل التسليمات فقط على عنصر يحمل `kind: "ASSIGNMENT"`، وتخضع الدورة للنشر وللترخيص والمقاعد والتعيين كما في بقية المحتوى. لكل طالب تسليم واحد لكل تكليف (`lessonId + studentId`)؛ إرسال تسليم جديد يستبدل السابق ويعيد درجة أي تقييم سابق إلى `null`. لا تُعيد أي استجابة حقل `fileKey` الخام.
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| POST | `/library/lessons/:id/submissions` | `multipart/form-data` بالحقل الاختياري `text` (حتى 50000 حرف) والحقل الاختياري `file`. يجب وجود واحد منهما على الأقل، ويُرفض النص إن كان نوع التكليف `FILE`، أو الملف إن كان `TEXT`. الامتدادات المسموحة: `pdf, doc, docx, txt, rtf, odt, png, jpg, jpeg, gif, zip`، والحد الأقصى 25 ميجابايت. يُعيد `201` مع `{ id, lessonId, studentId, text, fileName, status, points, feedback, submittedAt, updatedAt, gradedAt }`. |
+| GET | `/library/lessons/:id/submissions/me` | تسليم الطالب الحالي للتكليف، أو `null`. |
+| GET | `/library/lessons/:id/submissions` | الطالب يرى تسليمه فقط؛ المعلم أو أدمن المدرسة أو مدير المنصة يرى تسليمات جميع الطلاب مع بيانات `{ id, name, email }` للطالب. |
+| PATCH | `/library/submissions/:id/grade` | `{ "points": number, "feedback"?: string, "status"?: "SUBMITTED"\|"GRADED"\|"RETURNED" }` — للمعلم أو أدمن المدرسة أو مدير المنصة فقط. الافتراضي `GRADED`، ويُرفض أي عدد نقاط يتجاوز `maxPoints` الخاص بالتكليف بـ `400`. |
+| GET | `/library/submissions/:id/file` | تنزيل ملف التسليم بعد التحقق من الصلاحية والترخيص، مع ترويسة `Content-Disposition: attachment` و`Cache-Control: private, no-store`. الطالب يرى ملفه فقط، والمعلم يرى ملفات مدرسته. |
+
+تُخزَّن ملفات التسليم تحت `MEDIA_DIR` بأسماء UUID ولا تُقدَّم عبر مسار `/media/:key` العام؛ تنزيلها يتم حصراً عبر نقطة التحقق أعلاه. عند استبدال ملف قديم يُحذف الملف السابق بعد نجاح حفظ التسليم الجديد، وعند فشل العملية يُحذف الملف المرفوع حديثاً.
+
 ### مسارات مدير المنصة فقط
 
 | الطريقة | المسار | الجسم |
@@ -200,17 +220,17 @@
 | POST | `/library/courses` | `{ "title", "description"?, "coverUrl"?, "status"?: "DRAFT"\|"PUBLISHED"\|"ARCHIVED" }` |
 | PATCH | `/library/courses/:id` | أي حقل من الحقول أعلاه |
 | POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
-| POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` — `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
-| PATCH | `/library/lessons/:id` | `{ "title"?, "content"?, "videoKey"? }` — يحدّث العنوان و/أو المحتوى المنسَّق؛ أرسل `content: null` لمسح المحتوى. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ويمكن استبدال مصدر الفيديو عبره. لا يمكن تغيير نوع الدرس عبر هذه النقطة |
-| DELETE | `/library/lessons/:id` | يحذف الدرس وما يتبعه من أسئلة؛ يُعيد `{ "id" }`. درس غير موجود يُعيد `404` |
+| POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "kind"?: "LESSON"\|"QUIZ"\|"ASSIGNMENT", "videoKey"?, "durationSeconds"?, "instructions"?, "dueAt"?, "submissionType"?: "TEXT"\|"FILE"\|"BOTH", "maxPoints"?, "timeLimitMinutes"? }` — `kind` يحدد نوع العنصر داخل الوحدة؛ حقول التكليف تُستخدم مع `ASSIGNMENT`. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
+| PATCH | `/library/lessons/:id` | أي حقل من حقول الإنشاء أعلاه — يحدّث العنوان و/أو المحتوى المنسَّق وحقول التكليف؛ أرسل `content: null` لمسح محتوى الدرس، أو `instructions: ""` لمسح تعليمات التكليف. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ويمكن استبدال مصدر الفيديو عبره. لا يمكن تغيير `kind` أو `type` عبر هذه النقطة |
+| DELETE | `/library/lessons/:id` | يحذف العنصر وما يتبعه من أسئلة وتسليمات؛ يُعيد `{ "id" }`. عنصر غير موجود يُعيد `404` |
 | POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو ويُعيد `videoKey` مولَّداً |
-| POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` |
+| POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` — يُستخدم لعناصر `QUIZ` |
 | PATCH | `/library/questions/:id` | أي حقل من حقول السؤال المذكورة أعلاه؛ الحقول المحذوفة تُبقى كما هي. إن أُرسل `options` مع `correctIndex` يجب أن يكون `correctIndex` داخل النطاق، وإلا `400` |
 | DELETE | `/library/questions/:id` | يحذف السؤال ومحاولاته المرتبطة؛ يُعيد `{ "id" }`. سؤال غير موجود يُعيد `404` |
 | PATCH | `/library/courses/:courseId/modules/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للوحدات بترتيبها الجديد |
-| PATCH | `/library/modules/:moduleId/lessons/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للدروس داخل الوحدة |
+| PATCH | `/library/modules/:moduleId/lessons/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة لعناصر المحتوى داخل الوحدة |
 
-ترتيب الوحدات والدروس يُضبط بالسحب في لوحة الإدارة ويُحفظ عبر نقطتي reorder؛ يجب أن تحتوي `orderedIds` على كل معرّفات الأبناء مرة واحدة بالضبط، وإلا تُرفض بـ `400`. تُعيد النقطة قائمة `{ id, order }` بعد التحديث.
+ترتيب الوحدات وعناصر المحتوى يُضبط بالسحب في لوحة الإدارة ويُحفظ عبر نقطتي reorder؛ تشمل القائمة الدروس والاختبارات والتكليفات معاً، ويجب أن تحتوي `orderedIds` على كل معرّفات الأبناء مرة واحدة بالضبط، وإلا تُرفض بـ `400`. تُعيد النقطة قائمة `{ id, order }` بعد التحديث.
 
 ---
 

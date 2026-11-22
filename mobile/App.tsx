@@ -88,7 +88,9 @@ function Navigator() {
           />
         )}
         {route.key === 'assignments' && (
-          <AssignmentsScreen onOpenCourse={(courseId) => push({ key: 'course', courseId })} />
+          <AssignmentsScreen
+            onOpenAssignment={(courseId, lessonId) => push({ key: 'course', courseId, lessonId })}
+          />
         )}
         {route.key === 'course' && (
           <CourseDetailScreen courseId={route.courseId} initialLessonId={route.lessonId} />

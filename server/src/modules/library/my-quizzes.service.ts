@@ -1,4 +1,4 @@
-import { CourseStatus } from '@prisma/client';
+import { CourseStatus, LessonKind } from '@prisma/client';
 import { withDb, type DbContext } from '../../db.js';
 import { evaluateCourseAccess } from '../billing/license-access.service.js';
 
@@ -46,7 +46,7 @@ export function listMyQuizzes(ctx: DbContext): Promise<MyQuiz[]> {
     const lessons = await tx.lesson.findMany({
       where: {
         module: { courseId: { in: [...courseTitles.keys()] } },
-        questions: { some: {} },
+        OR: [{ kind: LessonKind.QUIZ }, { questions: { some: {} } }],
       },
       select: {
         id: true,
