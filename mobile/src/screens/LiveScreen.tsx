@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { api, formatDate } from '../api/client';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { api } from '../api/client';
 import type { LiveSession, RtcToken } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { colors, styles } from '../theme';
-
-const STATUS_LABELS: Record<string, string> = {
-  SCHEDULED: 'قريباً',
-  LIVE: 'مباشر الآن',
-  ENDED: 'انتهت',
-  CANCELLED: 'ملغية',
-};
+import { SessionCard } from '../components/SessionCard';
+import { styles } from '../theme';
 
 export function LiveScreen({
   onJoin,
@@ -77,67 +71,19 @@ export function LiveScreen({
         </View>
       ) : null}
 
-      {sessions.map((session) => {
-        const canManage =
-          me?.id === session.instructorId ||
-          me?.schoolRole === 'SCHOOL_ADMIN' ||
-          me?.globalRole === 'PLATFORM_OWNER';
-        const active = session.status === 'SCHEDULED' || session.status === 'LIVE';
-        return (
-          <View key={session.id} style={styles.listItem}>
-            <View style={styles.row}>
-              <Text style={[styles.sectionTitle, { flex: 1 }]}>{session.course?.title ?? 'جلسة'}</Text>
-              <View
-                style={[
-                  styles.badge,
-                  session.status === 'LIVE' ? { backgroundColor: colors.dangerLight } : undefined,
-                ]}
-              >
-                <Text
-                  style={{
-                    color: session.status === 'LIVE' ? colors.danger : colors.primary,
-                    fontSize: 12,
-                  }}
-                >
-                  {STATUS_LABELS[session.status] ?? session.status}
-                </Text>
-              </View>
-            </View>
-            <Text style={styles.muted}>تخصص: {session.school?.name ?? '—'}</Text>
-            <Text style={styles.muted}>الموعد: {formatDate(session.scheduledAt)}</Text>
-            <Text style={styles.tiny}>
-              المصدر: {session.deliverySource === 'PLATFORM' ? 'مدرسو المنصة' : 'معلمو المدرسة'}
-              {session.deliveryException ? ' · استثناء' : ''}
-            </Text>
-            {active ? (
-              <View style={{ flexDirection: 'row', gap: 8, flexWrap: 'wrap' }}>
-                {canManage && session.status === 'SCHEDULED' ? (
-                  <TouchableOpacity
-                    style={[styles.button, { paddingVertical: 8, paddingHorizontal: 14 }]}
-                    onPress={() => void changeStatus(session, 'start')}
-                  >
-                    <Text style={styles.buttonText}>بدء الجلسة</Text>
-                  </TouchableOpacity>
-                ) : null}
-                {canManage && session.status === 'LIVE' ? (
-                  <TouchableOpacity
-                    style={[styles.button, styles.buttonSecondary, { paddingVertical: 8, paddingHorizontal: 14 }]}
-                    onPress={() => void changeStatus(session, 'end')}
-                  >
-                    <Text style={styles.buttonSecondaryText}>إنهاء</Text>
-                  </TouchableOpacity>
-                ) : null}
-                <TouchableOpacity
-                  style={[styles.button, styles.buttonSecondary, { paddingVertical: 8, paddingHorizontal: 14 }]}
-                  onPress={() => void join(session)}
-                >
-                  <Text style={styles.buttonSecondaryText}>انضمام</Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
-          </View>
-        );
-      })}
+      {sessions.map((session) => (
+        <SessionCard
+          key={session.id}
+          session={session}
+          canManage={
+            me?.id === session.instructorId ||
+            me?.schoolRole === 'SCHOOL_ADMIN' ||
+            me?.globalRole === 'PLATFORM_OWNER'
+          }
+          onChangeStatus={(item, action) => void changeStatus(item, action)}
+          onJoin={(item) => void join(item)}
+        />
+      ))}
     </ScrollView>
   );
 }

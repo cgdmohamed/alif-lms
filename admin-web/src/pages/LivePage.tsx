@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError, formatDate } from '../api/client';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
@@ -124,6 +125,12 @@ export function LivePage() {
   const { schools } = useSchoolOptions();
   const { courses } = useCourseOptions();
   const [sessions, setSessions] = useState<LiveSession[]>([]);
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
+  const [selectedDay, setSelectedDay] = useState(() => dateKey(new Date()));
   const [filterSchool, setFilterSchool] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
   const [platformInstructors, setPlatformInstructors] = useState<PlatformInstructor[]>([]);
@@ -302,6 +309,69 @@ export function LivePage() {
       : null;
   const configError = recordingView ? isConfigError(recordingView.result) : false;
 
+  const sortedSessions = useMemo(
+    () => [...sessions].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()),
+    [sessions],
+  );
+  const selectedSessions = sortedSessions.filter(
+    (session) => dateKey(new Date(session.scheduledAt)) === selectedDay,
+  );
+  const now = Date.now();
+  const upcomingSessions: LiveSession[] = [];
+  const pastSessions: LiveSession[] = [];
+  for (const session of sortedSessions) {
+    const upcoming = new Date(session.scheduledAt).getTime() >= now || session.status === 'LIVE';
+    (upcoming ? upcomingSessions : pastSessions).push(session);
+  }
+  pastSessions.reverse();
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + delta, 1);
+    setCalendarMonth(next);
+    setSelectedDay(dateKey(next));
+  };
+  const goToday = () => {
+    const today = new Date();
+    setCalendarMonth(new Date(today.getFullYear(), today.getMonth(), 1));
+    setSelectedDay(dateKey(today));
+  };
+  const selectDay = (day: string) => {
+    setSelectedDay(day);
+    const [year, month] = day.split('-').map(Number);
+    if (year !== calendarMonth.getFullYear() || month - 1 !== calendarMonth.getMonth()) {
+      setCalendarMonth(new Date(year, month - 1, 1));
+    }
+  };
+
+  const scheduleRow = (session: LiveSession, withDate: boolean) => (
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
+      <div className="min-w-0">
+        <div className="row wrap">
+          <strong className="text-sm">{session.course?.title ?? 'جلسة'}</strong>
+          <Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge>
+        </div>
+        <p className="muted mt-1 text-xs">
+          {withDate ? formatDate(session.scheduledAt) : formatTime(session.scheduledAt)} ·{' '}
+          {session.instructor?.name ?? '—'}
+          {session.school ? ` · ${session.school.name}` : ''}
+        </p>
+      </div>
+      <div className="row wrap">
+        {session.status === 'SCHEDULED' && (
+          <Button type="button" size="sm" onClick={() => void changeStatus(session, 'start')}>بدء</Button>
+        )}
+        {session.status === 'LIVE' && (
+          <Button type="button" size="sm" onClick={() => void changeStatus(session, 'end')}>إنهاء</Button>
+        )}
+        {(session.status === 'LIVE' || session.status === 'ENDED') && (
+          <Button type="button" variant="ghost" size="sm" onClick={() => void watchSession(session)}>
+            مشاهدة
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+
   return (
     <div className="page-stack">
       <div className="page-title">
@@ -343,6 +413,19 @@ export function LivePage() {
         </Field>
       </div>
 
+      <div className="max-w-xs">
+        <SegmentedToggle<'list' | 'calendar'>
+          value={view}
+          onChange={setView}
+          label="طريقة عرض الجلسات"
+          options={[
+            { value: 'list', label: 'القائمة' },
+            { value: 'calendar', label: 'الجدول' },
+          ]}
+        />
+      </div>
+
+      {view === 'list' ? (
       <Card title="الجلسات" subtitle={`${sessions.length} جلسة`}>
         {sessions.length === 0 ? (
           <Empty>لا توجد جلسات.</Empty>
@@ -440,6 +523,56 @@ export function LivePage() {
           </div>
         )}
       </Card>
+      ) : (
+        <>
+          <Card
+            title="جدول الجلسات"
+            subtitle={monthTitle(calendarMonth)}
+            actions={
+              <>
+                <Button type="button" variant="outline" size="sm" onClick={() => shiftMonth(-1)}>الشهر السابق</Button>
+                <Button type="button" variant="outline" size="sm" onClick={goToday}>اليوم</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => shiftMonth(1)}>الشهر التالي</Button>
+              </>
+            }
+          >
+            <LiveCalendar
+              month={calendarMonth}
+              selectedDay={selectedDay}
+              sessions={sessions}
+              onSelectDay={selectDay}
+            />
+            <div className="mt-4 space-y-2 border-t pt-4">
+              <h3 className="text-sm font-semibold">جلسات {dayLabel(selectedDay)}</h3>
+              {selectedSessions.length === 0 ? (
+                <Empty>لا توجد جلسات في هذا اليوم.</Empty>
+              ) : (
+                selectedSessions.map((session) => <div key={session.id}>{scheduleRow(session, false)}</div>)
+              )}
+            </div>
+          </Card>
+
+          <Card title="الجلسات القادمة" subtitle="مرتّبة حسب الموعد">
+            {upcomingSessions.length === 0 ? (
+              <Empty>لا توجد جلسات قادمة.</Empty>
+            ) : (
+              <div className="space-y-2">
+                {upcomingSessions.map((session) => <div key={session.id}>{scheduleRow(session, true)}</div>)}
+              </div>
+            )}
+          </Card>
+
+          <Card title="الجلسات السابقة" subtitle="الأحدث أولاً">
+            {pastSessions.length === 0 ? (
+              <Empty>لا توجد جلسات سابقة.</Empty>
+            ) : (
+              <div className="space-y-2">
+                {pastSessions.map((session) => <div key={session.id}>{scheduleRow(session, true)}</div>)}
+              </div>
+            )}
+          </Card>
+        </>
+      )}
 
       {showCreate && (
         <Modal title="جلسة جديدة" onClose={() => setShowCreate(false)} wide>

@@ -8,6 +8,7 @@ import { QuizzesScreen } from './src/screens/QuizzesScreen';
 import { LiveRoomScreen } from './src/screens/LiveRoomScreen';
 import { LiveScreen } from './src/screens/LiveScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
+import { ScheduleScreen } from './src/screens/ScheduleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { styles } from './src/theme';
 import type { LiveSession, RtcToken } from './src/api/types';
@@ -22,6 +23,7 @@ type Route =
   | { key: 'assignments' }
   | { key: 'course'; courseId: string; lessonId?: string }
   | { key: 'live' }
+  | { key: 'schedule' }
   | { key: 'room'; session: LiveSession; token: RtcToken }
   | { key: 'profile' };
 
@@ -31,6 +33,7 @@ const TITLES: Record<Route['key'], string> = {
   assignments: 'التكليفات',
   course: 'تفاصيل الدورة',
   live: 'جلسات اللايف',
+  schedule: 'جدول الجلسات',
   room: 'غرفة الجلسة',
   profile: 'حسابي',
 };
@@ -39,6 +42,7 @@ const TAB_TITLES = {
   courses: 'الدورات',
   quizzes: 'اختبارات',
   assignments: 'تكليفات',
+  schedule: 'الجدول',
   live: 'لايف',
   profile: 'حسابي',
 } as const;
@@ -98,13 +102,18 @@ function Navigator() {
         {route.key === 'live' && (
           <LiveScreen onJoin={(liveSession, token) => push({ key: 'room', session: liveSession, token })} />
         )}
+        {route.key === 'schedule' && (
+          <ScheduleScreen
+            onJoin={(liveSession, token) => push({ key: 'room', session: liveSession, token })}
+          />
+        )}
         {route.key === 'room' && <LiveRoomScreen session={route.session} token={route.token} />}
         {route.key === 'profile' && <ProfileScreen />}
       </View>
 
       {!isStackRoute ? (
         <View style={styles.tabBar}>
-          {(['courses', 'quizzes', 'assignments', 'live', 'profile'] as const).map((key) => (
+          {(['courses', 'quizzes', 'assignments', 'schedule', 'live', 'profile'] as const).map((key) => (
             <TouchableOpacity
               key={key}
               style={[styles.tab, route.key === key && styles.tabActive]}

@@ -162,5 +162,12 @@ export async function apiDownload(path: string, filename: string, retry = true):
 
 export const sarToHalalas = (sar: string | number): number => Math.round(Number(sar) * 100);
 export const formatSar = (halalas: number): string => `${(halalas / 100).toFixed(2)} ر.س`;
+/** Arabic labels with ASCII digits (0123456789) on every locale. */
 export const formatDate = (value?: string): string =>
-  value ? new Date(value).toLocaleString('ar-SA', { dateStyle: 'medium', timeStyle: 'short' }) : '—';
+  value
+    ? new Date(value).toLocaleString('ar-SA-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' })
+    : '—';
+
+/** 24-hour clock with ASCII digits for timetable rows. */
+export const formatTime = (value: string): string =>
+  new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });

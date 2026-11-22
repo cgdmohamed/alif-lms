@@ -249,7 +249,7 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
                   <TableCell>{targetName(assignment)}</TableCell>
                   <TableCell>
                     {assignment.dueAt
-                      ? new Date(assignment.dueAt).toLocaleDateString('ar-SA')
+                      ? new Date(assignment.dueAt).toLocaleDateString('ar-SA-u-nu-latn')
                       : '—'}
                   </TableCell>
                   <TableCell>
