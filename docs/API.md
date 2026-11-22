@@ -1,0 +1,294 @@
+# مرجع API
+
+## الأساسيات
+
+- العنوان: `http://localhost:4000/api/v1`
+- الصيغة: JSON (إلا ما ذكر غير ذلك، مثل ملف PDF).
+- الاتجاه: واجهات عربية RTL، لكن أسماء الحقول بالإنجليزية.
+- المصادقة: أضف الترويسة `Authorization: Bearer <accessToken>` لكل المسارات ما لم يُذكر أنها عامة.
+- الأخطاء بصيغة موحّدة:
+
+```json
+{ "error": { "code": "FORBIDDEN", "message": "لا توجد صلاحية", "details": null } }
+```
+
+- رموز شائعة: `BAD_REQUEST` (400)، `UNAUTHORIZED` (401)، `FORBIDDEN` (403)، `NOT_FOUND` (404)، `CONFLICT` (409)، `INTERNAL_ERROR` (500).
+- المبالغ دائماً بالهللات كعدد صحيح: `1000` = `10.00 ر.س`.
+- التواريخ بصيغة ISO-8601.
+
+### الأدوار والصلاحيات
+
+| الدور | الصلاحية |
+| --- | --- |
+| `PLATFORM_OWNER` | كل شيء: المدارس، المكتبة، العروض، الفواتير، الدفعات، جلسات اللايف |
+| `PLATFORM_INSTRUCTOR` | جلسات لايف مصدرها `PLATFORM`، ومحتوى مكتبة منشور |
+| `SCHOOL_ADMIN` | أعضاء وصفوف مدرسته، جلساتها، فواتيرها للقراءة |
+| `SCHOOL_TEACHER` | جلسات مدرسته وإدارة جلساته، محتوى منشور |
+| `STUDENT` | قراءة المحتوى المنشور والجلسات المرئية لمدرسته |
+
+---
+
+## المصادقة — `/auth`
+
+### `POST /auth/login` (عام)
+
+```json
+{ "email": "owner@alif.local", "password": "ChangeMe123!", "schoolId": "<uuid اختياري>" }
+```
+
+الاستجابة:
+
+```json
+{
+  "accessToken": "...",
+  "refreshToken": "...",
+  "user": {
+    "id": "uuid",
+    "name": "مدير المنصة",
+    "email": "owner@alif.local",
+    "globalRole": "PLATFORM_OWNER",
+    "schoolId": null,
+    "schoolRole": null
+  }
+}
+```
+
+### `POST /auth/refresh` (عام)
+
+```json
+{ "refreshToken": "..." }
+```
+
+يُعيد نفس شكل الاستجابة أعلاه ويُبطل التوكن القديم.
+
+### `POST /auth/logout` (عام)
+
+```json
+{ "refreshToken": "..." }
+```
+
+الاستجابة `204` بدون جسم.
+
+### `GET /auth/me`
+
+يُعيد المستخدم مع عضوياته النشطة (المدرسة، الدور، الصف، و`liveDeliveryMode`).
+
+---
+
+## المدارس — `/schools`
+
+كل المسارات تتطلب `PLATFORM_OWNER`.
+
+### `GET /schools`
+
+قائمة المدارس مع أعداد الأعضاء والتراخيص والفواتير.
+
+### `POST /schools`
+
+```json
+{
+  "name": "مدرسة النور",
+  "code": "NOOR",
+  "vatNumber": "300000000000003",
+  "address": "الرياض",
+  "liveDeliveryMode": "BOTH"
+}
+```
+
+`liveDeliveryMode` أحد: `PLATFORM_ONLY` | `SCHOOL_ONLY` | `BOTH` (الافتراضي `BOTH`). لا يمكن تغييره بعد الإنشاء عبر API.
+
+### `GET /schools/:id`
+
+مدرسة واحدة مع صفوفها وأعدادها.
+
+### أعضاء وصفوف المدرسة — `/schools/:schoolId/...`
+
+تتطلب مصادقة + صلاحية على المدرسة.
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| GET | `/schools/:schoolId/classes` | الصفوف |
+| POST | `/schools/:schoolId/classes` | إنشاء صف: `{ "name": "أول متوسط", "grade": "1م" }` |
+| GET | `/schools/:schoolId/members?role=STUDENT` | الأعضاء، مع تصفية اختيارية حسب الدور |
+| POST | `/schools/:schoolId/members` | `{ "email", "name", "role", "password"?, "classGroupId"? }` — إن لم يُعطَ password يُولَّد ويُعاد في الحقل `generatedPassword` |
+| POST | `/schools/:schoolId/members/import` | `{ "csv": "اسم,ايميل,صف\n...", "defaultClassId"? }` — يُعيد `{ created, failed, errors, passwords }` |
+
+صيغة سطر CSV: `الاسم,الإيميل,اسم الصف` (الصف اختياري ويُستخدم `defaultClassId` بدلاً منه). يُتجاهل سطر العنوان إن احتوى `email` أو `الإيميل` أو `البريد`.
+
+---
+
+## مكتبة الدورات — `/library`
+
+### `GET /library/courses`
+
+قائمة الدورات. الطالب/المعلم يرى `PUBLISHED` فقط، ومدير المنصة يرى الجميع.
+
+### `GET /library/courses/:id`
+
+تفاصيل الدورة مع الوحدات والدروس والأسئلة (بدون الإجابة الصحيحة).
+
+### `POST /library/lessons/:id/quiz/submit`
+
+تصحيح الاختبار على السيرفر (لا تُرسل الإجابة الصحيحة إلى العميل أبداً). يتطلب الدورة منشورة وترخيصاً نشطاً لمدرسة الطالب.
+
+```json
+{ "answers": [0, 2, 1] }
+```
+
+الاستجابة:
+
+```json
+{
+  "totalQuestions": 3,
+  "correctAnswers": 2,
+  "totalPoints": 3,
+  "earnedPoints": 2,
+  "scorePercent": 67,
+  "results": [true, false, true]
+}
+```
+
+### مسارات مدير المنصة فقط
+
+| الطريقة | المسار | الجسم |
+| --- | --- | --- |
+| POST | `/library/courses` | `{ "title", "description"?, "coverUrl"?, "status"?: "DRAFT"\|"PUBLISHED"\|"ARCHIVED" }` |
+| PATCH | `/library/courses/:id` | أي حقل من الحقول أعلاه |
+| POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
+| POST | `/library/modules/:id/lessons` | `{ "title", "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` |
+| POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` |
+
+---
+
+## الفوترة والتراخيص — `/billing`
+
+### `POST /billing/offers` (مدير المنصة)
+
+```json
+{
+  "schoolId": "uuid",
+  "validUntil": "2026-12-31T00:00:00.000Z",
+  "items": [
+    { "courseId": "uuid", "seats": 20, "periodMonths": 12, "unitPriceHalalas": 50000 }
+  ]
+}
+```
+
+### `POST /billing/invoices` (مدير المنصة)
+
+```json
+{ "offerId": "uuid" }
+```
+
+يُعيد الفاتورة مع التراخيص `PENDING`. رقم الفاتورة تسلسلي، والمرجع `TR-XXXXXXXXXX`.
+
+### `GET /billing/invoices?schoolId=<uuid>`
+
+قائمة الفواتير مع الدفعات والمدرسة (تُقيَّد تلقائياً بمدرسة المستخدم غير المنصة).
+
+### `GET /billing/invoices/:id`
+
+تفاصيل الفاتورة: المدرسة، الدفعات، التراخيص.
+
+### `GET /billing/invoices/:id/pdf`
+
+ملف PDF عربي RTL (`application/pdf`) يتضمن رقم الفاتورة، الحساب البنكي، المرجع، الإجمالي، الضريبة ١٥٪، ورمز QR.
+
+### `POST /billing/invoices/:id/installments` (مدير المنصة)
+
+```json
+{
+  "amountHalalas": 250000,
+  "bankReference": "TR-XXXXXXXXXX",
+  "receivedAt": "2026-11-22T12:00:00.000Z",
+  "note": "تحويل جزئي"
+}
+```
+
+عند اكتمال السداد تتحوّل التراخيص إلى `ACTIVE` تلقائياً.
+
+### `GET /billing/licenses?schoolId=<uuid>`
+
+التراخيص النشطة فقط، مع عنوان الدورة وتاريخ الانتهاء.
+
+### `GET /billing/access/:courseId`
+
+```json
+{ "allowed": true, "license": { "...": "..." } }
+```
+
+يتطلب سياق مدرسة في التوكن؛ يُستخدم قبل عرض محتوى الدورة في تطبيق الموبايل.
+
+---
+
+## اللايف — `/live`
+
+### `GET /live/sessions?schoolId=&courseId=&status=`
+
+قائمة الجلسات المرئية للمستخدم. التصفية اختيارية. `status` أحد `SCHEDULED` | `LIVE` | `ENDED` | `CANCELLED`.
+
+### `POST /live/sessions`
+
+```json
+{
+  "schoolId": "uuid (مدير المنصة فقط، اختياري)",
+  "courseId": "uuid",
+  "instructorId": "uuid",
+  "scheduledAt": "2026-11-25T18:00:00.000Z",
+  "deliverySource": "PLATFORM",
+  "deliveryException": false,
+  "visibleSchoolIds": []
+}
+```
+
+- `deliverySource` يُشتق من نمط المدرسة إن لم يُرسل، ويُطلب صراحةً عندما يكون النمط `BOTH`.
+- `deliveryException = true` يسمح بكسر نمط المدرسة، ويقتصر على `PLATFORM_OWNER` أو `SCHOOL_ADMIN`.
+- يُشترط ترخيص فعّال للدورة في المدرسة، ومحاضر مطابق لمصدر الجلسة.
+
+### `GET /live/sessions/:id`
+
+تفاصيل الجلسة (الدورة، المحاضر، المدرسة).
+
+### `POST /live/sessions/:id/start` و `POST /live/sessions/:id/end`
+
+تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر أو أدمن/معلم المدرسة).
+
+### `POST /live/sessions/:id/token`
+
+يُعيد بيانات الانضمام (بدون كشف سر Agora):
+
+```json
+{
+  "token": "007eJxT...",
+  "uid": 123456789,
+  "channel": "alif-...",
+  "appId": "00000000000000000000000000000000",
+  "role": "publisher",
+  "expiresAt": "2026-11-22T13:00:00.000Z",
+  "credentialsConfigured": false
+}
+```
+
+`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`.
+
+### `POST /live/recordings/callback` (عام، موقّع)
+
+يستدعيه Agora Cloud Recording. يجب إرسال الترويسة `X-Agora-Callback-Signature` بقيمة HMAC-SHA256 للجسم الخام بسر `AGORA_RECORDING_CALLBACK_SECRET` (base64 أو hex). الاستجابة:
+
+```json
+{ "status": "lesson_created" | "duplicate" | "ignored", "eventId": "uuid", "lessonId": "uuid?" }
+```
+
+---
+
+## أمثلة سريعة
+
+```bash
+TOKEN=$(curl -s -X POST http://localhost:4000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"owner@alif.local","password":"ChangeMe123!"}' | jq -r .accessToken)
+
+curl -s http://localhost:4000/api/v1/schools -H "Authorization: Bearer $TOKEN"
+curl -s http://localhost:4000/api/v1/library/courses -H "Authorization: Bearer $TOKEN"
+curl -s http://localhost:4000/api/v1/live/sessions -H "Authorization: Bearer $TOKEN"
+```

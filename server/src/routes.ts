@@ -1,0 +1,16 @@
+import { Router } from 'express';
+import { authRouter } from './modules/auth/auth.routes.js';
+import { billingRouter } from './modules/billing/billing.routes.js';
+import { libraryRouter } from './modules/library/library.routes.js';
+import { liveRouter } from './modules/live/live.routes.js';
+import { membersRouter } from './modules/members/members.routes.js';
+import { schoolsRouter } from './modules/schools/schools.routes.js';
+
+export const apiRouter = Router();
+
+apiRouter.use('/auth', authRouter);
+apiRouter.use('/schools', schoolsRouter);
+apiRouter.use('/library', libraryRouter);
+apiRouter.use('/billing', billingRouter);
+apiRouter.use('/schools', membersRouter);
+apiRouter.use('/live', liveRouter);

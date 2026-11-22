@@ -1,0 +1,406 @@
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  Prisma,
+  type LiveDeliveryMode,
+  type LiveDeliverySource,
+  type LiveSession,
+  type LiveSessionStatus,
+} from '@prisma/client';
+// agora-token is CommonJS: a default import avoids Node's named-export detection
+// failing under tsx / ESM (vitest works either way).
+import agoraToken from 'agora-token';
+
+const { RtcRole, RtcTokenBuilder } = agoraToken;
+import { withSystem } from '../../db.js';
+import { env } from '../../env.js';
+import type { AuthContext } from '../../types/auth.js';
+import { writeAudit } from '../../utils/audit.js';
+import {
+  badRequest,
+  conflict,
+  forbidden,
+  notFound,
+  unauthorized,
+} from '../../utils/http-error.js';
+import type {
+  CreateLiveSessionInput,
+  ListLiveSessionsInput,
+  RecordingCallbackPayload,
+} from './live.schemas.js';
+
+const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
+const PLACEHOLDER_AGORA_ID = '00000000000000000000000000000000';
+
+function defaultSource(mode: LiveDeliveryMode): LiveDeliverySource {
+  switch (mode) {
+    case 'PLATFORM_ONLY':
+      return 'PLATFORM';
+    case 'SCHOOL_ONLY':
+      return 'SCHOOL';
+    case 'BOTH':
+      throw badRequest('نمط التسليم "كلاهما" يتطلب تحديد مصدر الجلسة');
+  }
+}
+
+function sourceAllowed(mode: LiveDeliveryMode, source: LiveDeliverySource): boolean {
+  if (mode === 'BOTH') return true;
+  return mode === 'PLATFORM_ONLY' ? source === 'PLATFORM' : source === 'SCHOOL';
+}
+
+/** Deterministic numeric RTC uid derived from the app user id, so the client can join with it. */
+export function agoraUid(userId: string): number {
+  const hex = userId.replace(/-/g, '').slice(0, 8);
+  const value = Number.parseInt(hex, 16) & 0x7fffffff;
+  return value === 0 ? 1 : value;
+}
+
+function visibleTo(auth: AuthContext, session: LiveSession): boolean {
+  if (auth.globalRole === 'PLATFORM_OWNER') return true;
+  if (auth.userId === session.instructorId) return true;
+  if (auth.schoolId === session.schoolId) return true;
+  const visible: unknown = session.visibleSchoolIds;
+  return Array.isArray(visible) && Boolean(auth.schoolId) && visible.includes(auth.schoolId);
+}
+
+function assertCanView(auth: AuthContext, session: LiveSession): void {
+  if (!visibleTo(auth, session)) throw forbidden('لا توجد صلاحية على هذه الجلسة');
+}
+
+function assertCanManage(auth: AuthContext, session: LiveSession): void {
+  if (auth.globalRole === 'PLATFORM_OWNER' || auth.userId === session.instructorId) return;
+  if (auth.schoolId === session.schoolId && auth.schoolRole === 'SCHOOL_ADMIN') return;
+  throw forbidden('فقط المحاضر المُسند أو أدمن المدرسة يمكنه إدارة الجلسة');
+}
+
+async function hasActiveLicense(
+  tx: Parameters<Parameters<typeof withSystem>[0]>[0],
+  schoolId: string,
+  courseId: string,
+): Promise<boolean> {
+  const license = await tx.license.findFirst({
+    where: {
+      schoolId,
+      courseId,
+      status: 'ACTIVE',
+      expiresAt: { gt: new Date() },
+    },
+  });
+  return Boolean(license);
+}
+
+export function createSession(input: CreateLiveSessionInput, auth: AuthContext) {
+  return withSystem(async (tx) => {
+    const canCreate =
+      auth.globalRole === 'PLATFORM_OWNER' ||
+      auth.globalRole === 'PLATFORM_INSTRUCTOR' ||
+      auth.schoolRole === 'SCHOOL_ADMIN' ||
+      auth.schoolRole === 'SCHOOL_TEACHER';
+    if (!canCreate) throw forbidden('إنشاء الجلسات مقتصر على مدير المنصة أو المدرسين أو أدمن/معلم المدرسة');
+
+    const schoolId =
+      auth.globalRole === 'PLATFORM_OWNER' ? (input.schoolId ?? auth.schoolId) : auth.schoolId;
+    if (!schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
+    if (input.schoolId && input.schoolId !== schoolId) {
+      throw forbidden('لا توجد صلاحية على هذه المدرسة');
+    }
+    if (input.visibleSchoolIds?.length && auth.globalRole !== 'PLATFORM_OWNER') {
+      throw forbidden('مشاركة الجلسة مع مدارس أخرى مقتصرة على مدير المنصة');
+    }
+
+    const school = await tx.school.findUnique({ where: { id: schoolId } });
+    if (!school) throw notFound('المدرسة غير موجودة');
+
+    const source = input.deliverySource ?? defaultSource(school.liveDeliveryMode);
+    if (!sourceAllowed(school.liveDeliveryMode, source) && !input.deliveryException) {
+      throw forbidden(`نمط التسليم لهذه المدرسة لا يسمح بمصدر ${source}`);
+    }
+    if (
+      input.deliveryException &&
+      auth.globalRole !== 'PLATFORM_OWNER' &&
+      auth.schoolRole !== 'SCHOOL_ADMIN'
+    ) {
+      throw forbidden('استثناء نمط التسليم مسموح لمدير المنصة أو أدمن المدرسة فقط');
+    }
+
+    const instructor = await tx.user.findUnique({ where: { id: input.instructorId } });
+    if (!instructor) throw notFound('المحاضر غير موجود');
+    if (source === 'PLATFORM') {
+      if (
+        instructor.globalRole !== 'PLATFORM_INSTRUCTOR' &&
+        instructor.globalRole !== 'PLATFORM_OWNER'
+      ) {
+        throw badRequest('مصدر المنصة يتطلب مدرساً من مدرسي المنصة');
+      }
+    } else {
+      const membership = await tx.schoolMembership.findUnique({
+        where: { userId_schoolId: { userId: input.instructorId, schoolId } },
+      });
+      if (
+        !membership ||
+        membership.status !== 'ACTIVE' ||
+        (membership.role !== 'SCHOOL_TEACHER' && membership.role !== 'SCHOOL_ADMIN')
+      ) {
+        throw badRequest('مصدر المدرسة يتطلب معلماً نشطاً في هذه المدرسة');
+      }
+    }
+
+    if (!(await hasActiveLicense(tx, schoolId, input.courseId))) {
+      throw forbidden('المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة');
+    }
+
+    const session = await tx.liveSession.create({
+      data: {
+        schoolId,
+        courseId: input.courseId,
+        instructorId: input.instructorId,
+        deliverySource: source,
+        deliveryException: input.deliveryException,
+        scheduledAt: input.scheduledAt,
+        visibleSchoolIds: input.visibleSchoolIds,
+        agoraChannel: `alif-${randomBytes(10).toString('hex')}`,
+        status: 'SCHEDULED',
+      },
+    });
+
+    await writeAudit(tx, {
+      actorId: auth.userId,
+      schoolId,
+      action: 'LIVE_SESSION_CREATED',
+      targetType: 'LiveSession',
+      targetId: session.id,
+      metadata: { deliverySource: source, deliveryException: input.deliveryException },
+    });
+
+    return session;
+  });
+}
+
+export function listSessions(filters: ListLiveSessionsInput, auth: AuthContext) {
+  // Explicit authorization is needed here because platform instructors can teach
+  // sessions that belong to schools other than their own.
+  return withSystem(async (tx) => {
+    const rows = await tx.liveSession.findMany({
+      where: {
+        ...(filters.schoolId ? { schoolId: filters.schoolId } : {}),
+        ...(filters.courseId ? { courseId: filters.courseId } : {}),
+        ...(filters.status ? { status: filters.status } : {}),
+      },
+      orderBy: { scheduledAt: 'desc' },
+      include: {
+        course: { select: { id: true, title: true } },
+        instructor: { select: { id: true, name: true } },
+        school: { select: { id: true, name: true } },
+      },
+    });
+    return rows.filter((row) => visibleTo(auth, row));
+  });
+}
+
+export async function getSession(id: string, auth: AuthContext) {
+  return withSystem(async (tx) => {
+    const session = await tx.liveSession.findUnique({
+      where: { id },
+      include: {
+        course: { select: { id: true, title: true } },
+        instructor: { select: { id: true, name: true } },
+        school: { select: { id: true, name: true } },
+      },
+    });
+    if (!session) throw notFound('الجلسة غير موجودة');
+    assertCanView(auth, session);
+    return session;
+  });
+}
+
+export function setSessionStatus(id: string, status: LiveSessionStatus, auth: AuthContext) {
+  return withSystem(async (tx) => {
+    const session = await tx.liveSession.findUnique({ where: { id } });
+    if (!session) throw notFound('الجلسة غير موجودة');
+    assertCanManage(auth, session);
+
+    if (status === 'LIVE') {
+      if (session.status === 'ENDED' || session.status === 'CANCELLED') {
+        throw conflict('لا يمكن بدء جلسة منتهية أو ملغية');
+      }
+      if (session.status === 'LIVE') return session;
+    } else if (session.status === 'ENDED') {
+      return session;
+    }
+
+    const updated = await tx.liveSession.update({
+      where: { id },
+      data:
+        status === 'LIVE'
+          ? { status: 'LIVE', startedAt: new Date() }
+          : { status: 'ENDED', endedAt: new Date() },
+    });
+
+    await writeAudit(tx, {
+      actorId: auth.userId,
+      schoolId: session.schoolId,
+      action: status === 'LIVE' ? 'LIVE_SESSION_STARTED' : 'LIVE_SESSION_ENDED',
+      targetType: 'LiveSession',
+      targetId: session.id,
+    });
+
+    return updated;
+  });
+}
+
+/** RTC tokens are generated only on the server — credentials never reach the client. */
+export function issueRtcToken(sessionId: string, auth: AuthContext) {
+  return withSystem(async (tx) => {
+    const session = await tx.liveSession.findUnique({ where: { id: sessionId } });
+    if (!session) throw notFound('الجلسة غير موجودة');
+    assertCanView(auth, session);
+    if (session.status === 'ENDED' || session.status === 'CANCELLED') {
+      throw conflict('الجلسة منتهية أو ملغية');
+    }
+
+    const schoolId = auth.schoolId ?? session.schoolId;
+    if (!(await hasActiveLicense(tx, schoolId, session.courseId))) {
+      throw forbidden('ترخيص الدورة غير فعّال لهذه المدرسة');
+    }
+
+    const isInstructor = auth.userId === session.instructorId;
+    const role = isInstructor ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
+    const uid = agoraUid(auth.userId);
+    // agora-token treats the privilege argument as an absolute Unix timestamp.
+    const expiry = Math.floor(Date.now() / 1000) + env.AGORA_TOKEN_TTL;
+    const token = RtcTokenBuilder.buildTokenWithUid(
+      env.AGORA_APP_ID,
+      env.AGORA_APP_CERTIFICATE,
+      session.agoraChannel,
+      uid,
+      role,
+      expiry,
+      expiry,
+    );
+
+    return {
+      token,
+      uid,
+      channel: session.agoraChannel,
+      appId: env.AGORA_APP_ID,
+      role: isInstructor ? ('publisher' as const) : ('subscriber' as const),
+      expiresAt: new Date(expiry * 1000).toISOString(),
+      credentialsConfigured: env.AGORA_APP_ID !== PLACEHOLDER_AGORA_ID,
+    };
+  });
+}
+
+type CallbackContext = {
+  body: RecordingCallbackPayload;
+  headers: Record<string, string | string[] | undefined>;
+  rawBody?: Buffer;
+};
+
+function header(headers: CallbackContext['headers'], name: string): string | undefined {
+  const value = headers[name.toLowerCase()];
+  return Array.isArray(value) ? value[0] : value;
+}
+
+function verifyAgoraSignature(ctx: CallbackContext): void {
+  const provided = header(ctx.headers, 'x-agora-callback-signature');
+  if (!provided) throw unauthorized('توقيع الـ webhook مفقود');
+
+  const payload = ctx.rawBody ?? Buffer.from(JSON.stringify(ctx.body));
+  const expected = createHmac('sha256', env.AGORA_RECORDING_CALLBACK_SECRET)
+    .update(payload)
+    .digest();
+
+  // Agora sends base64; hex is accepted too for dashboard variants.
+  const base64 = Buffer.from(provided, 'base64');
+  const hex = Buffer.from(provided, 'hex');
+  const valid =
+    (base64.length === expected.length && timingSafeEqual(base64, expected)) ||
+    (hex.length === expected.length && timingSafeEqual(hex, expected));
+  if (!valid) throw unauthorized('توقيع الـ webhook غير صالح');
+}
+
+/** Verified Agora callback → idempotent LiveRecordingEvent → Lesson(LIVE_RECORDING). */
+export function handleRecordingCallback(ctx: CallbackContext) {
+  verifyAgoraSignature(ctx);
+
+  const body = ctx.body;
+  const filename = body.fileList?.find((file) => file.filename)?.filename;
+  const eventKey = createHash('sha256')
+    .update(
+      [
+        header(ctx.headers, 'x-agora-callback-stream-id') ?? '',
+        body.sid ?? '',
+        body.uid ?? '',
+        body.eventType ?? '',
+        body.code ?? '',
+        filename ?? '',
+      ].join('|'),
+    )
+    .digest('hex');
+
+  return withSystem(async (tx) => {
+    const seen = await tx.liveRecordingEvent.findUnique({ where: { eventKey } });
+    if (seen) return { status: 'duplicate' as const, eventId: seen.id };
+
+    const event = await tx.liveRecordingEvent.create({
+      data: {
+        eventKey,
+        sid: body.sid,
+        channel: body.channelName,
+        eventType: body.eventType,
+        payload: body as unknown as Prisma.InputJsonValue,
+      },
+    });
+
+    const isComplete =
+      body.eventType === 'file_list' ||
+      (body.eventType === 'recording_status' && body.code === 2);
+    if (!isComplete || !filename || !body.channelName) {
+      return { status: 'ignored' as const, eventId: event.id };
+    }
+
+    const session = await tx.liveSession.findFirst({
+      where: { agoraChannel: body.channelName },
+    });
+    if (!session) return { status: 'ignored' as const, eventId: event.id, reason: 'unknown channel' };
+
+    let module = await tx.module.findFirst({
+      where: { courseId: session.courseId, title: LIVE_RECORDINGS_MODULE },
+    });
+    if (!module) {
+      module = await tx.module.create({
+        data: { courseId: session.courseId, title: LIVE_RECORDINGS_MODULE, order: 9999 },
+      });
+    }
+
+    const duplicateLesson = await tx.lesson.findFirst({
+      where: { moduleId: module.id, videoKey: filename },
+    });
+    if (duplicateLesson) return { status: 'duplicate' as const, lessonId: duplicateLesson.id };
+
+    const lessonCount = await tx.lesson.count({ where: { moduleId: module.id } });
+    const lesson = await tx.lesson.create({
+      data: {
+        moduleId: module.id,
+        title: `تسجيل الجلسة ${session.scheduledAt.toISOString().slice(0, 16).replace('T', ' ')}`,
+        type: 'LIVE_RECORDING',
+        videoKey: filename,
+        order: lessonCount,
+      },
+    });
+
+    await tx.liveSession.update({
+      where: { id: session.id },
+      data: { recordingKey: filename },
+    });
+    await writeAudit(tx, {
+      actorId: session.instructorId,
+      schoolId: session.schoolId,
+      action: 'LIVE_RECORDING_ATTACHED',
+      targetType: 'Lesson',
+      targetId: lesson.id,
+      metadata: { videoKey: filename },
+    });
+
+    return { status: 'lesson_created' as const, eventId: event.id, lessonId: lesson.id };
+  });
+}

@@ -1,0 +1,71 @@
+import cors from 'cors';
+import express from 'express';
+import rateLimit from 'express-rate-limit';
+import helmet from 'helmet';
+import { env } from './env.js';
+import { errorHandler, notFoundHandler } from './middleware/error.js';
+import { httpLogger } from './middleware/logger.js';
+import { apiRouter } from './routes.js';
+
+export function createApp() {
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(helmet());
+
+  const allowedOrigins = env.CORS_ORIGIN.split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  app.use(
+    cors({
+      origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+      credentials: false,
+    }),
+  );
+
+  app.use(httpLogger);
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as typeof req & { rawBody?: Buffer }).rawBody = buf;
+      },
+    }),
+  );
+
+  app.get('/health', (_req, res) => {
+    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  });
+
+  // This process serves only the API. Point browsers at the web/mobile apps.
+  app.get('/', (_req, res) => {
+    res.type('html').send(`<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>منصة ألف</title></head>
+<body style="font-family:Tahoma,Arial,sans-serif;max-width:640px;margin:60px auto;line-height:1.8">
+<h1>منصة ألف — الـ API</h1>
+<p>هذا العنوان يخدم واجهة الـ API فقط، لذلك لا توجد صفحة رئيسية هنا.</p>
+<ul>
+  <li><a href="http://localhost:5173">لوحة إدارة الويب</a> — مدير المنصة وأدمن المدرسة</li>
+  <li><a href="http://localhost:19006">تطبيق الموبايل (ويب)</a> — الطلاب والمدرسون</li>
+  <li><a href="/api/v1">نقطة دخول الـ API</a> · <a href="/health">فحص الصحة</a></li>
+</ul>
+</body></html>`);
+  });
+
+  app.use(
+    '/api/v1',
+    rateLimit({
+      windowMs: 60_000,
+      limit: 120,
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+    }),
+    apiRouter,
+  );
+
+  app.use(notFoundHandler);
+  app.use(errorHandler);
+
+  return app;
+}

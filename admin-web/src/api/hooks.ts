@@ -1,0 +1,52 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useAuth } from '../auth/AuthProvider';
+import { api } from './client';
+import type { Course, School } from './types';
+
+export type Option = { id: string; name: string };
+
+export function useSchoolOptions() {
+  const { me } = useAuth();
+  const [schools, setSchools] = useState<Option[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const reload = useCallback(() => {
+    if (me?.globalRole === 'PLATFORM_OWNER') {
+      setLoading(true);
+      api<School[]>('/schools')
+        .then((rows) => {
+          setSchools(rows.map((row) => ({ id: row.id, name: row.name })));
+          setError(null);
+        })
+        .catch((err: unknown) => setError(err instanceof Error ? err.message : 'تعذر تحميل المدارس'))
+        .finally(() => setLoading(false));
+      return;
+    }
+    setSchools(
+      (me?.memberships ?? [])
+        .filter((membership) => membership.role !== 'STUDENT')
+        .map((membership) => ({ id: membership.schoolId, name: membership.school.name })),
+    );
+    setLoading(false);
+  }, [me]);
+
+  useEffect(reload, [reload]);
+  return { schools, loading, error, reload };
+}
+
+export function useCourseOptions() {
+  const [courses, setCourses] = useState<Option[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const reload = useCallback(() => {
+    setLoading(true);
+    api<Course[]>('/library/courses')
+      .then((rows) => setCourses(rows.map((row) => ({ id: row.id, name: row.title }))))
+      .catch(() => setCourses([]))
+      .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(reload, [reload]);
+  return { courses, loading, reload };
+}

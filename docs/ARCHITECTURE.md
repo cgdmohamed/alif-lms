@@ -1,0 +1,125 @@
+# معمارية منصة ألف
+
+## نظرة عامة
+
+منصة تعليمية متعددة المستأجرين (Multi-tenant). مدير المنصة يملك مكتبة الدورات وينشئ المدارس والعروض والفواتير. كل مدرسة تستقبل الطلاب والمعلمين وتحصل على تراخيص دورات. الطلاب يشاهدون الدروس ويؤدون الاختبارات داخل نطاق مدرستهم، والمدرسون يقدّمون جلسات لايف عبر Agora.
+
+```
+admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب / معلم)
+             |  HTTPS / JSON                        |  HTTPS / JSON
+             +------------> server (Express) <------+
+                              |  Prisma
+                              v
+                     PostgreSQL + RLS
+                  alif_platform / alif_platform_test
+```
+
+## المكوّنات
+
+| المجلد | الدور |
+| --- | --- |
+| `server/` | API مبني بـ Node + Express + TypeScript + Prisma، ويحتوي وحدات المصادقة والمدارس والمكتبة والفوترة والأعضاء واللايف |
+| `admin-web/` | لوحة ويب خفيفة (Vite + React + TypeScript) باتجاه RTL |
+| `mobile/` | تطبيق Expo / React Native باتجاه RTL للطلاب والمدرسين |
+| `infra/` | `docker-compose` لتشغيل PostgreSQL 16 |
+| `docs/` | هذا التوثيق ومرجع الـ API |
+
+## قواعد البيانات والعزل (Multi-tenancy)
+
+- قاعدتان منفصلتان: `alif_platform` للتشغيل و`alif_platform_test` للاختبارات. لا تُلمس قاعدة `alif` الافتراضية التي أنشأها `docker-compose`.
+- مستخدمان للوصول:
+  - `alif`: يُستخدم **لـ migrations فقط** (غير superuser لكنه يملك الصلاحيات اللازمة لتعديل المخطط).
+  - `alif_app`: مستخدم التطبيق، **ليس** superuser، لذلك تطبَّق عليه سياسات RLS. لا يعمل التطبيق بصلاحيات تجاوز RLS أبداً.
+- كل عملية قراءة/كتابة تمر عبر `withDb(ctx, ...)` أو `withSystem(...)` في `server/src/db.ts`. الدالة تضبط متغيرات الجلسة محلياً داخل الـ transaction:
+  - `app.current_user_id`
+  - `app.current_school_id`
+  - `app.is_platform`
+- سياسات RLS في `prisma/migrations/*` تقصر الصفوف على المدرسة الحالية أو على مدير المنصة. الجلسات المشتركة تسمح بقراءة إضافية عبر عمود `LiveSession.visibleSchoolIds` (سياسة `live_shared_read`).
+- العمليات ذات الصلاحية الخاصة (إنشاء مدرسة، إصدار فاتورة، تسجيل دفعة، ...) تستخدم `withSystem` وهي محمية في طبقة المسارات بـ `requirePlatformOwner` أو `requireSchoolAdminOrPlatform` (إضافة/استيراد أعضاء المدرسة) أو فحص صلاحية صريح في خدمة اللايف.
+
+## المصادقة
+
+- `POST /auth/login` يُعيد `accessToken` (JWT قصير، افتراضياً ١٥ دقيقة) و`refreshToken` (٧ أيام) وملخص المستخدم.
+- كلمة المرور تُخزَّن كـ bcrypt hash. الـ refresh token يُخزَّن كـ hash في قاعدة البيانات ويمكن إلغاؤه (`/auth/logout`).
+- توكن الوصول يحمل `userId` و`globalRole` وربما `schoolId`/`schoolRole` (أول عضوية نشطة، أو المدرسة المطلوبة في طلب الدخول).
+- الأدوار:
+  - `PLATFORM_OWNER`: مدير المنصة، يملك المكتبة والفوترة وكل المدارس.
+  - `PLATFORM_INSTRUCTOR`: مدرس على مستوى المنصة، قد يقدّم جلسات لايف مصدرها `PLATFORM`.
+  - `SCHOOL_ADMIN` / `SCHOOL_TEACHER` / `STUDENT`: أدوار داخل المدرسة.
+
+## التراخيص والفوترة (يدوية)
+
+1. مدير المنصة ينشئ `SubscriptionOffer` لمدرسة ببنود: دورة + مقاعد + أشهر + سعر وحدة بالهللات.
+2. إصدار الفاتورة ينشئ `Invoice` برقم تسلسلي من `invoice_number_seq` (الصيغة `INV-<سنة>-<رقم>`) ومرجع تحويل `TR-...`، وينشئ تراخيص `PENDING` لكل بند.
+3. الفاتورة تُعرض كـ PDF عربي RTL (خط Noto Naskh Arabic + تشكيل بـ `bidi-shaper` + رمز QR يحمل رقم الفاتورة والمرجع والمبلغ).
+4. المدرسة تحوّل المبلغ بنكياً؛ مدير المنصة يسجّل الدفعات (`Installment`) يدوياً.
+5. عند اكتمال المبلغ فقط (`paid == total`) تتحوّل التراخيص إلى `ACTIVE` ويُعاد حساب تاريخ الانتهاء من تاريخ الدفع. **لا توجد فترة سماح**: انتهاء الترخيص يمنع الوصول فوراً.
+6. كل المبالغ تُخزَّن كأعداد صحيحة بالهللات. الضريبة ١٥٪ (`vatBasisPoints = 1500`)، والحساب `round(subtotal * 1500 / 10000)`.
+
+## مكتبة الدورات
+
+- `Course` → `Module` → `Lesson` → `Question`.
+- أنواع الدروس: `VIDEO` و`LIVE_RECORDING`.
+- الطلاب يرون الدورات `PUBLISHED` فقط، ومدير المنصة يرى كل الحالات. `GET /library/courses/:id` يمنع الوصول لمحتوى الدورة إن لم تكن المدرسة تملك ترخيصاً ACTIVE وغير منتهي (نفس شرط `GET /billing/access/:courseId` وتصحيح الاختبار). لا توجد فترة سماح.
+- إجابات الاختبار تُرسل إلى `POST /library/lessons/:id/quiz/submit` فيُصحَّحها السيرفر ويعيد النتيجة فقط؛ الإجابة الصحيحة (`correctIndex`) لا تُرسل للعميل في بيانات الدورة.
+
+## اللايف (Agora)
+
+- عند إنشاء المدرسة يُحدَّد نمط التسليم: `PLATFORM_ONLY` أو `SCHOOL_ONLY` أو `BOTH`.
+- لكل جلسة `deliverySource` (`PLATFORM` أو `SCHOOL`)، ويجوز لمدير المنصة أو أدمن المدرسة كسر النمط الافتراضي عبر `deliveryException = true`.
+- مصدر `PLATFORM` يتطلب محاضراً بصلاحية `PLATFORM_INSTRUCTOR` (أو مدير المنصة). مصدر `SCHOOL` يتطلب عضوية نشطة بصلاحية `SCHOOL_TEACHER` أو `SCHOOL_ADMIN` في تلك المدرسة.
+- إنشاء الجلسة يتطلب ترخيصاً فعّالاً للدورة في المدرسة، وكذلك إصدار توكن الدخول.
+- توكنات RTC تُنشأ على السيرفر فقط بمكتبة `agora-token` (إصدار `007`)؛ بيانات اعتماد Agora لا تصل للعميل أبداً.
+  - `uid` رقمي مشتق من معرّف المستخدم (UUID) بشكل حتمي.
+  - المحاضر المُسند فقط يحصل على `PUBLISHER`، وكل من عداه `SUBSCRIBER`.
+  - الانتهاء يُمرَّر كـ Unix timestamp مطلق (`now + AGORA_TOKEN_TTL`).
+- قناة الجلسة `agoraChannel` فريدة وتُنشأ تلقائياً.
+- Cloud Recording:
+  - `POST /live/recordings/callback` عام (بدون JWT)، لكنه يتحقق من HMAC-SHA256 على **البايتات الخام** للجسم باستخدام `AGORA_RECORDING_CALLBACK_SECRET` (يقبل base64 أو hex).
+  - `LiveRecordingEvent` يمنع تكرار معالجة نفس الحدث (idempotency).
+  - عند اكتمال التسجيل يُنشأ درس من نوع `LIVE_RECORDING` داخل وحدة `تسجيلات الللايف`، ويُحدَّث `LiveSession.recordingKey`.
+  - **المتبقي**: بدء/إيقاف التسجيل من جانب الخادم (استدعاء Agora Cloud Recording API) وزر التشغيل في الواجهة؛ المُطبَّق حالياً هو استقبال callback فقط.
+
+## البيئة والتشغيل
+
+```bash
+# قاعدة البيانات
+docker compose -f infra/docker-compose.yml up -d
+
+# السيرفر
+cd server
+cp .env.example .env
+npm install
+npx prisma migrate deploy       # على alif_platform
+npx prisma migrate deploy       # مع DATABASE_URL=.../alif_platform_test
+npx prisma generate
+npm run prisma:seed             # ينشئ owner@alif.local / ChangeMe123!
+npm run dev                     # http://localhost:4000/api/v1
+
+# اللوحات
+cd admin-web && npm install && npm run dev   # http://localhost:5173
+cd mobile && npm install && npx expo start   # http://localhost:19006
+```
+
+متغيرات الأهمية:
+
+| المتغير | الغرض |
+| --- | --- |
+| `DATABASE_URL` | مستخدم `alif` للـ migrations فقط |
+| `APP_DATABASE_URL` | مستخدم `alif_app` غير superuser للتطبيق (RLS) |
+| `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | توقيع التوكنات |
+| `CORS_ORIGIN` | مصادر اللوحتين (`http://localhost:5173,http://localhost:19006`) مفصولة بفواصل |
+| `BANK_ACCOUNT_REF` | الحساب الظاهر في الفاتورة |
+| `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE` | بيانات Agora الحقيقية (القيم الحالية placeholders) |
+| `AGORA_TOKEN_TTL` | عمر توكن الغرفة بالثواني |
+| `AGORA_RECORDING_CALLBACK_SECRET` | سر توقيع webhook التسجيل |
+
+> ملاحظة على Windows: أوقف أي عملية تستخدم المنفذ 4000 قبل `npx prisma generate` لتفادي قفل `query_engine-windows.dll`.
+
+## الاختبارات
+
+`npm test` داخل `server/` يشغّل Vitest على `alif_platform_test` ويغطي:
+- المصادقة وعزل المستأجرين ( tenant isolation ).
+- الحسابات المالية وتوليد PDF.
+- المدارس والمكتبة والفوترة.
+- جلسات اللايف: نمط التسليم والاستثناء، أدوار المحاضرين، الترخيص، توقيع الـ webhook وتوليد درس التسجيل مرة واحدة.

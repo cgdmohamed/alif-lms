@@ -1,0 +1,48 @@
+import { CourseStatus, LessonType } from '@prisma/client';
+import { z } from 'zod';
+
+export const createCourseSchema = z.object({
+  title: z.string().min(2).max(200),
+  description: z.string().max(2000).optional(),
+  coverUrl: z.string().url().optional(),
+  status: z.nativeEnum(CourseStatus).default(CourseStatus.DRAFT),
+});
+
+export const updateCourseSchema = createCourseSchema.partial();
+
+export const createModuleSchema = z.object({
+  title: z.string().min(2).max(200),
+  order: z.number().int().min(0).default(0),
+});
+
+export const createLessonSchema = z.object({
+  title: z.string().min(2).max(200),
+  order: z.number().int().min(0).default(0),
+  type: z.nativeEnum(LessonType).default(LessonType.VIDEO),
+  videoKey: z.string().max(500).optional(),
+  durationSeconds: z.number().int().positive().optional(),
+});
+
+export const createQuestionSchema = z
+  .object({
+    prompt: z.string().min(2).max(1000),
+    options: z.array(z.string().min(1).max(500)).min(2).max(6),
+    correctIndex: z.number().int().min(0),
+    points: z.number().int().positive().default(1),
+    order: z.number().int().min(0).default(0),
+  })
+  .refine((data) => data.correctIndex < data.options.length, {
+    message: 'رقم الإجابة الصحيحة خارج نطاق الخيارات',
+    path: ['correctIndex'],
+  });
+
+export const submitQuizSchema = z.object({
+  answers: z.array(z.number().int().nonnegative()).max(200),
+});
+
+export type CreateCourseInput = z.infer<typeof createCourseSchema>;
+export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
+export type CreateModuleInput = z.infer<typeof createModuleSchema>;
+export type CreateLessonInput = z.infer<typeof createLessonSchema>;
+export type CreateQuestionInput = z.infer<typeof createQuestionSchema>;
+export type SubmitQuizInput = z.infer<typeof submitQuizSchema>;

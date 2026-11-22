@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "ألف",
+    "slug": "alif",
+    "scheme": "alif",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "platforms": [
+      "ios",
+      "android",
+      "web"
+    ],
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.alif.platform"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "extra": {
+      "apiUrl": "http://localhost:4000/api/v1"
+    },
+    "plugins": [
+      "expo-status-bar"
+    ]
+  }
+}

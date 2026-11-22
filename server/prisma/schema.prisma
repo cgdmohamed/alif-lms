@@ -1,0 +1,451 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ----------------------------- Enums ---------------------------------------
+
+enum GlobalRole {
+  PLATFORM_OWNER
+  PLATFORM_INSTRUCTOR
+  NONE
+}
+
+enum SchoolStatus {
+  ACTIVE
+  SUSPENDED
+}
+
+enum LiveDeliveryMode {
+  PLATFORM_ONLY
+  SCHOOL_ONLY
+  BOTH
+}
+
+enum MembershipRole {
+  SCHOOL_ADMIN
+  SCHOOL_TEACHER
+  STUDENT
+}
+
+enum MembershipStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum CourseStatus {
+  DRAFT
+  PUBLISHED
+  ARCHIVED
+}
+
+enum LessonType {
+  VIDEO
+  LIVE_RECORDING
+}
+
+enum InvoiceStatus {
+  DRAFT
+  AWAITING_TRANSFER
+  PARTIAL
+  PAID
+  VOID
+}
+
+enum LicenseStatus {
+  PENDING
+  ACTIVE
+  EXPIRED
+}
+
+enum AssignmentTarget {
+  CLASS
+  STUDENT
+}
+
+enum LiveSessionStatus {
+  SCHEDULED
+  LIVE
+  ENDED
+  CANCELLED
+}
+
+enum LiveDeliverySource {
+  PLATFORM
+  SCHOOL
+}
+
+// ---------------------------- Platform -------------------------------------
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique
+  name         String
+  passwordHash String
+  avatarUrl    String?
+  globalRole   GlobalRole @default(NONE)
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  memberships          SchoolMembership[]
+  refreshTokens        RefreshToken[]
+  auditLogs            AuditLog[]           @relation("AuditActor")
+  taughtLiveSessions   LiveSession[]        @relation("LiveInstructor")
+  attempts             Attempt[]
+  progress             Progress[]
+  recordedInstallments Installment[]        @relation("InstallmentRecorder")
+  createdOffers        SubscriptionOffer[]  @relation("OfferCreator")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model School {
+  id               String           @id @default(uuid()) @db.Uuid
+  name             String
+  code             String           @unique
+  logoUrl          String?
+  vatNumber        String?
+  address          String?
+  status           SchoolStatus     @default(ACTIVE)
+  liveDeliveryMode LiveDeliveryMode @default(BOTH)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+
+  memberships     SchoolMembership[]
+  classes         ClassGroup[]
+  offers          SubscriptionOffer[]
+  offerItems      OfferItem[]
+  invoices        Invoice[]
+  installments    Installment[]
+  licenses        License[]
+  assignments     Assignment[]
+  liveSessions    LiveSession[]
+  attempts        Attempt[]
+  progress        Progress[]
+  auditLogs       AuditLog[]
+}
+
+model SchoolMembership {
+  id           String          @id @default(uuid()) @db.Uuid
+  userId       String          @db.Uuid
+  schoolId     String          @db.Uuid
+  classGroupId String?         @db.Uuid
+  role         MembershipRole
+  status       MembershipStatus @default(ACTIVE)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, schoolId])
+  @@index([schoolId, role])
+  @@index([classGroupId])
+}
+
+model ClassGroup {
+  id        String   @id @default(uuid()) @db.Uuid
+  schoolId  String   @db.Uuid
+  name      String
+  grade     String?
+  createdAt DateTime @default(now())
+
+  school      School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  memberships SchoolMembership[]
+  assignments Assignment[]
+
+  @@index([schoolId])
+}
+
+// -------------------------- Course library ----------------------------------
+
+model Course {
+  id          String       @id @default(uuid()) @db.Uuid
+  title       String
+  description String?
+  coverUrl    String?
+  status      CourseStatus @default(DRAFT)
+  createdById String?      @db.Uuid
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  modules      Module[]
+  offerItems   OfferItem[]
+  licenses     License[]
+  assignments  Assignment[]
+  liveSessions LiveSession[]
+  progress     Progress[]
+}
+
+model Module {
+  id        String   @id @default(uuid()) @db.Uuid
+  courseId  String   @db.Uuid
+  title     String
+  order     Int      @default(0)
+  createdAt DateTime @default(now())
+
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lessons Lesson[]
+
+  @@index([courseId, order])
+}
+
+model Lesson {
+  id              String     @id @default(uuid()) @db.Uuid
+  moduleId        String     @db.Uuid
+  title           String
+  order           Int        @default(0)
+  type            LessonType @default(VIDEO)
+  videoKey        String?
+  durationSeconds Int?
+  createdAt       DateTime   @default(now())
+
+  module    Module     @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  questions Question[]
+  attempts  Attempt[]
+
+  @@index([moduleId, order])
+}
+
+model Question {
+  id           String   @id @default(uuid()) @db.Uuid
+  lessonId     String   @db.Uuid
+  prompt       String
+  options      Json
+  correctIndex Int
+  points       Int      @default(1)
+  order        Int      @default(0)
+  createdAt    DateTime @default(now())
+
+  lesson   Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  attempts Attempt[]
+
+  @@index([lessonId, order])
+}
+
+// -------------------------- Billing & licenses ------------------------------
+
+model SubscriptionOffer {
+  id          String   @id @default(uuid()) @db.Uuid
+  schoolId    String   @db.Uuid
+  createdById String?  @db.Uuid
+  status      String   @default("DRAFT")
+  validUntil  DateTime?
+  createdAt   DateTime @default(now())
+
+  school   School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  creator  User?        @relation("OfferCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  items    OfferItem[]
+  invoices Invoice[]
+
+  @@index([schoolId])
+}
+
+model OfferItem {
+  id               String @id @default(uuid()) @db.Uuid
+  schoolId         String @db.Uuid
+  offerId          String @db.Uuid
+  courseId         String @db.Uuid
+  seats            Int
+  periodMonths     Int
+  unitPriceHalalas Int
+
+  school School            @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  offer  SubscriptionOffer @relation(fields: [offerId], references: [id], onDelete: Cascade)
+  course Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, offerId])
+}
+
+model Invoice {
+  id               String        @id @default(uuid()) @db.Uuid
+  schoolId         String        @db.Uuid
+  offerId          String?       @db.Uuid
+  number           String        @unique
+  status           InvoiceStatus @default(DRAFT)
+  currency         String        @default("SAR")
+  vatBasisPoints   Int           @default(1500)
+  subtotalHalalas  Int
+  vatAmountHalalas Int
+  totalHalalas     Int
+  paidAmountHalalas Int          @default(0)
+  bankAccountRef   String
+  paymentReference String        @unique
+  issuedAt         DateTime?
+  dueAt            DateTime?
+  createdAt        DateTime      @default(now())
+
+  school       School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  offer        SubscriptionOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
+  installments Installment[]
+  licenses     License[]
+
+  @@index([schoolId, status])
+}
+
+model Installment {
+  id              String   @id @default(uuid()) @db.Uuid
+  schoolId        String   @db.Uuid
+  invoiceId       String   @db.Uuid
+  amountHalalas   Int
+  bankReference   String?
+  receivedAt      DateTime
+  recordedById    String?  @db.Uuid
+  note            String?
+  createdAt       DateTime @default(now())
+
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  recordedBy User?    @relation("InstallmentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, invoiceId])
+}
+
+model License {
+  id           String        @id @default(uuid()) @db.Uuid
+  schoolId     String        @db.Uuid
+  courseId     String        @db.Uuid
+  invoiceId    String?       @db.Uuid
+  seats        Int
+  periodMonths Int           @default(1)
+  status       LicenseStatus @default(PENDING)
+  activatedAt  DateTime?
+  expiresAt    DateTime
+  createdAt    DateTime      @default(now())
+
+  school  School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course  Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+
+  @@unique([schoolId, courseId, invoiceId])
+  @@index([schoolId, status, expiresAt])
+}
+
+model Assignment {
+  id              String           @id @default(uuid()) @db.Uuid
+  schoolId        String           @db.Uuid
+  courseId        String           @db.Uuid
+  target          AssignmentTarget @default(CLASS)
+  classGroupId    String?          @db.Uuid
+  studentId       String?          @db.Uuid
+  dueAt           DateTime?
+  createdById     String?          @db.Uuid
+  createdAt       DateTime         @default(now())
+
+  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course    Course      @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId, courseId])
+}
+
+// -------------------------- Learning activity -------------------------------
+
+model Attempt {
+  id          String   @id @default(uuid()) @db.Uuid
+  schoolId    String   @db.Uuid
+  studentId   String   @db.Uuid
+  lessonId    String   @db.Uuid
+  questionId  String   @db.Uuid
+  answerIndex Int
+  isCorrect   Boolean
+  score       Int
+  attemptedAt DateTime @default(now())
+
+  school   School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student  User     @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  lesson   Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, studentId, attemptedAt])
+}
+
+model Progress {
+  id              String   @id @default(uuid()) @db.Uuid
+  schoolId        String   @db.Uuid
+  studentId       String   @db.Uuid
+  courseId        String   @db.Uuid
+  completedLessons Int      @default(0)
+  totalLessons    Int      @default(0)
+  pct             Int      @default(0)
+  updatedAt       DateTime @updatedAt
+
+  school  School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+
+  @@unique([schoolId, studentId, courseId])
+  @@index([schoolId, courseId])
+}
+
+// -------------------------- Live sessions -----------------------------------
+
+model LiveSession {
+  id              String             @id @default(uuid()) @db.Uuid
+  schoolId        String             @db.Uuid
+  courseId        String             @db.Uuid
+  instructorId    String             @db.Uuid
+  deliverySource  LiveDeliverySource
+  deliveryException Boolean         @default(false)
+  scheduledAt     DateTime
+  startedAt       DateTime?
+  endedAt         DateTime?
+  status          LiveSessionStatus  @default(SCHEDULED)
+  agoraChannel    String             @unique
+  recordingKey    String?
+  visibleSchoolIds Json              @default("[]")
+  createdAt       DateTime           @default(now())
+
+  school     School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course     Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  instructor User   @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, scheduledAt])
+  @@index([status, scheduledAt])
+}
+
+/// One row per processed Agora Cloud Recording callback (idempotency ledger).
+model LiveRecordingEvent {
+  id        String   @id @default(uuid()) @db.Uuid
+  eventKey  String   @unique
+  sid       String?
+  channel   String?
+  eventType String?
+  payload   Json
+  createdAt DateTime @default(now())
+}
+
+// -------------------------- Audit -------------------------------------------
+
+model AuditLog {
+  id         String   @id @default(uuid()) @db.Uuid
+  schoolId   String?  @db.Uuid
+  actorId    String   @db.Uuid
+  action     String
+  targetType String
+  targetId   String?
+  metadata   Json?
+  createdAt  DateTime @default(now())
+
+  school School? @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  actor  User    @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+
+  @@index([schoolId, createdAt])
+  @@index([actorId, createdAt])
+}

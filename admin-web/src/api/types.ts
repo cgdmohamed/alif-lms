@@ -1,0 +1,183 @@
+export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
+export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
+export type MembershipRole = SchoolRole;
+export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
+export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
+export type LessonType = 'VIDEO' | 'LIVE_RECORDING';
+export type InvoiceStatus = 'DRAFT' | 'AWAITING_TRANSFER' | 'PARTIAL' | 'PAID' | 'VOID';
+export type LicenseStatus = 'PENDING' | 'ACTIVE' | 'EXPIRED';
+export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
+export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
+
+export type SessionUser = {
+  id: string;
+  name: string;
+  email: string;
+  globalRole: GlobalRole;
+  schoolId?: string;
+  schoolRole?: SchoolRole;
+};
+
+export type Session = {
+  accessToken: string;
+  refreshToken: string;
+  user: SessionUser;
+};
+
+export type Me = SessionUser & {
+  avatarUrl?: string;
+  memberships: Array<{
+    schoolId: string;
+    role: SchoolRole;
+    classGroupId?: string;
+    school: { name: string; code: string; liveDeliveryMode: LiveDeliveryMode };
+  }>;
+};
+
+export type School = {
+  id: string;
+  name: string;
+  code: string;
+  vatNumber?: string;
+  address?: string;
+  liveDeliveryMode: LiveDeliveryMode;
+  status: 'ACTIVE' | 'SUSPENDED';
+  createdAt: string;
+  classes?: ClassGroup[];
+  _count?: { memberships: number; licenses: number; invoices: number };
+};
+
+export type ClassGroup = {
+  id: string;
+  name: string;
+  grade?: string;
+};
+
+export type Member = {
+  id: string;
+  role: SchoolRole;
+  status: 'ACTIVE' | 'INACTIVE';
+  user: { id: string; name: string; email: string };
+  classGroup?: { id: string; name: string } | null;
+};
+
+export type Course = {
+  id: string;
+  title: string;
+  description?: string;
+  coverUrl?: string;
+  status: CourseStatus;
+  createdAt: string;
+  _count?: { modules: number };
+};
+
+export type Question = {
+  id: string;
+  prompt: string;
+  options: string[];
+  points: number;
+  order: number;
+};
+
+export type Lesson = {
+  id: string;
+  title: string;
+  type: LessonType;
+  videoKey?: string;
+  durationSeconds?: number;
+  order: number;
+  questions: Question[];
+};
+
+export type Module = {
+  id: string;
+  title: string;
+  order: number;
+  lessons: Lesson[];
+};
+
+export type CourseDetail = Course & { modules: Module[] };
+
+export type OfferItem = {
+  id: string;
+  courseId: string;
+  seats: number;
+  periodMonths: number;
+  unitPriceHalalas: number;
+};
+
+export type Offer = {
+  id: string;
+  schoolId: string;
+  status: string;
+  validUntil?: string;
+  items: OfferItem[];
+};
+
+export type Installment = {
+  id: string;
+  amountHalalas: number;
+  bankReference?: string;
+  receivedAt: string;
+  note?: string;
+};
+
+export type License = {
+  id: string;
+  schoolId: string;
+  courseId: string;
+  status: LicenseStatus;
+  seats: number;
+  periodMonths: number;
+  expiresAt: string;
+  activatedAt?: string;
+  course?: { id: string; title: string };
+};
+
+export type Invoice = {
+  id: string;
+  number: string;
+  schoolId: string;
+  status: InvoiceStatus;
+  subtotalHalalas: number;
+  vatAmountHalalas: number;
+  totalHalalas: number;
+  paidAmountHalalas: number;
+  bankAccountRef: string;
+  paymentReference: string;
+  issuedAt?: string;
+  dueAt?: string;
+  createdAt: string;
+  school?: { id: string; name: string; code: string; vatNumber?: string; address?: string };
+  installments: Installment[];
+  licenses?: License[];
+};
+
+export type LiveSession = {
+  id: string;
+  schoolId: string;
+  courseId: string;
+  instructorId: string;
+  deliverySource: LiveDeliverySource;
+  deliveryException: boolean;
+  scheduledAt: string;
+  startedAt?: string;
+  endedAt?: string;
+  status: LiveSessionStatus;
+  agoraChannel: string;
+  recordingKey?: string;
+  visibleSchoolIds: string[];
+  course?: { id: string; title: string };
+  instructor?: { id: string; name: string };
+  school?: { id: string; name: string };
+};
+
+export type RtcToken = {
+  token: string;
+  uid: number;
+  channel: string;
+  appId: string;
+  role: 'publisher' | 'subscriber';
+  expiresAt: string;
+  credentialsConfigured: boolean;
+};
