@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Me, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { Button } from './ui';
 
 export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'members';
 
@@ -48,46 +49,59 @@ export function Layout({
 }) {
   const { me, session, logout } = useAuth();
   const tabs = visibleTabs(me, session);
+  const membership = me?.memberships[0];
 
   return (
-    <div className="app-shell">
-      <header className="topbar">
-        <div className="brand">
-          <span className="brand-mark">أ</span>
-          <div>
-            <strong>منصة ألف</strong>
-            <small>لوحة الإدارة</small>
+    <div className="min-h-screen bg-background">
+      <header className="flex h-16 items-center justify-between gap-4 bg-primary px-4 text-primary-foreground md:px-6">
+        <div className="flex items-center gap-3">
+          <span className="grid size-9 place-items-center rounded-lg bg-primary-foreground text-lg font-bold text-primary">
+            أ
+          </span>
+          <div className="leading-tight">
+            <strong className="block text-sm">منصة ألف</strong>
+            <small className="block text-xs text-primary-foreground/70">لوحة الإدارة</small>
           </div>
         </div>
-        <div className="topbar-user">
-          <div>
-            <strong>{me?.name ?? session?.user.name}</strong>
-            <small className="muted">
-              {me?.memberships[0]
-                ? `${ROLE_LABELS[me.memberships[0].role] ?? me.memberships[0].role} · ${me.memberships[0].school.name}`
+        <div className="flex items-center gap-4">
+          <div className="hidden leading-tight sm:block">
+            <strong className="block text-sm">{me?.name ?? session?.user.name}</strong>
+            <small className="block text-xs text-primary-foreground/70">
+              {membership
+                ? `${ROLE_LABELS[membership.role] ?? membership.role} · ${membership.school.name}`
                 : (ROLE_LABELS[session?.user.globalRole ?? ''] ?? '')}
             </small>
           </div>
-          <button type="button" className="button ghost" onClick={() => void logout()}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+            onClick={() => void logout()}
+          >
             خروج
-          </button>
+          </Button>
         </div>
       </header>
 
-      <div className="body-grid">
-        <nav className="sidebar" aria-label="القائمة الرئيسية">
+      <div className="grid min-h-[calc(100vh-4rem)] grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)]">
+        <nav
+          aria-label="القائمة الرئيسية"
+          className="flex gap-1 overflow-x-auto border-b bg-card p-3 md:flex-col md:overflow-visible md:border-b-0 md:border-e"
+        >
           {TABS.filter((tab) => tabs.includes(tab.key)).map((tab) => (
-            <button
+            <Button
               key={tab.key}
               type="button"
-              className={`nav-item ${active === tab.key ? 'active' : ''}`}
+              variant={active === tab.key ? 'secondary' : 'ghost'}
+              className="w-full shrink-0 justify-start text-start"
               onClick={() => onChange(tab.key)}
             >
               {tab.label}
-            </button>
+            </Button>
           ))}
         </nav>
-        <main className="main">{children}</main>
+        <main className="min-w-0 p-4 md:p-6">{children}</main>
       </div>
     </div>
   );

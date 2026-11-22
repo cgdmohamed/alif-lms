@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import type { Course, CourseDetail, CourseStatus, LessonType } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card, Empty, ErrorBanner, errorText, Field, Modal, SuccessBanner } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Textarea } from '../components/ui';
 
 const STATUS_LABELS: Record<CourseStatus, string> = {
   DRAFT: 'مسودة',
@@ -138,9 +138,9 @@ export function LibraryPage() {
           <p className="muted">دورات المنصة تُترخَّص للمدارس، وتظهر للطلاب عند النشر.</p>
         </div>
         {isOwner && (
-          <button type="button" className="button primary" onClick={() => open('course')}>
+          <Button type="button"  onClick={() => open('course')}>
             دورة جديدة
-          </button>
+          </Button>
         )}
       </div>
 
@@ -158,18 +158,23 @@ export function LibraryPage() {
                   key={course.id}
                   className={`list-item ${detail?.id === course.id ? 'selected' : ''}`}
                 >
-                  <button type="button" className="link-button" onClick={() => loadDetail(course.id)}>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto flex-col items-start gap-0 p-0 text-start"
+                    onClick={() => loadDetail(course.id)}
+                  >
                     <strong>{course.title}</strong>
                     <small className="muted">{course.description ?? 'لا يوجد وصف'}</small>
-                  </button>
+                  </Button>
                   <div className="row">
                     <Badge tone={course.status === 'PUBLISHED' ? 'success' : 'neutral'}>
                       {STATUS_LABELS[course.status]}
                     </Badge>
                     {isOwner && (
-                      <button type="button" className="button small ghost" onClick={() => void publish(course)}>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => void publish(course)}>
                         {course.status === 'PUBLISHED' ? 'إلغاء النشر' : 'نشر'}
-                      </button>
+                      </Button>
                     )}
                   </div>
                 </div>
@@ -183,9 +188,9 @@ export function LibraryPage() {
           subtitle={detail ? `${detail.modules.length} وحدات` : 'اختر دورة من القائمة'}
           actions={
             isOwner && detail ? (
-              <button type="button" className="button small" onClick={() => open('module')}>
+              <Button type="button" size="sm" onClick={() => open('module')}>
                 وحدة جديدة
-              </button>
+              </Button>
             ) : undefined
           }
         >
@@ -202,13 +207,13 @@ export function LibraryPage() {
                       {module.order + 1}. {module.title}
                     </strong>
                     {isOwner && (
-                      <button
+                      <Button
                         type="button"
-                        className="button small"
+                        size="sm"
                         onClick={() => open('lesson', module.id)}
                       >
                         درس جديد
-                      </button>
+                      </Button>
                     )}
                   </div>
                   {module.lessons.length === 0 ? (
@@ -226,13 +231,13 @@ export function LibraryPage() {
                         <div className="row">
                           <Badge>{lesson.questions.length} أسئلة</Badge>
                           {isOwner && (
-                            <button
+                            <Button
                               type="button"
-                              className="button small ghost"
+                              variant="ghost" size="sm"
                               onClick={() => open('question', lesson.id)}
                             >
                               سؤال
-                            </button>
+                            </Button>
                           )}
                         </div>
                       </div>
@@ -249,21 +254,21 @@ export function LibraryPage() {
         <Modal title="دورة جديدة" onClose={() => setKind(null)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="عنوان الدورة">
-              <input required minLength={2} value={courseForm.title} onChange={(e) => setCourseForm({ ...courseForm, title: e.target.value })} />
+              <Input required minLength={2} value={courseForm.title} onChange={(e) => setCourseForm({ ...courseForm, title: e.target.value })} />
             </Field>
             <Field label="الوصف (اختياري)">
-              <textarea rows={3} value={courseForm.description} onChange={(e) => setCourseForm({ ...courseForm, description: e.target.value })} />
+              <Textarea rows={3} value={courseForm.description} onChange={(e) => setCourseForm({ ...courseForm, description: e.target.value })} />
             </Field>
             <Field label="الحالة">
-              <select value={courseForm.status} onChange={(e) => setCourseForm({ ...courseForm, status: e.target.value as CourseStatus })}>
+              <NativeSelect value={courseForm.status} onChange={(e) => setCourseForm({ ...courseForm, status: e.target.value as CourseStatus })}>
                 {(Object.keys(STATUS_LABELS) as CourseStatus[]).map((status) => (
                   <option key={status} value={status}>{STATUS_LABELS[status]}</option>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setKind(null)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>حفظ</button>
+              <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>
@@ -273,14 +278,14 @@ export function LibraryPage() {
         <Modal title="وحدة جديدة" onClose={() => setKind(null)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="عنوان الوحدة">
-              <input required minLength={2} value={moduleForm.title} onChange={(e) => setModuleForm({ ...moduleForm, title: e.target.value })} />
+              <Input required minLength={2} value={moduleForm.title} onChange={(e) => setModuleForm({ ...moduleForm, title: e.target.value })} />
             </Field>
             <Field label="الترتيب">
-              <input type="number" min={0} value={moduleForm.order} onChange={(e) => setModuleForm({ ...moduleForm, order: Number(e.target.value) })} />
+              <Input type="number" min={0} value={moduleForm.order} onChange={(e) => setModuleForm({ ...moduleForm, order: Number(e.target.value) })} />
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setKind(null)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>حفظ</button>
+              <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>
@@ -290,23 +295,23 @@ export function LibraryPage() {
         <Modal title="درس جديد" onClose={() => setKind(null)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="عنوان الدرس">
-              <input required minLength={2} value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} />
+              <Input required minLength={2} value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} />
             </Field>
             <Field label="الترتيب">
-              <input type="number" min={0} value={lessonForm.order} onChange={(e) => setLessonForm({ ...lessonForm, order: Number(e.target.value) })} />
+              <Input type="number" min={0} value={lessonForm.order} onChange={(e) => setLessonForm({ ...lessonForm, order: Number(e.target.value) })} />
             </Field>
             <Field label="النوع">
-              <select value={lessonForm.type} onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}>
+              <NativeSelect value={lessonForm.type} onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}>
                 <option value="VIDEO">فيديو</option>
                 <option value="LIVE_RECORDING">تسجيل لايف</option>
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="مفتاح الفيديو (اختياري)">
-              <input dir="ltr" value={lessonForm.videoKey} onChange={(e) => setLessonForm({ ...lessonForm, videoKey: e.target.value })} />
+              <Input dir="ltr" value={lessonForm.videoKey} onChange={(e) => setLessonForm({ ...lessonForm, videoKey: e.target.value })} />
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setKind(null)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>حفظ</button>
+              <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>
@@ -316,11 +321,11 @@ export function LibraryPage() {
         <Modal title="سؤال جديد" onClose={() => setKind(null)} wide>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="نص السؤال">
-              <input required minLength={2} value={questionForm.prompt} onChange={(e) => setQuestionForm({ ...questionForm, prompt: e.target.value })} />
+              <Input required minLength={2} value={questionForm.prompt} onChange={(e) => setQuestionForm({ ...questionForm, prompt: e.target.value })} />
             </Field>
             {questionForm.options.map((option, index) => (
               <Field key={index} label={`الخيار ${index + 1}`}>
-                <input
+                <Input
                   required
                   value={option}
                   onChange={(e) => {
@@ -332,7 +337,7 @@ export function LibraryPage() {
               </Field>
             ))}
             <Field label="رقم الإجابة الصحيحة (يبدأ من ٠)">
-              <input
+              <Input
                 type="number"
                 min={0}
                 max={questionForm.options.length - 1}
@@ -341,11 +346,11 @@ export function LibraryPage() {
               />
             </Field>
             <Field label="النقاط">
-              <input type="number" min={1} value={questionForm.points} onChange={(e) => setQuestionForm({ ...questionForm, points: Number(e.target.value) })} />
+              <Input type="number" min={1} value={questionForm.points} onChange={(e) => setQuestionForm({ ...questionForm, points: Number(e.target.value) })} />
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setKind(null)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>حفظ</button>
+              <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>

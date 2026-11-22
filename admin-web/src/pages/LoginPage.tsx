@@ -1,6 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthProvider';
-import { errorText, Field } from '../components/ui';
+import { Button, ErrorBanner, Field, Input, errorText } from '../components/ui';
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -23,40 +30,48 @@ export function LoginPage() {
   };
 
   return (
-    <div className="login-page">
-      <form className="login-card" onSubmit={(event) => void submit(event)}>
-        <div className="login-brand">
-          <span className="brand-mark">أ</span>
-          <h1>منصة ألف</h1>
-          <p>لوحة إدارة المدارس والمكتبة والفوترة</p>
-        </div>
+    <div className="grid min-h-screen place-items-center bg-linear-to-br from-primary to-primary/70 p-4">
+      <Card className="w-full max-w-sm shadow-xl">
+        <CardHeader className="text-center">
+          <span className="mx-auto mb-2 grid size-10 place-items-center rounded-lg bg-primary text-lg font-bold text-primary-foreground">
+            أ
+          </span>
+          <CardTitle>منصة ألف</CardTitle>
+          <CardDescription>لوحة إدارة المدارس والمكتبة والفوترة</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={(event) => void submit(event)}>
+            <Field label="البريد الإلكتروني">
+              <Input
+                type="email"
+                required
+                autoComplete="username"
+                value={email}
+                onChange={(event) => setEmail(event.target.value)}
+                placeholder="owner@alif.local"
+                dir="ltr"
+              />
+            </Field>
+            <Field label="كلمة المرور">
+              <Input
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+            </Field>
 
-        <Field label="البريد الإلكتروني">
-          <input
-            type="email"
-            required
-            autoComplete="username"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            placeholder="owner@alif.local"
-          />
-        </Field>
-        <Field label="كلمة المرور">
-          <input
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-          />
-        </Field>
-
-        {error && <div className="banner error">{error}</div>}
-        <button type="submit" className="button primary full" disabled={busy}>
-          {busy ? 'جارٍ الدخول...' : 'دخول'}
-        </button>
-        <p className="muted tiny">الوصول مقتصر على مدير المنصة وأدمن المدرسة.</p>
-      </form>
+            <ErrorBanner error={error} />
+            <Button type="submit" className="w-full" disabled={busy}>
+              {busy ? 'جارٍ الدخول...' : 'دخول'}
+            </Button>
+            <p className="mt-3 text-center text-xs text-muted-foreground">
+              الوصول مقتصر على مدير المنصة وأدمن المدرسة.
+            </p>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   );
 }

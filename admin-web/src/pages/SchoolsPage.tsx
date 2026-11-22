@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import type { LiveDeliveryMode, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card, Empty, ErrorBanner, errorText, Field, Modal, SuccessBanner } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 import type { TabKey } from '../components/Layout';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
@@ -89,9 +89,9 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
           <p className="muted">كل مدرسة مستأجر مستقل بصلاحيات ومستخدمين منفصلين.</p>
         </div>
         {isOwner && (
-          <button type="button" className="button primary" onClick={() => setShowForm(true)}>
+          <Button type="button"  onClick={() => setShowForm(true)}>
             مدرسة جديدة
-          </button>
+          </Button>
         )}
       </div>
 
@@ -103,45 +103,45 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
           <Empty>لا توجد مدارس لعرضها.</Empty>
         ) : (
           <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>المدرسة</th>
-                  <th>الكود</th>
-                  <th>نمط اللايف</th>
-                  <th>الأعضاء</th>
-                  <th>التراخيص</th>
-                  <th>الفواتير</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>المدرسة</TableHead>
+                  <TableHead>الكود</TableHead>
+                  <TableHead>نمط اللايف</TableHead>
+                  <TableHead>الأعضاء</TableHead>
+                  <TableHead>التراخيص</TableHead>
+                  <TableHead>الفواتير</TableHead>
+                  <TableHead></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {schools.map((school) => (
-                  <tr key={school.id}>
-                    <td>
+                  <TableRow key={school.id}>
+                    <TableCell>
                       <strong>{school.name}</strong>
                       {school.address && <small className="muted block">{school.address}</small>}
-                    </td>
-                    <td dir="ltr">{school.code}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell dir="ltr">{school.code}</TableCell>
+                    <TableCell>
                       <Badge tone="info">{MODE_LABELS[school.liveDeliveryMode]}</Badge>
-                    </td>
-                    <td>{school._count?.memberships ?? '—'}</td>
-                    <td>{school._count?.licenses ?? '—'}</td>
-                    <td>{school._count?.invoices ?? '—'}</td>
-                    <td>
-                      <button
+                    </TableCell>
+                    <TableCell>{school._count?.memberships ?? '—'}</TableCell>
+                    <TableCell>{school._count?.licenses ?? '—'}</TableCell>
+                    <TableCell>{school._count?.invoices ?? '—'}</TableCell>
+                    <TableCell>
+                      <Button
                         type="button"
-                        className="button small"
+                        size="sm"
                         onClick={() => onManage(school.id, 'members')}
                       >
                         إدارة الأعضاء
-                      </button>
-                    </td>
-                  </tr>
+                      </Button>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </Card>
@@ -150,10 +150,10 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
         <Modal title="إنشاء مدرسة" onClose={() => setShowForm(false)}>
           <form className="form-grid" onSubmit={(event) => void create(event)}>
             <Field label="اسم المدرسة">
-              <input required minLength={2} value={form.name} onChange={(e) => set('name', e.target.value)} />
+              <Input required minLength={2} value={form.name} onChange={(e) => set('name', e.target.value)} />
             </Field>
             <Field label="كود المدرسة" hint="حروف أو أرقام أو _ أو - فقط">
-              <input
+              <Input
                 required
                 dir="ltr"
                 pattern="[A-Za-z0-9_-]+"
@@ -162,13 +162,13 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
               />
             </Field>
             <Field label="الرقم الضريبي (اختياري)">
-              <input dir="ltr" value={form.vatNumber} onChange={(e) => set('vatNumber', e.target.value)} />
+              <Input dir="ltr" value={form.vatNumber} onChange={(e) => set('vatNumber', e.target.value)} />
             </Field>
             <Field label="العنوان (اختياري)">
-              <input value={form.address} onChange={(e) => set('address', e.target.value)} />
+              <Input value={form.address} onChange={(e) => set('address', e.target.value)} />
             </Field>
             <Field label="نمط تسليم اللايف" hint="يُحدَّد عند الإنشاء ولا يتغير لاحقاً">
-              <select
+              <NativeSelect
                 value={form.liveDeliveryMode}
                 onChange={(e) => set('liveDeliveryMode', e.target.value as LiveDeliveryMode)}
               >
@@ -177,15 +177,15 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
                     {MODE_LABELS[mode]}
                   </option>
                 ))}
-              </select>
+              </NativeSelect>
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setShowForm(false)}>
+              <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>
                 إلغاء
-              </button>
-              <button type="submit" className="button primary" disabled={busy}>
+              </Button>
+              <Button type="submit"  disabled={busy}>
                 {busy ? 'جارٍ الإنشاء...' : 'إنشاء'}
-              </button>
+              </Button>
             </div>
           </form>
         </Modal>

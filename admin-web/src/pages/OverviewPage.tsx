@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import type { Course, Invoice, LiveSession, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card } from '../components/ui';
+import { Badge, Button, Card } from '../components/ui';
 import { ROLE_LABELS, type TabKey } from '../components/Layout';
 
 type Stats = {
@@ -44,42 +44,50 @@ export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void
   ];
 
   return (
-    <div className="page-stack">
-      <div className="welcome">
-        <h1>مرحباً، {me?.name ?? 'أهلاً بك'}</h1>
-        <p className="muted">من هنا يمكنك إدارة المدارس والمكتبة والفوترة وجلسات اللايف.</p>
+    <div className="flex flex-col gap-5">
+      <div>
+        <h1 className="text-2xl font-semibold">مرحباً، {me?.name ?? 'أهلاً بك'}</h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          من هنا يمكنك إدارة المدارس والمكتبة والفوترة وجلسات اللايف.
+        </p>
       </div>
 
-      <div className="stat-grid">
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
         {tiles.map((tile) => (
-          <button key={tile.tab} type="button" className="stat-card" onClick={() => onNavigate(tile.tab)}>
-            <span className="muted">{tile.label}</span>
-            <strong>{tile.value}</strong>
-          </button>
+          <Button
+            key={tile.tab}
+            type="button"
+            variant="outline"
+            className="h-auto flex-col items-start gap-1 rounded-xl p-4 text-right"
+            onClick={() => onNavigate(tile.tab)}
+          >
+            <span className="text-sm text-muted-foreground">{tile.label}</span>
+            <strong className="text-3xl text-primary">{tile.value}</strong>
+          </Button>
         ))}
       </div>
 
       <Card title="حسابك">
-        <div className="kv-list">
-          <div>
-            <span className="muted">الدور</span>
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-muted-foreground">الدور</span>
             <strong>{ROLE_LABELS[me?.globalRole ?? ''] ?? me?.globalRole ?? '—'}</strong>
           </div>
-          <div>
-            <span className="muted">البريد</span>
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-muted-foreground">البريد</span>
             <strong dir="ltr">{me?.email ?? '—'}</strong>
           </div>
-          <div>
-            <span className="muted">العضويات النشطة</span>
-            <div className="row wrap">
+          <div className="flex flex-col gap-1">
+            <span className="text-sm text-muted-foreground">العضويات النشطة</span>
+            <div className="flex flex-wrap items-center gap-2">
               {me?.memberships.length ? (
                 me.memberships.map((membership) => (
-                  <Badge key={membership.schoolId}>
+                  <Badge key={membership.schoolId} tone="info">
                     {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
                   </Badge>
                 ))
               ) : (
-                <span className="muted">لا توجد عضويات</span>
+                <span className="text-sm text-muted-foreground">لا توجد عضويات</span>
               )}
             </div>
           </div>

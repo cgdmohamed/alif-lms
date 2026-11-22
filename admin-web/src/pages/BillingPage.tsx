@@ -3,7 +3,8 @@ import { api, apiDownload, formatDate, formatSar, sarToHalalas } from '../api/cl
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { Invoice, License, Offer } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Card, Empty, ErrorBanner, errorText, Field, Modal, SuccessBanner } from '../components/ui';
+import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 
 type OfferItemForm = { courseId: string; seats: number; periodMonths: number; priceSar: string };
 
@@ -138,16 +139,16 @@ export function BillingPage() {
           <p className="muted">عروض → فاتورة → دفعات جزئية → تفعيل التراخيص عند اكتمال السداد.</p>
         </div>
         {isOwner && (
-          <button
+          <Button
             type="button"
-            className="button primary"
+            
             onClick={() => {
               setShowOffer(true);
               setOfferSchool(schools[0]?.id ?? '');
             }}
           >
             عرض اشتراك جديد
-          </button>
+          </Button>
         )}
       </div>
 
@@ -156,12 +157,12 @@ export function BillingPage() {
 
       <div className="filter-bar">
         <Field label="تصفية حسب المدرسة">
-          <select value={filterSchool} onChange={(e) => setFilterSchool(e.target.value)}>
+          <NativeSelect value={filterSchool} onChange={(e) => setFilterSchool(e.target.value)}>
             <option value="">كل المدارس</option>
             {schools.map((school) => (
               <option key={school.id} value={school.id}>{school.name}</option>
             ))}
-          </select>
+          </NativeSelect>
         </Field>
       </div>
 
@@ -170,45 +171,45 @@ export function BillingPage() {
           <Empty>لا توجد فواتير.</Empty>
         ) : (
           <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>رقم الفاتورة</th>
-                  <th>المدرسة</th>
-                  <th>الحالة</th>
-                  <th>الإجمالي</th>
-                  <th>المدفوع</th>
-                  <th>المتبقي</th>
-                  <th>التاريخ</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>رقم الفاتورة</TableHead>
+                  <TableHead>المدرسة</TableHead>
+                  <TableHead>الحالة</TableHead>
+                  <TableHead>الإجمالي</TableHead>
+                  <TableHead>المدفوع</TableHead>
+                  <TableHead>المتبقي</TableHead>
+                  <TableHead>التاريخ</TableHead>
+                  <TableHead></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {invoices.map((invoice) => (
-                  <tr key={invoice.id}>
-                    <td dir="ltr">{invoice.number}</td>
-                    <td>{invoice.school?.name ?? '—'}</td>
-                    <td>
+                  <TableRow key={invoice.id}>
+                    <TableCell dir="ltr">{invoice.number}</TableCell>
+                    <TableCell>{invoice.school?.name ?? '—'}</TableCell>
+                    <TableCell>
                       <Badge tone={STATUS_TONE[invoice.status] ?? 'neutral'}>{invoice.status}</Badge>
-                    </td>
-                    <td>{formatSar(invoice.totalHalalas)}</td>
-                    <td>{formatSar(invoice.paidAmountHalalas)}</td>
-                    <td>{formatSar(invoice.totalHalalas - invoice.paidAmountHalalas)}</td>
-                    <td>{formatDate(invoice.issuedAt ?? invoice.createdAt)}</td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{formatSar(invoice.totalHalalas)}</TableCell>
+                    <TableCell>{formatSar(invoice.paidAmountHalalas)}</TableCell>
+                    <TableCell>{formatSar(invoice.totalHalalas - invoice.paidAmountHalalas)}</TableCell>
+                    <TableCell>{formatDate(invoice.issuedAt ?? invoice.createdAt)}</TableCell>
+                    <TableCell>
                       <div className="row">
-                        <button type="button" className="button small" onClick={() => setSelected(invoice)}>
+                        <Button type="button" size="sm" onClick={() => setSelected(invoice)}>
                           تفاصيل
-                        </button>
-                        <button type="button" className="button small ghost" onClick={() => void downloadPdf(invoice)}>
+                        </Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => void downloadPdf(invoice)}>
                           PDF
-                        </button>
+                        </Button>
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </Card>
@@ -218,30 +219,30 @@ export function BillingPage() {
           <Empty>لا توجد تراخيص نشطة.</Empty>
         ) : (
           <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>الدورة</th>
-                  <th>المدرسة</th>
-                  <th>المقاعد</th>
-                  <th>المدة</th>
-                  <th>الانتهاء</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>الدورة</TableHead>
+                  <TableHead>المدرسة</TableHead>
+                  <TableHead>المقاعد</TableHead>
+                  <TableHead>المدة</TableHead>
+                  <TableHead>الانتهاء</TableHead>
+                  <TableHead></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {licenses.map((license) => (
-                  <tr key={license.id}>
-                    <td>{license.course?.title ?? license.courseId}</td>
-                    <td>{schools.find((school) => school.id === license.schoolId)?.name ?? '—'}</td>
-                    <td>{license.seats}</td>
-                    <td>{license.periodMonths} شهر</td>
-                    <td>{formatDate(license.expiresAt)}</td>
-                    <td><Badge tone="success">فعّال</Badge></td>
-                  </tr>
+                  <TableRow key={license.id}>
+                    <TableCell>{license.course?.title ?? license.courseId}</TableCell>
+                    <TableCell>{schools.find((school) => school.id === license.schoolId)?.name ?? '—'}</TableCell>
+                    <TableCell>{license.seats}</TableCell>
+                    <TableCell>{license.periodMonths} شهر</TableCell>
+                    <TableCell>{formatDate(license.expiresAt)}</TableCell>
+                    <TableCell><Badge tone="success">فعّال</Badge></TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </Card>
@@ -250,27 +251,27 @@ export function BillingPage() {
         <Modal title="بناء عرض اشتراك" onClose={() => setShowOffer(false)} wide>
           <form className="form-grid" onSubmit={(event) => void createOffer(event)}>
             <Field label="المدرسة">
-              <select required value={offerSchool} onChange={(e) => setOfferSchool(e.target.value)}>
+              <NativeSelect required value={offerSchool} onChange={(e) => setOfferSchool(e.target.value)}>
                 {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-              </select>
+              </NativeSelect>
             </Field>
 
             <div className="items-editor">
               <div className="items-head">
                 <strong>بنود العرض</strong>
-                <button
+                <Button
                   type="button"
-                  className="button small"
+                  size="sm"
                   onClick={() =>
                     setItems([...items, { courseId: '', seats: 5, periodMonths: 12, priceSar: '100' }])
                   }
                 >
                   بند جديد
-                </button>
+                </Button>
               </div>
               {items.map((item, index) => (
                 <div className="item-row" key={index}>
-                  <select
+                  <NativeSelect
                     required
                     value={item.courseId}
                     onChange={(e) => {
@@ -281,8 +282,8 @@ export function BillingPage() {
                   >
                     <option value="">اختر دورة</option>
                     {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
-                  </select>
-                  <input
+                  </NativeSelect>
+                  <Input
                     aria-label="المقاعد"
                     type="number"
                     min={1}
@@ -293,7 +294,7 @@ export function BillingPage() {
                       setItems(next);
                     }}
                   />
-                  <input
+                  <Input
                     aria-label="الأشهر"
                     type="number"
                     min={1}
@@ -304,7 +305,7 @@ export function BillingPage() {
                       setItems(next);
                     }}
                   />
-                  <input
+                  <Input
                     aria-label="سعر المقعد بالريال"
                     type="number"
                     min={0}
@@ -317,9 +318,9 @@ export function BillingPage() {
                     }}
                   />
                   {items.length > 1 && (
-                    <button type="button" className="button small ghost" onClick={() => setItems(items.filter((_, i) => i !== index))}>
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setItems(items.filter((_, i) => i !== index))}>
                       حذف
-                    </button>
+                    </Button>
                   )}
                 </div>
               ))}
@@ -327,21 +328,21 @@ export function BillingPage() {
             </div>
 
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setShowOffer(false)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>حفظ العرض</button>
+              <Button type="button" variant="ghost" onClick={() => setShowOffer(false)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>حفظ العرض</Button>
             </div>
           </form>
 
           {lastOffer && (
-            <div className="banner success mt">
-              <div>
-                <strong>تم إنشاء العرض</strong>
-                <p className="tiny">سيتم إصدار فاتورة وتراخيص بانتظار الدفع.</p>
-              </div>
-              <button type="button" className="button primary" disabled={busy} onClick={() => void issueInvoice()}>
-                إصدار الفاتورة
-              </button>
-            </div>
+            <Alert className="mt-4 border-primary/30 bg-primary/5 text-primary">
+              <AlertTitle>تم إنشاء العرض</AlertTitle>
+              <AlertDescription>سيتم إصدار فاتورة وتراخيص بانتظار الدفع.</AlertDescription>
+              <AlertAction>
+                <Button type="button" size="sm" disabled={busy} onClick={() => void issueInvoice()}>
+                  إصدار الفاتورة
+                </Button>
+              </AlertAction>
+            </Alert>
           )}
         </Modal>
       )}
@@ -365,26 +366,26 @@ export function BillingPage() {
             <Empty>لا توجد دفعات مسجلة.</Empty>
           ) : (
             <div className="table-wrap">
-              <table>
-                <thead><tr><th>المبلغ</th><th>المرجع</th><th>التاريخ</th><th>ملاحظة</th></tr></thead>
-                <tbody>
+              <Table>
+                <TableHeader><TableRow><TableHead>المبلغ</TableHead><TableHead>المرجع</TableHead><TableHead>التاريخ</TableHead><TableHead>ملاحظة</TableHead></TableRow></TableHeader>
+                <TableBody>
                   {selected.installments.map((row) => (
-                    <tr key={row.id}>
-                      <td>{formatSar(row.amountHalalas)}</td>
-                      <td dir="ltr">{row.bankReference ?? '—'}</td>
-                      <td>{formatDate(row.receivedAt)}</td>
-                      <td>{row.note ?? '—'}</td>
-                    </tr>
+                    <TableRow key={row.id}>
+                      <TableCell>{formatSar(row.amountHalalas)}</TableCell>
+                      <TableCell dir="ltr">{row.bankReference ?? '—'}</TableCell>
+                      <TableCell>{formatDate(row.receivedAt)}</TableCell>
+                      <TableCell>{row.note ?? '—'}</TableCell>
+                    </TableRow>
                   ))}
-                </tbody>
-              </table>
+                </TableBody>
+              </Table>
             </div>
           )}
 
           {isOwner && selected.status !== 'PAID' && selected.status !== 'VOID' && (
             <form className="form-grid mt" onSubmit={(event) => void recordInstallment(event)}>
               <Field label="المبلغ المستلم بالريال">
-                <input
+                <Input
                   required
                   type="number"
                   min={0.01}
@@ -394,13 +395,13 @@ export function BillingPage() {
                 />
               </Field>
               <Field label="مرجع التحويل">
-                <input dir="ltr" value={installment.bankReference} onChange={(e) => setInstallment({ ...installment, bankReference: e.target.value })} />
+                <Input dir="ltr" value={installment.bankReference} onChange={(e) => setInstallment({ ...installment, bankReference: e.target.value })} />
               </Field>
               <Field label="ملاحظة">
-                <input value={installment.note} onChange={(e) => setInstallment({ ...installment, note: e.target.value })} />
+                <Input value={installment.note} onChange={(e) => setInstallment({ ...installment, note: e.target.value })} />
               </Field>
               <div className="form-actions">
-                <button type="submit" className="button primary" disabled={busy}>تسجيل الدفعة</button>
+                <Button type="submit"  disabled={busy}>تسجيل الدفعة</Button>
               </div>
             </form>
           )}

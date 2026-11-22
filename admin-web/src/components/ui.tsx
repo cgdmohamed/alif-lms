@@ -1,4 +1,50 @@
-import type { ReactNode } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge as ShadcnBadge } from '@/components/ui/badge';
+import { Button as ShadcnButton } from '@/components/ui/button';
+import {
+  Card as ShadcnCard,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input as ShadcnInput } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea as ShadcnTextarea } from '@/components/ui/textarea';
+
+export const Button = ShadcnButton;
+export const Input = ShadcnInput;
+export const Textarea = ShadcnTextarea;
+
+/** Reusable native select: allows an empty "all" value without Radix sentinels. */
+export function NativeSelect({
+  className,
+  children,
+  ...props
+}: ComponentProps<'select'>) {
+  return (
+    <select
+      data-slot="select-native"
+      className={
+        'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm ' +
+        'outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 ' +
+        'disabled:cursor-not-allowed disabled:opacity-50' +
+        (className ? ` ${className}` : '')
+      }
+      {...props}
+    >
+      {children}
+    </select>
+  );
+}
 
 export function Card({
   title,
@@ -12,16 +58,16 @@ export function Card({
   children: ReactNode;
 }) {
   return (
-    <section className="card">
-      <header className="card-header">
+    <ShadcnCard>
+      <CardHeader>
         <div>
-          <h2>{title}</h2>
-          {subtitle && <p className="muted">{subtitle}</p>}
+          <CardTitle>{title}</CardTitle>
+          {subtitle && <CardDescription>{subtitle}</CardDescription>}
         </div>
-        {actions && <div className="row">{actions}</div>}
-      </header>
-      <div className="card-body">{children}</div>
-    </section>
+        {actions && <CardAction className="flex flex-wrap items-center gap-2">{actions}</CardAction>}
+      </CardHeader>
+      <CardContent>{children}</CardContent>
+    </ShadcnCard>
   );
 }
 
@@ -35,11 +81,11 @@ export function Field({
   hint?: string;
 }) {
   return (
-    <label className="field">
+    <Label className="mb-3 flex flex-col gap-1.5">
       <span>{label}</span>
       {children}
-      {hint && <small className="muted">{hint}</small>}
-    </label>
+      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
+    </Label>
   );
 }
 
@@ -55,44 +101,59 @@ export function Modal({
   wide?: boolean;
 }) {
   return (
-    <div className="modal-backdrop" onMouseDown={onClose}>
-      <div
-        className={`modal ${wide ? 'modal-wide' : ''}`}
-        role="dialog"
-        aria-modal="true"
-        aria-label={title}
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <header className="card-header">
-          <h2>{title}</h2>
-          <button type="button" className="button ghost" onClick={onClose} aria-label="إغلاق">
-            ✕
-          </button>
-        </header>
-        <div className="card-body">{children}</div>
-      </div>
-    </div>
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className={wide ? 'sm:max-w-3xl' : 'sm:max-w-md'}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <div className="max-h-[70vh] overflow-y-auto">{children}</div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
 export function ErrorBanner({ error }: { error: string | null }) {
   if (!error) return null;
-  return <div className="banner error">{error}</div>;
+  return (
+    <Alert variant="destructive" className="mb-4">
+      <AlertDescription>{error}</AlertDescription>
+    </Alert>
+  );
 }
 
 export function SuccessBanner({ message }: { message: string | null }) {
   if (!message) return null;
-  return <div className="banner success">{message}</div>;
+  return (
+    <Alert className="mb-4 border-primary/30 bg-primary/5 text-primary">
+      <AlertDescription>{message}</AlertDescription>
+    </Alert>
+  );
 }
 
+const BADGE_VARIANTS = {
+  neutral: 'outline',
+  success: 'default',
+  info: 'secondary',
+  warning: 'outline',
+  danger: 'destructive',
+} as const;
+
 export function Badge({ tone = 'neutral', children }: { tone?: string; children: ReactNode }) {
-  return <span className={`badge badge-${tone}`}>{children}</span>;
+  const variant = BADGE_VARIANTS[tone as keyof typeof BADGE_VARIANTS] ?? 'outline';
+  return <ShadcnBadge variant={variant}>{children}</ShadcnBadge>;
 }
 
 export function Empty({ children }: { children: ReactNode }) {
-  return <p className="empty">{children}</p>;
+  return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'حدث خطأ غير متوقع';
 }
+
+export { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';

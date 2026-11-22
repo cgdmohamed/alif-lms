@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, formatDate } from '../api/client';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, RtcToken } from '../api/types';
-import { Badge, Card, Empty, ErrorBanner, errorText, Field, Modal, SuccessBanner } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
   LIVE: 'danger',
@@ -116,9 +116,9 @@ export function LivePage() {
           <h1>جلسات اللايف</h1>
           <p className="muted">الجلسات تخضع لنمط تسليم المدرسة، وتتطلب ترخيصاً فعّالاً للدورة.</p>
         </div>
-        <button
+        <Button
           type="button"
-          className="button primary"
+          
           onClick={() => {
             setForm({
               schoolId: schools[0]?.id ?? '',
@@ -132,7 +132,7 @@ export function LivePage() {
           }}
         >
           جلسة جديدة
-        </button>
+        </Button>
       </div>
 
       <SuccessBanner message={notice} />
@@ -140,10 +140,10 @@ export function LivePage() {
 
       <div className="filter-bar">
         <Field label="المدرسة">
-          <select value={filterSchool} onChange={(e) => setFilterSchool(e.target.value)}>
+          <NativeSelect value={filterSchool} onChange={(e) => setFilterSchool(e.target.value)}>
             <option value="">كل المدارس</option>
             {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-          </select>
+          </NativeSelect>
         </Field>
       </div>
 
@@ -152,59 +152,59 @@ export function LivePage() {
           <Empty>لا توجد جلسات.</Empty>
         ) : (
           <div className="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>الدورة</th>
-                  <th>المدرسة</th>
-                  <th>المحاضر</th>
-                  <th>المصدر</th>
-                  <th>الموعد</th>
-                  <th>الحالة</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>الدورة</TableHead>
+                  <TableHead>المدرسة</TableHead>
+                  <TableHead>المحاضر</TableHead>
+                  <TableHead>المصدر</TableHead>
+                  <TableHead>الموعد</TableHead>
+                  <TableHead>الحالة</TableHead>
+                  <TableHead></TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
                 {sessions.map((session) => (
-                  <tr key={session.id}>
-                    <td>{session.course?.title ?? '—'}</td>
-                    <td>{session.school?.name ?? '—'}</td>
-                    <td>{session.instructor?.name ?? session.instructorId}</td>
-                    <td>
+                  <TableRow key={session.id}>
+                    <TableCell>{session.course?.title ?? '—'}</TableCell>
+                    <TableCell>{session.school?.name ?? '—'}</TableCell>
+                    <TableCell>{session.instructor?.name ?? session.instructorId}</TableCell>
+                    <TableCell>
                       <div className="row wrap">
                         <Badge tone={session.deliverySource === 'PLATFORM' ? 'info' : 'success'}>
                           {session.deliverySource === 'PLATFORM' ? 'المنصة' : 'المدرسة'}
                         </Badge>
                         {session.deliveryException && <Badge tone="warning">استثناء</Badge>}
                       </div>
-                    </td>
-                    <td>{formatDate(session.scheduledAt)}</td>
-                    <td><Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge></td>
-                    <td>
+                    </TableCell>
+                    <TableCell>{formatDate(session.scheduledAt)}</TableCell>
+                    <TableCell><Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge></TableCell>
+                    <TableCell>
                       <div className="row wrap">
                         {(session.status === 'SCHEDULED' || session.status === 'LIVE') && (
                           <>
                             {session.status === 'SCHEDULED' && (
-                              <button type="button" className="button small" onClick={() => void changeStatus(session, 'start')}>
+                              <Button type="button" size="sm" onClick={() => void changeStatus(session, 'start')}>
                                 بدء
-                              </button>
+                              </Button>
                             )}
                             {session.status === 'LIVE' && (
-                              <button type="button" className="button small" onClick={() => void changeStatus(session, 'end')}>
+                              <Button type="button" size="sm" onClick={() => void changeStatus(session, 'end')}>
                                 إنهاء
-                              </button>
+                              </Button>
                             )}
-                            <button type="button" className="button small ghost" onClick={() => void getToken(session)}>
+                            <Button type="button" variant="ghost" size="sm" onClick={() => void getToken(session)}>
                               توكن الانضمام
-                            </button>
+                            </Button>
                           </>
                         )}
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
+              </TableBody>
+            </Table>
           </div>
         )}
       </Card>
@@ -213,18 +213,18 @@ export function LivePage() {
         <Modal title="جلسة جديدة" onClose={() => setShowCreate(false)} wide>
           <form className="form-grid" onSubmit={(event) => void create(event)}>
             <Field label="المدرسة">
-              <select required value={form.schoolId} onChange={(e) => setForm({ ...form, schoolId: e.target.value })}>
+              <NativeSelect required value={form.schoolId} onChange={(e) => setForm({ ...form, schoolId: e.target.value })}>
                 {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="الدورة">
-              <select required value={form.courseId} onChange={(e) => setForm({ ...form, courseId: e.target.value })}>
+              <NativeSelect required value={form.courseId} onChange={(e) => setForm({ ...form, courseId: e.target.value })}>
                 <option value="">اختر دورة</option>
                 {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="معرّف المحاضر" hint="اختر معلمو المدرسة أو الصق معرّف مدرس المنصة">
-              <input
+              <Input
                 required
                 dir="ltr"
                 list="live-instructors"
@@ -240,7 +240,7 @@ export function LivePage() {
               </datalist>
             </Field>
             <Field label="الموعد">
-              <input
+              <Input
                 required
                 type="datetime-local"
                 value={form.scheduledAt}
@@ -248,24 +248,24 @@ export function LivePage() {
               />
             </Field>
             <Field label="مصدر الجلسة">
-              <select
+              <NativeSelect
                 value={form.deliverySource}
                 onChange={(e) => setForm({ ...form, deliverySource: e.target.value as LiveDeliverySource })}
               >
                 <option value="PLATFORM">مدرسو المنصة</option>
                 <option value="SCHOOL">معلمو المدرسة</option>
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="استثناء لنمط المدرسة" hint="لأدمن المدرسة أو مدير المنصة فقط">
-              <input
+              <Input
                 type="checkbox"
                 checked={form.deliveryException}
                 onChange={(e) => setForm({ ...form, deliveryException: e.target.checked })}
               />
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setShowCreate(false)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>إنشاء</button>
+              <Button type="button" variant="ghost" onClick={() => setShowCreate(false)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>إنشاء</Button>
             </div>
           </form>
         </Modal>
@@ -274,7 +274,7 @@ export function LivePage() {
       {token && (
         <Modal title="توكن الانضمام" onClose={() => setToken(null)}>
           {!token.credentialsConfigured && (
-            <div className="banner error">بيانات Agora لا تزال placeholders. حدّث `AGORA_APP_ID` و`AGORA_APP_CERTIFICATE` في `.env`.</div>
+            <ErrorBanner error="بيانات Agora لا تزال placeholders. حدّث `AGORA_APP_ID` و`AGORA_APP_CERTIFICATE` في `.env`." />
           )}
           <div className="kv-list">
             <div><span className="muted">الدور</span><strong>{token.role === 'publisher' ? 'محاضر' : 'مشاهد'}</strong></div>
@@ -284,16 +284,16 @@ export function LivePage() {
             <div><span className="muted">ينتهي في</span><strong>{formatDate(token.expiresAt)}</strong></div>
           </div>
           <Field label="التوكن">
-            <textarea dir="ltr" readOnly rows={5} value={token.token} onFocus={(e) => e.target.select()} />
+            <Textarea dir="ltr" readOnly rows={5} value={token.token} onFocus={(e) => e.target.select()} />
           </Field>
           <div className="form-actions">
-            <button
+            <Button
               type="button"
-              className="button"
+              
               onClick={() => void navigator.clipboard?.writeText(token.token)}
             >
               نسخ التوكن
-            </button>
+            </Button>
           </div>
         </Modal>
       )}

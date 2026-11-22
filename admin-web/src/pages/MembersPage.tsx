@@ -3,7 +3,7 @@ import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import type { ClassGroup, Member, MembershipRole } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
-import { Badge, Card, Empty, ErrorBanner, errorText, Field, Modal, SuccessBanner } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; passwords: Array<{ email: string; password: string }> };
 
@@ -113,16 +113,16 @@ export function MembersPage({
 
       <div className="filter-bar">
         <Field label="المدرسة">
-          <select value={schoolId} onChange={(e) => onSchoolChange(e.target.value)}>
+          <NativeSelect value={schoolId} onChange={(e) => onSchoolChange(e.target.value)}>
             <option value="">اختر مدرسة</option>
             {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-          </select>
+          </NativeSelect>
         </Field>
         {schoolId && (
           <div className="row">
-            <button type="button" className="button" onClick={() => setModal('class')}>صف جديد</button>
-            <button type="button" className="button primary" onClick={() => setModal('member')}>عضو جديد</button>
-            <button type="button" className="button" onClick={() => setModal('import')}>استيراد CSV</button>
+            <Button type="button"  onClick={() => setModal('class')}>صف جديد</Button>
+            <Button type="button"  onClick={() => setModal('member')}>عضو جديد</Button>
+            <Button type="button"  onClick={() => setModal('import')}>استيراد CSV</Button>
           </div>
         )}
       </div>
@@ -130,10 +130,11 @@ export function MembersPage({
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
       {importResult && importResult.failed > 0 && (
-        <div className="banner error">
-          فشل {importResult.failed} سطر:
-          {importResult.errors.map((item) => ` سطر ${item.line} (${item.reason});`).join('')}
-        </div>
+        <ErrorBanner
+          error={`فشل ${importResult.failed} سطر: ${importResult.errors
+            .map((item) => `سطر ${item.line} (${item.reason})`)
+            .join('، ')}`}
+        />
       )}
 
       {!schoolId ? (
@@ -160,20 +161,20 @@ export function MembersPage({
               <Empty>لا توجد أعضاء.</Empty>
             ) : (
               <div className="table-wrap">
-                <table>
-                  <thead><tr><th>الاسم</th><th>الإيميل</th><th>الدور</th><th>الصف</th><th>الحالة</th></tr></thead>
-                  <tbody>
+                <Table>
+                  <TableHeader><TableRow><TableHead>الاسم</TableHead><TableHead>الإيميل</TableHead><TableHead>الدور</TableHead><TableHead>الصف</TableHead><TableHead>الحالة</TableHead></TableRow></TableHeader>
+                  <TableBody>
                     {members.map((member) => (
-                      <tr key={member.id}>
-                        <td>{member.user.name}</td>
-                        <td dir="ltr">{member.user.email}</td>
-                        <td>{ROLE_LABELS[member.role] ?? member.role}</td>
-                        <td>{member.classGroup?.name ?? '—'}</td>
-                        <td><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{member.status}</Badge></td>
-                      </tr>
+                      <TableRow key={member.id}>
+                        <TableCell>{member.user.name}</TableCell>
+                        <TableCell dir="ltr">{member.user.email}</TableCell>
+                        <TableCell>{ROLE_LABELS[member.role] ?? member.role}</TableCell>
+                        <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
+                        <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{member.status}</Badge></TableCell>
+                      </TableRow>
                     ))}
-                  </tbody>
-                </table>
+                  </TableBody>
+                </Table>
               </div>
             )}
           </Card>
@@ -183,11 +184,11 @@ export function MembersPage({
       {modal === 'class' && (
         <Modal title="صف جديد" onClose={() => setModal(null)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="اسم الصف"><input required minLength={2} value={classForm.name} onChange={(e) => setClassForm({ ...classForm, name: e.target.value })} /></Field>
-            <Field label="المرحلة (اختياري)"><input value={classForm.grade} onChange={(e) => setClassForm({ ...classForm, grade: e.target.value })} /></Field>
+            <Field label="اسم الصف"><Input required minLength={2} value={classForm.name} onChange={(e) => setClassForm({ ...classForm, name: e.target.value })} /></Field>
+            <Field label="المرحلة (اختياري)"><Input value={classForm.grade} onChange={(e) => setClassForm({ ...classForm, grade: e.target.value })} /></Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setModal(null)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>حفظ</button>
+              <Button type="button" variant="ghost" onClick={() => setModal(null)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>
@@ -196,25 +197,25 @@ export function MembersPage({
       {modal === 'member' && (
         <Modal title="عضو جديد" onClose={() => setModal(null)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="الاسم"><input required minLength={2} value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} /></Field>
-            <Field label="الإيميل"><input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
+            <Field label="الاسم"><Input required minLength={2} value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} /></Field>
+            <Field label="الإيميل"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
             <Field label="الدور">
-              <select value={memberForm.role} onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as MembershipRole })}>
+              <NativeSelect value={memberForm.role} onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as MembershipRole })}>
                 {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="الصف">
-              <select value={memberForm.classGroupId} onChange={(e) => setMemberForm({ ...memberForm, classGroupId: e.target.value })}>
+              <NativeSelect value={memberForm.classGroupId} onChange={(e) => setMemberForm({ ...memberForm, classGroupId: e.target.value })}>
                 <option value="">بدون صف</option>
                 {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </select>
+              </NativeSelect>
             </Field>
             <Field label="كلمة المرور (اختياري)" hint="تُولَّد تلقائياً وتظهر بعد الإنشاء إن تُركت فارغة">
-              <input type="password" value={memberForm.password} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} />
+              <Input type="password" value={memberForm.password} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} />
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setModal(null)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy}>حفظ</button>
+              <Button type="button" variant="ghost" onClick={() => setModal(null)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>
@@ -224,14 +225,14 @@ export function MembersPage({
         <Modal title="استيراد طلاب من CSV" onClose={() => setModal(null)} wide>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="ملف CSV" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري)">
-              <input type="file" accept=".csv,text/csv" onChange={(e) => void readFile(e.target.files?.[0])} />
+              <Input type="file" accept=".csv,text/csv" onChange={(e) => void readFile(e.target.files?.[0])} />
             </Field>
             <Field label="أو الصق محتوى الملف">
-              <textarea dir="ltr" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="احمد,ahmad@example.com,أول متوسط" />
+              <Textarea dir="ltr" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="احمد,ahmad@example.com,أول متوسط" />
             </Field>
             <div className="form-actions">
-              <button type="button" className="button ghost" onClick={() => setModal(null)}>إلغاء</button>
-              <button type="submit" className="button primary" disabled={busy || !csv.trim()}>استيراد</button>
+              <Button type="button" variant="ghost" onClick={() => setModal(null)}>إلغاء</Button>
+              <Button type="submit"  disabled={busy || !csv.trim()}>استيراد</Button>
             </div>
           </form>
         </Modal>
