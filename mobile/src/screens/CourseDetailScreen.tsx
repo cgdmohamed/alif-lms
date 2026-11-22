@@ -7,13 +7,19 @@ import { LessonContent } from '../components/LessonContent';
 import { styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
 
-export function CourseDetailScreen({ courseId }: { courseId: string }) {
+export function CourseDetailScreen({
+  courseId,
+  initialLessonId,
+}: {
+  courseId: string;
+  initialLessonId?: string;
+}) {
   const { me } = useAuth();
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [allowed, setAllowed] = useState(true);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const [openLesson, setOpenLesson] = useState<string | null>(null);
+  const [openLesson, setOpenLesson] = useState<string | null>(initialLessonId ?? null);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [result, setResult] = useState<QuizResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -40,6 +46,12 @@ export function CourseDetailScreen({ courseId }: { courseId: string }) {
   useEffect(() => {
     void load();
   }, [load]);
+
+  // Quiz and assignment lists open the course at a specific lesson.
+  useEffect(() => {
+    setOpenLesson(initialLessonId ?? null);
+    setResult(null);
+  }, [courseId, initialLessonId]);
 
   const submitQuiz = async (lessonId: string, questions: CourseDetail['modules'][number]['lessons'][number]['questions']) => {
     setSubmitting(true);

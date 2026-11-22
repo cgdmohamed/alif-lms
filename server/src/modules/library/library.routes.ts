@@ -31,11 +31,20 @@ import {
   updateCourse,
   updateLesson,
 } from './library.service.js';
+import { listMyQuizzes } from './my-quizzes.service.js';
 import { videoUpload } from './video-upload.js';
 
 export const libraryRouter = Router();
 
 libraryRouter.use(requireAuth);
+
+/** Quiz lessons the signed-in user is allowed to open, with course/module labels. */
+libraryRouter.get(
+  '/quizzes/me',
+  asyncHandler(async (req, res) => {
+    res.json(await listMyQuizzes(dbContext(req)));
+  }),
+);
 
 libraryRouter.get(
   '/courses',

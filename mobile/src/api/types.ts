@@ -68,6 +68,31 @@ export type QuizResult = {
 
 export type CourseAccess = { allowed: boolean; license: null | { expiresAt: string; seats: number } };
 
+export type AssignmentTarget = 'CLASS' | 'STUDENT';
+
+export type MyAssignment = {
+  id: string;
+  schoolId: string;
+  courseId: string;
+  target: AssignmentTarget;
+  classGroupId?: string | null;
+  studentId?: string | null;
+  dueAt?: string | null;
+  createdAt: string;
+  course: { id: string; title: string; status: CourseStatus };
+  classGroup?: { id: string; name: string } | null;
+};
+
+export type MyQuiz = {
+  id: string;
+  title: string;
+  courseId: string;
+  courseTitle: string;
+  moduleId: string;
+  moduleTitle: string;
+  questionCount: number;
+};
+
 export type LiveSession = {
   id: string;
   courseId: string;

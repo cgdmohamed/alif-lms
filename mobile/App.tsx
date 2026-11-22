@@ -1,8 +1,10 @@
 import { useState } from 'react';
 import { I18nManager, StatusBar, Text, TouchableOpacity, View } from 'react-native';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
+import { AssignmentsScreen } from './src/screens/AssignmentsScreen';
 import { CourseDetailScreen } from './src/screens/CourseDetailScreen';
 import { CoursesScreen } from './src/screens/CoursesScreen';
+import { QuizzesScreen } from './src/screens/QuizzesScreen';
 import { LiveRoomScreen } from './src/screens/LiveRoomScreen';
 import { LiveScreen } from './src/screens/LiveScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
@@ -16,18 +18,30 @@ I18nManager.forceRTL(true);
 
 type Route =
   | { key: 'courses' }
-  | { key: 'course'; courseId: string }
+  | { key: 'quizzes' }
+  | { key: 'assignments' }
+  | { key: 'course'; courseId: string; lessonId?: string }
   | { key: 'live' }
   | { key: 'room'; session: LiveSession; token: RtcToken }
   | { key: 'profile' };
 
 const TITLES: Record<Route['key'], string> = {
   courses: 'الدورات',
+  quizzes: 'الاختبارات',
+  assignments: 'التكليفات',
   course: 'تفاصيل الدورة',
   live: 'جلسات اللايف',
   room: 'غرفة الجلسة',
   profile: 'حسابي',
 };
+
+const TAB_TITLES = {
+  courses: 'الدورات',
+  quizzes: 'اختبارات',
+  assignments: 'تكليفات',
+  live: 'لايف',
+  profile: 'حسابي',
+} as const;
 
 function Navigator() {
   const { session, ready } = useAuth();
@@ -68,7 +82,17 @@ function Navigator() {
         {route.key === 'courses' && (
           <CoursesScreen onSelect={(courseId) => push({ key: 'course', courseId })} />
         )}
-        {route.key === 'course' && <CourseDetailScreen courseId={route.courseId} />}
+        {route.key === 'quizzes' && (
+          <QuizzesScreen
+            onOpenQuiz={(courseId, lessonId) => push({ key: 'course', courseId, lessonId })}
+          />
+        )}
+        {route.key === 'assignments' && (
+          <AssignmentsScreen onOpenCourse={(courseId) => push({ key: 'course', courseId })} />
+        )}
+        {route.key === 'course' && (
+          <CourseDetailScreen courseId={route.courseId} initialLessonId={route.lessonId} />
+        )}
         {route.key === 'live' && (
           <LiveScreen onJoin={(liveSession, token) => push({ key: 'room', session: liveSession, token })} />
         )}
@@ -78,13 +102,13 @@ function Navigator() {
 
       {!isStackRoute ? (
         <View style={styles.tabBar}>
-          {(['courses', 'live', 'profile'] as const).map((key) => (
+          {(['courses', 'quizzes', 'assignments', 'live', 'profile'] as const).map((key) => (
             <TouchableOpacity
               key={key}
               style={[styles.tab, route.key === key && styles.tabActive]}
               onPress={() => setRoute({ key })}
             >
-              <Text style={styles.tabText}>{TITLES[key]}</Text>
+              <Text style={styles.tabText}>{TAB_TITLES[key]}</Text>
             </TouchableOpacity>
           ))}
         </View>
