@@ -2,7 +2,10 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
+import { env } from '../../env.js';
 import { unauthorized } from '../../utils/http-error.js';
+import { callbackUrlFor } from './recording-control.routes.js';
+import { autoStartRecording, autoStopRecording } from './recording-control.service.js';
 import {
   createLiveSessionSchema,
   listLiveSessionsSchema,
@@ -80,7 +83,14 @@ liveRouter.post(
   '/sessions/:id/start',
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    res.json(await setSessionStatus(req.params.id, 'LIVE', req.auth));
+    const session = await setSessionStatus(req.params.id, 'LIVE', req.auth);
+    // Recording starts only after the status change is committed. Agora failures
+    // are reported in the response but never fail the session start.
+    const recording = await autoStartRecording(
+      session.id,
+      callbackUrlFor(req, env.AGORA_RECORDING_CALLBACK_URL),
+    );
+    res.json({ ...session, recording });
   }),
 );
 
@@ -88,7 +98,11 @@ liveRouter.post(
   '/sessions/:id/end',
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    res.json(await setSessionStatus(req.params.id, 'ENDED', req.auth));
+    const session = await setSessionStatus(req.params.id, 'ENDED', req.auth);
+    // Stop the active recording so Agora emits file_list and the existing webhook
+    // attaches the LIVE_RECORDING lesson. Ending a session never fails because of Agora.
+    const recording = await autoStopRecording(session.id);
+    res.json({ ...session, recording });
   }),
 );
 

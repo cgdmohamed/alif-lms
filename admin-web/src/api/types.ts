@@ -194,6 +194,8 @@ export type LiveSession = {
   status: LiveSessionStatus;
   agoraChannel: string;
   recordingKey?: string;
+  /** Present on start/end responses: result of automatic recording control. */
+  recording?: RecordingAutomationResult;
   visibleSchoolIds: string[];
   course?: { id: string; title: string };
   instructor?: { id: string; name: string };
@@ -240,4 +242,20 @@ export type RecordingStatusResult = {
   agora: Record<string, unknown>;
   requestId: string;
   credentialsConfigured: boolean;
+};
+
+/** Automatic recording result returned by POST /live/sessions/:id/start|end. */
+export type RecordingAutomationStatus =
+  | 'started'
+  | 'already_active'
+  | 'stopped'
+  | 'already_stopped'
+  | 'no_recording'
+  | 'skipped'
+  | 'failed';
+
+export type RecordingAutomationResult = {
+  status: RecordingAutomationStatus;
+  reason?: string;
+  requestId?: string;
 };

@@ -83,6 +83,8 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
   - `LiveRecordingEvent` يمنع تكرار معالجة نفس الحدث (idempotency).
   - عند اكتمال التسجيل يُنشأ درس من نوع `LIVE_RECORDING` داخل وحدة `تسجيلات الللايف`، ويُحدَّث `LiveSession.recordingKey`.
   - بدء/إيقاف/استعلام التسجيل متاح من الخادم عبر `POST /live/sessions/:id/recording/start` و`stop` و`GET .../status`؛ يستدعي Agora Cloud Recording REST ويحفظ `resourceId/sid` في `LiveRecordingEvent`.
+  - التسجيل تلقائي لكل الجلسات: `POST /live/sessions/:id/start` يستدعي بدء التسجيل، و`POST /live/sessions/:id/end` يوقف أي تسجيل نشط. تُعاد نتيجة التشغيل في حقل `recording` ضمن الاستجابة (`started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`). يُخزَّن وسم التحكم `recording:control:<sessionId>` في `LiveRecordingEvent`، وأي فشل من Agora يُسجَّل ولا يُفشل بدء الجلسة أو إنهاءها. أزرار البدء/الإيقاف اليدوية تبقى كحل طوارئ.
+  - التسجيل التلقائي يتطلب `AGORA_RECORDING_CALLBACK_URL` عاماً يمكن لـ Agora الوصول إليه؛ غيابه يُنتج `skipped` مع سبب واضح بدلاً من تعطيل الجلسة.
   - دمج SDK الأصلي `react-native-agora` وتهيئة `expo-dev-client` وEAS أصبحا في المستودع؛ الموبايل ينضم تلقائياً بالتوكن القادم من السيرفر مع تجديد تلقائي، ولا توجد حقول لإدخال أو نسخ أي توكن أو معرّف.
   - **المتبقي خارج هذا المستودع**: تهيئة مزوّد التخزين الفعلي في `AGORA_RECORDING_STORAGE_CONFIG`، وبيانات Cloud Recording Customer ID/Secret، ومعرّف مشروع EAS وبيانات التوقيع، وتشغيل بناء EAS وتثبيته على الجهاز. الواجهة توضح الحالة ولا تعرض بيانات الاعتماد الخام.
 
@@ -134,4 +136,4 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 - المصادقة وعزل المستأجرين ( tenant isolation ).
 - الحسابات المالية وتوليد PDF.
 - المدارس والمكتبة والفوترة.
-- جلسات اللايف: نمط التسليم والاستثناء، أدوار المحاضرين، الترخيص، توقيع الـ webhook وتوليد درس التسجيل مرة واحدة.
+- جلسات اللايف: نمط التسليم والاستثناء، أدوار المحاضرين، الترخيص، توقيع الـ webhook وتوليد درس التسجيل مرة واحدة، والتسجيل التلقائي عند بدء/إنهاء الجلسة مع بقاء التحكم اليدوي.

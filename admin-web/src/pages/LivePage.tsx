@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, formatDate } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, PlatformInstructor, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
@@ -19,6 +19,37 @@ const RECORDING_TITLES = {
 } as const;
 
 type RecordingAction = keyof typeof RECORDING_TITLES;
+
+const AUTOMATION_LABELS: Record<RecordingAutomationStatus, string> = {
+  started: 'تم بدء التسجيل تلقائياً',
+  already_active: 'التسجيل كان يعمل بالفعل',
+  stopped: 'تم إيقاف التسجيل تلقائياً',
+  already_stopped: 'التسجيل كان موقفاً بالفعل',
+  no_recording: 'لا يوجد تسجيل نشط لإيقافه',
+  skipped: 'تم تخطي التسجيل التلقائي',
+  failed: 'تعذر التسجيل التلقائي؛ استخدم الأزرار اليدوية',
+};
+
+const AUTOMATION_REASON_LABELS: Record<string, string> = {
+  AGORA_CREDENTIALS_NOT_CONFIGURED: 'بيانات Agora غير مضبوطة',
+  AGORA_RECORDING_CALLBACK_URL_MISSING: 'عنوان callback العام غير مضبوط',
+  AGORA_RECORDING_ERROR: 'تعذر الاتصال بخدمة تسجيل Agora',
+  AGORA_RECORDING_UNAVAILABLE: 'خدمة تسجيل Agora غير متاحة',
+  SESSION_NOT_FOUND: 'الجلسة غير موجودة',
+  UNEXPECTED_ERROR: 'خطأ غير متوقع',
+};
+
+function automationReasonText(reason?: string): string {
+  if (!reason) return '';
+  const code = reason.split(':')[0]?.trim() ?? reason;
+  return AUTOMATION_REASON_LABELS[code] ?? reason.slice(0, 120);
+}
+
+function recordingAutomationNote(recording?: RecordingAutomationResult): string | null {
+  if (!recording) return null;
+  if (recording.status !== 'skipped' && recording.status !== 'failed') return null;
+  return `${AUTOMATION_LABELS[recording.status]} — ${automationReasonText(recording.reason)}`;
+}
 
 const RECORDING_CREDENTIALS_NOTE =
   'بيانات Agora الخاصة بالتسجيل لا تزال placeholders. حدّث `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_APP_ID` في `.env`.';
@@ -182,7 +213,10 @@ export function LivePage() {
 
   const changeStatus = async (session: LiveSession, action: 'start' | 'end') => {
     try {
-      await api(`/live/sessions/${session.id}/${action}`, { method: 'POST' });
+      const updated = await api<LiveSession>(`/live/sessions/${session.id}/${action}`, {
+        method: 'POST',
+      });
+      setError(recordingAutomationNote(updated.recording));
       setNotice(action === 'start' ? 'تم بدء الجلسة' : 'تم إنهاء الجلسة');
       load();
     } catch (err) {
@@ -253,7 +287,10 @@ export function LivePage() {
       <div className="page-title">
         <div>
           <h1>جلسات اللايف</h1>
-          <p className="muted">الجلسات تخضع لنمط تسليم المدرسة، وتتطلب ترخيصاً فعّالاً للدورة.</p>
+          <p className="muted">
+            الجلسات تخضع لنمط تسليم المدرسة، وتتطلب ترخيصاً فعّالاً للدورة. التسجيل يبدأ تلقائياً عند
+            بدء الجلسة ويتوقف عند إنهائها؛ الأزرار اليدوية للطوارئ فقط.
+          </p>
         </div>
         <Button
           type="button"

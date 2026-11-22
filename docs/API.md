@@ -290,6 +290,14 @@
 
 تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر المُسند أو أدمن المدرسة أو مدير المنصة فقط).
 
+التسجيل تلقائي لكل الجلسات: عند `start` يُبدأ تسجيل Agora، وعند `end` يُوقف أي تسجيل نشط فيُرسل Agora حدث `file_list` ويُنشأ درس `LIVE_RECORDING` عبر الـ webhook. الاستجابة تُعيد الجلسة مع حقل `recording`:
+
+```json
+{ "status": "started", "requestId": "uuid" }
+```
+
+الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason` (مثل `AGORA_RECORDING_CALLBACK_URL_MISSING`). فشل Agora لا يُفشل بدء الجلسة أو إنهاءها؛ استخدم أزرار `/recording/start` و`/recording/stop` اليدوية للطوارئ. يتطلب التسجيل التلقائي ضبط `AGORA_RECORDING_CALLBACK_URL` بعنوان عام يمكن لـ Agora الوصول إليه.
+
 ### `POST /live/sessions/:id/token`
 
 يُعيد بيانات الانضمام (بدون كشف سر Agora):

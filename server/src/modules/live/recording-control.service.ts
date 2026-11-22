@@ -6,6 +6,7 @@ import agoraToken from 'agora-token';
 import { withSystem, type Tx } from '../../db.js';
 import { env } from '../../env.js';
 import type { AuthContext } from '../../types/auth.js';
+import { writeAudit } from '../../utils/audit.js';
 import {
   badRequest,
   conflict,
@@ -49,6 +50,23 @@ export type RecordingStatusResult = {
   agora: Record<string, unknown>;
   requestId: string;
   credentialsConfigured: boolean;
+};
+
+/** Result of the automatic start/stop tied to the live-session lifecycle. */
+export type RecordingAutomationStatus =
+  | 'started'
+  | 'already_active'
+  | 'stopped'
+  | 'already_stopped'
+  | 'no_recording'
+  | 'skipped'
+  | 'failed';
+
+export type RecordingAutomationResult = {
+  status: RecordingAutomationStatus;
+  /** Short, non-sensitive reason for `skipped` / `failed`. */
+  reason?: string;
+  requestId?: string;
 };
 
 export type StartRecordingOptions = {
@@ -458,4 +476,136 @@ export async function queryRecording(
     requestId,
     credentialsConfigured: credentialsConfigured(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Automatic recording tied to the live-session lifecycle.
+//
+// These helpers are called only after the start/end endpoint has authorized the
+// actor and committed the status change. They must never throw into that flow:
+// Agora outages must not prevent a session from starting or ending.
+// ---------------------------------------------------------------------------
+
+const SYSTEM_AUTOMATION_AUTH: AuthContext = {
+  userId: 'system',
+  globalRole: 'PLATFORM_OWNER',
+};
+
+async function loadAutomationContext(sessionId: string) {
+  return withSystem(async (tx) => {
+    const session = await tx.liveSession.findUnique({ where: { id: sessionId } });
+    if (!session) return null;
+    const row = await readControlRow(tx, sessionId);
+    return { session, state: row ? parseState(row.payload) : null };
+  });
+}
+
+function safeAutomationFailure(error: unknown): RecordingAutomationResult {
+  if (error instanceof HttpError) {
+    const details: unknown = error.details;
+    const requestId =
+      typeof details === 'object' && details !== null && !Array.isArray(details)
+        ? (details as Record<string, unknown>).requestId
+        : undefined;
+    return {
+      status: 'failed',
+      reason: `${error.code}: ${error.message}`.slice(0, 300),
+      ...(typeof requestId === 'string' ? { requestId } : {}),
+    };
+  }
+  return { status: 'failed', reason: 'UNEXPECTED_ERROR' };
+}
+
+async function auditAutomation(
+  session: LiveSession,
+  action: string,
+  result: RecordingAutomationResult,
+): Promise<void> {
+  await withSystem((tx) =>
+    writeAudit(tx, {
+      actorId: session.instructorId,
+      schoolId: session.schoolId,
+      action,
+      targetType: 'LiveSession',
+      targetId: session.id,
+      metadata: {
+        status: result.status,
+        ...(result.reason ? { reason: result.reason } : {}),
+        ...(result.requestId ? { requestId: result.requestId } : {}),
+      },
+    }),
+  );
+}
+
+async function skippedAutomation(
+  session: LiveSession,
+  action: string,
+  reason: string,
+): Promise<RecordingAutomationResult> {
+  const result: RecordingAutomationResult = { status: 'skipped', reason };
+  await auditAutomation(session, action, result);
+  return result;
+}
+
+/** Starts recording when a session goes LIVE. Idempotent; never throws. */
+export async function autoStartRecording(
+  sessionId: string,
+  callbackUrl?: string,
+): Promise<RecordingAutomationResult> {
+  const context = await loadAutomationContext(sessionId);
+  if (!context) return { status: 'skipped', reason: 'SESSION_NOT_FOUND' };
+
+  if (!credentialsConfigured()) {
+    return skippedAutomation(
+      context.session,
+      'LIVE_RECORDING_AUTO_SKIPPED',
+      'AGORA_CREDENTIALS_NOT_CONFIGURED',
+    );
+  }
+  if (!callbackUrl?.trim()) {
+    return skippedAutomation(
+      context.session,
+      'LIVE_RECORDING_AUTO_SKIPPED',
+      'AGORA_RECORDING_CALLBACK_URL_MISSING',
+    );
+  }
+
+  try {
+    const started = await withLock(startLocks, sessionId, () =>
+      performStart(sessionId, SYSTEM_AUTOMATION_AUTH, { callbackUrl }, randomUUID()),
+    );
+    const result: RecordingAutomationResult = {
+      status: started.status,
+      ...(started.requestId ? { requestId: started.requestId } : {}),
+    };
+    await auditAutomation(context.session, 'LIVE_RECORDING_AUTO_START', result);
+    return result;
+  } catch (error) {
+    const result = safeAutomationFailure(error);
+    await auditAutomation(context.session, 'LIVE_RECORDING_AUTO_START_FAILED', result);
+    return result;
+  }
+}
+
+/** Stops an active recording when a session ends. Missing state is a no-op; never throws. */
+export async function autoStopRecording(sessionId: string): Promise<RecordingAutomationResult> {
+  const context = await loadAutomationContext(sessionId);
+  if (!context) return { status: 'skipped', reason: 'SESSION_NOT_FOUND' };
+  if (!context.state || context.state.stoppedAt) return { status: 'no_recording' };
+
+  try {
+    const stopped = await withLock(stopLocks, sessionId, () =>
+      performStop(sessionId, SYSTEM_AUTOMATION_AUTH, randomUUID()),
+    );
+    const result: RecordingAutomationResult = {
+      status: stopped.status,
+      ...(stopped.requestId ? { requestId: stopped.requestId } : {}),
+    };
+    await auditAutomation(context.session, 'LIVE_RECORDING_AUTO_STOP', result);
+    return result;
+  } catch (error) {
+    const result = safeAutomationFailure(error);
+    await auditAutomation(context.session, 'LIVE_RECORDING_AUTO_STOP_FAILED', result);
+    return result;
+  }
 }
