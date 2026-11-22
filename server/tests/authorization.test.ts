@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import path from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
+import { MEDIA_KEY_PATTERN, mediaDirPath } from '../src/modules/library/video-upload.js';
 import { hashPassword } from '../src/utils/password.js';
 
 const unique = randomUUID().slice(0, 8);
@@ -15,6 +18,8 @@ let teacherEmail: string;
 let schoolId: string;
 let courseId: string;
 let moduleId: string;
+let lessonId: string;
+let uploadedVideoKey: string | undefined;
 let studentUserId: string;
 
 async function login(email: string): Promise<string> {
@@ -55,7 +60,8 @@ beforeAll(async () => {
       data: { courseId, title: 'وحدة', order: 0 },
     });
     moduleId = module.id;
-    await tx.lesson.create({ data: { moduleId, title: 'درس', order: 0 } });
+    const lesson = await tx.lesson.create({ data: { moduleId, title: 'درس', order: 0 } });
+    lessonId = lesson.id;
   });
 });
 
@@ -72,6 +78,9 @@ afterAll(async () => {
     await tx.course.delete({ where: { id: courseId } });
     await tx.school.delete({ where: { id: schoolId } });
   });
+  if (uploadedVideoKey) {
+    await unlink(path.join(mediaDirPath, uploadedVideoKey)).catch(() => undefined);
+  }
   await prisma.$disconnect();
 });
 
@@ -131,20 +140,50 @@ describe('critical authorization', () => {
   });
 
   it('restricts course structure reorder to the platform owner', async () => {
-    const path = `/api/v1/library/courses/${courseId}/modules/reorder`;
+    const reorderPath = `/api/v1/library/courses/${courseId}/modules/reorder`;
     const studentToken = await login(studentEmail);
     const denied = await request(app)
-      .patch(path)
+      .patch(reorderPath)
       .set('Authorization', `Bearer ${studentToken}`)
       .send({ orderedIds: [moduleId] });
     expect(denied.status).toBe(403);
 
     const ownerToken = await login(ownerEmail);
     const allowed = await request(app)
-      .patch(path)
+      .patch(reorderPath)
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ orderedIds: [moduleId] });
     expect(allowed.status).toBe(200);
     expect(allowed.body).toEqual([{ id: moduleId, order: 0 }]);
+  });
+
+  it('uploads a lesson video and serves it from an unguessable media key', async () => {
+    const ownerToken = await login(ownerEmail);
+    const invalid = await request(app)
+      .post(`/api/v1/library/lessons/${lessonId}/video`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('not a video'), {
+        filename: 'malware.exe',
+        contentType: 'application/octet-stream',
+      });
+    expect(invalid.status).toBe(400);
+
+    const uploaded = await request(app)
+      .post(`/api/v1/library/lessons/${lessonId}/video`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('fake mp4 content'), {
+        filename: 'lesson.mp4',
+        contentType: 'video/mp4',
+      });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body.videoKey).toMatch(MEDIA_KEY_PATTERN);
+    uploadedVideoKey = uploaded.body.videoKey as string;
+
+    const media = await request(app).get(`/media/${uploaded.body.videoKey}`);
+    expect(media.status).toBe(200);
+    expect((media.body as Buffer).toString()).toBe('fake mp4 content');
+
+    const badKey = await request(app).get('/media/../package.json');
+    expect(badKey.status).not.toBe(200);
   });
 });

@@ -152,6 +152,23 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
   });
 }
 
+/** Validated before multer writes a file so missing lessons cannot leave orphaned media. */
+export async function requireLessonForVideo(lessonId: string) {
+  await withSystem(async (tx) => {
+    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    if (!lesson) throw notFound('الدرس غير موجود');
+  });
+}
+
+/** Attaches the storage key returned by the local video upload endpoint. */
+export function setLessonVideo(lessonId: string, videoKey: string) {
+  return withSystem(async (tx) => {
+    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    if (!lesson) throw notFound('الدرس غير موجود');
+    return tx.lesson.update({ where: { id: lessonId }, data: { videoKey } });
+  });
+}
+
 export function createQuestion(lessonId: string, input: CreateQuestionInput) {
   return withSystem(async (tx) => {
     const lesson = await tx.lesson.findUnique({ where: { id: lessonId } });

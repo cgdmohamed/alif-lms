@@ -13,6 +13,7 @@ import {
 } from './live.schemas.js';
 import {
   createSession,
+  getPlaybackSource,
   getSession,
   handleRecordingCallback,
   issueRtcToken,
@@ -76,6 +77,15 @@ liveRouter.get(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await getSession(req.params.id, req.auth));
+  }),
+);
+
+/** Authorized playback URL for the web player; never exposes Agora credentials. */
+liveRouter.get(
+  '/sessions/:id/playback',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await getPlaybackSource(req.params.id, req.auth));
   }),
 );
 

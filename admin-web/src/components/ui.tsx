@@ -1,5 +1,5 @@
-import { useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
-import { GripVertical } from 'lucide-react';
+import { useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
+import { GripVertical, UploadCloud } from 'lucide-react';
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge as ShadcnBadge } from '@/components/ui/badge';
@@ -205,6 +205,96 @@ export function SortableList<T>({
           </div>
         );
       })}
+    </div>
+  );
+}
+
+/** Reusable drag-and-drop file picker built with shadcn Button and Tailwind utilities. */
+export function FileDropzone({
+  value,
+  onChange,
+  label,
+  hint,
+  accept = 'video/*',
+  disabled = false,
+}: {
+  value: File | null;
+  onChange: (file: File | null) => void;
+  label: string;
+  hint?: string;
+  accept?: string;
+  disabled?: boolean;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [dragging, setDragging] = useState(false);
+
+  return (
+    <div
+      onDragOver={(event) => {
+        event.preventDefault();
+        if (!disabled) setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(event) => {
+        event.preventDefault();
+        setDragging(false);
+        if (disabled) return;
+        const file = event.dataTransfer.files[0];
+        if (file) onChange(file);
+      }}
+      className={cn(
+        'rounded-lg border border-dashed p-4 transition-colors',
+        dragging ? 'border-primary bg-primary/5' : 'border-input bg-muted/20',
+        disabled && 'opacity-60',
+      )}
+    >
+      <input
+        ref={inputRef}
+        type="file"
+        accept={accept}
+        disabled={disabled}
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) onChange(file);
+          event.target.value = '';
+        }}
+      />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <UploadCloud className="size-6 shrink-0 text-muted-foreground" />
+          <div className="min-w-0">
+            <p className="truncate text-sm font-medium">{value ? value.name : label}</p>
+            <p className="text-xs text-muted-foreground">
+              {value
+                ? `${(value.size / 1024 / 1024).toFixed(1)} ميجابايت`
+                : (hint ?? 'اسحب الملف هنا أو اختره من جهازك')}
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <ShadcnButton
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={disabled}
+            onClick={() => inputRef.current?.click()}
+          >
+            اختيار ملف
+          </ShadcnButton>
+          {value && (
+            <ShadcnButton
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={disabled}
+              onClick={() => onChange(null)}
+            >
+              إزالة
+            </ShadcnButton>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

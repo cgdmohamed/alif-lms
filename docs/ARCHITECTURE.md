@@ -18,9 +18,9 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
 
 | المجلد | الدور |
 | --- | --- |
-| `server/` | API مبني بـ Node + Express + TypeScript + Prisma، ويحتوي وحدات المصادقة والمدارس والمكتبة والفوترة والأعضاء واللايف |
-| `admin-web/` | لوحة ويب خفيفة (Vite + React + TypeScript) باتجاه RTL |
-| `mobile/` | تطبيق Expo / React Native باتجاه RTL للطلاب والمدرسين |
+| `server/` | API مبني بـ Node + Express + TypeScript + Prisma، ويحتوي وحدات المصادقة والمدارس والمكتبة والفوترة والأعضاء واللايف، إضافةً إلى تخزين الوسائط المحلي ونقطة `/media/:key` العامة |
+| `admin-web/` | لوحة ويب خفيفة (Vite + React + TypeScript) باتجاه RTL مع مشغّل Video.js قابل لإعادة الاستخدام |
+| `mobile/` | تطبيق Expo / React Native باتجاه RTL للطلاب والمدرسين؛ نسخة الويب تستخدم Video.js والأجهزة تحتفظ بـ Agora الأصلي |
 | `infra/` | `docker-compose` لتشغيل PostgreSQL 16 |
 | `docs/` | هذا التوثيق ومرجع الـ API |
 
@@ -61,6 +61,9 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
 - `Course` → `Module` → `Lesson` → `Question`.
 - لوحة الإدارة ترتب الوحدات والدروس بالسحب (بدون حقول ترتيب رقمية) عبر `PATCH /library/courses/:courseId/modules/reorder` و`PATCH /library/modules/:moduleId/lessons/reorder`؛ الخادم يتحقق من اكتمال القائمة ويكتب `order` تسلسلياً داخل transaction.
 - أنواع الدروس: `VIDEO` و`LIVE_RECORDING`.
+- يُرفع فيديو الدرس من اللوحة عبر مربع سحب ملفات أو يُربط برابط خارجي `http(s)`؛ لا يوجد حقل لإدخال `videoKey` الخام. الرفع يمرّ عبر `POST /library/lessons/:id/video` (بعد إنشاء الدرس) فيُخزَّن في `MEDIA_DIR` بمفتاح UUID عشوائي مع امتداد الفيديو. الامتدادات المسموحة والحجم الأقصى مُقيَّدة على السيرفر، ويُنظَّف الملف المرفوع إن فشل ربطه بالدرس.
+- `GET /media/:key` نقطة عامة لأن عنصر الفيديو لا يستطيع إرسال ترويسة المصادقة؛ المفاتيح غير قابلة للتخمين، والصيغة تمنع اختراق المسارات. الروابط الخارجية تُمرَّر مباشرة، وأسماء ملفات تسجيل Agora تُبقى داخلية.
+- مشغّل Video.js موحّد في الويب الإداري ونسخة الموبايل على الويب: HLS عبر `hls.js`، وبقية الصيغ عبر عنصر الفيديو الأصلي. على أجهزة الموبايل يُفتح الفيديو المسجَّل في مشغّل الجهاز بينما يبقى Agora RTC للجلسات المباشرة.
 - الطلاب يرون الدورات `PUBLISHED` فقط، ومدير المنصة يرى كل الحالات. `GET /library/courses/:id` يمنع الوصول لمحتوى الدورة إن لم تكن المدرسة تملك ترخيصاً ACTIVE وغير منتهي، أو إذا تجاوز عدد الطلاب المعيّنين مقاعد الترخيص، أو إذا لم يكن الطالب معيّناً للدورة. نفس القواعد تطبّقها `GET /billing/access/:courseId` وتصحيح الاختبار. لا توجد فترة سماح.
 - `Assignment` يربط مدرسة + دورة إمّا بصف كامل أو بطالب محدد. المقاعد المحسوبة هي union للطلاب النشطاء في الصفوف المعيّنة والطلاب المعيّنين مباشرة، بدون تكرار. إضافة تعيين أو إضافة طالب لصف معيّن تتم تحت قفل `pg_advisory_xact_lock` على `(schoolId, courseId)` لمنع تجاوز السعة عند التزامن. إلغاء التعيين يحرّر المقعد فوراً.
 - تحققات قاعدة البيانات الإضافية (شكل الهدف، عدم التكرار، نفس المدرسة، وربط المستخدمين) جاهزة في migration منفصلة ولم تُطبَّق على أي قاعدة محمية؛ هي طبقة دفاع إضافية ولا يعتمد عليها المنطق البرمجي.
@@ -78,7 +81,9 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
   - `uid` رقمي مشتق من معرّف المستخدم (UUID) بشكل حتمي.
   - المحاضر المُسند فقط يحصل على `PUBLISHER`، وكل من عداه `SUBSCRIBER`.
   - الانتهاء يُمرَّر كـ Unix timestamp مطلق (`now + AGORA_TOKEN_TTL`).
+  - سجلّات HTTP تُخفِي ترويسات `Authorization` و`Cookie` وتوقيع webhook؛ لا تُطبع أي قيم حساسة في السجلات.
 - قناة الجلسة `agoraChannel` فريدة وتُنشأ تلقائياً.
+- مشاهدة الجلسة على الويب تمرّ عبر `GET /live/sessions/:id/playback`: السيرفر يتحقق من الصلاحية، ثم يستبدل `{channel}` أو `{recordingKey}` في قوالب الـ CDN ويُعيد رابطاً ومعلومات النوع فقط. لا تُرسَل القناة أو مفتاح التسجيل أو التوكن إلى المشغّل، ولا تُضبط القوالب إلا في `server/.env`. غياب القالب يعيد `url: null` وتظهر رسالة عربية بدل رابط فارغ.
 - Cloud Recording:
   - `POST /live/recordings/callback` عام (بدون JWT)، لكنه يتحقق من HMAC-SHA256 على **البايتات الخام** للجسم باستخدام `AGORA_RECORDING_CALLBACK_SECRET` (يقبل base64 أو hex).
   - `LiveRecordingEvent` يمنع تكرار معالجة نفس الحدث (idempotency).
@@ -121,6 +126,8 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | توقيع التوكنات |
 | `CORS_ORIGIN` | مصادر اللوحتين (`http://localhost:5173,http://localhost:19006`) مفصولة بفواصل |
 | `BANK_ACCOUNT_REF` | الحساب الظاهر في الفاتورة |
+| `MEDIA_DIR` | مجلد فيديوهات الدروس المرفوعة (افتراضي `uploads`)؛ يُفضَّل مجلد مثبَّت في الإنتاج |
+| `MEDIA_MAX_UPLOAD_MB` | الحد الأقصى لحجم رفع الفيديو بالميجابايت (افتراضي ٥٠٠) |
 | `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE` | بيانات Agora الحقيقية (تُضبط محلياً في `.env` ولا تُلتزم في المستودع) |
 | `AGORA_TOKEN_TTL` | عمر توكن الغرفة بالثواني |
 | `AGORA_RECORDING_CALLBACK_SECRET` | سر توقيع webhook التسجيل |
@@ -128,6 +135,8 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 | `AGORA_RECORDING_STORAGE_CONFIG` | كائن JSON الخاص بمزوّد التخزين؛ لا يُستخدم فعلياً بدون إعدادات حقيقية |
 | `AGORA_RECORDING_CALLBACK_URL` | اختياري؛ عنوان HTTPS عام يتجاوز العنوان المستنتج من الطلب (مهم خلف بروكسي) |
 | `AGORA_RECORDING_REGION` | اختياري؛ مضيف REST إقليمي بدلاً من `api.agora.io` |
+| `LIVE_PLAYBACK_URL_TEMPLATE` | اختياري؛ قالب HLS عام للبث الحي، مع `{channel}` كعنصر نائب |
+| `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` | اختياري؛ قالب تسجيل عام، مع `{recordingKey}` كعنصر نائب |
 
 > ملاحظة على Windows: أوقف أي عملية تستخدم المنفذ 4000 قبل `npx prisma generate` لتفادي قفل `query_engine-windows.dll`.
 

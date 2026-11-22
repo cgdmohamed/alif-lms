@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, formatDate } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import { VideoPlayer } from '../components/VideoPlayer';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
@@ -129,6 +130,7 @@ export function LivePage() {
   const [instructorsError, setInstructorsError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [token, setToken] = useState<RtcToken | null>(null);
+  const [playback, setPlayback] = useState<{ title: string; source: LivePlaybackSource } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -227,6 +229,24 @@ export function LivePage() {
   const getToken = async (session: LiveSession) => {
     try {
       setToken(await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' }));
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const watchSession = async (session: LiveSession) => {
+    try {
+      const source = await api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`);
+      if (!source.url) {
+        setNotice('لم يتم ضبط رابط المشاهدة لهذه الجلسة على السيرفر بعد.');
+        setPlayback(null);
+        return;
+      }
+      setPlayback({
+        title: session.course?.title ?? 'جلسة لايف',
+        source,
+      });
       setError(null);
     } catch (err) {
       setError(errorText(err));
@@ -374,6 +394,11 @@ export function LivePage() {
                               توكن الانضمام
                             </Button>
                           </>
+                        )}
+                        {(session.status === 'LIVE' || session.status === 'ENDED') && (
+                          <Button type="button" variant="ghost" size="sm" onClick={() => void watchSession(session)}>
+                            مشاهدة
+                          </Button>
                         )}
                         {canManage(session) && (
                           <>
@@ -533,6 +558,25 @@ export function LivePage() {
           </p>
           <div className="form-actions">
             <Button type="button" variant="ghost" onClick={() => setToken(null)}>
+              إغلاق
+            </Button>
+          </div>
+        </Modal>
+      )}
+
+      {playback?.source.url && (
+        <Modal
+          title={playback.source.kind === 'LIVE' ? 'مشاهدة البث المباشر' : 'مشاهدة تسجيل الجلسة'}
+          onClose={() => setPlayback(null)}
+          wide
+        >
+          <VideoPlayer
+            src={playback.source.url}
+            live={playback.source.kind === 'LIVE'}
+            title={playback.title}
+          />
+          <div className="form-actions">
+            <Button type="button" variant="ghost" onClick={() => setPlayback(null)}>
               إغلاق
             </Button>
           </div>

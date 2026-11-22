@@ -1,6 +1,8 @@
+import { unlink } from 'node:fs/promises';
 import { Router } from 'express';
 import { dbContext, requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
+import { badRequest } from '../../utils/http-error.js';
 import { validate } from '../../middleware/validate.js';
 import {
   createCourseSchema,
@@ -21,9 +23,12 @@ import {
   listCourses,
   reorderLessons,
   reorderModules,
+  requireLessonForVideo,
+  setLessonVideo,
   submitQuiz,
   updateCourse,
 } from './library.service.js';
+import { videoUpload } from './video-upload.js';
 
 export const libraryRouter = Router();
 
@@ -104,6 +109,25 @@ libraryRouter.post(
   validate(createLessonSchema),
   asyncHandler(async (req, res) => {
     res.status(201).json(await createLesson(req.params.id, req.body));
+  }),
+);
+
+libraryRouter.post(
+  '/lessons/:id/video',
+  requirePlatformOwner,
+  asyncHandler(async (req, _res, next) => {
+    await requireLessonForVideo(req.params.id);
+    next();
+  }),
+  videoUpload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw badRequest('اختر ملف فيديو أولاً');
+    try {
+      res.json(await setLessonVideo(req.params.id, req.file.filename));
+    } catch (error) {
+      await unlink(req.file.path).catch(() => undefined);
+      throw error;
+    }
   }),
 );
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api } from '../api/client';
+import { api, apiUpload, resolveLessonVideoUrl } from '../api/client';
 import type {
   Course,
   CourseDetail,
@@ -9,7 +9,8 @@ import type {
   Module as CourseModule,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SortableList, SuccessBanner, Textarea } from '../components/ui';
+import { VideoPlayer } from '../components/VideoPlayer';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
 
 const STATUS_LABELS: Record<CourseStatus, string> = {
   DRAFT: 'مسودة',
@@ -30,14 +31,17 @@ export function LibraryPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
+  const [previewLessonId, setPreviewLessonId] = useState<string | null>(null);
 
   const [courseForm, setCourseForm] = useState({ title: '', description: '', status: 'DRAFT' as CourseStatus });
   const [moduleForm, setModuleForm] = useState({ title: '' });
   const [lessonForm, setLessonForm] = useState({
     title: '',
     type: 'VIDEO' as LessonType,
-    videoKey: '',
   });
+  const [videoMode, setVideoMode] = useState<'upload' | 'link'>('upload');
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [videoUrl, setVideoUrl] = useState('');
   const [questionForm, setQuestionForm] = useState({
     prompt: '',
     options: ['', '', '', ''],
@@ -96,15 +100,32 @@ export function LibraryPage() {
         afterChange('تمت إضافة الوحدة');
       } else if (kind === 'lesson' && parentId) {
         const module = detail?.modules.find((item) => item.id === parentId);
-        await api(`/library/modules/${parentId}/lessons`, {
+        const body: { title: string; order: number; type: LessonType; videoKey?: string } = {
+          ...lessonForm,
+          order: module?.lessons.length ?? 0,
+        };
+        if (lessonForm.type === 'VIDEO') {
+          if (videoMode === 'link') {
+            const url = videoUrl.trim();
+            if (!url) throw new Error('أدخل رابط الفيديو الخارجي');
+            body.videoKey = url;
+          } else if (!videoFile) {
+            throw new Error('اسحب ملف الفيديو أو اختر رابطاً خارجياً');
+          }
+        }
+        const created = await api<CourseLesson>(`/library/modules/${parentId}/lessons`, {
           method: 'POST',
-          body: {
-            ...lessonForm,
-            order: module?.lessons.length ?? 0,
-            ...(lessonForm.videoKey ? { videoKey: lessonForm.videoKey } : {}),
-          },
+          body,
         });
-        setLessonForm({ title: '', type: 'VIDEO', videoKey: '' });
+        if (lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
+          const data = new FormData();
+          data.append('file', videoFile);
+          await apiUpload(`/library/lessons/${created.id}/video`, data);
+        }
+        setLessonForm({ title: '', type: 'VIDEO' });
+        setVideoMode('upload');
+        setVideoFile(null);
+        setVideoUrl('');
         afterChange('تمت إضافة الدرس');
       } else if (kind === 'question' && parentId) {
         await api(`/library/lessons/${parentId}/questions`, {
@@ -127,6 +148,12 @@ export function LibraryPage() {
     setKind(next);
     setParentId(id);
     setError(null);
+    if (next === 'lesson') {
+      setLessonForm({ title: '', type: 'VIDEO' });
+      setVideoMode('upload');
+      setVideoFile(null);
+      setVideoUrl('');
+    }
   };
 
   const publish = async (course: Course) => {
@@ -295,32 +322,51 @@ export function LibraryPage() {
                       onReorder={(lessons) => reorderLessons(module.id, lessons)}
                       label={`ترتيب دروس ${module.title}`}
                       disabled={!isOwner || savingOrder}
-                      renderItem={(lesson, _lessonIndex, lessonHandle) => (
-                        <div className="lesson-row">
-                          <div className="flex min-w-0 items-center gap-2">
-                            {lessonHandle}
-                            <div className="min-w-0">
-                              <strong>{lesson.title}</strong>
-                              <small className="muted block">
-                                {lesson.type === 'LIVE_RECORDING' ? 'تسجيل لايف' : 'فيديو'}
-                                {lesson.durationSeconds ? ` · ${lesson.durationSeconds} ث` : ''}
-                              </small>
+                      renderItem={(lesson, _lessonIndex, lessonHandle) => {
+                        const videoUrl = resolveLessonVideoUrl(lesson.videoKey);
+                        const expanded = previewLessonId === lesson.id;
+                        return (
+                          <div className={expanded ? 'lesson-row flex-wrap' : 'lesson-row'}>
+                            <div className="flex min-w-0 items-center gap-2">
+                              {lessonHandle}
+                              <div className="min-w-0">
+                                <strong>{lesson.title}</strong>
+                                <small className="muted block">
+                                  {lesson.type === 'LIVE_RECORDING' ? 'تسجيل لايف' : 'فيديو'}
+                                  {lesson.durationSeconds ? ` · ${lesson.durationSeconds} ث` : ''}
+                                </small>
+                              </div>
                             </div>
+                            <div className="row">
+                              <Badge>{lesson.questions.length} أسئلة</Badge>
+                              {videoUrl && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => setPreviewLessonId(expanded ? null : lesson.id)}
+                                >
+                                  {expanded ? 'إخفاء الفيديو' : 'معاينة الفيديو'}
+                                </Button>
+                              )}
+                              {isOwner && (
+                                <Button
+                                  type="button"
+                                  variant="ghost" size="sm"
+                                  onClick={() => open('question', lesson.id)}
+                                >
+                                  سؤال
+                                </Button>
+                              )}
+                            </div>
+                            {expanded && videoUrl ? (
+                              <div className="mt-3 w-full">
+                                <VideoPlayer src={videoUrl} title={lesson.title} className="overflow-hidden rounded-lg" />
+                              </div>
+                            ) : null}
                           </div>
-                          <div className="row">
-                            <Badge>{lesson.questions.length} أسئلة</Badge>
-                            {isOwner && (
-                              <Button
-                                type="button"
-                                variant="ghost" size="sm"
-                                onClick={() => open('question', lesson.id)}
-                              >
-                                سؤال
-                              </Button>
-                            )}
-                          </div>
-                        </div>
-                      )}
+                        );
+                      }}
                     />
                   )}
                 </div>
@@ -380,9 +426,40 @@ export function LibraryPage() {
                 <option value="LIVE_RECORDING">تسجيل لايف</option>
               </NativeSelect>
             </Field>
-            <Field label="مفتاح الفيديو (اختياري)">
-              <Input dir="ltr" value={lessonForm.videoKey} onChange={(e) => setLessonForm({ ...lessonForm, videoKey: e.target.value })} />
-            </Field>
+            {lessonForm.type === 'VIDEO' && (
+              <Field label="مصدر الفيديو">
+                <div className="flex flex-col gap-3">
+                  <SegmentedToggle
+                    value={videoMode}
+                    onChange={setVideoMode}
+                    label="مصدر الفيديو"
+                    options={[
+                      { value: 'upload', label: 'رفع ملف' },
+                      { value: 'link', label: 'رابط خارجي' },
+                    ]}
+                  />
+                  {videoMode === 'upload' ? (
+                    <FileDropzone
+                      value={videoFile}
+                      onChange={setVideoFile}
+                      label="اسحب ملف الفيديو هنا"
+                      hint="MP4 أو WebM أو MOV — حتى ٥٠٠ ميجابايت"
+                      accept="video/mp4,video/webm,video/quicktime"
+                      disabled={busy}
+                    />
+                  ) : (
+                    <Input
+                      dir="ltr"
+                      type="url"
+                      required
+                      placeholder="https://example.com/lesson.mp4"
+                      value={videoUrl}
+                      onChange={(e) => setVideoUrl(e.target.value)}
+                    />
+                  )}
+                </div>
+              </Field>
+            )}
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
               <Button type="submit"  disabled={busy}>حفظ</Button>

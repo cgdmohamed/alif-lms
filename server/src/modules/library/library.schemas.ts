@@ -15,11 +15,22 @@ export const createModuleSchema = z.object({
   order: z.number().int().min(0).default(0),
 });
 
+const LESSON_VIDEO_KEY_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
+
 export const createLessonSchema = z.object({
   title: z.string().min(2).max(200),
   order: z.number().int().min(0).default(0),
   type: z.nativeEnum(LessonType).default(LessonType.VIDEO),
-  videoKey: z.string().max(500).optional(),
+  videoKey: z
+    .string()
+    .max(1000)
+    .optional()
+    .refine(
+      (value) =>
+        !value || /^https?:\/\//i.test(value) || LESSON_VIDEO_KEY_PATTERN.test(value),
+      'أدخل رابط فيديو صحيحاً أو ارفع ملف فيديو',
+    ),
   durationSeconds: z.number().int().positive().optional(),
 });
 

@@ -3,6 +3,27 @@ import { z } from 'zod';
 
 dotenv.config();
 
+/** Server-side template for player URLs; the client never receives tokens or channel IDs directly. */
+function playbackUrlTemplate(placeholder: string) {
+  return z
+    .string()
+    .refine((value) => value.includes(`{${placeholder}}`), {
+      message: `Playback URL template must contain {${placeholder}}`,
+    })
+    .refine((value) => {
+      try {
+        const parsed = new URL(value.replace(`{${placeholder}}`, 'placeholder'));
+        return (
+          parsed.protocol === 'https:' ||
+          (process.env.NODE_ENV !== 'production' && parsed.protocol === 'http:')
+        );
+      } catch {
+        return false;
+      }
+    }, 'Playback URL template must be an absolute http(s) URL (https in production)')
+    .optional();
+}
+
 export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
@@ -14,6 +35,9 @@ export const envSchema = z.object({
   REFRESH_TOKEN_TTL: z.string().default('7d'),
   CORS_ORIGIN: z.string().default('*'),
   BANK_ACCOUNT_REF: z.string().default('ALIF-BANK-001'),
+  /** Local directory for uploaded lesson videos. Use a mounted volume in production. */
+  MEDIA_DIR: z.string().default('uploads'),
+  MEDIA_MAX_UPLOAD_MB: z.coerce.number().int().positive().default(500),
   AGORA_APP_ID: z.string().min(1).default('00000000000000000000000000000000'),
   AGORA_APP_CERTIFICATE: z.string().min(1).default('00000000000000000000000000000000'),
   AGORA_TOKEN_TTL: z.coerce.number().int().positive().default(3600),
@@ -53,6 +77,10 @@ export const envSchema = z.object({
     }, 'AGORA_RECORDING_STORAGE_CONFIG must be a JSON object'),
   /** Optional REST host override, e.g. api.ap.sg.agora.io (defaults to api.agora.io). */
   AGORA_RECORDING_REGION: z.string().optional(),
+  /** Optional CDN template for live HLS playback, e.g. https://cdn.example.com/live/{channel}/index.m3u8 */
+  LIVE_PLAYBACK_URL_TEMPLATE: playbackUrlTemplate('channel'),
+  /** Optional CDN template for recorded playback, e.g. https://cdn.example.com/recordings/{recordingKey}.m3u8 */
+  LIVE_RECORDING_PLAYBACK_URL_TEMPLATE: playbackUrlTemplate('recordingKey'),
   PLATFORM_OWNER_EMAIL: z.string().email().optional(),
   PLATFORM_OWNER_PASSWORD: z.string().min(8).optional(),
   PLATFORM_OWNER_NAME: z.string().optional(),

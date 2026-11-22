@@ -2,6 +2,15 @@ import type { Session } from './types';
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 const STORAGE_KEY = 'alif.admin.session';
+const UPLOAD_MEDIA_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
+
+/** Resolves only upload keys and safe external URLs; Agora recording filenames stay internal. */
+export function resolveLessonVideoUrl(videoKey?: string): string | null {
+  if (!videoKey) return null;
+  if (/^https?:\/\//i.test(videoKey)) return videoKey;
+  if (!UPLOAD_MEDIA_KEY.test(videoKey)) return null;
+  return `${API_URL.replace(/\/api\/v1\/?$/, '')}/media/${encodeURIComponent(videoKey)}`;
+}
 
 type Listener = () => void;
 const listeners = new Set<Listener>();
@@ -108,6 +117,24 @@ export async function api<T>(path: string, options: ApiOptions = {}, retry = tru
   }
   if (!response.ok) throw await parseError(response);
   if (response.status === 204) return null as T;
+  return (await response.json()) as T;
+}
+
+/** Multipart upload with the same transparent access-token refresh as api(). */
+export async function apiUpload<T>(path: string, body: FormData, retry = true): Promise<T> {
+  const token = authStore.get()?.accessToken;
+  const response = await fetch(`${API_URL}${path}`, {
+    method: 'POST',
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    body,
+  });
+
+  if (response.status === 401 && retry) {
+    const renewed = await refreshSession();
+    if (renewed) return apiUpload<T>(path, body, false);
+    authStore.set(null);
+  }
+  if (!response.ok) throw await parseError(response);
   return (await response.json()) as T;
 }
 

@@ -212,6 +212,13 @@ export type RtcToken = {
   credentialsConfigured: boolean;
 };
 
+/** Server-resolved stream source for the secure web player; no manual IDs or tokens. */
+export type LivePlaybackSource = {
+  url: string | null;
+  kind: 'LIVE' | 'RECORDING' | null;
+  mimeType: string | null;
+};
+
 /** Mirrors RecordingControlState in server/src/modules/live/recording-control.service.ts. */
 export type RecordingControlState = {
   resourceId: string;

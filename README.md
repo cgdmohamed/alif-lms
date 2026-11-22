@@ -7,7 +7,8 @@
 - تطبيق موبايل (React Native / Expo) للطلاب والمدرسين + لوحة ويب خفيفة لمدير المنصة وأدمن المدرسة.
 - Backend: Node + Express + TypeScript + PostgreSQL + Prisma + Row-Level Security.
 - ترخيص لكل دورة على حدة (مدرسة + مقاعد + مدة).
-- لايف: Agora RTC + Cloud Recording، مع نمط تسليم محدد عند إنشاء المدرسة (`PLATFORM_ONLY` / `SCHOOL_ONLY` / `BOTH`) + استثناء لكل جلسة. التوكن والمعرّفات تُصدرها وتستخدمها الواجهات تلقائياً؛ لا إدخال أو لصق يدوي لأي توكن أو معرّف.
+- لايف: Agora RTC + Cloud Recording، مع نمط تسليم محدد عند إنشاء المدرسة (`PLATFORM_ONLY` / `SCHOOL_ONLY` / `BOTH`) + استثناء لكل جلسة. التوكن والمعرّفات تُصدرها وتستخدمها الواجهات تلقائياً؛ لا إدخال أو لصق يدوي لأي توكن أو معرّف. المشاهدة على الويب عبر Video.js برابط يحلّه السيرفر من قالب CDN، ولا تُكشف قيم القناة أو التوكن.
+- فيديو الدروس: رفع بالسحب والإفلات أو رابط خارجي، بلا حقول يدوية للمفاتيح. التخزين محلي تحت `MEDIA_DIR` ويُقدَّم عبر `/media/:key` بمفاتيح UUID غير قابلة للتخمين.
 - فوترة يدوية: اشتراك يبنيه مدير المنصة، فاتورة PDF بالـ SAR + ضريبة ١٥٪، تحويل بنكي، وتأكيد يدوي من مدير المنصة. دفعات جزئية متتبعة، ومفيش فترة سماح عند الانتهاء.
 - اللغة: عربي RTL.
 
@@ -41,6 +42,8 @@ npm run prisma:seed
 npm run dev                 # http://localhost:4000/api/v1
 ```
 
+> أنشئ مجلد `uploads/` (أو غيّر `MEDIA_DIR` في `.env`) واجعله قابلاً للكتابة؛ الدليل الافتراضي يُنشأ تلقائياً لكن يفضَّل مجلد مثبَّت في الإنتاج. راجع `server/.env.example` لإعدادات رفع الفيديو وقوالب مشاهدة اللايف.
+
 ```bash
 # لوحة الويب (مدير المنصة / أدمن المدرسة)
 cd admin-web
@@ -67,8 +70,8 @@ npm run build:dev
 
 ```bash
 cd server && npm run typecheck && npm test
-cd admin-web && npm run build
-cd mobile && npm run typecheck
+cd admin-web && npm run typecheck && npm run build
+cd mobile && npm run typecheck && npx expo export --platform web
 ```
 
 راجع `docs/ARCHITECTURE.md` و`docs/API.md` للتفاصيل، وملفات `README.md` داخل `admin-web/` و`mobile/` لتعليمات كل واجهة.

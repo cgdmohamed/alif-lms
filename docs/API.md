@@ -3,9 +3,9 @@
 ## الأساسيات
 
 - العنوان: `http://localhost:4000/api/v1`
-- الصيغة: JSON (إلا ما ذكر غير ذلك، مثل ملف PDF).
+- الصيغة: JSON (إلا ما ذكر غير ذلك، مثل ملف PDF أو ملفات الفيديو عبر `/media/:key`).
 - الاتجاه: واجهات عربية RTL، لكن أسماء الحقول بالإنجليزية.
-- المصادقة: أضف الترويسة `Authorization: Bearer <accessToken>` لكل المسارات ما لم يُذكر أنها عامة.
+- المصادقة: أضف الترويسة `Authorization: Bearer <accessToken>` لكل المسارات ما لم يُذكر أنها عامة (منها `POST /live/recordings/callback` و`GET /media/:key`).
 - الأخطاء بصيغة موحّدة:
 
 ```json
@@ -146,6 +146,22 @@
 
 تفاصيل الدورة مع الوحدات والدروس والأسئلة (بدون الإجابة الصحيحة). يحتاج الطالب إلى تعيين صالح ضمن مقاعد الترخيص؛ ويُمنع الوصول إن لم يكن هناك ترخيص نشط أو إذا تجاوزت المقاعد حدّ الترخيص. لا توجد فترة سماح بعد الانتهاء.
 
+حقل `videoKey` في الدرس يُستهلك داخلياً فقط لحلّ مصدر الفيديو في المشغّل؛ الواجهات لا تعرضه ولا تطلب إدخاله. يقبل السيرفر رابطاً خارجياً `http(s)` أو مفتاح رفع محلياً بصيغة `<uuid>.<ext>`. الروابط الخارجية تُمرَّر إلى المشغّل كما هي، ومفاتيح الرفع تُحلَّل إلى المسار العام `/media/:key`. أسماء ملفات تسجيل Agora تُبقى داخلية ولا تُحوَّل إلى روابط تشغيل.
+
+### `GET /media/:key` (عام)
+
+يقدّم ملف فيديو مرفوعاً من `MEDIA_DIR`. المفتاح هو UUID عشوائي مع امتداد الفيديو، لذلك لا يُخمَّن؛ لا توجد مصادقة لأن عنصر `<video>` لا يستطيع إرسال ترويسة `Authorization`. المفتاح غير المطابق للصيغة يُرفض بـ `400`، والملف غير الموجود يُعيد `404`. تُرسَل ترويسة `Cache-Control: public, max-age=31536000, immutable`.
+
+### `POST /library/lessons/:id/video` (مدير المنصة فقط)
+
+رفع `multipart/form-data` بالحقل `file` لإرفاق فيديو بدرس موجود. الامتدادات المسموحة: `mp4`, `m4v`, `webm`, `mov`, `ogv`, `ogg`، والحد الأقصى للحجم `MEDIA_MAX_UPLOAD_MB` (الافتراضي ٥٠٠ ميجابايت). أي امتداد آخر أو تجاوز الحجم يُعيد `400`. الاستجابة تُعيد الدرس المحدَّث ومعه `videoKey` المولَّد:
+
+```json
+{ "id": "uuid", "videoKey": "7f7a1c9e-...mp4" }
+```
+
+التدفق المعتاد في اللوحة: إنشاء الدرس أولاً عبر `POST /library/modules/:id/lessons` (بدون `videoKey`) ثم استدعاء نقطة الرفع مرة واحدة. بديل ذلك إرسال رابط خارجي في `videoKey` عند إنشاء الدرس؛ لا تُقبل قيم عشوائية أو مسارات محلية.
+
 ### `POST /library/lessons/:id/quiz/submit`
 
 تصحيح الاختبار على السيرفر (لا تُرسل الإجابة الصحيحة إلى العميل أبداً). يتطلب الدورة منشورة وترخيصاً نشطاً لمدرسة الطالب وتعييناً صالحاً له ضمن المقاعد المتاحة.
@@ -174,7 +190,8 @@
 | POST | `/library/courses` | `{ "title", "description"?, "coverUrl"?, "status"?: "DRAFT"\|"PUBLISHED"\|"ARCHIVED" }` |
 | PATCH | `/library/courses/:id` | أي حقل من الحقول أعلاه |
 | POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
-| POST | `/library/modules/:id/lessons` | `{ "title", "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` |
+| POST | `/library/modules/:id/lessons` | `{ "title", "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` — `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
+| POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو ويُعيد `videoKey` مولَّداً |
 | POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` |
 | PATCH | `/library/courses/:courseId/modules/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للوحدات بترتيبها الجديد |
 | PATCH | `/library/modules/:moduleId/lessons/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للدروس داخل الوحدة |
@@ -289,6 +306,23 @@
 ### `GET /live/sessions/:id`
 
 تفاصيل الجلسة (الدورة، المحاضر، المدرسة).
+
+### `GET /live/sessions/:id/playback`
+
+يُعيد مصدراً آمناً للمشغّل بحسب حالة الجلسة، بعد التحقق من صلاحية المستخدم نفسها التي تسمح بقراءة الجلسة. لا يُعيد أي توكن أو معرّف قناة أو App ID أو مفتاح تسجيل خام؛ السيرفر وحده يستبدل العناصر النائبة في قوالب الـ CDN ويُخرج رابط تشغيلاً مطلقاً:
+
+```json
+{
+  "url": "https://cdn.example.invalid/live/alif-.../index.m3u8",
+  "kind": "LIVE",
+  "mimeType": "application/x-mpegURL"
+}
+```
+
+- `kind` يساوي `LIVE` للجلسات الجارية، أو `RECORDING` عند وجود تسجيل مكتمل، أو `null` عندما لا يوجد مصدر.
+- `mimeType` يُشتق من امتداد الرابط، ويدعم HLS وDASH وMP4 وWebM وMOV.
+- إذا لم تُضبط قوالب `LIVE_PLAYBACK_URL_TEMPLATE` / `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` على السيرفر، يعيد Endpoint القيم `null` وتعرض الواجهة تنبيهاً بدلاً من رابط فارغ.
+- قوالب التشغيل تُضبط في `server/.env` ويجب أن تكون روابط `https` في الإنتاج؛ `{channel}` و`{recordingKey}` عناصر نائبة يُستبدلها السيرفر فقط.
 
 ### `POST /live/sessions/:id/start` و `POST /live/sessions/:id/end`
 

@@ -1,5 +1,7 @@
 import type { ErrorRequestHandler, RequestHandler } from 'express';
+import { MulterError } from 'multer';
 import { ZodError } from 'zod';
+import { env } from '../env.js';
 import { HttpError } from '../utils/http-error.js';
 
 export const asyncHandler =
@@ -17,6 +19,15 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
     res.status(err.status).json({
       error: { code: err.code, message: err.message, details: err.details },
     });
+    return;
+  }
+
+  if (err instanceof MulterError) {
+    const message =
+      err.code === 'LIMIT_FILE_SIZE'
+        ? `حجم الفيديو يتجاوز الحد المسموح (${Math.round(env.MEDIA_MAX_UPLOAD_MB)} ميجابايت)`
+        : 'تعذّر رفع الفيديو';
+    res.status(400).json({ error: { code: 'BAD_REQUEST', message } });
     return;
   }
 

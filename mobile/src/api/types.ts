@@ -81,6 +81,12 @@ export type LiveSession = {
   school?: { id: string; name: string };
 };
 
+export type LivePlaybackSource = {
+  url: string | null;
+  kind: 'LIVE' | 'RECORDING' | null;
+  mimeType: string | null;
+};
+
 export type RtcToken = {
   token: string;
   uid: number;

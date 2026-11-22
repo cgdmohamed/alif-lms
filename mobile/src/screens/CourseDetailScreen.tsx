@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { api } from '../api/client';
+import { api, resolveVideoUrl } from '../api/client';
 import type { CourseAccess, CourseDetail, QuizResult } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { styles } from '../theme';
+import { VideoPlayer } from '../video/VideoPlayer';
 
 export function CourseDetailScreen({ courseId }: { courseId: string }) {
   const { me } = useAuth();
@@ -96,6 +97,7 @@ export function CourseDetailScreen({ courseId }: { courseId: string }) {
               </Text>
               {module.lessons.map((lesson) => {
                 const isOpen = openLesson === lesson.id;
+                const videoUrl = resolveVideoUrl(lesson.videoKey);
                 return (
                   <View key={lesson.id} style={{ gap: 8 }}>
                     <TouchableOpacity
@@ -116,10 +118,8 @@ export function CourseDetailScreen({ courseId }: { courseId: string }) {
 
                     {isOpen ? (
                       <View style={{ gap: 10, paddingHorizontal: 4 }}>
-                        {lesson.videoKey ? (
-                          <Text style={styles.tiny} selectable>
-                            مفتاح الفيديو: {lesson.videoKey}
-                          </Text>
+                        {videoUrl ? (
+                          <VideoPlayer src={videoUrl} title={lesson.title} />
                         ) : (
                           <Text style={styles.tiny}>لا يوجد ملف فيديو مرتبط بهذا الدرس بعد.</Text>
                         )}

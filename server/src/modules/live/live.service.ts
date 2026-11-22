@@ -221,6 +221,46 @@ export async function getSession(id: string, auth: AuthContext) {
   });
 }
 
+export type LivePlaybackSource = {
+  url: string | null;
+  kind: 'LIVE' | 'RECORDING' | null;
+  mimeType: string | null;
+};
+
+function playbackMimeType(url: string): string {
+  const pathname = new URL(url).pathname.toLowerCase();
+  if (pathname.endsWith('.m3u8')) return 'application/x-mpegURL';
+  if (pathname.endsWith('.mpd')) return 'application/dash+xml';
+  if (pathname.endsWith('.webm')) return 'video/webm';
+  if (pathname.endsWith('.mov')) return 'video/quicktime';
+  return 'video/mp4';
+}
+
+/** Resolves a player URL server-side so no channel, token, or recording key reaches the UI. */
+export async function getPlaybackSource(
+  id: string,
+  auth: AuthContext,
+): Promise<LivePlaybackSource> {
+  const session = await getSession(id, auth);
+  const empty: LivePlaybackSource = { url: null, kind: null, mimeType: null };
+
+  if (session.status === 'LIVE') {
+    if (!env.LIVE_PLAYBACK_URL_TEMPLATE) return empty;
+    const url = env.LIVE_PLAYBACK_URL_TEMPLATE.replaceAll(
+      '{channel}',
+      encodeURIComponent(session.agoraChannel),
+    );
+    return { url, kind: 'LIVE', mimeType: playbackMimeType(url) };
+  }
+
+  if (!session.recordingKey || !env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE) return empty;
+  const url = env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE.replaceAll(
+    '{recordingKey}',
+    encodeURIComponent(session.recordingKey),
+  );
+  return { url, kind: 'RECORDING', mimeType: playbackMimeType(url) };
+}
+
 export function setSessionStatus(id: string, status: LiveSessionStatus, auth: AuthContext) {
   return withSystem(async (tx) => {
     const session = await tx.liveSession.findUnique({ where: { id } });

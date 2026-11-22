@@ -16,6 +16,8 @@
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",
     "@react-native-async-storage/async-storage": "2.2.0",
+    "@videojs/hlsjs-video": "^10.6.0",
+    "@videojs/react": "^10.6.0",
     "expo": "~58.0.26",
     "expo-build-properties": "~58.0.12",
     "expo-clipboard": "~58.0.4",

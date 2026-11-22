@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import { env } from './env.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { httpLogger } from './middleware/logger.js';
+import { mediaRouter } from './modules/library/media.routes.js';
 import { apiRouter } from './routes.js';
 
 export function createApp() {
@@ -52,6 +53,8 @@ export function createApp() {
 </ul>
 </body></html>`);
   });
+
+  app.use('/media', mediaRouter);
 
   app.use(
     '/api/v1',

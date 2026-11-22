@@ -10,6 +10,14 @@ export const logger = pino({
 
 export const httpLogger = pinoHttp({
   logger,
+  redact: {
+    paths: [
+      'req.headers.authorization',
+      'req.headers.cookie',
+      'req.headers["x-agora-callback-signature"]',
+    ],
+    censor: '[redacted]',
+  },
   genReqId: (req: IncomingMessage) =>
     (req.headers['x-request-id'] as string | undefined) ?? randomUUID(),
   customLogLevel: (_req: IncomingMessage, res: ServerResponse, err?: Error) => {
