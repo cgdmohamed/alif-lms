@@ -1,8 +1,20 @@
-import * as Clipboard from 'expo-clipboard';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
-import { formatDate } from '../api/client';
+import { useCallback, useState } from 'react';
+import { ScrollView, Text, View } from 'react-native';
 import type { LiveSession, RtcToken } from '../api/types';
+// Metro resolves this to AgoraRtc.native.tsx on devices and AgoraRtc.web.tsx on
+// web; the base module exists only to give TypeScript a concrete type.
+import { AgoraRtc, type RtcStatus } from '../rtc/AgoraRtc';
 import { styles } from '../theme';
+
+const STATUS_LABELS: Record<RtcStatus, string> = {
+  connecting: 'جارٍ تجهيز الاتصال بالجلسة...',
+  connected: 'تم الاتصال بالجلسة.',
+  reconnecting: 'جارٍ إعادة الاتصال بالجلسة...',
+  refreshing: 'جارٍ تحديث بيانات الاتصال تلقائياً...',
+  error: 'تعذر الاتصال بالجلسة.',
+  left: 'تم مغادرة الجلسة.',
+  unsupported: 'الاتصال الصوتي والمرئي متاح في تطبيق الأجهزة فقط.',
+};
 
 export function LiveRoomScreen({
   session,
@@ -11,10 +23,23 @@ export function LiveRoomScreen({
   session: LiveSession;
   token: RtcToken;
 }) {
+  const [status, setStatus] = useState<RtcStatus>('connecting');
+  const [error, setError] = useState('');
+
+  const handleStatusChange = useCallback((next: RtcStatus) => setStatus(next), []);
+  const handleError = useCallback((message: string) => setError(message), []);
+
+  const warningStatus =
+    status === 'connecting' ||
+    status === 'reconnecting' ||
+    status === 'refreshing' ||
+    status === 'unsupported';
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
       <Text style={styles.title}>الانضمام إلى الجلسة</Text>
       <Text style={styles.text}>{session.course?.title ?? 'جلسة لايف'}</Text>
+      <Text style={styles.muted}>الدور: {token.role === 'publisher' ? 'محاضر' : 'مشاهد'}</Text>
 
       {!token.credentialsConfigured ? (
         <View style={styles.bannerWarning}>
@@ -24,37 +49,37 @@ export function LiveRoomScreen({
         </View>
       ) : null}
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>بيانات الاتصال</Text>
-        <Text style={styles.text}>الدور: {token.role === 'publisher' ? 'محاضر' : 'مشاهد'}</Text>
-        <Text style={styles.text}>المعرّف الرقمي: {token.uid}</Text>
-        <Text style={styles.tiny} selectable>
-          القناة: {token.channel}
-        </Text>
-        <Text style={styles.tiny} selectable>
-          App ID: {token.appId}
-        </Text>
-        <Text style={styles.tiny}>ينتهي التوكن: {formatDate(token.expiresAt)}</Text>
-      </View>
+      {status === 'connected' ? (
+        <View style={styles.bannerSuccess}>
+          <Text style={styles.bannerSuccessText}>{STATUS_LABELS[status]}</Text>
+        </View>
+      ) : null}
+      {warningStatus ? (
+        <View style={styles.bannerWarning}>
+          <Text style={styles.bannerWarningText}>{STATUS_LABELS[status]}</Text>
+        </View>
+      ) : null}
+      {status === 'error' || status === 'left' ? (
+        <View style={styles.bannerError}>
+          <Text style={styles.bannerErrorText}>{STATUS_LABELS[status]}</Text>
+        </View>
+      ) : null}
+      {error ? (
+        <View style={styles.bannerError}>
+          <Text style={styles.bannerErrorText}>{error}</Text>
+        </View>
+      ) : null}
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>توكنRTC</Text>
-        <Text style={[styles.tiny, { writingDirection: 'ltr' }]} selectable>
-          {token.token}
-        </Text>
-        <TouchableOpacity
-          style={styles.button}
-          onPress={() => void Clipboard.setStringAsync(token.token)}
-        >
-          <Text style={styles.buttonText}>نسخ التوكن</Text>
-        </TouchableOpacity>
-      </View>
+      <AgoraRtc
+        sessionId={session.id}
+        token={token}
+        onStatusChange={handleStatusChange}
+        onError={handleError}
+      />
 
-      <View style={styles.bannerWarning}>
-        <Text style={styles.bannerWarningText}>
-          الاتصال الصوتي/المرئي يحتاج وحدة Agora الأصلية داخل Expo dev build (EAS). بيانات الاعتماد لا تُحفظ في التطبيق.
-        </Text>
-      </View>
+      <Text style={styles.tiny}>
+        تُدار بيانات الاتصال وتُجدَّد تلقائياً من السيرفر، ولا حاجة لإدخال أي بيانات يدوياً.
+      </Text>
     </ScrollView>
   );
 }

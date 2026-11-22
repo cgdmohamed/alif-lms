@@ -295,7 +295,7 @@
 }
 ```
 
-`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`.
+`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`. التوكن والـ uid والقناة وApp ID تُستخدم داخلياً فقط؛ لا توجد حقول لإدخالها أو لصقها يدوياً في أي واجهة، ويجب على العميل تجديد التوكن تلقائياً قبل `expiresAt`.
 
 إصدار الرمز يخضع لنفس بوابة الترخيص والمقاعد والتعيين المستخدمة في محتوى الدورة:
 
@@ -323,6 +323,8 @@
 | GET | `/live/sessions/:id/recording/status` | حالة التسجيل من Agora؛ يُعيد `credentialsConfigured` |
 
 تحتاج هذه المسارات إلى `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_RECORDING_STORAGE_CONFIG` (كائن JSON) واختيارياً `AGORA_RECORDING_REGION`. القيم الافتراضية placeholders وغير صالحة للتشغيل الفعلي.
+
+عنوان الـ callback يُشتق افتراضياً من الطلب (`<API_BASE>/live/recordings/callback`)؛ خلف بروكسي أو عند الحاجة لعنوان عام ثابت، عيّن `AGORA_RECORDING_CALLBACK_URL` إلى عنوان HTTPS مطلق (إلزامي في `production`). العنوان المحلي `localhost` لا يمكن لـ Agora الوصول إليه.
 
 ---
 

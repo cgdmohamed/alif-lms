@@ -201,3 +201,35 @@ export type RtcToken = {
   expiresAt: string;
   credentialsConfigured: boolean;
 };
+
+/** Mirrors RecordingControlState in server/src/modules/live/recording-control.service.ts. */
+export type RecordingControlState = {
+  resourceId: string;
+  sid: string;
+  startedAt: string;
+  stoppedAt?: string;
+  serverResponse?: unknown;
+};
+
+/** POST /live/sessions/:id/recording/start */
+export type RecordingStartResult = {
+  status: 'started' | 'already_active';
+  state: RecordingControlState;
+  requestId?: string;
+};
+
+/** POST /live/sessions/:id/recording/stop */
+export type RecordingStopResult = {
+  status: 'stopped' | 'already_stopped';
+  state: RecordingControlState;
+  requestId?: string;
+};
+
+/** GET /live/sessions/:id/recording/status */
+export type RecordingStatusResult = {
+  status: 'ACTIVE' | 'STOPPED';
+  state: RecordingControlState;
+  agora: Record<string, unknown>;
+  requestId: string;
+  credentialsConfigured: boolean;
+};

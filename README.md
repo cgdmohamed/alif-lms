@@ -7,7 +7,7 @@
 - تطبيق موبايل (React Native / Expo) للطلاب والمدرسين + لوحة ويب خفيفة لمدير المنصة وأدمن المدرسة.
 - Backend: Node + Express + TypeScript + PostgreSQL + Prisma + Row-Level Security.
 - ترخيص لكل دورة على حدة (مدرسة + مقاعد + مدة).
-- لايف: Agora RTC + Cloud Recording، مع نمط تسليم محدد عند إنشاء المدرسة (`PLATFORM_ONLY` / `SCHOOL_ONLY` / `BOTH`) + استثناء لكل جلسة.
+- لايف: Agora RTC + Cloud Recording، مع نمط تسليم محدد عند إنشاء المدرسة (`PLATFORM_ONLY` / `SCHOOL_ONLY` / `BOTH`) + استثناء لكل جلسة. التوكن والمعرّفات تُصدرها وتستخدمها الواجهات تلقائياً؛ لا إدخال أو لصق يدوي لأي توكن أو معرّف.
 - فوترة يدوية: اشتراك يبنيه مدير المنصة، فاتورة PDF بالـ SAR + ضريبة ١٥٪، تحويل بنكي، وتأكيد يدوي من مدير المنصة. دفعات جزئية متتبعة، ومفيش فترة سماح عند الانتهاء.
 - اللغة: عربي RTL.
 
@@ -47,10 +47,17 @@ npm run dev                 # http://localhost:5173
 # تطبيق الموبايل (طالب / معلم)
 cd mobile
 npm install
-npx expo start              # http://localhost:19006
+npx expo start              # http://localhost:19006 (الويب يعمل بدون وحدة RTC أصلية)
+
+# بالنسبة للايف الأصلي: بناء dev client عبر EAS ثم npx expo start --dev-client
+npm run build:dev
 ```
 
+> اللايف الأصلي لا يعمل داخل Expo Go؛ راجع `mobile/README.md` لإعداد EAS وبيانات التوقيع. بيانات RTC تُجلب من السيرفر تلقائياً ولا تُدخل يدوياً.
+
 مدير المنصة الافتراضي: `owner@alif.local` / `ChangeMe123!` — غيّر كلمة المرور بعد أول دخول.
+
+> تنبيه قاعدة البيانات: لا تشغّل migrations على قاعدة `alif` ولا على حجم `infra_postgres_data`. استخدم `alif_platform` (و`alif_platform_test` للاختبارات) في مثيل Postgres **منفصل بحجم مستقل**، وحدّد `DATABASE_URL` / `APP_DATABASE_URL` في بيئة أمر `migrate deploy` فقط. لا تستخدم `migrate reset` ولا `db push --force-reset`.
 
 ## الفحص
 

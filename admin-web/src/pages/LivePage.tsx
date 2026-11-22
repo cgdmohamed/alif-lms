@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, formatDate } from '../api/client';
+import { api, ApiError, formatDate } from '../api/client';
+import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, RtcToken } from '../api/types';
+import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
@@ -10,6 +11,72 @@ const STATUS_TONE: Record<LiveSessionStatus, string> = {
   ENDED: 'neutral',
   CANCELLED: 'neutral',
 };
+
+const RECORDING_TITLES = {
+  start: 'بدء التسجيل',
+  stop: 'إيقاف التسجيل',
+  status: 'حالة التسجيل',
+} as const;
+
+type RecordingAction = keyof typeof RECORDING_TITLES;
+
+const RECORDING_CREDENTIALS_NOTE =
+  'بيانات Agora الخاصة بالتسجيل لا تزال placeholders. حدّث `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_APP_ID` في `.env`.';
+const RECORDING_CONFIG_ERROR_NOTE =
+  'أعاد الخادم خطأً في إعدادات التسجيل. راجع متغيرات `AGORA_RECORDING_*` و`AGORA_RECORDING_STORAGE_CONFIG` في `.env`.';
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function formatJson(value: unknown): string {
+  try {
+    return JSON.stringify(value, null, 2) ?? 'null';
+  } catch {
+    return String(value);
+  }
+}
+
+function readErrorPayload(err: unknown): Record<string, unknown> {
+  if (err instanceof ApiError) {
+    return {
+      code: err.code,
+      message: err.message,
+      ...(err.details === undefined ? {} : { details: err.details }),
+    };
+  }
+  return { message: errorText(err) };
+}
+
+/** Looks only at error-ish fields so arbitrary Agora payloads do not trigger a false note. */
+function configErrorText(value: unknown): string | null {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = configErrorText(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isRecord(value)) return null;
+  for (const key of ['code', 'message', 'reason', 'error', 'details'] as const) {
+    if (!(key in value)) continue;
+    const found = configErrorText(value[key]);
+    if (found) return found;
+  }
+  return null;
+}
+
+function isConfigError(value: unknown): boolean {
+  const text = configErrorText(value);
+  return text !== null && /AGORA_RECORDING|STORAGE_CONFIG|CONFIGURATION|configur|إعدادات|تكوين/i.test(text);
+}
+
+function recordingStatusTone(status: string): string {
+  if (status === 'ACTIVE' || status === 'started') return 'success';
+  if (status === 'STOPPED' || status === 'stopped' || status === 'already_stopped') return 'neutral';
+  return 'warning';
+}
 
 type FormState = {
   schoolId: string;
@@ -21,6 +88,7 @@ type FormState = {
 };
 
 export function LivePage() {
+  const { me, session: authSession } = useAuth();
   const { schools } = useSchoolOptions();
   const { courses } = useCourseOptions();
   const [sessions, setSessions] = useState<LiveSession[]>([]);
@@ -31,6 +99,8 @@ export function LivePage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [recordingBusy, setRecordingBusy] = useState<string | null>(null);
+  const [recordingView, setRecordingView] = useState<{ title: string; result: unknown } | null>(null);
   const [form, setForm] = useState<FormState>({
     schoolId: '',
     courseId: '',
@@ -108,6 +178,55 @@ export function LivePage() {
       setError(errorText(err));
     }
   };
+
+  /** Mirrors recording-control.service.ts loadSession(); the server still enforces auth. */
+  const canManage = (session: LiveSession): boolean => {
+    if (me) {
+      return (
+        me.globalRole === 'PLATFORM_OWNER' ||
+        me.id === session.instructorId ||
+        me.memberships.some(
+          (membership) =>
+            membership.schoolId === session.schoolId && membership.role === 'SCHOOL_ADMIN',
+        )
+      );
+    }
+    return (
+      authSession?.user.globalRole === 'PLATFORM_OWNER' ||
+      authSession?.user.id === session.instructorId ||
+      (authSession?.user.schoolId === session.schoolId &&
+        authSession?.user.schoolRole === 'SCHOOL_ADMIN')
+    );
+  };
+
+  const runRecordingAction = async (session: LiveSession, action: RecordingAction) => {
+    setRecordingBusy(`${session.id}:${action}`);
+    setError(null);
+    try {
+      const result = await api<RecordingStartResult | RecordingStopResult | RecordingStatusResult>(
+        `/live/sessions/${session.id}/recording/${action}`,
+        { method: action === 'status' ? 'GET' : 'POST' },
+      );
+      setRecordingView({ title: RECORDING_TITLES[action], result });
+    } catch (err) {
+      setRecordingView({
+        title: RECORDING_TITLES[action],
+        result: { error: readErrorPayload(err) },
+      });
+    } finally {
+      setRecordingBusy(null);
+    }
+  };
+
+  // Treat any unexpected payload shape as an empty object so the modal cannot crash.
+  const resultData = recordingView && isRecord(recordingView.result) ? recordingView.result : null;
+  const recordingStatus =
+    resultData && typeof resultData.status === 'string' ? resultData.status : null;
+  const credentialsConfigured =
+    resultData && typeof resultData.credentialsConfigured === 'boolean'
+      ? resultData.credentialsConfigured
+      : null;
+  const configError = recordingView ? isConfigError(recordingView.result) : false;
 
   return (
     <div className="page-stack">
@@ -199,6 +318,37 @@ export function LivePage() {
                             </Button>
                           </>
                         )}
+                        {canManage(session) && (
+                          <>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={recordingBusy !== null}
+                              onClick={() => void runRecordingAction(session, 'start')}
+                            >
+                              بدء التسجيل
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={recordingBusy !== null}
+                              onClick={() => void runRecordingAction(session, 'stop')}
+                            >
+                              إيقاف التسجيل
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={recordingBusy !== null}
+                              onClick={() => void runRecordingAction(session, 'status')}
+                            >
+                              حالة التسجيل
+                            </Button>
+                          </>
+                        )}
                       </div>
                     </TableCell>
                   </TableRow>
@@ -272,27 +422,53 @@ export function LivePage() {
       )}
 
       {token && (
-        <Modal title="توكن الانضمام" onClose={() => setToken(null)}>
+        <Modal title="جلسة الانضمام" onClose={() => setToken(null)}>
           {!token.credentialsConfigured && (
             <ErrorBanner error="بيانات Agora لا تزال placeholders. حدّث `AGORA_APP_ID` و`AGORA_APP_CERTIFICATE` في `.env`." />
           )}
           <div className="kv-list">
             <div><span className="muted">الدور</span><strong>{token.role === 'publisher' ? 'محاضر' : 'مشاهد'}</strong></div>
-            <div><span className="muted">المعرّف الرقمي (uid)</span><strong dir="ltr">{token.uid}</strong></div>
-            <div><span className="muted">القناة</span><strong dir="ltr">{token.channel}</strong></div>
-            <div><span className="muted">App ID</span><strong dir="ltr">{token.appId}</strong></div>
             <div><span className="muted">ينتهي في</span><strong>{formatDate(token.expiresAt)}</strong></div>
           </div>
-          <Field label="التوكن">
-            <Textarea dir="ltr" readOnly rows={5} value={token.token} onFocus={(e) => e.target.select()} />
-          </Field>
+          <p className="muted">
+            يتم تسليم بيانات الدخول إلى التطبيق تلقائياً من الخادم ولا تظهر هنا؛ لا حاجة لإدخال أو نسخ أي توكن أو معرّف يدوياً.
+          </p>
           <div className="form-actions">
-            <Button
-              type="button"
-              
-              onClick={() => void navigator.clipboard?.writeText(token.token)}
-            >
-              نسخ التوكن
+            <Button type="button" variant="ghost" onClick={() => setToken(null)}>
+              إغلاق
+            </Button>
+          </div>
+        </Modal>
+      )}
+
+      {recordingView && (
+        <Modal title={recordingView.title} onClose={() => setRecordingView(null)} wide>
+          <div className="row wrap">
+            {recordingStatus && (
+              <Badge tone={recordingStatusTone(recordingStatus)}>{recordingStatus}</Badge>
+            )}
+            {credentialsConfigured !== null && (
+              <Badge tone={credentialsConfigured ? 'success' : 'danger'}>
+                {credentialsConfigured ? 'بيانات التسجيل مضبوطة' : 'بيانات التسجيل غير مضبوطة'}
+              </Badge>
+            )}
+          </div>
+          {credentialsConfigured === false && <ErrorBanner error={RECORDING_CREDENTIALS_NOTE} />}
+          {configError && <ErrorBanner error={RECORDING_CONFIG_ERROR_NOTE} />}
+          <Card title="استجابة الخادم" subtitle="النتيجة كما عادت من الخادم (JSON)">
+            <Field label="النتيجة">
+              <Textarea
+                dir="ltr"
+                readOnly
+                rows={10}
+                value={formatJson(recordingView.result)}
+                onFocus={(e) => e.target.select()}
+              />
+            </Field>
+          </Card>
+          <div className="form-actions">
+            <Button type="button" variant="ghost" onClick={() => setRecordingView(null)}>
+              إغلاق
             </Button>
           </div>
         </Modal>

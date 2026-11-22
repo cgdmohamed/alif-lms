@@ -14,19 +14,44 @@
       "**/*"
     ],
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.alif.platform",
+      "infoPlist": {
+        "NSCameraUsageDescription": "يُستخدم الكاميرا لعرض الفيديو في جلسات اللايف.",
+        "NSMicrophoneUsageDescription": "يُستخدم الميكروفون للمشاركة الصوتية في جلسات اللايف."
+      }
     },
     "android": {
-      "package": "com.alif.platform"
+      "package": "com.alif.platform",
+      "permissions": [
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "INTERNET",
+        "ACCESS_NETWORK_STATE",
+        "WAKE_LOCK"
+      ]
     },
     "web": {
       "bundler": "metro"
     },
     "extra": {
-      "apiUrl": "http://localhost:4000/api/v1"
+      "apiUrl": "http://localhost:4000/api/v1",
+      "eas": {
+        "projectId": "REPLACE_WITH_EXPO_EAS_PROJECT_ID"
+      }
     },
     "plugins": [
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-dev-client",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 24
+          }
+        }
+      ]
     ]
   }
 }

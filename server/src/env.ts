@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 dotenv.config();
 
-const schema = z.object({
+export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().min(1),
@@ -18,6 +18,18 @@ const schema = z.object({
   AGORA_APP_CERTIFICATE: z.string().min(1).default('00000000000000000000000000000000'),
   AGORA_TOKEN_TTL: z.coerce.number().int().positive().default(3600),
   AGORA_RECORDING_CALLBACK_SECRET: z.string().min(1).default('change-me-recording-secret'),
+  /**
+   * Public callback URL that Agora can actually reach. Optional: when unset the
+   * recording routes keep deriving the URL from the incoming request, which is
+   * only suitable for local development behind a trusted proxy.
+   */
+  AGORA_RECORDING_CALLBACK_URL: z
+    .string()
+    .url('AGORA_RECORDING_CALLBACK_URL must be an absolute http(s) URL')
+    .refine((value) => /^https?:\/\//i.test(value), {
+      message: 'AGORA_RECORDING_CALLBACK_URL must use http or https',
+    })
+    .optional(),
   // Cloud Recording REST credentials. Defaults are deliberately non-functional placeholders.
   AGORA_RECORDING_CUSTOMER_ID: z
     .string()
@@ -44,6 +56,15 @@ const schema = z.object({
   PLATFORM_OWNER_EMAIL: z.string().email().optional(),
   PLATFORM_OWNER_PASSWORD: z.string().min(8).optional(),
   PLATFORM_OWNER_NAME: z.string().optional(),
+}).superRefine((value, ctx) => {
+  const callbackUrl = value.AGORA_RECORDING_CALLBACK_URL;
+  if (value.NODE_ENV === 'production' && callbackUrl && !/^https:\/\//i.test(callbackUrl)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['AGORA_RECORDING_CALLBACK_URL'],
+      message: 'AGORA_RECORDING_CALLBACK_URL must use https in production',
+    });
+  }
 });
 
-export const env = schema.parse(process.env);
+export const env = envSchema.parse(process.env);

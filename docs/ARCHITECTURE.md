@@ -62,6 +62,7 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
 - أنواع الدروس: `VIDEO` و`LIVE_RECORDING`.
 - الطلاب يرون الدورات `PUBLISHED` فقط، ومدير المنصة يرى كل الحالات. `GET /library/courses/:id` يمنع الوصول لمحتوى الدورة إن لم تكن المدرسة تملك ترخيصاً ACTIVE وغير منتهي، أو إذا تجاوز عدد الطلاب المعيّنين مقاعد الترخيص، أو إذا لم يكن الطالب معيّناً للدورة. نفس القواعد تطبّقها `GET /billing/access/:courseId` وتصحيح الاختبار. لا توجد فترة سماح.
 - `Assignment` يربط مدرسة + دورة إمّا بصف كامل أو بطالب محدد. المقاعد المحسوبة هي union للطلاب النشطاء في الصفوف المعيّنة والطلاب المعيّنين مباشرة، بدون تكرار. إضافة تعيين أو إضافة طالب لصف معيّن تتم تحت قفل `pg_advisory_xact_lock` على `(schoolId, courseId)` لمنع تجاوز السعة عند التزامن. إلغاء التعيين يحرّر المقعد فوراً.
+- تحققات قاعدة البيانات الإضافية (شكل الهدف، عدم التكرار، نفس المدرسة، وربط المستخدمين) جاهزة في migration منفصلة ولم تُطبَّق على أي قاعدة محمية؛ هي طبقة دفاع إضافية ولا يعتمد عليها المنطق البرمجي.
 - مدير المدرسة والمعلم لا يحتاجان تعييناً شخصياً، لكنهما يخضعان لشرط الترخيص النشط والسعة؛ مدير المنصة يتجاوز القيود.
 - إجابات الاختبار تُرسل إلى `POST /library/lessons/:id/quiz/submit` فيُصحَّحها السيرفر ويعيد النتيجة فقط؛ الإجابة الصحيحة (`correctIndex`) لا تُرسل للعميل في بيانات الدورة.
 
@@ -71,7 +72,7 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
 - لكل جلسة `deliverySource` (`PLATFORM` أو `SCHOOL`)، ويجوز لمدير المنصة أو أدمن المدرسة كسر النمط الافتراضي عبر `deliveryException = true`.
 - مصدر `PLATFORM` يتطلب محاضراً بصلاحية `PLATFORM_INSTRUCTOR` (أو مدير المنصة). مصدر `SCHOOL` يتطلب عضوية نشطة بصلاحية `SCHOOL_TEACHER` أو `SCHOOL_ADMIN` في تلك المدرسة.
 - إنشاء الجلسة يتطلب ترخيصاً فعّالاً للدورة في المدرسة (مدير المنصة مستثنى)، وإصدار توكن الدخول يخضع لنفس بوابة `evaluateCourseAccess` المستخدمة في محتوى الدورة: ترخيص نشط + سعة متاحة للجميع، وتعيين صالح للطلاب فقط، مع تجاوز كامل لمدير المنصة.
-- توكنات RTC تُنشأ على السيرفر فقط بمكتبة `agora-token` (إصدار `007`)؛ بيانات اعتماد Agora لا تصل للعميل أبداً.
+- توكنات RTC تُنشأ على السيرفر فقط بمكتبة `agora-token` (إصدار `007`)؛ بيانات اعتماد Agora لا تصل للعميل أبداً. لا يسمح لأي واجهة بإدخال أو لصق التوكن أو الـ uid أو معرّف القناة أو App ID يدوياً؛ العميل يجلب التوكن من الخادم ويستخدمه داخلياً مع تجديد تلقائي قبل انتهائه، ولا يعرضه للمستخدم.
   - `uid` رقمي مشتق من معرّف المستخدم (UUID) بشكل حتمي.
   - المحاضر المُسند فقط يحصل على `PUBLISHER`، وكل من عداه `SUBSCRIBER`.
   - الانتهاء يُمرَّر كـ Unix timestamp مطلق (`now + AGORA_TOKEN_TTL`).
@@ -81,7 +82,8 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
   - `LiveRecordingEvent` يمنع تكرار معالجة نفس الحدث (idempotency).
   - عند اكتمال التسجيل يُنشأ درس من نوع `LIVE_RECORDING` داخل وحدة `تسجيلات الللايف`، ويُحدَّث `LiveSession.recordingKey`.
   - بدء/إيقاف/استعلام التسجيل متاح من الخادم عبر `POST /live/sessions/:id/recording/start` و`stop` و`GET .../status`؛ يستدعي Agora Cloud Recording REST ويحفظ `resourceId/sid` في `LiveRecordingEvent`.
-  - **المتبقي خارج هذا المستودع**: تهيئة مزوّد التخزين الفعلي في `AGORA_RECORDING_STORAGE_CONFIG`، وبيانات Cloud Recording Customer ID/Secret، ودمج مكتبة RTC أصلية في الموبايل وبناء EAS حقيقي. الواجهة توضح الحالة لكنها لا تشغّل محرك RTC أصلي بعد.
+  - دمج SDK الأصلي `react-native-agora` وتهيئة `expo-dev-client` وEAS أصبحا في المستودع؛ الموبايل ينضم تلقائياً بالتوكن القادم من السيرفر مع تجديد تلقائي، ولا توجد حقول لإدخال أو نسخ أي توكن أو معرّف.
+  - **المتبقي خارج هذا المستودع**: تهيئة مزوّد التخزين الفعلي في `AGORA_RECORDING_STORAGE_CONFIG`، وبيانات Cloud Recording Customer ID/Secret، ومعرّف مشروع EAS وبيانات التوقيع، وتشغيل بناء EAS وتثبيته على الجهاز. الواجهة توضح الحالة ولا تعرض بيانات الاعتماد الخام.
 
 ## البيئة والتشغيل
 
@@ -93,8 +95,10 @@ docker compose -f infra/docker-compose.yml up -d
 cd server
 cp .env.example .env
 npm install
-npx prisma migrate deploy       # على alif_platform
-npx prisma migrate deploy       # مع DATABASE_URL=.../alif_platform_test
+# لا تشغّل migrations على قاعدة alif ولا على حجم infra_postgres_data.
+# استخدم مثيل Postgres منفصل بحجم مستقل، وحدّد المتغيرات في بيئة الأمر فقط:
+DATABASE_URL=postgres://.../alif_platform npx prisma migrate deploy
+DATABASE_URL=postgres://.../alif_platform_test npx prisma migrate deploy
 npx prisma generate
 npm run prisma:seed             # ينشئ owner@alif.local / ChangeMe123!
 npm run dev                     # http://localhost:4000/api/v1
@@ -113,9 +117,13 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 | `JWT_ACCESS_SECRET` / `JWT_REFRESH_SECRET` | توقيع التوكنات |
 | `CORS_ORIGIN` | مصادر اللوحتين (`http://localhost:5173,http://localhost:19006`) مفصولة بفواصل |
 | `BANK_ACCOUNT_REF` | الحساب الظاهر في الفاتورة |
-| `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE` | بيانات Agora الحقيقية (القيم الحالية placeholders) |
+| `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE` | بيانات Agora الحقيقية (تُضبط محلياً في `.env` ولا تُلتزم في المستودع) |
 | `AGORA_TOKEN_TTL` | عمر توكن الغرفة بالثواني |
 | `AGORA_RECORDING_CALLBACK_SECRET` | سر توقيع webhook التسجيل |
+| `AGORA_RECORDING_CUSTOMER_ID` / `AGORA_RECORDING_CUSTOMER_SECRET` | بيانات Cloud Recording REST (placeholders افتراضياً) |
+| `AGORA_RECORDING_STORAGE_CONFIG` | كائن JSON الخاص بمزوّد التخزين؛ لا يُستخدم فعلياً بدون إعدادات حقيقية |
+| `AGORA_RECORDING_CALLBACK_URL` | اختياري؛ عنوان HTTPS عام يتجاوز العنوان المستنتج من الطلب (مهم خلف بروكسي) |
+| `AGORA_RECORDING_REGION` | اختياري؛ مضيف REST إقليمي بدلاً من `api.agora.io` |
 
 > ملاحظة على Windows: أوقف أي عملية تستخدم المنفذ 4000 قبل `npx prisma generate` لتفادي قفل `query_engine-windows.dll`.
 
