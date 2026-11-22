@@ -4,6 +4,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
+import { recordingControlRouter } from './modules/live/recording-control.routes.js';
 import { membersRouter } from './modules/members/members.routes.js';
 import { schoolsRouter } from './modules/schools/schools.routes.js';
 
@@ -16,3 +17,5 @@ apiRouter.use('/billing', billingRouter);
 apiRouter.use('/schools', membersRouter);
 apiRouter.use('/schools', assignmentsRouter);
 apiRouter.use('/live', liveRouter);
+// Mounted after liveRouter so the unauthenticated Agora webhook keeps matching first.
+apiRouter.use('/live', recordingControlRouter);

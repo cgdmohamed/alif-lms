@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  MembershipRole,
   Prisma,
   type LiveDeliveryMode,
   type LiveDeliverySource,
@@ -13,6 +14,11 @@ import agoraToken from 'agora-token';
 const { RtcRole, RtcTokenBuilder } = agoraToken;
 import { withSystem } from '../../db.js';
 import { env } from '../../env.js';
+import {
+  courseAccessDenialMessage,
+  evaluateCourseAccess,
+  findActiveLicense,
+} from '../billing/license-access.service.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
 import {
@@ -72,22 +78,6 @@ function assertCanManage(auth: AuthContext, session: LiveSession): void {
   throw forbidden('فقط المحاضر المُسند أو أدمن المدرسة يمكنه إدارة الجلسة');
 }
 
-async function hasActiveLicense(
-  tx: Parameters<Parameters<typeof withSystem>[0]>[0],
-  schoolId: string,
-  courseId: string,
-): Promise<boolean> {
-  const license = await tx.license.findFirst({
-    where: {
-      schoolId,
-      courseId,
-      status: 'ACTIVE',
-      expiresAt: { gt: new Date() },
-    },
-  });
-  return Boolean(license);
-}
-
 export function createSession(input: CreateLiveSessionInput, auth: AuthContext) {
   return withSystem(async (tx) => {
     const canCreate =
@@ -144,7 +134,12 @@ export function createSession(input: CreateLiveSessionInput, auth: AuthContext) 
       }
     }
 
-    if (!(await hasActiveLicense(tx, schoolId, input.courseId))) {
+    // The platform owner bypasses licensing, consistent with the library gate.
+    // Instructors and school staff may schedule only for a licensed course.
+    if (
+      auth.globalRole !== 'PLATFORM_OWNER' &&
+      !(await findActiveLicense(tx, schoolId, input.courseId))
+    ) {
       throw forbidden('المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة');
     }
 
@@ -257,13 +252,23 @@ export function issueRtcToken(sessionId: string, auth: AuthContext) {
       throw conflict('الجلسة منتهية أو ملغية');
     }
 
-    const schoolId = auth.schoolId ?? session.schoolId;
-    if (!(await hasActiveLicense(tx, schoolId, session.courseId))) {
-      throw forbidden('ترخيص الدورة غير فعّال لهذه المدرسة');
-    }
-
     const isInstructor = auth.userId === session.instructorId;
     const role = isInstructor ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
+
+    // Live tokens use the same license/seat/assignment gate as course content.
+    // The assigned instructor and school staff need a license with available
+    // capacity but no personal assignment; students require an assignment.
+    // The platform owner bypasses the gate, matching the library policy.
+    if (auth.globalRole !== 'PLATFORM_OWNER') {
+      const access = await evaluateCourseAccess(tx, {
+        schoolId: auth.schoolId ?? session.schoolId,
+        courseId: session.courseId,
+        userId: auth.userId,
+        schoolRole: auth.schoolRole,
+        requireAssignment: !isInstructor && auth.schoolRole === MembershipRole.STUDENT,
+      });
+      if (!access.allowed) throw forbidden(courseAccessDenialMessage(access.reason));
+    }
     const uid = agoraUid(auth.userId);
     // agora-token treats the privilege argument as an absolute Unix timestamp.
     const expiry = Math.floor(Date.now() / 1000) + env.AGORA_TOKEN_TTL;

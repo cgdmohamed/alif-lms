@@ -99,6 +99,8 @@ model User {
   progress             Progress[]
   recordedInstallments Installment[]        @relation("InstallmentRecorder")
   createdOffers        SubscriptionOffer[]  @relation("OfferCreator")
+  assignmentStudents   Assignment[]         @relation("AssignmentStudent")
+  assignmentCreators   Assignment[]         @relation("AssignmentCreator")
 }
 
 model RefreshToken {
@@ -351,6 +353,8 @@ model Assignment {
   school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   course    Course      @relation(fields: [courseId], references: [id], onDelete: Restrict)
   classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
+  student   User?       @relation("AssignmentStudent", fields: [studentId], references: [id], onDelete: SetNull)
+  creator   User?       @relation("AssignmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([schoolId, courseId])
 }

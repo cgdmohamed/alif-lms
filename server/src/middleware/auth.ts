@@ -1,20 +1,52 @@
 import type { MembershipRole } from '@prisma/client';
 import type { RequestHandler } from 'express';
-import type { DbContext } from '../db.js';
+import { withSystem, type DbContext } from '../db.js';
+import type { AccessTokenPayload } from '../types/auth.js';
 import { forbidden, unauthorized } from '../utils/http-error.js';
 import { verifyAccessToken } from '../utils/jwt.js';
 
-export const requireAuth: RequestHandler = (req, _res, next) => {
+export const requireAuth: RequestHandler = async (req, _res, next) => {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) {
     next(unauthorized());
     return;
   }
+
+  let auth: AccessTokenPayload;
   try {
-    req.auth = verifyAccessToken(header.slice(7));
-    next();
+    auth = verifyAccessToken(header.slice(7));
   } catch {
     next(unauthorized('التوكن غير صالح أو منتهي'));
+    return;
+  }
+  req.auth = auth;
+
+  // The token's school role can be stale. Re-read the active membership on every
+  // request so demotions and removals take effect without waiting for re-login.
+  if (!auth.schoolId) {
+    next();
+    return;
+  }
+  try {
+    const membership = await withSystem((tx) =>
+      tx.schoolMembership.findFirst({
+        where: { userId: auth.userId, schoolId: auth.schoolId, status: 'ACTIVE' },
+        select: { role: true },
+      }),
+    );
+    if (membership) {
+      auth.schoolRole = membership.role;
+    } else if (auth.globalRole === 'PLATFORM_OWNER') {
+      // Owner flows rely on carrying the school id even without a membership.
+      delete auth.schoolRole;
+    } else {
+      delete auth.schoolId;
+      delete auth.schoolRole;
+    }
+    next();
+  } catch {
+    // Fail closed without exposing database errors to the client.
+    next(unauthorized('تعذر التحقق من صلاحيات الجلسة'));
   }
 };
 

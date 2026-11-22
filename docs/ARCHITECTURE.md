@@ -70,7 +70,7 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
 - عند إنشاء المدرسة يُحدَّد نمط التسليم: `PLATFORM_ONLY` أو `SCHOOL_ONLY` أو `BOTH`.
 - لكل جلسة `deliverySource` (`PLATFORM` أو `SCHOOL`)، ويجوز لمدير المنصة أو أدمن المدرسة كسر النمط الافتراضي عبر `deliveryException = true`.
 - مصدر `PLATFORM` يتطلب محاضراً بصلاحية `PLATFORM_INSTRUCTOR` (أو مدير المنصة). مصدر `SCHOOL` يتطلب عضوية نشطة بصلاحية `SCHOOL_TEACHER` أو `SCHOOL_ADMIN` في تلك المدرسة.
-- إنشاء الجلسة يتطلب ترخيصاً فعّالاً للدورة في المدرسة، وكذلك إصدار توكن الدخول.
+- إنشاء الجلسة يتطلب ترخيصاً فعّالاً للدورة في المدرسة (مدير المنصة مستثنى)، وإصدار توكن الدخول يخضع لنفس بوابة `evaluateCourseAccess` المستخدمة في محتوى الدورة: ترخيص نشط + سعة متاحة للجميع، وتعيين صالح للطلاب فقط، مع تجاوز كامل لمدير المنصة.
 - توكنات RTC تُنشأ على السيرفر فقط بمكتبة `agora-token` (إصدار `007`)؛ بيانات اعتماد Agora لا تصل للعميل أبداً.
   - `uid` رقمي مشتق من معرّف المستخدم (UUID) بشكل حتمي.
   - المحاضر المُسند فقط يحصل على `PUBLISHER`، وكل من عداه `SUBSCRIBER`.
@@ -80,7 +80,8 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
   - `POST /live/recordings/callback` عام (بدون JWT)، لكنه يتحقق من HMAC-SHA256 على **البايتات الخام** للجسم باستخدام `AGORA_RECORDING_CALLBACK_SECRET` (يقبل base64 أو hex).
   - `LiveRecordingEvent` يمنع تكرار معالجة نفس الحدث (idempotency).
   - عند اكتمال التسجيل يُنشأ درس من نوع `LIVE_RECORDING` داخل وحدة `تسجيلات الللايف`، ويُحدَّث `LiveSession.recordingKey`.
-  - **المتبقي**: بدء/إيقاف التسجيل من جانب الخادم (استدعاء Agora Cloud Recording API) وزر التشغيل في الواجهة؛ المُطبَّق حالياً هو استقبال callback فقط.
+  - بدء/إيقاف/استعلام التسجيل متاح من الخادم عبر `POST /live/sessions/:id/recording/start` و`stop` و`GET .../status`؛ يستدعي Agora Cloud Recording REST ويحفظ `resourceId/sid` في `LiveRecordingEvent`.
+  - **المتبقي خارج هذا المستودع**: تهيئة مزوّد التخزين الفعلي في `AGORA_RECORDING_STORAGE_CONFIG`، وبيانات Cloud Recording Customer ID/Secret، ودمج مكتبة RTC أصلية في الموبايل وبناء EAS حقيقي. الواجهة توضح الحالة لكنها لا تشغّل محرك RTC أصلي بعد.
 
 ## البيئة والتشغيل
 

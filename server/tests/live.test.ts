@@ -136,6 +136,14 @@ beforeAll(async () => {
         expiresAt: new Date(Date.now() + 86_400_000),
       },
     });
+    await tx.assignment.create({
+      data: {
+        schoolId: schoolA.id,
+        courseId: courseA.id,
+        target: 'STUDENT',
+        studentId: student.id,
+      },
+    });
   });
 });
 
@@ -143,6 +151,7 @@ afterAll(async () => {
   await withSystem(async (tx) => {
     await tx.liveRecordingEvent.deleteMany({ where: { channel: { in: channels } } });
     await tx.liveSession.deleteMany({ where: { id: { in: sessionIds } } });
+    await tx.assignment.deleteMany({ where: { schoolId: { in: [schoolA.id, schoolB.id] } } });
     await tx.license.deleteMany({ where: { schoolId: { in: [schoolA.id, schoolB.id] } } });
     await tx.school.deleteMany({ where: { id: { in: [schoolA.id, schoolB.id] } } });
     await tx.auditLog.deleteMany({
@@ -185,6 +194,74 @@ describe('live sessions', () => {
     );
     expect(viewer.role).toBe('subscriber');
     expect(viewer.uid).not.toBe(lecturer.uid);
+  });
+
+  it('requires a student assignment for a live token', async () => {
+    const session = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+    });
+    const viewer = authOf(student, { schoolId: schoolA.id, schoolRole: 'STUDENT' });
+
+    await withSystem((tx) =>
+      tx.assignment.deleteMany({ where: { schoolId: schoolA.id, courseId: courseA.id } }),
+    );
+    try {
+      await expect(issueRtcToken(session.id, viewer)).rejects.toThrow('لم يتم تعيينك لهذه الدورة');
+    } finally {
+      await withSystem((tx) =>
+        tx.assignment.create({
+          data: {
+            schoolId: schoolA.id,
+            courseId: courseA.id,
+            target: 'STUDENT',
+            studentId: student.id,
+          },
+        }),
+      );
+    }
+  });
+
+  it('blocks live tokens when the license is over capacity', async () => {
+    const session = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+    });
+    const viewer = authOf(student, { schoolId: schoolA.id, schoolRole: 'STUDENT' });
+
+    await withSystem((tx) =>
+      tx.license.updateMany({
+        where: { schoolId: schoolA.id, courseId: courseA.id },
+        data: { seats: 0 },
+      }),
+    );
+    try {
+      await expect(issueRtcToken(session.id, viewer)).rejects.toThrow(
+        'تم تجاوز عدد المقاعد المرخصة لهذه الدورة',
+      );
+    } finally {
+      await withSystem((tx) =>
+        tx.license.updateMany({
+          where: { schoolId: schoolA.id, courseId: courseA.id },
+          data: { seats: 10 },
+        }),
+      );
+    }
+  });
+
+  it('lets the platform owner bypass the course access gate', async () => {
+    const session = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+    });
+    const token = await issueRtcToken(session.id, authOf(owner));
+    expect(token.role).toBe('subscriber');
   });
 
   it('respects the school delivery mode and its per-session exception', async () => {

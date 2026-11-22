@@ -269,7 +269,7 @@
 
 - `deliverySource` يُشتق من نمط المدرسة إن لم يُرسل، ويُطلب صراحةً عندما يكون النمط `BOTH`.
 - `deliveryException = true` يسمح بكسر نمط المدرسة، ويقتصر على `PLATFORM_OWNER` أو `SCHOOL_ADMIN`.
-- يُشترط ترخيص فعّال للدورة في المدرسة، ومحاضر مطابق لمصدر الجلسة.
+- يُشترط ترخيص فعّال للدورة في المدرسة، ومحاضر مطابق لمصدر الجلسة. مدير المنصة يتجاوز شرط الترخيص عند الإنشاء.
 
 ### `GET /live/sessions/:id`
 
@@ -277,7 +277,7 @@
 
 ### `POST /live/sessions/:id/start` و `POST /live/sessions/:id/end`
 
-تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر أو أدمن/معلم المدرسة).
+تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر المُسند أو أدمن المدرسة أو مدير المنصة فقط).
 
 ### `POST /live/sessions/:id/token`
 
@@ -297,6 +297,13 @@
 
 `credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`.
 
+إصدار الرمز يخضع لنفس بوابة الترخيص والمقاعد والتعيين المستخدمة في محتوى الدورة:
+
+- المحاضر المُسند يحصل دائماً على `publisher`، ولا يحتاج تعييناً شخصياً، لكنه يخضع لترخيص نشط وسعة متاحة.
+- مدير المدرسة والمعلم لا يحتاجان تعييناً، ويخضعان لترخيص نشط وسعة متاحة.
+- الطالب يحتاج تعييناً صالحاً ضمن المقاعد؛ يُمنع برسالة `لم يتم تعيينك لهذه الدورة` أو `تم تجاوز عدد المقاعد المرخصة لهذه الدورة`.
+- مدير المنصة يتجاوز البوابة بالكامل.
+
 ### `POST /live/recordings/callback` (عام، موقّع)
 
 يستدعيه Agora Cloud Recording. يجب إرسال الترويسة `X-Agora-Callback-Signature` بقيمة HMAC-SHA256 للجسم الخام بسر `AGORA_RECORDING_CALLBACK_SECRET` (base64 أو hex). الاستجابة:
@@ -304,6 +311,18 @@
 ```json
 { "status": "lesson_created" | "duplicate" | "ignored", "eventId": "uuid", "lessonId": "uuid?" }
 ```
+
+### التحكم بالتسجيل (مدير المنصة / المحاضر المُسند / أدمن المدرسة)
+
+تتطلب مصادقة وصلاحية إدارة على الجلسة. حالة التحكم تُحفظ في `LiveRecordingEvent` بالمفتاح `recording:control:<sessionId>`، والبدء/الإيقاف متكرران دون تأثير مزدوج (idempotent).
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| POST | `/live/sessions/:id/recording/start` | بدء التسجيل؛ يُعيد `status: started \| already_active` مع `resourceId` و`sid` |
+| POST | `/live/sessions/:id/recording/stop` | إيقاف التسجيل؛ يُعيد `status: stopped \| already_stopped` |
+| GET | `/live/sessions/:id/recording/status` | حالة التسجيل من Agora؛ يُعيد `credentialsConfigured` |
+
+تحتاج هذه المسارات إلى `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_RECORDING_STORAGE_CONFIG` (كائن JSON) واختيارياً `AGORA_RECORDING_REGION`. القيم الافتراضية placeholders وغير صالحة للتشغيل الفعلي.
 
 ---
 

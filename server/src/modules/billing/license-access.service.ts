@@ -183,6 +183,11 @@ const ACCESS_MESSAGES: Record<NonNullable<CourseAccess['reason']>, string> = {
   NOT_ASSIGNED: 'لم يتم تعيينك لهذه الدورة',
 };
 
+/** Single source of truth for Arabic denial messages across library, billing and live. */
+export function courseAccessDenialMessage(reason: CourseAccess['reason']): string {
+  return ACCESS_MESSAGES[reason ?? 'NO_LICENSE'];
+}
+
 /** Used by library service so content cannot be read through an alternate route. */
 export async function assertCourseContentAccess(
   tx: Tx,
@@ -197,6 +202,6 @@ export async function assertCourseContentAccess(
     schoolRole: ctx.schoolRole,
   });
   if (!access.allowed) {
-    throw forbidden(ACCESS_MESSAGES[access.reason ?? 'NO_LICENSE']);
+    throw forbidden(courseAccessDenialMessage(access.reason));
   }
 }
