@@ -55,8 +55,8 @@ beforeAll(async () => {
     secondLessonId = secondLesson.id;
     await tx.question.createMany({
       data: [
-        { lessonId, prompt: 'س١', options: ['أ', 'ب'], correctIndex: 1, points: 2, order: 0 },
-        { lessonId, prompt: 'س٢', options: ['أ', 'ب'], correctIndex: 0, points: 1, order: 1 },
+        { lessonId, prompt: 'س1', options: ['أ', 'ب'], correctIndex: 1, points: 2, order: 0 },
+        { lessonId, prompt: 'س2', options: ['أ', 'ب'], correctIndex: 0, points: 1, order: 1 },
       ],
     });
   });

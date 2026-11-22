@@ -443,7 +443,7 @@ export function LibraryPage() {
                       value={videoFile}
                       onChange={setVideoFile}
                       label="اسحب ملف الفيديو هنا"
-                      hint="MP4 أو WebM أو MOV — حتى ٥٠٠ ميجابايت"
+                      hint="MP4 أو WebM أو MOV — حتى 500 ميجابايت"
                       accept="video/mp4,video/webm,video/quicktime"
                       disabled={busy}
                     />
@@ -487,7 +487,7 @@ export function LibraryPage() {
                 />
               </Field>
             ))}
-            <Field label="رقم الإجابة الصحيحة (يبدأ من ٠)">
+            <Field label="رقم الإجابة الصحيحة (يبدأ من 0)">
               <Input
                 type="number"
                 min={0}

@@ -324,7 +324,7 @@ export function BillingPage() {
                   )}
                 </div>
               ))}
-              <small className="muted">الترتيب: دورة، مقاعد، أشهر، سعر المقعد بالريال (تُضاف ضريبة ١٥٪ تلقائياً).</small>
+              <small className="muted">الترتيب: دورة، مقاعد، أشهر، سعر المقعد بالريال (تُضاف ضريبة 15٪ تلقائياً).</small>
             </div>
 
             <div className="form-actions">
@@ -354,7 +354,7 @@ export function BillingPage() {
             <div><span className="muted">المدرسة</span><strong>{selected.school?.name ?? '—'}</strong></div>
             <div><span className="muted">الحالة</span><Badge tone={STATUS_TONE[selected.status] ?? 'neutral'}>{selected.status}</Badge></div>
             <div><span className="muted">المجموع الفرعي</span><strong>{formatSar(selected.subtotalHalalas)}</strong></div>
-            <div><span className="muted">الضريبة ١٥٪</span><strong>{formatSar(selected.vatAmountHalalas)}</strong></div>
+            <div><span className="muted">الضريبة 15٪</span><strong>{formatSar(selected.vatAmountHalalas)}</strong></div>
             <div><span className="muted">الإجمالي</span><strong>{formatSar(selected.totalHalalas)}</strong></div>
             <div><span className="muted">المدفوع</span><strong>{formatSar(selected.paidAmountHalalas)}</strong></div>
             <div><span className="muted">مرجع التحويل</span><strong dir="ltr">{selected.paymentReference}</strong></div>
