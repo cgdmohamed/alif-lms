@@ -170,6 +170,33 @@ describe('lesson content endpoints', () => {
     await deleteLesson(lesson.id);
   });
 
+  it('lets the platform owner replace a lesson video URL via PATCH', async () => {
+    const lesson = await newLesson('درس رابط فيديو');
+    const path = `/api/v1/library/lessons/${lesson.id}`;
+    const url = 'https://example.com/lesson.mp4';
+
+    const denied = await request(app)
+      .patch(path)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ videoKey: url });
+    expect(denied.status).toBe(403);
+
+    const invalid = await request(app)
+      .patch(path)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ videoKey: 'ftp://example.com/lesson.mp4' });
+    expect(invalid.status).toBe(400);
+
+    const allowed = await request(app)
+      .patch(path)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ videoKey: url });
+    expect(allowed.status).toBe(200);
+    expect(allowed.body.videoKey).toBe(url);
+
+    await deleteLesson(lesson.id);
+  });
+
   it('lets only the platform owner delete a lesson', async () => {
     const lesson = await newLesson('درس حذف عبر الواجهة');
     const path = `/api/v1/library/lessons/${lesson.id}`;

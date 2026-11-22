@@ -106,10 +106,21 @@ export function LibraryPage() {
         afterChange('تمت إضافة الوحدة');
       } else if (kind === 'lesson' && parentId) {
         if (editingLessonId) {
-          await api(`/library/lessons/${editingLessonId}`, {
-            method: 'PATCH',
-            body: { title: lessonForm.title, content: lessonForm.content },
-          });
+          const body: { title: string; content: string; videoKey?: string } = {
+            title: lessonForm.title,
+            content: lessonForm.content,
+          };
+          if (lessonForm.type === 'VIDEO' && videoMode === 'link') {
+            const url = videoUrl.trim();
+            if (!url) throw new Error('أدخل رابط الفيديو الخارجي');
+            body.videoKey = url;
+          }
+          await api(`/library/lessons/${editingLessonId}`, { method: 'PATCH', body });
+          if (lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
+            const data = new FormData();
+            data.append('file', videoFile);
+            await apiUpload(`/library/lessons/${editingLessonId}/video`, data);
+          }
           setEditingLessonId('');
           afterChange('تم تحديث الدرس');
         } else {
@@ -194,6 +205,10 @@ export function LibraryPage() {
     setParentId(moduleId);
     setEditingLessonId(lesson.id);
     setLessonForm({ title: lesson.title, type: lesson.type, content: lesson.content ?? '' });
+    const externalUrl = lesson.videoKey && /^https?:\/\//i.test(lesson.videoKey) ? lesson.videoKey : '';
+    setVideoMode(externalUrl ? 'link' : 'upload');
+    setVideoUrl(externalUrl);
+    setVideoFile(null);
     setError(null);
   };
 
@@ -524,8 +539,15 @@ export function LibraryPage() {
                 <option value="LIVE_RECORDING">تسجيل لايف</option>
               </NativeSelect>
             </Field>
-            {!editingLessonId && lessonForm.type === 'VIDEO' && (
-              <Field label="مصدر الفيديو">
+            {lessonForm.type === 'VIDEO' && (
+              <Field
+                label="مصدر الفيديو"
+                hint={
+                  editingLessonId && videoMode === 'upload'
+                    ? 'اتركه فارغاً للاحتفاظ بالفيديو الحالي، أو اختر ملفاً جديداً لاستبداله'
+                    : undefined
+                }
+              >
                 <div className="flex flex-col gap-3">
                   <SegmentedToggle
                     value={videoMode}

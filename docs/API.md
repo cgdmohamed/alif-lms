@@ -193,7 +193,7 @@
 | PATCH | `/library/courses/:id` | أي حقل من الحقول أعلاه |
 | POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
 | POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` — `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
-| PATCH | `/library/lessons/:id` | `{ "title"?, "content"? }` — يحدّث العنوان و/أو المحتوى المنسَّق؛ أرسل `content: null` لمسح المحتوى. لا يمكن تغيير نوع الدرس أو مفتاح فيديوه عبر هذه النقطة |
+| PATCH | `/library/lessons/:id` | `{ "title"?, "content"?, "videoKey"? }` — يحدّث العنوان و/أو المحتوى المنسَّق؛ أرسل `content: null` لمسح المحتوى. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ويمكن استبدال مصدر الفيديو عبره. لا يمكن تغيير نوع الدرس عبر هذه النقطة |
 | DELETE | `/library/lessons/:id` | يحذف الدرس وما يتبعه من أسئلة؛ يُعيد `{ "id" }`. درس غير موجود يُعيد `404` |
 | POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو ويُعيد `videoKey` مولَّداً |
 | POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` |
