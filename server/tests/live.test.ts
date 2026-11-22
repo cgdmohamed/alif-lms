@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
 import { env } from '../src/env.js';
-import { createSession, issueRtcToken } from '../src/modules/live/live.service.js';
+import { createSession, issueRtcToken, listPlatformInstructors } from '../src/modules/live/live.service.js';
 import type { AuthContext } from '../src/types/auth.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -315,6 +315,26 @@ describe('live sessions', () => {
     await expect(
       issueRtcToken(session.id, authOf(student, { schoolId: schoolA.id, schoolRole: 'STUDENT' })),
     ).rejects.toThrow();
+  });
+});
+
+describe('instructor picker options', () => {
+  it('lists only platform instructors and owners, with no secret fields', async () => {
+    const options = await listPlatformInstructors();
+    const ids = options.map((option) => option.id);
+    expect(ids).toContain(owner.id);
+    expect(ids).toContain(platformInstructor.id);
+    expect(ids).not.toContain(teacher.id);
+    expect(ids).not.toContain(student.id);
+    for (const option of options) {
+      expect(option).not.toHaveProperty('passwordHash');
+      expect(['PLATFORM_OWNER', 'PLATFORM_INSTRUCTOR']).toContain(option.globalRole);
+    }
+  });
+
+  it('requires authentication to list platform instructors', async () => {
+    const res = await request(createApp()).get('/api/v1/live/instructors');
+    expect(res.status).toBe(401);
   });
 });
 

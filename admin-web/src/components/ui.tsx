@@ -46,6 +46,41 @@ export function NativeSelect({
   );
 }
 
+/** Reusable segmented toggle for mutually exclusive choices. */
+export function SegmentedToggle<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+}: {
+  value: T;
+  onChange: (value: T) => void;
+  options: Array<{ value: T; label: string }>;
+  label?: string;
+}) {
+  return (
+    <div
+      role="group"
+      aria-label={label}
+      className="inline-flex w-full gap-1 rounded-lg border border-input bg-muted/40 p-1"
+    >
+      {options.map((option) => (
+        <ShadcnButton
+          key={option.value}
+          type="button"
+          size="sm"
+          variant={option.value === value ? 'default' : 'ghost'}
+          aria-pressed={option.value === value}
+          onClick={() => onChange(option.value)}
+          className="min-w-0 flex-1"
+        >
+          {option.label}
+        </ShadcnButton>
+      ))}
+    </div>
+  );
+}
+
 export function Card({
   title,
   subtitle,

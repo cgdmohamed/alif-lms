@@ -13,6 +13,7 @@ import {
   getSession,
   handleRecordingCallback,
   issueRtcToken,
+  listPlatformInstructors,
   listSessions,
   setSessionStatus,
 } from './live.service.js';
@@ -35,6 +36,14 @@ liveRouter.post(
 );
 
 liveRouter.use(requireAuth);
+
+/** Trainer options for the conditional picker (school trainers come from /schools/:id/members). */
+liveRouter.get(
+  '/instructors',
+  asyncHandler(async (_req, res) => {
+    res.json(await listPlatformInstructors());
+  }),
+);
 
 liveRouter.post(
   '/sessions',

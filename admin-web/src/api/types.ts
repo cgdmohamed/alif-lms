@@ -62,6 +62,14 @@ export type Member = {
   classGroup?: { id: string; name: string } | null;
 };
 
+/** Minimal option from GET /live/instructors — never includes credentials. */
+export type PlatformInstructor = {
+  id: string;
+  name: string;
+  email: string;
+  globalRole: GlobalRole;
+};
+
 export type Course = {
   id: string;
   title: string;

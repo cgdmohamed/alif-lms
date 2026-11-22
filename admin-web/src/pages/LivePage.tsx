@@ -2,8 +2,8 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, formatDate } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import type { LiveDeliverySource, LiveSession, LiveSessionStatus, Member, PlatformInstructor, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
   LIVE: 'danger',
@@ -94,6 +94,8 @@ export function LivePage() {
   const [sessions, setSessions] = useState<LiveSession[]>([]);
   const [filterSchool, setFilterSchool] = useState('');
   const [members, setMembers] = useState<Member[]>([]);
+  const [platformInstructors, setPlatformInstructors] = useState<PlatformInstructor[]>([]);
+  const [instructorsError, setInstructorsError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [token, setToken] = useState<RtcToken | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +134,24 @@ export function LivePage() {
       .then(setMembers)
       .catch(() => setMembers([]));
   }, [form.schoolId]);
+
+  useEffect(() => {
+    api<PlatformInstructor[]>('/live/instructors')
+      .then((rows) => {
+        setPlatformInstructors(rows);
+        setInstructorsError(null);
+      })
+      .catch((err: unknown) => {
+        setPlatformInstructors([]);
+        setInstructorsError(errorText(err));
+      });
+  }, []);
+
+  const schoolTrainers = members.filter(
+    (member) =>
+      member.status === 'ACTIVE' &&
+      (member.role === 'SCHOOL_TEACHER' || member.role === 'SCHOOL_ADMIN'),
+  );
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
@@ -363,7 +383,11 @@ export function LivePage() {
         <Modal title="جلسة جديدة" onClose={() => setShowCreate(false)} wide>
           <form className="form-grid" onSubmit={(event) => void create(event)}>
             <Field label="المدرسة">
-              <NativeSelect required value={form.schoolId} onChange={(e) => setForm({ ...form, schoolId: e.target.value })}>
+              <NativeSelect
+                required
+                value={form.schoolId}
+                onChange={(e) => setForm({ ...form, schoolId: e.target.value, instructorId: '' })}
+              >
                 {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
               </NativeSelect>
             </Field>
@@ -373,22 +397,68 @@ export function LivePage() {
                 {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="معرّف المحاضر" hint="اختر معلمو المدرسة أو الصق معرّف مدرس المنصة">
-              <Input
-                required
-                dir="ltr"
-                list="live-instructors"
-                value={form.instructorId}
-                onChange={(e) => setForm({ ...form, instructorId: e.target.value })}
+            <div className="mb-3 flex flex-col gap-1.5">
+              <span className="text-sm font-medium leading-none">نوع المحاضر</span>
+              <SegmentedToggle<LiveDeliverySource>
+                value={form.deliverySource}
+                onChange={(value) => setForm({ ...form, deliverySource: value, instructorId: '' })}
+                label="نوع المحاضر"
+                options={[
+                  { value: 'PLATFORM', label: 'مدرسو المنصة' },
+                  { value: 'SCHOOL', label: 'معلمو المدرسة' },
+                ]}
               />
-              <datalist id="live-instructors">
-                {members
-                  .filter((member) => member.role === 'SCHOOL_TEACHER' || member.role === 'SCHOOL_ADMIN')
-                  .map((member) => (
-                    <option key={member.user.id} value={member.user.id}>{member.user.name}</option>
+            </div>
+            {form.deliverySource === 'SCHOOL' ? (
+              <Field
+                label="المحاضر من المدرسة"
+                hint="يظهر معلمو المدرسة النشطون فقط؛ اختر واحداً من القائمة"
+              >
+                <NativeSelect
+                  required
+                  value={form.instructorId}
+                  onChange={(e) => setForm({ ...form, instructorId: e.target.value })}
+                >
+                  <option value="">اختر معلماً</option>
+                  {schoolTrainers.map((member) => (
+                    <option key={member.user.id} value={member.user.id}>
+                      {member.user.name} — {member.user.email}
+                    </option>
                   ))}
-              </datalist>
-            </Field>
+                </NativeSelect>
+                {schoolTrainers.length === 0 && (
+                  <span className="text-xs text-muted-foreground">
+                    {form.schoolId ? 'لا يوجد معلمون نشطون في هذه المدرسة.' : 'اختر مدرسة أولاً.'}
+                  </span>
+                )}
+              </Field>
+            ) : (
+              <Field
+                label="المحاضر من المنصة"
+                hint="اختر من طاقم المنصة؛ لا حاجة لإدخال أي معرّف يدوياً"
+              >
+                <NativeSelect
+                  required
+                  value={form.instructorId}
+                  onChange={(e) => setForm({ ...form, instructorId: e.target.value })}
+                >
+                  <option value="">اختر مدرساً</option>
+                  {platformInstructors.map((instructor) => (
+                    <option key={instructor.id} value={instructor.id}>
+                      {instructor.name} — {instructor.email}
+                    </option>
+                  ))}
+                </NativeSelect>
+                {instructorsError && (
+                  <span className="text-xs text-destructive">
+                    تعذر تحميل مدرسي المنصة: {instructorsError}
+                  </span>
+                )}
+                {!instructorsError && platformInstructors.length === 0 && (
+                  <span className="text-xs text-muted-foreground">لا يوجد مدرسون في المنصة بعد.</span>
+                )}
+              </Field>
+            )}
             <Field label="الموعد">
               <Input
                 required
@@ -396,15 +466,6 @@ export function LivePage() {
                 value={form.scheduledAt}
                 onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })}
               />
-            </Field>
-            <Field label="مصدر الجلسة">
-              <NativeSelect
-                value={form.deliverySource}
-                onChange={(e) => setForm({ ...form, deliverySource: e.target.value as LiveDeliverySource })}
-              >
-                <option value="PLATFORM">مدرسو المنصة</option>
-                <option value="SCHOOL">معلمو المدرسة</option>
-              </NativeSelect>
             </Field>
             <Field label="استثناء لنمط المدرسة" hint="لأدمن المدرسة أو مدير المنصة فقط">
               <Input

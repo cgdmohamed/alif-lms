@@ -170,6 +170,20 @@ export function createSession(input: CreateLiveSessionInput, auth: AuthContext) 
   });
 }
 
+/**
+ * Trainer options for the admin live-session form. Only non-sensitive fields
+ * are returned so the UI can offer a picker instead of a manual ID field.
+ */
+export function listPlatformInstructors() {
+  return withSystem((tx) =>
+    tx.user.findMany({
+      where: { globalRole: { in: ['PLATFORM_INSTRUCTOR', 'PLATFORM_OWNER'] } },
+      select: { id: true, name: true, email: true, globalRole: true },
+      orderBy: { name: 'asc' },
+    }),
+  );
+}
+
 export function listSessions(filters: ListLiveSessionsInput, auth: AuthContext) {
   // Explicit authorization is needed here because platform instructors can teach
   // sessions that belong to schools other than their own.

@@ -249,6 +249,16 @@
 
 ## اللايف — `/live`
 
+### `GET /live/instructors`
+
+خيارات المحاضرين من طاقم المنصة (`globalRole` يساوي `PLATFORM_INSTRUCTOR` أو `PLATFORM_OWNER`) لعرضها في قائمة الاختيار بنموذج إنشاء الجلسة:
+
+```json
+[{ "id": "uuid", "name": "اسم المدرس", "email": "instructor@example.com", "globalRole": "PLATFORM_INSTRUCTOR" }]
+```
+
+يتطلب مصادقة، ولا يُعيد كلمات مرور أو أي بيانات حساسة. معلمو المدرسة يأتون من `GET /schools/:schoolId/members`؛ لا يُدخل أي معرّف محاضر يدوياً في الواجهات.
+
 ### `GET /live/sessions?schoolId=&courseId=&status=`
 
 قائمة الجلسات المرئية للمستخدم. التصفية اختيارية. `status` أحد `SCHEDULED` | `LIVE` | `ENDED` | `CANCELLED`.
@@ -270,6 +280,7 @@
 - `deliverySource` يُشتق من نمط المدرسة إن لم يُرسل، ويُطلب صراحةً عندما يكون النمط `BOTH`.
 - `deliveryException = true` يسمح بكسر نمط المدرسة، ويقتصر على `PLATFORM_OWNER` أو `SCHOOL_ADMIN`.
 - يُشترط ترخيص فعّال للدورة في المدرسة، ومحاضر مطابق لمصدر الجلسة. مدير المنصة يتجاوز شرط الترخيص عند الإنشاء.
+- يجب أن يكون `instructorId` مختاراً من `GET /live/instructors` عندما يكون المصدر `PLATFORM`، أو من أعضاء المدرسة النشطين ذوي الدور `SCHOOL_TEACHER` / `SCHOOL_ADMIN` عندما يكون المصدر `SCHOOL`؛ الواجهة تعرض قائمة مناسبة لكل حالة ولا تسمح بإدخال المعرّف يدوياً.
 
 ### `GET /live/sessions/:id`
 
