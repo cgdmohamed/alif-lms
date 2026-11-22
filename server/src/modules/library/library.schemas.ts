@@ -39,18 +39,28 @@ export const updateLessonSchema = createLessonSchema
   .partial()
   .extend({ content: z.string().max(50000).nullable().optional() });
 
-export const createQuestionSchema = z
-  .object({
-    prompt: z.string().min(2).max(1000),
-    options: z.array(z.string().min(1).max(500)).min(2).max(6),
-    correctIndex: z.number().int().min(0),
-    points: z.number().int().positive().default(1),
-    order: z.number().int().min(0).default(0),
-  })
-  .refine((data) => data.correctIndex < data.options.length, {
-    message: 'رقم الإجابة الصحيحة خارج نطاق الخيارات',
-    path: ['correctIndex'],
-  });
+const questionFields = z.object({
+  prompt: z.string().min(2).max(1000),
+  options: z.array(z.string().min(1).max(500)).min(2).max(6),
+  correctIndex: z.number().int().min(0),
+  points: z.number().int().positive().default(1),
+  order: z.number().int().min(0).default(0),
+});
+
+const correctIndexInRange = (data: { options?: string[]; correctIndex?: number }) =>
+  data.correctIndex === undefined ||
+  data.options === undefined ||
+  data.correctIndex < data.options.length;
+
+const correctIndexIssue = {
+  message: 'رقم الإجابة الصحيحة خارج نطاق الخيارات',
+  path: ['correctIndex'] as ['correctIndex'],
+};
+
+export const createQuestionSchema = questionFields.refine(correctIndexInRange, correctIndexIssue);
+
+/** Partial so omitted fields keep their current value; range check applies when both are sent. */
+export const updateQuestionSchema = questionFields.partial().refine(correctIndexInRange, correctIndexIssue);
 
 export const reorderModulesSchema = z.object({
   orderedIds: z.array(z.string().uuid()).min(1).max(500),
@@ -70,6 +80,7 @@ export type CreateModuleInput = z.infer<typeof createModuleSchema>;
 export type CreateLessonInput = z.infer<typeof createLessonSchema>;
 export type UpdateLessonInput = z.infer<typeof updateLessonSchema>;
 export type CreateQuestionInput = z.infer<typeof createQuestionSchema>;
+export type UpdateQuestionInput = z.infer<typeof updateQuestionSchema>;
 export type ReorderModulesInput = z.infer<typeof reorderModulesSchema>;
 export type ReorderLessonsInput = z.infer<typeof reorderLessonsSchema>;
 export type SubmitQuizInput = z.infer<typeof submitQuizSchema>;

@@ -84,6 +84,8 @@ export type Question = {
   id: string;
   prompt: string;
   options: string[];
+  /** Admin-only: the builder needs the correct answer to prefill the editor. */
+  correctIndex: number;
   points: number;
   order: number;
 };

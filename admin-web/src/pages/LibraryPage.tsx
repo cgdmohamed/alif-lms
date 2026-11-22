@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { ChevronDown, Pencil, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
 import { cn } from 'cn';
 import { api, apiUpload, resolveLessonVideoUrl } from '../api/client';
 import type {
@@ -23,6 +23,13 @@ const STATUS_LABELS: Record<CourseStatus, string> = {
 
 type Kind = 'course' | 'module' | 'lesson' | 'question' | null;
 
+const newQuestionForm = () => ({
+  prompt: '',
+  options: ['', '', '', ''],
+  correctIndex: 0,
+  points: 1,
+});
+
 export function LibraryPage() {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
@@ -37,6 +44,8 @@ export function LibraryPage() {
   const [previewLessonId, setPreviewLessonId] = useState<string | null>(null);
   const [collapsedModules, setCollapsedModules] = useState<Set<string>>(new Set());
   const [editingLessonId, setEditingLessonId] = useState('');
+  const [editingQuestionId, setEditingQuestionId] = useState('');
+  const [expandedQuizLessonId, setExpandedQuizLessonId] = useState<string | null>(null);
 
   const [courseForm, setCourseForm] = useState({ title: '', description: '', status: 'DRAFT' as CourseStatus });
   const [moduleForm, setModuleForm] = useState({ title: '' });
@@ -48,12 +57,7 @@ export function LibraryPage() {
   const [videoMode, setVideoMode] = useState<'upload' | 'link'>('upload');
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoUrl, setVideoUrl] = useState('');
-  const [questionForm, setQuestionForm] = useState({
-    prompt: '',
-    options: ['', '', '', ''],
-    correctIndex: 0,
-    points: 1,
-  });
+  const [questionForm, setQuestionForm] = useState(newQuestionForm);
 
   const loadCourses = useCallback(() => {
     api<Course[]>('/library/courses')
@@ -162,15 +166,23 @@ export function LibraryPage() {
         setVideoFile(null);
         setVideoUrl('');
       } else if (kind === 'question' && parentId) {
-        await api(`/library/lessons/${parentId}/questions`, {
-          method: 'POST',
-          body: questionForm,
-        });
-        setQuestionForm({ prompt: '', options: ['', '', '', ''], correctIndex: 0, points: 1 });
-        afterChange('تمت إضافة السؤال');
+        if (editingQuestionId) {
+          await api(`/library/questions/${editingQuestionId}`, {
+            method: 'PATCH',
+            body: questionForm,
+          });
+        } else {
+          await api(`/library/lessons/${parentId}/questions`, {
+            method: 'POST',
+            body: questionForm,
+          });
+        }
+        setQuestionForm(newQuestionForm());
+        afterChange(editingQuestionId ? 'تم تحديث السؤال' : 'تمت إضافة السؤال');
       }
       setKind(null);
       setParentId('');
+      setEditingQuestionId('');
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -219,6 +231,34 @@ export function LibraryPage() {
       await api(`/library/lessons/${lesson.id}`, { method: 'DELETE' });
       if (previewLessonId === lesson.id) setPreviewLessonId(null);
       afterChange('تم حذف الدرس');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const openQuestionEditor = (lessonId: string, question?: CourseLesson['questions'][number]) => {
+    setKind('question');
+    setParentId(lessonId);
+    setEditingQuestionId(question?.id ?? '');
+    setQuestionForm(
+      question
+        ? {
+            prompt: question.prompt,
+            options: [...question.options],
+            correctIndex: question.correctIndex,
+            points: question.points,
+          }
+        : newQuestionForm(),
+    );
+    setError(null);
+  };
+
+  const removeQuestion = async (questionId: string, prompt: string) => {
+    if (!window.confirm(`حذف السؤال «${prompt}»؟ لا يمكن التراجع عن ذلك.`)) return;
+    setError(null);
+    try {
+      await api(`/library/questions/${questionId}`, { method: 'DELETE' });
+      afterChange('تم حذف السؤال');
     } catch (err) {
       setError(errorText(err));
     }
@@ -407,8 +447,9 @@ export function LibraryPage() {
                       renderItem={(lesson, _lessonIndex, lessonHandle) => {
                         const videoUrl = resolveLessonVideoUrl(lesson.videoKey);
                         const expanded = previewLessonId === lesson.id;
+                        const quizOpen = expandedQuizLessonId === lesson.id;
                         return (
-                          <div className={expanded ? 'lesson-row flex-wrap' : 'lesson-row'}>
+                          <div className={expanded || quizOpen ? 'lesson-row flex-wrap' : 'lesson-row'}>
                             <div className="flex min-w-0 items-center gap-2">
                               {lessonHandle}
                               <div className="min-w-0">
@@ -420,7 +461,16 @@ export function LibraryPage() {
                               </div>
                             </div>
                             <div className="row">
-                              <Badge>{lesson.questions.length} أسئلة</Badge>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                aria-expanded={quizOpen}
+                                onClick={() => setExpandedQuizLessonId(quizOpen ? null : lesson.id)}
+                              >
+                                <ChevronDown className={cn('h-4 w-4 transition-transform', quizOpen && 'rotate-180')} />
+                                الاختبار ({lesson.questions.length})
+                              </Button>
                               {videoUrl && (
                                 <Button
                                   type="button"
@@ -436,9 +486,9 @@ export function LibraryPage() {
                                   <Button
                                     type="button"
                                     variant="ghost" size="sm"
-                                    onClick={() => open('question', lesson.id)}
+                                    onClick={() => openQuestionEditor(lesson.id)}
                                   >
-                                    سؤال
+                                    سؤال جديد
                                   </Button>
                                   <Button
                                     type="button"
@@ -467,6 +517,62 @@ export function LibraryPage() {
                             {expanded && videoUrl ? (
                               <div className="mt-3 w-full">
                                 <VideoPlayer src={videoUrl} title={lesson.title} className="overflow-hidden rounded-lg" />
+                              </div>
+                            ) : null}
+                            {quizOpen ? (
+                              <div className="mt-3 w-full space-y-2 rounded-lg border border-border bg-muted/20 p-3">
+                                {lesson.questions.length === 0 ? (
+                                  <p className="muted tiny">لا توجد أسئلة في هذا الاختبار بعد.</p>
+                                ) : null}
+                                {lesson.questions.map((question, index) => (
+                                  <div
+                                    key={question.id}
+                                    className="flex flex-wrap items-start justify-between gap-2 rounded-md border border-border bg-background p-3"
+                                  >
+                                    <div className="min-w-0 flex-1">
+                                      <strong className="block">{index + 1}. {question.prompt}</strong>
+                                      <ul className="mt-1 space-y-1">
+                                        {question.options.map((option, optionIndex) => (
+                                          <li key={optionIndex} className="tiny flex flex-wrap items-center gap-1">
+                                            {optionIndex === question.correctIndex ? (
+                                              <Check className="h-3 w-3 text-primary" />
+                                            ) : null}
+                                            <span>{option}</span>
+                                            {optionIndex === question.correctIndex ? (
+                                              <Badge tone="success">الصحيحة</Badge>
+                                            ) : null}
+                                          </li>
+                                        ))}
+                                      </ul>
+                                      <small className="muted block">{question.points} نقطة</small>
+                                    </div>
+                                    {isOwner ? (
+                                      <div className="row">
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          aria-label={`تعديل السؤال ${index + 1}`}
+                                          title="تعديل السؤال"
+                                          onClick={() => openQuestionEditor(lesson.id, question)}
+                                        >
+                                          <Pencil />
+                                        </Button>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="icon-sm"
+                                          className="text-destructive hover:text-destructive"
+                                          aria-label={`حذف السؤال ${index + 1}`}
+                                          title="حذف السؤال"
+                                          onClick={() => void removeQuestion(question.id, question.prompt)}
+                                        >
+                                          <Trash2 />
+                                        </Button>
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                ))}
                               </div>
                             ) : null}
                           </div>
@@ -597,39 +703,95 @@ export function LibraryPage() {
       )}
 
       {kind === 'question' && (
-        <Modal title="سؤال جديد" onClose={() => setKind(null)} wide>
+        <Modal title={editingQuestionId ? 'تعديل السؤال' : 'سؤال جديد'} onClose={() => setKind(null)} wide>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="نص السؤال">
-              <Input required minLength={2} value={questionForm.prompt} onChange={(e) => setQuestionForm({ ...questionForm, prompt: e.target.value })} />
-            </Field>
-            {questionForm.options.map((option, index) => (
-              <Field key={index} label={`الخيار ${index + 1}`}>
-                <Input
-                  required
-                  value={option}
-                  onChange={(e) => {
-                    const options = [...questionForm.options];
-                    options[index] = e.target.value;
-                    setQuestionForm({ ...questionForm, options });
-                  }}
-                />
-              </Field>
-            ))}
-            <Field label="رقم الإجابة الصحيحة (يبدأ من 0)">
               <Input
-                type="number"
-                min={0}
-                max={questionForm.options.length - 1}
-                value={questionForm.correctIndex}
-                onChange={(e) => setQuestionForm({ ...questionForm, correctIndex: Number(e.target.value) })}
+                required
+                minLength={2}
+                value={questionForm.prompt}
+                onChange={(e) => setQuestionForm((current) => ({ ...current, prompt: e.target.value }))}
               />
             </Field>
+            <Field label="الخيارات والإجابة الصحيحة" hint="اضغط على زر «الصحيحة» بجانب الخيار الصحيح؛ لا حاجة لإدخال رقم">
+              <div className="space-y-2">
+                {questionForm.options.map((option, index) => (
+                  <div key={index} className="row gap-2">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={questionForm.correctIndex === index ? 'default' : 'outline'}
+                      aria-pressed={questionForm.correctIndex === index}
+                      onClick={() =>
+                        setQuestionForm((current) => ({ ...current, correctIndex: index }))
+                      }
+                    >
+                      {questionForm.correctIndex === index ? <Check className="h-4 w-4" /> : null}
+                      الصحيحة
+                    </Button>
+                    <Input
+                      required
+                      aria-label={`الخيار ${index + 1}`}
+                      value={option}
+                      onChange={(e) => {
+                        const options = [...questionForm.options];
+                        options[index] = e.target.value;
+                        setQuestionForm((current) => ({ ...current, options }));
+                      }}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={questionForm.options.length <= 2}
+                      aria-label={`حذف الخيار ${index + 1}`}
+                      title="حذف الخيار"
+                      onClick={() =>
+                        setQuestionForm((current) => {
+                          const options = current.options.filter((_, i) => i !== index);
+                          const correctIndex =
+                            index === current.correctIndex
+                              ? 0
+                              : index < current.correctIndex
+                                ? current.correctIndex - 1
+                                : current.correctIndex;
+                          return { ...current, options, correctIndex };
+                        })
+                      }
+                    >
+                      <Trash2 />
+                    </Button>
+                  </div>
+                ))}
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={questionForm.options.length >= 6}
+                  onClick={() =>
+                    setQuestionForm((current) => ({
+                      ...current,
+                      options: [...current.options, ''],
+                    }))
+                  }
+                >
+                  <Plus /> خيار جديد
+                </Button>
+              </div>
+            </Field>
             <Field label="النقاط">
-              <Input type="number" min={1} value={questionForm.points} onChange={(e) => setQuestionForm({ ...questionForm, points: Number(e.target.value) })} />
+              <Input
+                type="number"
+                min={1}
+                value={questionForm.points}
+                onChange={(e) =>
+                  setQuestionForm((current) => ({ ...current, points: Number(e.target.value) }))
+                }
+              />
             </Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
-              <Button type="submit"  disabled={busy}>حفظ</Button>
+              <Button type="submit" disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>

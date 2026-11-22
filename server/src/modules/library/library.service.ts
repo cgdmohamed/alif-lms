@@ -12,6 +12,7 @@ import type {
   SubmitQuizInput,
   UpdateCourseInput,
   UpdateLessonInput,
+  UpdateQuestionInput,
 } from './library.schemas.js';
 import { sanitizeLessonContent } from './lesson-content.js';
 
@@ -211,6 +212,30 @@ export function createQuestion(lessonId: string, input: CreateQuestionInput) {
         order: input.order,
       },
     });
+  });
+}
+
+export function updateQuestion(questionId: string, input: UpdateQuestionInput) {
+  return withSystem(async (tx) => {
+    const question = await tx.question.findUnique({
+      where: { id: questionId },
+      select: { id: true },
+    });
+    if (!question) throw notFound('السؤال غير موجود');
+    return tx.question.update({ where: { id: questionId }, data: input });
+  });
+}
+
+/** Attempts cascade with the question through the foreign key. */
+export function deleteQuestion(questionId: string) {
+  return withSystem(async (tx) => {
+    const question = await tx.question.findUnique({
+      where: { id: questionId },
+      select: { id: true },
+    });
+    if (!question) throw notFound('السؤال غير موجود');
+    await tx.question.delete({ where: { id: questionId } });
+    return { id: questionId };
   });
 }
 

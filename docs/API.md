@@ -205,6 +205,8 @@
 | DELETE | `/library/lessons/:id` | يحذف الدرس وما يتبعه من أسئلة؛ يُعيد `{ "id" }`. درس غير موجود يُعيد `404` |
 | POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو ويُعيد `videoKey` مولَّداً |
 | POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` |
+| PATCH | `/library/questions/:id` | أي حقل من حقول السؤال المذكورة أعلاه؛ الحقول المحذوفة تُبقى كما هي. إن أُرسل `options` مع `correctIndex` يجب أن يكون `correctIndex` داخل النطاق، وإلا `400` |
+| DELETE | `/library/questions/:id` | يحذف السؤال ومحاولاته المرتبطة؛ يُعيد `{ "id" }`. سؤال غير موجود يُعيد `404` |
 | PATCH | `/library/courses/:courseId/modules/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للوحدات بترتيبها الجديد |
 | PATCH | `/library/modules/:moduleId/lessons/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للدروس داخل الوحدة |
 

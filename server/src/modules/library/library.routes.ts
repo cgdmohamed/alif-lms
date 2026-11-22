@@ -9,6 +9,7 @@ import {
   createLessonSchema,
   createModuleSchema,
   createQuestionSchema,
+  updateQuestionSchema,
   reorderLessonsSchema,
   reorderModulesSchema,
   submitQuizSchema,
@@ -21,6 +22,7 @@ import {
   createModule,
   createQuestion,
   deleteLesson,
+  deleteQuestion,
   getCourse,
   listCourses,
   reorderLessons,
@@ -30,6 +32,7 @@ import {
   submitQuiz,
   updateCourse,
   updateLesson,
+  updateQuestion,
 } from './library.service.js';
 import { listMyQuizzes } from './my-quizzes.service.js';
 import { videoUpload } from './video-upload.js';
@@ -166,5 +169,22 @@ libraryRouter.post(
   validate(createQuestionSchema),
   asyncHandler(async (req, res) => {
     res.status(201).json(await createQuestion(req.params.id, req.body));
+  }),
+);
+
+libraryRouter.patch(
+  '/questions/:id',
+  requirePlatformOwner,
+  validate(updateQuestionSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await updateQuestion(req.params.id, req.body));
+  }),
+);
+
+libraryRouter.delete(
+  '/questions/:id',
+  requirePlatformOwner,
+  asyncHandler(async (req, res) => {
+    res.json(await deleteQuestion(req.params.id));
   }),
 );
