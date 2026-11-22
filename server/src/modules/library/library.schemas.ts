@@ -20,6 +20,7 @@ const LESSON_VIDEO_KEY_PATTERN =
 
 export const createLessonSchema = z.object({
   title: z.string().min(2).max(200),
+  content: z.string().max(50000).optional(),
   order: z.number().int().min(0).default(0),
   type: z.nativeEnum(LessonType).default(LessonType.VIDEO),
   videoKey: z
@@ -33,6 +34,10 @@ export const createLessonSchema = z.object({
     ),
   durationSeconds: z.number().int().positive().optional(),
 });
+
+export const updateLessonSchema = createLessonSchema
+  .partial()
+  .extend({ content: z.string().max(50000).nullable().optional() });
 
 export const createQuestionSchema = z
   .object({
@@ -63,6 +68,7 @@ export type CreateCourseInput = z.infer<typeof createCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
 export type CreateModuleInput = z.infer<typeof createModuleSchema>;
 export type CreateLessonInput = z.infer<typeof createLessonSchema>;
+export type UpdateLessonInput = z.infer<typeof updateLessonSchema>;
 export type CreateQuestionInput = z.infer<typeof createQuestionSchema>;
 export type ReorderModulesInput = z.infer<typeof reorderModulesSchema>;
 export type ReorderLessonsInput = z.infer<typeof reorderLessonsSchema>;

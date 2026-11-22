@@ -3,6 +3,7 @@ import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { api, resolveVideoUrl } from '../api/client';
 import type { CourseAccess, CourseDetail, QuizResult } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { LessonContent } from '../components/LessonContent';
 import { styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
 
@@ -123,6 +124,8 @@ export function CourseDetailScreen({ courseId }: { courseId: string }) {
                         ) : (
                           <Text style={styles.tiny}>لا يوجد ملف فيديو مرتبط بهذا الدرس بعد.</Text>
                         )}
+
+                        <LessonContent html={lesson.content} />
 
                         {lesson.questions.length > 0 ? (
                           <View style={styles.card}>

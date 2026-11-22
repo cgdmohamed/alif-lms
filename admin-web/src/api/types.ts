@@ -91,6 +91,7 @@ export type Question = {
 export type Lesson = {
   id: string;
   title: string;
+  content?: string | null;
   type: LessonType;
   videoKey?: string;
   durationSeconds?: number;

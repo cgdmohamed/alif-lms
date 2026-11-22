@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { ChevronDown, Pencil, Trash2 } from 'lucide-react';
+import { cn } from 'cn';
 import { api, apiUpload, resolveLessonVideoUrl } from '../api/client';
 import type {
   Course,
@@ -9,6 +11,7 @@ import type {
   Module as CourseModule,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
 
@@ -32,12 +35,15 @@ export function LibraryPage() {
   const [busy, setBusy] = useState(false);
   const [savingOrder, setSavingOrder] = useState(false);
   const [previewLessonId, setPreviewLessonId] = useState<string | null>(null);
+  const [collapsedModules, setCollapsedModules] = useState<Set<string>>(new Set());
+  const [editingLessonId, setEditingLessonId] = useState('');
 
   const [courseForm, setCourseForm] = useState({ title: '', description: '', status: 'DRAFT' as CourseStatus });
   const [moduleForm, setModuleForm] = useState({ title: '' });
   const [lessonForm, setLessonForm] = useState({
     title: '',
     type: 'VIDEO' as LessonType,
+    content: '',
   });
   const [videoMode, setVideoMode] = useState<'upload' | 'link'>('upload');
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -99,34 +105,51 @@ export function LibraryPage() {
         setModuleForm({ title: '' });
         afterChange('تمت إضافة الوحدة');
       } else if (kind === 'lesson' && parentId) {
-        const module = detail?.modules.find((item) => item.id === parentId);
-        const body: { title: string; order: number; type: LessonType; videoKey?: string } = {
-          ...lessonForm,
-          order: module?.lessons.length ?? 0,
-        };
-        if (lessonForm.type === 'VIDEO') {
-          if (videoMode === 'link') {
-            const url = videoUrl.trim();
-            if (!url) throw new Error('أدخل رابط الفيديو الخارجي');
-            body.videoKey = url;
-          } else if (!videoFile) {
-            throw new Error('اسحب ملف الفيديو أو اختر رابطاً خارجياً');
+        if (editingLessonId) {
+          await api(`/library/lessons/${editingLessonId}`, {
+            method: 'PATCH',
+            body: { title: lessonForm.title, content: lessonForm.content },
+          });
+          setEditingLessonId('');
+          afterChange('تم تحديث الدرس');
+        } else {
+          const module = detail?.modules.find((item) => item.id === parentId);
+          const body: {
+            title: string;
+            content?: string;
+            order: number;
+            type: LessonType;
+            videoKey?: string;
+          } = {
+            title: lessonForm.title,
+            type: lessonForm.type,
+            ...(lessonForm.content ? { content: lessonForm.content } : {}),
+            order: module?.lessons.length ?? 0,
+          };
+          if (lessonForm.type === 'VIDEO') {
+            if (videoMode === 'link') {
+              const url = videoUrl.trim();
+              if (!url) throw new Error('أدخل رابط الفيديو الخارجي');
+              body.videoKey = url;
+            } else if (!videoFile) {
+              throw new Error('اسحب ملف الفيديو أو اختر رابطاً خارجياً');
+            }
           }
+          const created = await api<CourseLesson>(`/library/modules/${parentId}/lessons`, {
+            method: 'POST',
+            body,
+          });
+          if (lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
+            const data = new FormData();
+            data.append('file', videoFile);
+            await apiUpload(`/library/lessons/${created.id}/video`, data);
+          }
+          afterChange('تمت إضافة الدرس');
         }
-        const created = await api<CourseLesson>(`/library/modules/${parentId}/lessons`, {
-          method: 'POST',
-          body,
-        });
-        if (lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
-          const data = new FormData();
-          data.append('file', videoFile);
-          await apiUpload(`/library/lessons/${created.id}/video`, data);
-        }
-        setLessonForm({ title: '', type: 'VIDEO' });
+        setLessonForm({ title: '', type: 'VIDEO', content: '' });
         setVideoMode('upload');
         setVideoFile(null);
         setVideoUrl('');
-        afterChange('تمت إضافة الدرس');
       } else if (kind === 'question' && parentId) {
         await api(`/library/lessons/${parentId}/questions`, {
           method: 'POST',
@@ -149,10 +172,40 @@ export function LibraryPage() {
     setParentId(id);
     setError(null);
     if (next === 'lesson') {
-      setLessonForm({ title: '', type: 'VIDEO' });
+      setEditingLessonId('');
+      setLessonForm({ title: '', type: 'VIDEO', content: '' });
       setVideoMode('upload');
       setVideoFile(null);
       setVideoUrl('');
+    }
+  };
+
+  const toggleModule = (moduleId: string) => {
+    setCollapsedModules((current) => {
+      const next = new Set(current);
+      if (next.has(moduleId)) next.delete(moduleId);
+      else next.add(moduleId);
+      return next;
+    });
+  };
+
+  const openLessonEdit = (moduleId: string, lesson: CourseLesson) => {
+    setKind('lesson');
+    setParentId(moduleId);
+    setEditingLessonId(lesson.id);
+    setLessonForm({ title: lesson.title, type: lesson.type, content: lesson.content ?? '' });
+    setError(null);
+  };
+
+  const removeLesson = async (lesson: CourseLesson) => {
+    if (!window.confirm(`حذف الدرس «${lesson.title}»؟ لا يمكن التراجع عن ذلك.`)) return;
+    setError(null);
+    try {
+      await api(`/library/lessons/${lesson.id}`, { method: 'DELETE' });
+      if (previewLessonId === lesson.id) setPreviewLessonId(null);
+      afterChange('تم حذف الدرس');
+    } catch (err) {
+      setError(errorText(err));
     }
   };
 
@@ -294,14 +347,28 @@ export function LibraryPage() {
               onReorder={reorderModules}
               label="ترتيب الوحدات"
               disabled={!isOwner || savingOrder}
-              renderItem={(module, _index, handle) => (
+              renderItem={(module, _index, handle) => {
+                const collapsed = collapsedModules.has(module.id);
+                return (
                 <div className="module-block">
                   <div className="module-head">
                     <div className="flex min-w-0 items-center gap-2">
                       {handle}
-                      <strong>
-                        {module.order + 1}. {module.title}
-                      </strong>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="min-w-0 justify-start gap-1"
+                        aria-expanded={!collapsed}
+                        aria-label={`${collapsed ? 'توسيع' : 'طي'} الوحدة ${module.title}`}
+                        onClick={() => toggleModule(module.id)}
+                      >
+                        <ChevronDown className={cn('transition-transform', collapsed && '-rotate-90')} />
+                        <strong className="truncate">
+                          {module.order + 1}. {module.title}
+                        </strong>
+                      </Button>
+                      <small className="muted">{module.lessons.length} دروس</small>
                     </div>
                     {isOwner && (
                       <Button
@@ -313,7 +380,7 @@ export function LibraryPage() {
                       </Button>
                     )}
                   </div>
-                  {module.lessons.length === 0 ? (
+                  {collapsed ? null : module.lessons.length === 0 ? (
                     <p className="muted tiny">لا توجد دروس.</p>
                   ) : (
                     <SortableList<CourseLesson>
@@ -350,13 +417,36 @@ export function LibraryPage() {
                                 </Button>
                               )}
                               {isOwner && (
-                                <Button
-                                  type="button"
-                                  variant="ghost" size="sm"
-                                  onClick={() => open('question', lesson.id)}
-                                >
-                                  سؤال
-                                </Button>
+                                <>
+                                  <Button
+                                    type="button"
+                                    variant="ghost" size="sm"
+                                    onClick={() => open('question', lesson.id)}
+                                  >
+                                    سؤال
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    aria-label={`تعديل الدرس ${lesson.title}`}
+                                    title="تعديل الدرس"
+                                    onClick={() => openLessonEdit(module.id, lesson)}
+                                  >
+                                    <Pencil />
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="icon-sm"
+                                    className="text-destructive hover:text-destructive"
+                                    aria-label={`حذف الدرس ${lesson.title}`}
+                                    title="حذف الدرس"
+                                    onClick={() => void removeLesson(lesson)}
+                                  >
+                                    <Trash2 />
+                                  </Button>
+                                </>
                               )}
                             </div>
                             {expanded && videoUrl ? (
@@ -370,7 +460,8 @@ export function LibraryPage() {
                     />
                   )}
                 </div>
-              )}
+                );
+              }}
             />
           )}
         </Card>
@@ -415,18 +506,25 @@ export function LibraryPage() {
       )}
 
       {kind === 'lesson' && (
-        <Modal title="درس جديد" onClose={() => setKind(null)}>
+        <Modal title={editingLessonId ? 'تعديل الدرس' : 'درس جديد'} onClose={() => setKind(null)} wide>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="عنوان الدرس">
               <Input required minLength={2} value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} />
             </Field>
-            <Field label="النوع">
-              <NativeSelect value={lessonForm.type} onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}>
+            <Field
+              label="النوع"
+              hint={editingLessonId ? 'لا يمكن تغيير نوع الدرس بعد إنشائه' : undefined}
+            >
+              <NativeSelect
+                disabled={Boolean(editingLessonId)}
+                value={lessonForm.type}
+                onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}
+              >
                 <option value="VIDEO">فيديو</option>
                 <option value="LIVE_RECORDING">تسجيل لايف</option>
               </NativeSelect>
             </Field>
-            {lessonForm.type === 'VIDEO' && (
+            {!editingLessonId && lessonForm.type === 'VIDEO' && (
               <Field label="مصدر الفيديو">
                 <div className="flex flex-col gap-3">
                   <SegmentedToggle
@@ -460,6 +558,14 @@ export function LibraryPage() {
                 </div>
               </Field>
             )}
+            <Field label="محتوى الدرس (اختياري)" hint="يُعرض للطلاب داخل الدرس بعد تنسيقه وتنظيفه آمنياً">
+              <RichTextEditor
+                key={editingLessonId || 'new'}
+                value={lessonForm.content}
+                onChange={(content) => setLessonForm((current) => ({ ...current, content }))}
+                disabled={busy}
+              />
+            </Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
               <Button type="submit"  disabled={busy}>حفظ</Button>

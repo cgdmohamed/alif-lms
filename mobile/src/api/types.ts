@@ -47,6 +47,7 @@ export type Question = {
 export type Lesson = {
   id: string;
   title: string;
+  content?: string | null;
   type: 'VIDEO' | 'LIVE_RECORDING';
   videoKey?: string;
   durationSeconds?: number;

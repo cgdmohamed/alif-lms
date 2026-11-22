@@ -11,7 +11,9 @@ import type {
   CreateQuestionInput,
   SubmitQuizInput,
   UpdateCourseInput,
+  UpdateLessonInput,
 } from './library.schemas.js';
+import { sanitizeLessonContent } from './lesson-content.js';
 
 export function listCourses(ctx: DbContext) {
   return withDb(ctx, (tx) =>
@@ -143,12 +145,38 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
       data: {
         moduleId,
         title: input.title,
+        content: sanitizeLessonContent(input.content),
         order: input.order,
         type: input.type,
         videoKey: input.videoKey,
         durationSeconds: input.durationSeconds,
       },
     });
+  });
+}
+
+export function updateLesson(lessonId: string, input: UpdateLessonInput) {
+  return withSystem(async (tx) => {
+    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    if (!lesson) throw notFound('الدرس غير موجود');
+    const { content, ...rest } = input;
+    return tx.lesson.update({
+      where: { id: lessonId },
+      data: {
+        ...rest,
+        ...(content === undefined ? {} : { content: sanitizeLessonContent(content) }),
+      },
+    });
+  });
+}
+
+/** Questions and quiz attempts cascade with the lesson through foreign keys. */
+export function deleteLesson(lessonId: string) {
+  return withSystem(async (tx) => {
+    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    if (!lesson) throw notFound('الدرس غير موجود');
+    await tx.lesson.delete({ where: { id: lessonId } });
+    return { id: lessonId };
   });
 }
 

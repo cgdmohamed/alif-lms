@@ -148,6 +148,8 @@
 
 حقل `videoKey` في الدرس يُستهلك داخلياً فقط لحلّ مصدر الفيديو في المشغّل؛ الواجهات لا تعرضه ولا تطلب إدخاله. يقبل السيرفر رابطاً خارجياً `http(s)` أو مفتاح رفع محلياً بصيغة `<uuid>.<ext>`. الروابط الخارجية تُمرَّر إلى المشغّل كما هي، ومفاتيح الرفع تُحلَّل إلى المسار العام `/media/:key`. أسماء ملفات تسجيل Agora تُبقى داخلية ولا تُحوَّل إلى روابط تشغيل.
 
+يحمل الدرس أيضاً حقل `content` (HTML أو `null`) لمحتوى نصي منسَّق يُحرَّر في لوحة الإدارة ويعرضه تطبيق الموبايل بعد الفيديو. الخادم ينظّف الـ HTML عند كل إنشاء/تحديث ويسمح فقط بوسوم التنسيق المدعومة (`p, br, strong, em, u, s, ul, ol, li, blockquote, h2, h3, a, code, pre`)؛ الروابط تُجبر على `target="_blank" rel="noopener noreferrer"` وتُرفض المخططات غير `http/https/mailto`. أي محتوى فارغ أو إزالة كل الوسوم يُخزَّن كـ `null`. لا يُقبل `content` بأكثر من 50000 حرف.
+
 ### `GET /media/:key` (عام)
 
 يقدّم ملف فيديو مرفوعاً من `MEDIA_DIR`. المفتاح هو UUID عشوائي مع امتداد الفيديو، لذلك لا يُخمَّن؛ لا توجد مصادقة لأن عنصر `<video>` لا يستطيع إرسال ترويسة `Authorization`. المفتاح غير المطابق للصيغة يُرفض بـ `400`، والملف غير الموجود يُعيد `404`. تُرسَل ترويسة `Cache-Control: public, max-age=31536000, immutable`.
@@ -190,7 +192,9 @@
 | POST | `/library/courses` | `{ "title", "description"?, "coverUrl"?, "status"?: "DRAFT"\|"PUBLISHED"\|"ARCHIVED" }` |
 | PATCH | `/library/courses/:id` | أي حقل من الحقول أعلاه |
 | POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
-| POST | `/library/modules/:id/lessons` | `{ "title", "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` — `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
+| POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` — `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
+| PATCH | `/library/lessons/:id` | `{ "title"?, "content"? }` — يحدّث العنوان و/أو المحتوى المنسَّق؛ أرسل `content: null` لمسح المحتوى. لا يمكن تغيير نوع الدرس أو مفتاح فيديوه عبر هذه النقطة |
+| DELETE | `/library/lessons/:id` | يحذف الدرس وما يتبعه من أسئلة؛ يُعيد `{ "id" }`. درس غير موجود يُعيد `404` |
 | POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو ويُعيد `videoKey` مولَّداً |
 | POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` |
 | PATCH | `/library/courses/:courseId/modules/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للوحدات بترتيبها الجديد |

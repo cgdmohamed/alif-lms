@@ -212,6 +212,7 @@ model Lesson {
   id              String     @id @default(uuid()) @db.Uuid
   moduleId        String     @db.Uuid
   title           String
+  content         String?    @db.Text
   order           Int        @default(0)
   type            LessonType @default(VIDEO)
   videoKey        String?
