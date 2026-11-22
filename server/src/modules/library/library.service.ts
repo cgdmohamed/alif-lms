@@ -1,7 +1,7 @@
 import { CourseStatus } from '@prisma/client';
 import { withDb, withSystem } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
-import { forbidden, notFound } from '../../utils/http-error.js';
+import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import type { DbContext } from '../../db.js';
 import type {
@@ -165,6 +165,58 @@ export function createQuestion(lessonId: string, input: CreateQuestionInput) {
         points: input.points,
         order: input.order,
       },
+    });
+  });
+}
+
+function assertCompleteOrder(existingIds: string[], orderedIds: string[]) {
+  const existing = new Set(existingIds);
+  const seen = new Set<string>();
+  for (const id of orderedIds) {
+    if (!existing.has(id) || seen.has(id)) throw badRequest('قائمة الترتيب غير صحيحة');
+    seen.add(id);
+  }
+  if (seen.size !== existing.size) throw badRequest('قائمة الترتيب غير صحيحة');
+}
+
+/** Persists a full module order for a course. The list must contain every module exactly once. */
+export function reorderModules(courseId: string, orderedIds: string[]) {
+  return withSystem(async (tx) => {
+    const course = await tx.course.findUnique({ where: { id: courseId }, select: { id: true } });
+    if (!course) throw notFound('الدورة غير موجودة');
+    const modules = await tx.module.findMany({ where: { courseId }, select: { id: true } });
+    assertCompleteOrder(
+      modules.map((module) => module.id),
+      orderedIds,
+    );
+    await Promise.all(
+      orderedIds.map((id, index) => tx.module.update({ where: { id }, data: { order: index } })),
+    );
+    return tx.module.findMany({
+      where: { courseId },
+      orderBy: { order: 'asc' },
+      select: { id: true, order: true },
+    });
+  });
+}
+
+/** Persists a full lesson order inside one module. The list must contain every lesson exactly once. */
+export function reorderLessons(moduleId: string, orderedIds: string[]) {
+  return withSystem(async (tx) => {
+    const module = await tx.module.findUnique({ where: { id: moduleId }, select: { id: true } });
+    if (!module) throw notFound('الوحدة غير موجودة');
+    const lessons = await tx.lesson.findMany({ where: { moduleId }, select: { id: true } });
+    assertCompleteOrder(
+      lessons.map((lesson) => lesson.id),
+      orderedIds,
+    );
+    await Promise.all(
+      orderedIds.map((id, index) => tx.lesson.update({ where: { id }, data: { order: index } })),
+    );
+    return tx.lesson.findMany({
+      where: { moduleId },
+      orderBy: { order: 'asc' },
+      select: { id: true, order: true },
     });
   });
 }

@@ -129,4 +129,22 @@ describe('critical authorization', () => {
       .set('Authorization', `Bearer ${studentToken}`);
     expect(allowed.status).toBe(200);
   });
+
+  it('restricts course structure reorder to the platform owner', async () => {
+    const path = `/api/v1/library/courses/${courseId}/modules/reorder`;
+    const studentToken = await login(studentEmail);
+    const denied = await request(app)
+      .patch(path)
+      .set('Authorization', `Bearer ${studentToken}`)
+      .send({ orderedIds: [moduleId] });
+    expect(denied.status).toBe(403);
+
+    const ownerToken = await login(ownerEmail);
+    const allowed = await request(app)
+      .patch(path)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ orderedIds: [moduleId] });
+    expect(allowed.status).toBe(200);
+    expect(allowed.body).toEqual([{ id: moduleId, order: 0 }]);
+  });
 });

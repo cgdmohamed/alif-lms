@@ -36,6 +36,14 @@ export const createQuestionSchema = z
     path: ['correctIndex'],
   });
 
+export const reorderModulesSchema = z.object({
+  orderedIds: z.array(z.string().uuid()).min(1).max(500),
+});
+
+export const reorderLessonsSchema = z.object({
+  orderedIds: z.array(z.string().uuid()).min(1).max(500),
+});
+
 export const submitQuizSchema = z.object({
   answers: z.array(z.number().int().nonnegative()).max(200),
 });
@@ -45,4 +53,6 @@ export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
 export type CreateModuleInput = z.infer<typeof createModuleSchema>;
 export type CreateLessonInput = z.infer<typeof createLessonSchema>;
 export type CreateQuestionInput = z.infer<typeof createQuestionSchema>;
+export type ReorderModulesInput = z.infer<typeof reorderModulesSchema>;
+export type ReorderLessonsInput = z.infer<typeof reorderLessonsSchema>;
 export type SubmitQuizInput = z.infer<typeof submitQuizSchema>;

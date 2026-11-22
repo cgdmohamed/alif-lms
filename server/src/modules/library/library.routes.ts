@@ -7,6 +7,8 @@ import {
   createLessonSchema,
   createModuleSchema,
   createQuestionSchema,
+  reorderLessonsSchema,
+  reorderModulesSchema,
   submitQuizSchema,
   updateCourseSchema,
 } from './library.schemas.js';
@@ -17,6 +19,8 @@ import {
   createQuestion,
   getCourse,
   listCourses,
+  reorderLessons,
+  reorderModules,
   submitQuiz,
   updateCourse,
 } from './library.service.js';
@@ -45,6 +49,24 @@ libraryRouter.get(
   '/courses/:id',
   asyncHandler(async (req, res) => {
     res.json(await getCourse(req.params.id, dbContext(req)));
+  }),
+);
+
+libraryRouter.patch(
+  '/courses/:courseId/modules/reorder',
+  requirePlatformOwner,
+  validate(reorderModulesSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await reorderModules(req.params.courseId, req.body.orderedIds));
+  }),
+);
+
+libraryRouter.patch(
+  '/modules/:moduleId/lessons/reorder',
+  requirePlatformOwner,
+  validate(reorderLessonsSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await reorderLessons(req.params.moduleId, req.body.orderedIds));
   }),
 );
 

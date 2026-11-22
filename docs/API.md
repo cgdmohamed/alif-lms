@@ -176,6 +176,10 @@
 | POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
 | POST | `/library/modules/:id/lessons` | `{ "title", "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "videoKey"?, "durationSeconds"? }` |
 | POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` |
+| PATCH | `/library/courses/:courseId/modules/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للوحدات بترتيبها الجديد |
+| PATCH | `/library/modules/:moduleId/lessons/reorder` | `{ "orderedIds": ["uuid", ...] }` — القائمة الكاملة للدروس داخل الوحدة |
+
+ترتيب الوحدات والدروس يُضبط بالسحب في لوحة الإدارة ويُحفظ عبر نقطتي reorder؛ يجب أن تحتوي `orderedIds` على كل معرّفات الأبناء مرة واحدة بالضبط، وإلا تُرفض بـ `400`. تُعيد النقطة قائمة `{ id, order }` بعد التحديث.
 
 ---
 

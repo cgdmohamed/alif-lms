@@ -1,4 +1,6 @@
-import type { ComponentProps, ReactNode } from 'react';
+import { useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
+import { GripVertical } from 'lucide-react';
+import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge as ShadcnBadge } from '@/components/ui/badge';
 import { Button as ShadcnButton } from '@/components/ui/button';
@@ -77,6 +79,132 @@ export function SegmentedToggle<T extends string>({
           {option.label}
         </ShadcnButton>
       ))}
+    </div>
+  );
+}
+
+type DropTarget = { index: number; after: boolean };
+
+/** Reusable vertical drag-to-reorder list built on shadcn primitives and Tailwind utilities. */
+export function SortableList<T>({
+  items,
+  getKey,
+  onReorder,
+  renderItem,
+  label,
+  disabled = false,
+  itemClassName,
+}: {
+  items: T[];
+  getKey: (item: T) => string;
+  onReorder: (nextItems: T[]) => void | Promise<void>;
+  renderItem: (item: T, index: number, handle: ReactNode) => ReactNode;
+  label: string;
+  disabled?: boolean;
+  itemClassName?: string;
+}) {
+  const [draggedKey, setDraggedKey] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null);
+
+  const reset = () => {
+    setDraggedKey(null);
+    setDropTarget(null);
+  };
+
+  const commitMove = (from: number, targetIndex: number) => {
+    if (from < 0 || from >= items.length || targetIndex < 0 || targetIndex > items.length) return;
+    const nextItems = [...items];
+    const [moved] = nextItems.splice(from, 1);
+    const insertAt = targetIndex > from ? targetIndex - 1 : targetIndex;
+    if (insertAt === from) return;
+    nextItems.splice(insertAt, 0, moved);
+    void onReorder(nextItems);
+  };
+
+  const handleDragOver = (event: DragEvent<HTMLDivElement>, index: number) => {
+    if (disabled || !draggedKey) return;
+    event.stopPropagation();
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'move';
+    const rect = event.currentTarget.getBoundingClientRect();
+    const after = event.clientY > rect.top + rect.height / 2;
+    setDropTarget((current) =>
+      current?.index === index && current.after === after ? current : { index, after },
+    );
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>, index: number) => {
+    event.stopPropagation();
+    event.preventDefault();
+    if (disabled) {
+      reset();
+      return;
+    }
+    const key = event.dataTransfer.getData('text/plain') || draggedKey;
+    const from = items.findIndex((item) => getKey(item) === key);
+    const rect = event.currentTarget.getBoundingClientRect();
+    const targetIndex = index + (event.clientY > rect.top + rect.height / 2 ? 1 : 0);
+    reset();
+    commitMove(from, targetIndex);
+  };
+
+  return (
+    <div role="list" aria-label={label} className="flex flex-col">
+      {items.map((item, index) => {
+        const key = getKey(item);
+        const handle = (
+          <ShadcnButton
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={disabled}
+            aria-label={`اسحب العنصر ${index + 1} في ${label} للترتيب أو استخدم الأسهم`}
+            title={disabled ? undefined : 'اسحب للترتيب · الأسهم للوحة المفاتيح'}
+            onKeyDown={(event) => {
+              if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+              event.preventDefault();
+              event.stopPropagation();
+              commitMove(index, index + (event.key === 'ArrowUp' ? -1 : 1));
+            }}
+            className="cursor-grab text-muted-foreground hover:text-foreground active:cursor-grabbing"
+          >
+            <GripVertical />
+          </ShadcnButton>
+        );
+        return (
+          <div
+            key={key}
+            role="listitem"
+            draggable={!disabled}
+            onDragStart={(event) => {
+              if (disabled) return;
+              event.stopPropagation();
+              event.dataTransfer.effectAllowed = 'move';
+              event.dataTransfer.setData('text/plain', key);
+              setDraggedKey(key);
+            }}
+            onDragOver={(event) => handleDragOver(event, index)}
+            onDrop={(event) => handleDrop(event, index)}
+            onDragEnd={(event) => {
+              event.stopPropagation();
+              reset();
+            }}
+            className={cn(
+              'relative',
+              itemClassName,
+              draggedKey === key && 'opacity-50',
+              dropTarget?.index === index &&
+                !dropTarget.after &&
+                'before:absolute before:-top-1 before:inset-x-0 before:h-0.5 before:rounded-full before:bg-primary',
+              dropTarget?.index === index &&
+                dropTarget.after &&
+                'after:absolute after:-bottom-1 after:inset-x-0 after:h-0.5 after:rounded-full after:bg-primary',
+            )}
+          >
+            {renderItem(item, index, handle)}
+          </div>
+        );
+      })}
     </div>
   );
 }

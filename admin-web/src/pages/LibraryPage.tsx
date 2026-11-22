@@ -1,8 +1,15 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
-import type { Course, CourseDetail, CourseStatus, LessonType } from '../api/types';
+import type {
+  Course,
+  CourseDetail,
+  CourseStatus,
+  Lesson as CourseLesson,
+  LessonType,
+  Module as CourseModule,
+} from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SortableList, SuccessBanner, Textarea } from '../components/ui';
 
 const STATUS_LABELS: Record<CourseStatus, string> = {
   DRAFT: 'مسودة',
@@ -22,12 +29,12 @@ export function LibraryPage() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [savingOrder, setSavingOrder] = useState(false);
 
   const [courseForm, setCourseForm] = useState({ title: '', description: '', status: 'DRAFT' as CourseStatus });
-  const [moduleForm, setModuleForm] = useState({ title: '', order: 0 });
+  const [moduleForm, setModuleForm] = useState({ title: '' });
   const [lessonForm, setLessonForm] = useState({
     title: '',
-    order: 0,
     type: 'VIDEO' as LessonType,
     videoKey: '',
   });
@@ -83,19 +90,21 @@ export function LibraryPage() {
       } else if (kind === 'module' && detail) {
         await api(`/library/courses/${detail.id}/modules`, {
           method: 'POST',
-          body: moduleForm,
+          body: { ...moduleForm, order: detail.modules.length },
         });
-        setModuleForm({ title: '', order: 0 });
+        setModuleForm({ title: '' });
         afterChange('تمت إضافة الوحدة');
       } else if (kind === 'lesson' && parentId) {
+        const module = detail?.modules.find((item) => item.id === parentId);
         await api(`/library/modules/${parentId}/lessons`, {
           method: 'POST',
           body: {
             ...lessonForm,
+            order: module?.lessons.length ?? 0,
             ...(lessonForm.videoKey ? { videoKey: lessonForm.videoKey } : {}),
           },
         });
-        setLessonForm({ title: '', order: 0, type: 'VIDEO', videoKey: '' });
+        setLessonForm({ title: '', type: 'VIDEO', videoKey: '' });
         afterChange('تمت إضافة الدرس');
       } else if (kind === 'question' && parentId) {
         await api(`/library/lessons/${parentId}/questions`, {
@@ -127,6 +136,59 @@ export function LibraryPage() {
       afterChange(status === 'PUBLISHED' ? 'تم نشر الدورة' : 'تم إرجاع الدورة إلى المسودات');
     } catch (err) {
       setError(errorText(err));
+    }
+  };
+
+  const reorderModules = async (modules: CourseModule[]) => {
+    if (!detail) return;
+    const orderedIds = modules.map((module) => module.id);
+    setDetail({
+      ...detail,
+      modules: modules.map((module, index) => ({ ...module, order: index })),
+    });
+    setSavingOrder(true);
+    setError(null);
+    try {
+      await api(`/library/courses/${detail.id}/modules/reorder`, {
+        method: 'PATCH',
+        body: { orderedIds },
+      });
+      setNotice('تم تحديث ترتيب الوحدات');
+    } catch (err) {
+      setError(errorText(err));
+      loadDetail(detail.id);
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const reorderLessons = async (moduleId: string, lessons: CourseLesson[]) => {
+    if (!detail) return;
+    const orderedIds = lessons.map((lesson) => lesson.id);
+    setDetail({
+      ...detail,
+      modules: detail.modules.map((module) =>
+        module.id === moduleId
+          ? {
+              ...module,
+              lessons: lessons.map((lesson, index) => ({ ...lesson, order: index })),
+            }
+          : module,
+      ),
+    });
+    setSavingOrder(true);
+    setError(null);
+    try {
+      await api(`/library/modules/${moduleId}/lessons/reorder`, {
+        method: 'PATCH',
+        body: { orderedIds },
+      });
+      setNotice('تم تحديث ترتيب الدروس');
+    } catch (err) {
+      setError(errorText(err));
+      loadDetail(detail.id);
+    } finally {
+      setSavingOrder(false);
     }
   };
 
@@ -185,7 +247,7 @@ export function LibraryPage() {
 
         <Card
           title={detail?.title ?? 'تفاصيل الدورة'}
-          subtitle={detail ? `${detail.modules.length} وحدات` : 'اختر دورة من القائمة'}
+          subtitle={detail ? `${detail.modules.length} وحدات · اسحب الوحدات والدروس لتغيير الترتيب` : 'اختر دورة من القائمة'}
           actions={
             isOwner && detail ? (
               <Button type="button" size="sm" onClick={() => open('module')}>
@@ -199,13 +261,21 @@ export function LibraryPage() {
           ) : detail.modules.length === 0 ? (
             <Empty>لا توجد وحدات في هذه الدورة.</Empty>
           ) : (
-            <div className="accordion">
-              {detail.modules.map((module) => (
-                <div key={module.id} className="module-block">
+            <SortableList<CourseModule>
+              items={detail.modules}
+              getKey={(module) => module.id}
+              onReorder={reorderModules}
+              label="ترتيب الوحدات"
+              disabled={!isOwner || savingOrder}
+              renderItem={(module, _index, handle) => (
+                <div className="module-block">
                   <div className="module-head">
-                    <strong>
-                      {module.order + 1}. {module.title}
-                    </strong>
+                    <div className="flex min-w-0 items-center gap-2">
+                      {handle}
+                      <strong>
+                        {module.order + 1}. {module.title}
+                      </strong>
+                    </div>
                     {isOwner && (
                       <Button
                         type="button"
@@ -219,33 +289,43 @@ export function LibraryPage() {
                   {module.lessons.length === 0 ? (
                     <p className="muted tiny">لا توجد دروس.</p>
                   ) : (
-                    module.lessons.map((lesson) => (
-                      <div key={lesson.id} className="lesson-row">
-                        <div>
-                          <strong>{lesson.title}</strong>
-                          <small className="muted block">
-                            {lesson.type === 'LIVE_RECORDING' ? 'تسجيل لايف' : 'فيديو'}
-                            {lesson.durationSeconds ? ` · ${lesson.durationSeconds} ث` : ''}
-                          </small>
+                    <SortableList<CourseLesson>
+                      items={module.lessons}
+                      getKey={(lesson) => lesson.id}
+                      onReorder={(lessons) => reorderLessons(module.id, lessons)}
+                      label={`ترتيب دروس ${module.title}`}
+                      disabled={!isOwner || savingOrder}
+                      renderItem={(lesson, _lessonIndex, lessonHandle) => (
+                        <div className="lesson-row">
+                          <div className="flex min-w-0 items-center gap-2">
+                            {lessonHandle}
+                            <div className="min-w-0">
+                              <strong>{lesson.title}</strong>
+                              <small className="muted block">
+                                {lesson.type === 'LIVE_RECORDING' ? 'تسجيل لايف' : 'فيديو'}
+                                {lesson.durationSeconds ? ` · ${lesson.durationSeconds} ث` : ''}
+                              </small>
+                            </div>
+                          </div>
+                          <div className="row">
+                            <Badge>{lesson.questions.length} أسئلة</Badge>
+                            {isOwner && (
+                              <Button
+                                type="button"
+                                variant="ghost" size="sm"
+                                onClick={() => open('question', lesson.id)}
+                              >
+                                سؤال
+                              </Button>
+                            )}
+                          </div>
                         </div>
-                        <div className="row">
-                          <Badge>{lesson.questions.length} أسئلة</Badge>
-                          {isOwner && (
-                            <Button
-                              type="button"
-                              variant="ghost" size="sm"
-                              onClick={() => open('question', lesson.id)}
-                            >
-                              سؤال
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                    ))
+                      )}
+                    />
                   )}
                 </div>
-              ))}
-            </div>
+              )}
+            />
           )}
         </Card>
       </div>
@@ -280,9 +360,6 @@ export function LibraryPage() {
             <Field label="عنوان الوحدة">
               <Input required minLength={2} value={moduleForm.title} onChange={(e) => setModuleForm({ ...moduleForm, title: e.target.value })} />
             </Field>
-            <Field label="الترتيب">
-              <Input type="number" min={0} value={moduleForm.order} onChange={(e) => setModuleForm({ ...moduleForm, order: Number(e.target.value) })} />
-            </Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
               <Button type="submit"  disabled={busy}>حفظ</Button>
@@ -296,9 +373,6 @@ export function LibraryPage() {
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="عنوان الدرس">
               <Input required minLength={2} value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} />
-            </Field>
-            <Field label="الترتيب">
-              <Input type="number" min={0} value={lessonForm.order} onChange={(e) => setLessonForm({ ...lessonForm, order: Number(e.target.value) })} />
             </Field>
             <Field label="النوع">
               <NativeSelect value={lessonForm.type} onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}>
