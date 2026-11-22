@@ -1,5 +1,6 @@
 import { CourseStatus } from '@prisma/client';
 import { withDb, withSystem } from '../../db.js';
+import { assertCourseContentAccess } from '../billing/license-access.service.js';
 import { forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import type { DbContext } from '../../db.js';
@@ -47,18 +48,7 @@ export async function getCourse(courseId: string, ctx: DbContext) {
     if (!ctx.isPlatform) {
       if (course.status !== CourseStatus.PUBLISHED) throw forbidden('هذه الدورة غير متاحة');
       // Content is gated here, not only through /billing/access/:courseId.
-      if (ctx.schoolId) {
-        const license = await tx.license.findFirst({
-          where: {
-            schoolId: ctx.schoolId,
-            courseId,
-            status: 'ACTIVE',
-            expiresAt: { gt: new Date() },
-          },
-          select: { id: true },
-        });
-        if (!license) throw forbidden('المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة');
-      }
+      await assertCourseContentAccess(tx, ctx, courseId);
     }
     return course;
   });
@@ -81,17 +71,7 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
     if (!ctx.isPlatform && lesson.module.course.status !== CourseStatus.PUBLISHED) {
       throw forbidden('هذا الدرس غير متاح');
     }
-    if (ctx.schoolId) {
-      const license = await tx.license.findFirst({
-        where: {
-          schoolId: ctx.schoolId,
-          courseId: lesson.module.course.id,
-          status: 'ACTIVE',
-          expiresAt: { gt: new Date() },
-        },
-      });
-      if (!license) throw forbidden('المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة');
-    }
+    await assertCourseContentAccess(tx, ctx, lesson.module.course.id);
 
     const results = lesson.questions.map((question, index) => ({
       questionId: question.id,

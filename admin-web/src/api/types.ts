@@ -8,6 +8,7 @@ export type InvoiceStatus = 'DRAFT' | 'AWAITING_TRANSFER' | 'PARTIAL' | 'PAID' |
 export type LicenseStatus = 'PENDING' | 'ACTIVE' | 'EXPIRED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
+export type AssignmentTarget = 'CLASS' | 'STUDENT';
 
 export type SessionUser = {
   id: string;
@@ -132,6 +133,25 @@ export type License = {
   expiresAt: string;
   activatedAt?: string;
   course?: { id: string; title: string };
+};
+
+export type Assignment = {
+  id: string;
+  schoolId: string;
+  courseId: string;
+  target: AssignmentTarget;
+  classGroupId?: string;
+  studentId?: string;
+  dueAt?: string;
+  createdAt: string;
+  classGroup?: { id: string; name: string };
+  course: { id: string; title: string };
+};
+
+export type SeatUsage = {
+  seats: number;
+  used: number;
+  remaining: number;
 };
 
 export type Invoice = {

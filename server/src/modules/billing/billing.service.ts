@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { InvoiceStatus, LicenseStatus } from '@prisma/client';
+import { InvoiceStatus, LicenseStatus, MembershipRole } from '@prisma/client';
 import { env } from '../../env.js';
 import { withDb, withSystem, type DbContext } from '../../db.js';
 import { badRequest, conflict, forbidden, notFound } from '../../utils/http-error.js';
 import { invoiceTotals } from '../../utils/money.js';
 import { writeAudit } from '../../utils/audit.js';
 import type { CreateOfferInput, RecordInstallmentInput } from './billing.schemas.js';
+import { evaluateCourseAccess } from './license-access.service.js';
 
 function addMonths(date: Date, months: number): Date {
   const result = new Date(date);
@@ -236,16 +237,22 @@ export function listLicenses(ctx: DbContext, schoolId?: string) {
 
 export async function checkCourseAccess(ctx: DbContext, courseId: string) {
   if (!ctx.schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
+  const schoolId = ctx.schoolId;
   return withDb(ctx, async (tx) => {
-    const license = await tx.license.findFirst({
-      where: {
-        schoolId: ctx.schoolId,
-        courseId,
-        status: LicenseStatus.ACTIVE,
-        expiresAt: { gt: new Date() },
-      },
-      orderBy: { expiresAt: 'desc' },
+    const access = await evaluateCourseAccess(tx, {
+      schoolId,
+      courseId,
+      userId: ctx.userId,
+      schoolRole: ctx.schoolRole,
+      requireAssignment: !ctx.isPlatform && ctx.schoolRole === MembershipRole.STUDENT,
     });
-    return { allowed: Boolean(license), license: license ?? null };
+    return {
+      allowed: access.allowed,
+      license: access.license,
+      seats: access.seats,
+      used: access.used,
+      remaining: access.remaining,
+      assigned: access.assigned,
+    };
   });
 }

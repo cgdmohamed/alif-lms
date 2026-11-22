@@ -15,6 +15,7 @@ let teacherEmail: string;
 let schoolId: string;
 let courseId: string;
 let moduleId: string;
+let studentUserId: string;
 
 async function login(email: string): Promise<string> {
   const res = await request(app).post('/api/v1/auth/login').send({ email, password });
@@ -34,6 +35,7 @@ beforeAll(async () => {
     const student = await tx.user.create({
       data: { email: studentEmail, name: 'Auth Student', passwordHash: hash },
     });
+    studentUserId = student.id;
     const teacher = await tx.user.create({
       data: { email: teacherEmail, name: 'Auth Teacher', passwordHash: hash },
     });
@@ -61,6 +63,7 @@ afterAll(async () => {
   await withSystem(async (tx) => {
     await tx.lesson.deleteMany({ where: { moduleId } });
     await tx.module.deleteMany({ where: { id: moduleId } });
+    await tx.assignment.deleteMany({ where: { schoolId, courseId } });
     await tx.license.deleteMany({ where: { schoolId, courseId } });
     await tx.schoolMembership.deleteMany({ where: { schoolId } });
     await tx.user.deleteMany({
@@ -106,8 +109,8 @@ describe('critical authorization', () => {
       .set('Authorization', `Bearer ${ownerToken}`);
     expect(ownerRes.status).toBe(200);
 
-    await withSystem((tx) =>
-      tx.license.create({
+    await withSystem(async (tx) => {
+      await tx.license.create({
         data: {
           schoolId,
           courseId,
@@ -116,8 +119,11 @@ describe('critical authorization', () => {
           status: 'ACTIVE',
           expiresAt: new Date(Date.now() + 86_400_000),
         },
-      }),
-    );
+      });
+      await tx.assignment.create({
+        data: { schoolId, courseId, target: 'STUDENT', studentId: studentUserId },
+      });
+    });
     const allowed = await request(app)
       .get(`/api/v1/library/courses/${courseId}`)
       .set('Authorization', `Bearer ${studentToken}`);

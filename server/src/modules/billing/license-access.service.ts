@@ -1,0 +1,202 @@
+import { AssignmentTarget, LicenseStatus, MembershipRole, MembershipStatus } from '@prisma/client';
+import type { License } from '@prisma/client';
+import type { DbContext, Tx } from '../../db.js';
+import { conflict, forbidden } from '../../utils/http-error.js';
+
+type ActiveLicense = License | null;
+
+export type SeatUsage = {
+  license: ActiveLicense;
+  seats: number;
+  used: number;
+  remaining: number;
+  studentIds: string[];
+};
+
+export type CourseAccess = {
+  allowed: boolean;
+  reason?: 'NO_LICENSE' | 'OVER_CAPACITY' | 'NOT_ASSIGNED';
+  license: ActiveLicense;
+  seats: number;
+  used: number;
+  remaining: number;
+  assigned: boolean;
+};
+
+export function findActiveLicense(tx: Tx, schoolId: string, courseId: string) {
+  return tx.license.findFirst({
+    where: {
+      schoolId,
+      courseId,
+      status: LicenseStatus.ACTIVE,
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { expiresAt: 'desc' },
+  });
+}
+
+/**
+ * Effective students are the union of directly assigned students and active
+ * STUDENT members of assigned classes. Duplicates consume a single seat.
+ */
+export async function listEffectiveStudentIds(
+  tx: Tx,
+  schoolId: string,
+  courseId: string,
+): Promise<string[]> {
+  const assignments = await tx.assignment.findMany({
+    where: { schoolId, courseId },
+    select: { target: true, classGroupId: true, studentId: true },
+  });
+
+  const classIds = assignments
+    .filter((assignment) => assignment.target === AssignmentTarget.CLASS && assignment.classGroupId)
+    .map((assignment) => assignment.classGroupId as string);
+  const directIds = assignments
+    .filter((assignment) => assignment.target === AssignmentTarget.STUDENT && assignment.studentId)
+    .map((assignment) => assignment.studentId as string);
+
+  const [classMembers, directMembers] = await Promise.all([
+    classIds.length
+      ? tx.schoolMembership.findMany({
+          where: {
+            schoolId,
+            classGroupId: { in: classIds },
+            role: MembershipRole.STUDENT,
+            status: MembershipStatus.ACTIVE,
+          },
+          select: { userId: true },
+        })
+      : Promise.resolve([]),
+    directIds.length
+      ? tx.schoolMembership.findMany({
+          where: {
+            schoolId,
+            userId: { in: directIds },
+            role: MembershipRole.STUDENT,
+            status: MembershipStatus.ACTIVE,
+          },
+          select: { userId: true },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  return [
+    ...new Set([...classMembers, ...directMembers].map((membership) => membership.userId)),
+  ];
+}
+
+export async function getSeatUsage(
+  tx: Tx,
+  schoolId: string,
+  courseId: string,
+): Promise<SeatUsage | null> {
+  const license = await findActiveLicense(tx, schoolId, courseId);
+  if (!license) return null;
+  const studentIds = await listEffectiveStudentIds(tx, schoolId, courseId);
+  return {
+    license,
+    seats: license.seats,
+    used: studentIds.length,
+    remaining: Math.max(0, license.seats - studentIds.length),
+    studentIds,
+  };
+}
+
+/** Serializes seat checks for the same school + course across concurrent writes. */
+async function lockSeatSlot(tx: Tx, schoolId: string, courseId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`alif:seats:${schoolId}:${courseId}`}, 0))`;
+}
+
+/** Must be called inside a transaction that also performs the seat-consuming write. */
+export async function assertSeatAvailable(
+  tx: Tx,
+  schoolId: string,
+  courseId: string,
+  incomingStudentIds: Iterable<string> = [],
+): Promise<SeatUsage> {
+  await lockSeatSlot(tx, schoolId, courseId);
+  const usage = await getSeatUsage(tx, schoolId, courseId);
+  if (!usage) throw conflict('لا يوجد ترخيص فعّال لهذه الدورة');
+
+  const projected = new Set([...usage.studentIds, ...incomingStudentIds]);
+  if (projected.size > usage.seats) {
+    throw conflict('لا توجد مقاعد كافية في ترخيص هذه الدورة');
+  }
+  return { ...usage, used: projected.size, remaining: usage.seats - projected.size };
+}
+
+/** Guards class membership changes, which can also consume licensed seats. */
+export async function assertClassSeatCapacity(
+  tx: Tx,
+  schoolId: string,
+  classGroupId: string,
+  incomingStudentIds: Iterable<string>,
+) {
+  const assignments = await tx.assignment.findMany({
+    where: { schoolId, target: AssignmentTarget.CLASS, classGroupId },
+    select: { courseId: true },
+  });
+  const courseIds = [...new Set(assignments.map((assignment) => assignment.courseId))];
+  for (const courseId of courseIds) {
+    await assertSeatAvailable(tx, schoolId, courseId, incomingStudentIds);
+  }
+}
+
+export async function evaluateCourseAccess(
+  tx: Tx,
+  params: {
+    schoolId: string;
+    courseId: string;
+    userId?: string;
+    schoolRole?: MembershipRole;
+    requireAssignment?: boolean;
+  },
+): Promise<CourseAccess> {
+  const { schoolId, courseId, userId, schoolRole } = params;
+  const requireAssignment = params.requireAssignment ?? schoolRole === MembershipRole.STUDENT;
+
+  const license = await findActiveLicense(tx, schoolId, courseId);
+  const studentIds = license
+    ? await listEffectiveStudentIds(tx, schoolId, courseId)
+    : [];
+  const seats = license?.seats ?? 0;
+  const used = studentIds.length;
+  const remaining = Math.max(0, seats - used);
+  const assigned = Boolean(userId && studentIds.includes(userId));
+
+  if (!license) {
+    return { allowed: false, reason: 'NO_LICENSE', license, seats, used, remaining, assigned };
+  }
+  if (used > seats) {
+    return { allowed: false, reason: 'OVER_CAPACITY', license, seats, used, remaining, assigned };
+  }
+  if (requireAssignment && !assigned) {
+    return { allowed: false, reason: 'NOT_ASSIGNED', license, seats, used, remaining, assigned };
+  }
+  return { allowed: true, license, seats, used, remaining, assigned };
+}
+
+const ACCESS_MESSAGES: Record<NonNullable<CourseAccess['reason']>, string> = {
+  NO_LICENSE: 'المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة',
+  OVER_CAPACITY: 'تم تجاوز عدد المقاعد المرخصة لهذه الدورة',
+  NOT_ASSIGNED: 'لم يتم تعيينك لهذه الدورة',
+};
+
+/** Used by library service so content cannot be read through an alternate route. */
+export async function assertCourseContentAccess(
+  tx: Tx,
+  ctx: DbContext,
+  courseId: string,
+): Promise<void> {
+  if (ctx.isPlatform || !ctx.schoolId) return;
+  const access = await evaluateCourseAccess(tx, {
+    schoolId: ctx.schoolId,
+    courseId,
+    userId: ctx.userId,
+    schoolRole: ctx.schoolRole,
+  });
+  if (!access.allowed) {
+    throw forbidden(ACCESS_MESSAGES[access.reason ?? 'NO_LICENSE']);
+  }
+}

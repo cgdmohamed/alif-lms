@@ -51,6 +51,7 @@ afterAll(async () => {
     await tx.question.deleteMany({ where: { lessonId } });
     await tx.lesson.delete({ where: { id: lessonId } });
     await tx.module.deleteMany({ where: { courseId } });
+    await tx.assignment.deleteMany({ where: { schoolId, courseId } });
     await tx.license.deleteMany({ where: { schoolId, courseId } });
     await tx.course.delete({ where: { id: courseId } });
     await tx.school.delete({ where: { id: schoolId } });
@@ -73,8 +74,8 @@ describe('lesson quizzes', () => {
   });
 
   it('grades answers on the server without exposing correctIndex', async () => {
-    await withSystem((tx) =>
-      tx.license.create({
+    await withSystem(async (tx) => {
+      await tx.license.create({
         data: {
           schoolId,
           courseId,
@@ -83,8 +84,11 @@ describe('lesson quizzes', () => {
           status: 'ACTIVE',
           expiresAt: new Date(Date.now() + 86_400_000),
         },
-      }),
-    );
+      });
+      await tx.assignment.create({
+        data: { schoolId, courseId, target: 'STUDENT', studentId },
+      });
+    });
 
     const result = await submitQuiz(lessonId, { answers: [1, 1] }, studentAuth());
     expect(result.totalQuestions).toBe(2);

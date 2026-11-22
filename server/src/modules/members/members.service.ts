@@ -4,6 +4,7 @@ import { withDb, withSystem, type DbContext } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../utils/http-error.js';
 import { hashPassword } from '../../utils/password.js';
 import { writeAudit } from '../../utils/audit.js';
+import { assertClassSeatCapacity } from '../billing/license-access.service.js';
 import type { CreateClassInput, CreateMemberInput, ImportStudentsInput } from './members.schemas.js';
 
 function generatedPassword(): string {
@@ -42,6 +43,9 @@ export async function createMember(
         select: { id: true },
       });
       if (!classGroup) throw badRequest('الصف غير موجود في هذه المدرسة');
+      if (input.role === MembershipRole.STUDENT) {
+        await assertClassSeatCapacity(tx, schoolId, input.classGroupId, [user.id]);
+      }
     }
 
     const membership = await tx.schoolMembership.create({
@@ -139,6 +143,9 @@ export async function importStudents(
         const user = await tx.user.create({
           data: { email: email.toLowerCase(), name, passwordHash: await hashPassword(password) },
         });
+        if (input.defaultClassId) {
+          await assertClassSeatCapacity(tx, schoolId, input.defaultClassId, [user.id]);
+        }
         await tx.schoolMembership.create({
           data: {
             userId: user.id,

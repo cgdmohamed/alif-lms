@@ -65,11 +65,14 @@ export const requireSchoolAdminOrPlatform: RequestHandler = (req, _res, next) =>
   next();
 };
 
-export function dbContext(req: { auth?: { userId: string; globalRole: string; schoolId?: string } }): DbContext {
+export function dbContext(req: {
+  auth?: { userId: string; globalRole: string; schoolId?: string; schoolRole?: MembershipRole };
+}): DbContext {
   if (!req.auth) throw unauthorized();
   return {
     userId: req.auth.userId,
     schoolId: req.auth.schoolId,
+    schoolRole: req.auth.schoolRole,
     isPlatform: req.auth.globalRole === 'PLATFORM_OWNER',
   };
 }

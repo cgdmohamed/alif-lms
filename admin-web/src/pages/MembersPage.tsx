@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import type { ClassGroup, Member, MembershipRole } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
+import { AssignmentsPanel } from '../components/AssignmentsPanel';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; passwords: Array<{ email: string; password: string }> };
@@ -180,6 +181,8 @@ export function MembersPage({
           </Card>
         </div>
       )}
+
+      {schoolId && <AssignmentsPanel schoolId={schoolId} classes={classes} members={members} />}
 
       {modal === 'class' && (
         <Modal title="صف جديد" onClose={() => setModal(null)}>

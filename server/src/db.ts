@@ -1,4 +1,4 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient, type MembershipRole } from '@prisma/client';
 import { env } from './env.js';
 
 export const prisma = new PrismaClient({
@@ -14,6 +14,7 @@ export const prisma = new PrismaClient({
 export type DbContext = {
   userId?: string;
   schoolId?: string;
+  schoolRole?: MembershipRole;
   isPlatform?: boolean;
 };
 
