@@ -2,9 +2,14 @@ import * as React from "react"
 import { Tabs as TabsPrimitive } from "radix-ui"
 import { cn } from "cn"
 
-function Tabs({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Root>) {
+function Tabs({
+  className,
+  dir = "rtl",
+  ...props
+}: React.ComponentProps<typeof TabsPrimitive.Root>) {
   return (
     <TabsPrimitive.Root
+      dir={dir}
       data-slot="tabs"
       className={cn("flex w-full flex-col gap-3", className)}
       {...props}
