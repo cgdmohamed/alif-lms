@@ -47,6 +47,8 @@ enum LessonType {
   VIDEO
   TEXT
   LIVE_RECORDING
+  /// A scheduled live session attached to a course lesson.
+  LIVE
 }
 
 /**

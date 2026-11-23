@@ -1,9 +1,10 @@
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
+import { LessonType } from '@prisma/client';
 import { Router } from 'express';
 import { dbContext, requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
-import { badRequest } from '../../utils/http-error.js';
+import { badRequest, unauthorized } from '../../utils/http-error.js';
 import { validate } from '../../middleware/validate.js';
 import {
   createCourseSchema,
@@ -22,6 +23,7 @@ import {
 } from './library.schemas.js';
 import {
   createCourse,
+  createLiveLesson,
   createLesson,
   createModule,
   createQuestion,
@@ -290,7 +292,13 @@ libraryRouter.post(
   requirePlatformOwner,
   validate(createLessonSchema),
   asyncHandler(async (req, res) => {
-    res.status(201).json(await createLesson(req.params.id, req.body));
+    const lesson = req.body;
+    if (lesson.type === LessonType.LIVE) {
+      if (!req.auth) throw unauthorized();
+      res.status(201).json(await createLiveLesson(req.params.id, lesson, req.auth));
+      return;
+    }
+    res.status(201).json(await createLesson(req.params.id, lesson));
   }),
 );
 

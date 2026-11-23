@@ -3,7 +3,7 @@ export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
-export type LessonType = 'VIDEO' | 'TEXT' | 'LIVE_RECORDING';
+export type LessonType = 'VIDEO' | 'TEXT' | 'LIVE_RECORDING' | 'LIVE';
 export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT';
 export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
 export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
@@ -125,6 +125,7 @@ export type Lesson = {
   submissionType: SubmissionType;
   maxPoints?: number | null;
   timeLimitMinutes?: number | null;
+  liveSessionId?: string | null;
   questions: Question[];
   attachments: LessonAttachment[];
 };

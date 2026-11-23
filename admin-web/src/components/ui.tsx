@@ -1,5 +1,14 @@
-import { useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
-import { ChevronLeft, ChevronRight, GripVertical, UploadCloud } from 'lucide-react';
+import {
+  useId,
+  useRef,
+  useState,
+  type ComponentProps,
+  type DragEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react';
+import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, Search, UploadCloud } from 'lucide-react';
+import { Popover } from 'radix-ui';
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge as ShadcnBadge } from '@/components/ui/badge';
@@ -84,6 +93,241 @@ export function SegmentedToggle<T extends string>({
         </ShadcnButton>
       ))}
     </div>
+  );
+}
+
+/** Reusable native radio group for a small set of mutually exclusive choices. */
+export function RadioGroup<T extends string>({
+  name,
+  value,
+  onValueChange,
+  options,
+  label,
+  title,
+  disabled = false,
+}: {
+  name: string;
+  value: T;
+  onValueChange: (value: T) => void;
+  options: Array<{ value: T; label: string }>;
+  label?: string;
+  title?: string;
+  disabled?: boolean;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} title={title} className="flex flex-wrap items-center gap-x-5 gap-y-2">
+      {options.map((option) => (
+        <label
+          key={option.value}
+          className={cn(
+            'flex min-w-0 items-center gap-2 text-sm',
+            disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
+          )}
+        >
+          <input
+            type="radio"
+            name={name}
+            value={option.value}
+            checked={value === option.value}
+            disabled={disabled}
+            onChange={() => onValueChange(option.value)}
+            className="size-4 shrink-0 accent-primary"
+          />
+          <span>{option.label}</span>
+        </label>
+      ))}
+    </div>
+  );
+}
+
+export type SearchableSelectOption<T extends string> = {
+  value: T;
+  label: string;
+  hint?: string;
+  disabled?: boolean;
+};
+
+/** Generic searchable single-select built on Radix Popover; callers supply all domain data. */
+export function SearchableSelect<T extends string>({
+  options,
+  value,
+  onValueChange,
+  placeholder = 'اختر...',
+  searchPlaceholder = 'ابحث...',
+  emptyMessage = 'لا توجد نتائج',
+  clearLabel = 'مسح الاختيار',
+  label,
+  disabled = false,
+  required = false,
+  clearable = false,
+  className,
+}: {
+  options: Array<SearchableSelectOption<T>>;
+  value: T | '';
+  onValueChange: (value: T | '') => void;
+  placeholder?: string;
+  searchPlaceholder?: string;
+  emptyMessage?: string;
+  clearLabel?: string;
+  label?: string;
+  disabled?: boolean;
+  required?: boolean;
+  clearable?: boolean;
+  className?: string;
+}) {
+  const listId = useId();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeValue, setActiveValue] = useState<T | null>(null);
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = normalizedQuery
+    ? options.filter(
+        (option) =>
+          option.label.toLowerCase().includes(normalizedQuery) ||
+          option.hint?.toLowerCase().includes(normalizedQuery),
+      )
+    : options;
+  const selectable = filtered.filter((option) => !option.disabled);
+  const currentActive =
+    activeValue && selectable.some((option) => option.value === activeValue)
+      ? activeValue
+      : (selectable[0]?.value ?? null);
+  const selected = options.find((option) => option.value === value);
+
+  const choose = (option: SearchableSelectOption<T>) => {
+    onValueChange(option.value);
+    setActiveValue(null);
+    setQuery('');
+    setOpen(false);
+  };
+
+  const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'Escape') {
+      setOpen(false);
+      return;
+    }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      if (selectable.length === 0) return;
+      const currentIndex = selectable.findIndex((option) => option.value === currentActive);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const nextIndex = (Math.max(currentIndex, 0) + step + selectable.length) % selectable.length;
+      setActiveValue(selectable[nextIndex].value);
+      return;
+    }
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const option = selectable.find((item) => item.value === currentActive) ?? selectable[0];
+      if (option) choose(option);
+    }
+  };
+
+  return (
+    <Popover.Root
+      open={open}
+      onOpenChange={(nextOpen) => {
+        setOpen(nextOpen);
+        if (nextOpen) {
+          setQuery('');
+          setActiveValue(null);
+        }
+      }}
+    >
+      <Popover.Trigger asChild>
+        <button
+          type="button"
+          disabled={disabled}
+          aria-label={label}
+          aria-required={required}
+          className={cn(
+            'flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 py-1 text-start text-sm outline-none',
+            'focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
+            'data-[state=open]:border-ring data-[state=open]:ring-3 data-[state=open]:ring-ring/50',
+            'disabled:cursor-not-allowed disabled:opacity-50',
+            className,
+          )}
+        >
+          <span className={cn('min-w-0 truncate', !selected && 'text-muted-foreground')}>
+            {selected?.label ?? placeholder}
+          </span>
+          <ChevronDown className="size-4 shrink-0 opacity-60" />
+        </button>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Content
+          align="start"
+          sideOffset={6}
+          className="z-50 w-[var(--radix-popover-trigger-width)] rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+        >
+          <div className="flex items-center gap-2 px-2 pb-1">
+            <Search className="size-4 shrink-0 text-muted-foreground" />
+            <ShadcnInput
+              autoFocus
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={handleSearchKeyDown}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+              role="combobox"
+              aria-expanded
+              aria-controls={listId}
+              aria-activedescendant={currentActive ? `${listId}-${currentActive}` : undefined}
+              className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:border-0 focus-visible:ring-0"
+            />
+          </div>
+          <div id={listId} role="listbox" aria-label={label} className="max-h-56 overflow-y-auto">
+            {filtered.length === 0 ? (
+              <p className="px-2 py-4 text-center text-sm text-muted-foreground">{emptyMessage}</p>
+            ) : (
+              filtered.map((option) => {
+                const active = option.value === currentActive;
+                return (
+                  <button
+                    key={option.value}
+                    id={`${listId}-${option.value}`}
+                    type="button"
+                    role="option"
+                    aria-selected={option.value === value}
+                    disabled={option.disabled}
+                    onMouseEnter={() => !option.disabled && setActiveValue(option.value)}
+                    onClick={() => choose(option)}
+                    className={cn(
+                      'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none',
+                      active && 'bg-accent',
+                      option.disabled && 'cursor-not-allowed opacity-50',
+                    )}
+                  >
+                    <span className="min-w-0 truncate">{option.label}</span>
+                    {option.hint && (
+                      <span className="min-w-0 shrink-0 truncate text-xs text-muted-foreground">
+                        {option.hint}
+                      </span>
+                    )}
+                  </button>
+                );
+              })
+            )}
+          </div>
+          {clearable && value && !disabled && (
+            <div className="mt-1 border-t pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onValueChange('');
+                  setQuery('');
+                  setActiveValue(null);
+                  setOpen(false);
+                }}
+                className="w-full rounded-md px-2 py-1.5 text-start text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground"
+              >
+                {clearLabel}
+              </button>
+            </div>
+          )}
+        </Popover.Content>
+      </Popover.Portal>
+    </Popover.Root>
   );
 }
 

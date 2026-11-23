@@ -210,8 +210,8 @@ describe('course content items', () => {
       .get(`/api/v1/library/lessons/${textLessonId}/attachments`)
       .set('Authorization', `Bearer ${studentToken}`);
     expect(list.status).toBe(200);
-    expect(list.body).toHaveLength(1);
-    expect(list.body[0]).not.toHaveProperty('fileKey');
+    expect(list.body.items).toHaveLength(1);
+    expect(list.body.items[0]).not.toHaveProperty('fileKey');
 
     const downloaded = await request(app)
       .get(`/api/v1/library/attachments/${attachmentId}/file`)
@@ -322,27 +322,27 @@ describe('assignment submissions', () => {
       .get(`/api/v1/library/lessons/${assignmentId}/submissions`)
       .set('Authorization', `Bearer ${studentToken}`);
     expect(own.status).toBe(200);
-    expect(own.body).toHaveLength(1);
-    expect(own.body[0].text).toBe('إجابتي الخاصة');
+    expect(own.body.items).toHaveLength(1);
+    expect(own.body.items[0].text).toBe('إجابتي الخاصة');
 
     const other = await request(app)
       .get(`/api/v1/library/lessons/${assignmentId}/submissions`)
       .set('Authorization', `Bearer ${otherStudentToken}`);
     expect(other.status).toBe(200);
-    expect(other.body).toHaveLength(0);
+    expect(other.body.items).toHaveLength(0);
 
     const teacher = await request(app)
       .get(`/api/v1/library/lessons/${assignmentId}/submissions`)
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(teacher.status).toBe(200);
-    expect(teacher.body).toHaveLength(1);
+    expect(teacher.body.items).toHaveLength(1);
   });
 
   it('lets only teachers grade and enforces the maximum points', async () => {
     const list = await request(app)
       .get(`/api/v1/library/lessons/${assignmentId}/submissions`)
       .set('Authorization', `Bearer ${teacherToken}`);
-    const submissionId = list.body[0].id as string;
+    const submissionId = list.body.items[0].id as string;
 
     const denied = await request(app)
       .patch(`/api/v1/library/submissions/${submissionId}/grade`)

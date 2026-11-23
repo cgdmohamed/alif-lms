@@ -9,6 +9,7 @@ import type {
   CourseDetail,
   LivePlaybackSource,
   LiveSession,
+  Paginated,
   QuizResult,
   RtcToken,
   Submission,
@@ -111,7 +112,10 @@ export function CourseDetailScreen({
 
   const loadLive = useCallback(async () => {
     try {
-      setLiveSessions(await api<LiveSession[]>(`/live/sessions?courseId=${courseId}`));
+      const result = await api<Paginated<LiveSession>>(
+        `/live/sessions?courseId=${encodeURIComponent(courseId)}&page=1&pageSize=100`,
+      );
+      setLiveSessions(result.items);
     } catch {
       // The course itself remains readable; live panels simply stay hidden.
       setLiveSessions([]);
@@ -391,10 +395,12 @@ export function CourseDetailScreen({
                         ? '📄'
                         : lesson.type === 'LIVE_RECORDING'
                           ? '🎥'
-                          : '▶';
+                          : lesson.type === 'LIVE'
+                            ? '🔴'
+                            : '▶';
                 const submission = submissions[lesson.id];
                 const liveSessionId = lesson.liveSessionId;
-                const recordingSession = liveSessions.find(
+                const linkedSession = liveSessions.find(
                   (session) => session.id === liveSessionId,
                 );
                 const recordingSource = liveSessionId ? playback[liveSessionId] : undefined;
@@ -416,7 +422,9 @@ export function CourseDetailScreen({
                               ? 'درس نصي'
                               : lesson.type === 'LIVE_RECORDING'
                                 ? 'تسجيل لايف'
-                                : 'درس'}
+                                : lesson.type === 'LIVE'
+                                  ? 'جلسة لايف'
+                                  : 'درس'}
                         {lesson.kind === 'LESSON' && lesson.durationSeconds
                           ? ` · ${lesson.durationSeconds} ثانية`
                           : ''}
@@ -427,11 +435,42 @@ export function CourseDetailScreen({
                       <View style={{ gap: 10, paddingHorizontal: 4 }}>
                         {lesson.kind === 'LESSON' ? (
                           <>
-                            {lesson.type === 'LIVE_RECORDING' ? (
+                            {lesson.type === 'LIVE' ? (
                               <View style={styles.card}>
                                 <Text style={styles.tiny}>
-                                  {recordingSession
-                                    ? `تاريخ الجلسة: ${formatDate(recordingSession.scheduledAt)}`
+                                  {linkedSession
+                                    ? `موعد الجلسة: ${formatDate(linkedSession.scheduledAt)}`
+                                    : 'موعد الجلسة غير متاح'}
+                                </Text>
+                                {linkedSession ? (
+                                  <>
+                                    <Text style={styles.tiny}>
+                                      {LIVE_STATUS_LABELS[linkedSession.status] ?? linkedSession.status}
+                                    </Text>
+                                    <Text style={styles.tiny}>
+                                      المدرس: {linkedSession.instructor?.name ?? '—'} · المصدر:{' '}
+                                      {deliverySourceLabel(linkedSession)}
+                                    </Text>
+                                  </>
+                                ) : null}
+                                {linkedSession?.status === 'LIVE' && onJoinLive ? (
+                                  <TouchableOpacity
+                                    style={styles.button}
+                                    onPress={() => void joinLive(linkedSession)}
+                                  >
+                                    <Text style={styles.buttonText}>انضم إلى الجلسة</Text>
+                                  </TouchableOpacity>
+                                ) : linkedSession ? (
+                                  <Text style={styles.tiny}>
+                                    {countdownLabel(linkedSession.scheduledAt, now)}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            ) : lesson.type === 'LIVE_RECORDING' ? (
+                              <View style={styles.card}>
+                                <Text style={styles.tiny}>
+                                  {linkedSession
+                                    ? `تاريخ الجلسة: ${formatDate(linkedSession.scheduledAt)}`
                                     : 'تسجيل جلسة سابقة'}
                                 </Text>
                                 {liveSessionId ? (

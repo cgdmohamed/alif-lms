@@ -1,5 +1,6 @@
 import { CourseStatus, LessonKind, LessonType, SubmissionStatus, SubmissionType } from '@prisma/client';
 import { z } from 'zod';
+import { createLiveSessionSchema } from '../live/live.schemas.js';
 import { paginationQuery } from '../../utils/pagination.js';
 
 export const createCourseSchema = z.object({
@@ -18,6 +19,9 @@ export const createModuleSchema = z.object({
 
 export const LESSON_VIDEO_KEY_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
+
+/** Course is derived from the lesson's module, so callers only schedule the session. */
+export const liveLessonFields = createLiveSessionSchema.omit({ courseId: true });
 
 const lessonFields = z.object({
   title: z.string().min(2).max(200),
@@ -42,6 +46,8 @@ const lessonFields = z.object({
   submissionType: z.nativeEnum(SubmissionType).default(SubmissionType.BOTH),
   maxPoints: z.number().int().positive().max(1000).optional(),
   timeLimitMinutes: z.number().int().positive().max(1440).optional(),
+  /** Required only for LIVE lessons; the course comes from the parent module. */
+  live: liveLessonFields.optional(),
 });
 
 /** TEXT lessons are editor-only; live recordings are created by the webhook. */
@@ -55,12 +61,28 @@ export const createLessonSchema = lessonFields
   .refine((data) => data.type !== LessonType.LIVE_RECORDING, {
     message: 'تسجيلات الللايف تُنشأ تلقائياً عند انتهاء الجلسة',
     path: ['type'],
+  })
+  .refine(
+    (data) =>
+      data.type !== LessonType.LIVE ||
+      (data.kind === LessonKind.LESSON &&
+        data.live !== undefined &&
+        data.videoKey === undefined &&
+        data.durationSeconds === undefined),
+    {
+      message: 'الدرس المباشر يحتاج بيانات الجلسة ولا يقبل حقول فيديو',
+      path: ['live'],
+    },
+  )
+  .refine((data) => data.type === LessonType.LIVE || data.live === undefined, {
+    message: 'بيانات الجلسة المباشرة مسموحة للدروس المباشرة فقط',
+    path: ['live'],
   });
 
 /** Content kind and delivery type are fixed at creation time. */
 export const updateLessonSchema = lessonFields
   .partial()
-  .omit({ kind: true, type: true })
+  .omit({ kind: true, type: true, live: true })
   .extend({
     content: z.string().max(50000).nullable().optional(),
   });

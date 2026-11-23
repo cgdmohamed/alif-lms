@@ -1,9 +1,10 @@
 import { CourseStatus, LessonKind, LessonType, type Lesson } from '@prisma/client';
-import { withDb, withSystem } from '../../db.js';
+import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
-import type { DbContext } from '../../db.js';
+import { createSessionInTx } from '../live/live.service.js';
+import type { AuthContext } from '../../types/auth.js';
 import type {
   CreateCourseInput,
   CreateLessonInput,
@@ -167,7 +168,11 @@ function assertVideoFieldsAllowed(
   input: { videoKey?: unknown; durationSeconds?: unknown },
 ) {
   if (input.videoKey === undefined && input.durationSeconds === undefined) return;
-  if (lesson.kind !== LessonKind.LESSON || lesson.type === LessonType.TEXT) {
+  if (
+    lesson.kind !== LessonKind.LESSON ||
+    lesson.type === LessonType.TEXT ||
+    lesson.type === LessonType.LIVE
+  ) {
     throw badRequest('هذا العنصر لا يقبل حقول الفيديو');
   }
 }
@@ -192,6 +197,42 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
         submissionType: input.submissionType,
         maxPoints: input.maxPoints,
         timeLimitMinutes: input.timeLimitMinutes,
+      },
+    });
+    return toPublicLesson(lesson);
+  });
+}
+
+/** Creates a scheduled live session and its course lesson in one atomic transaction. */
+export function createLiveLesson(
+  moduleId: string,
+  input: CreateLessonInput,
+  auth: AuthContext,
+) {
+  return withSystem(async (tx: Tx) => {
+    const module = await tx.module.findUnique({
+      where: { id: moduleId },
+      select: { courseId: true },
+    });
+    if (!module) throw notFound('الوحدة غير موجودة');
+    if (!input.live) throw badRequest('بيانات الجلسة المباشرة مطلوبة');
+    assertVideoFieldsAllowed({ kind: input.kind, type: input.type }, input);
+
+    const session = await createSessionInTx(
+      tx,
+      { ...input.live, courseId: module.courseId },
+      auth,
+    );
+    const lesson = await tx.lesson.create({
+      data: {
+        moduleId,
+        title: input.title,
+        content: sanitizeLessonContent(input.content),
+        order: input.order,
+        type: LessonType.LIVE,
+        kind: input.kind,
+        liveSessionId: session.id,
+        instructions: sanitizeLessonContent(input.instructions),
       },
     });
     return toPublicLesson(lesson);

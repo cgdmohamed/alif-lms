@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, ChevronDown, Download, Pencil, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { cn } from 'cn';
 import { api, apiDownload, apiUpload, formatDate, resolveLessonVideoUrl } from '../api/client';
+import { useSchoolOptions } from '../api/hooks';
 import type {
   Course,
   CourseDetail,
@@ -10,8 +11,11 @@ import type {
   LessonAttachment,
   LessonKind,
   LessonType,
+  LiveDeliverySource,
+  Member,
   Module as CourseModule,
   Paginated,
+  PlatformInstructor,
   Submission,
   SubmissionStatus,
   SubmissionType,
@@ -19,7 +23,7 @@ import type {
 import { useAuth } from '../auth/AuthProvider';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
 
 const STATUS_LABELS: Record<CourseStatus, string> = {
   DRAFT: 'مسودة',
@@ -52,7 +56,7 @@ const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
   RETURNED: 'مُعاد',
 };
 
-const emptyLessonForm = (kind: LessonKind = 'LESSON') => ({
+const emptyLessonForm = (kind: LessonKind = 'LESSON', schoolId = '') => ({
   title: '',
   type: 'VIDEO' as LessonType,
   content: '',
@@ -62,6 +66,10 @@ const emptyLessonForm = (kind: LessonKind = 'LESSON') => ({
   maxPoints: '',
   timeLimitMinutes: '',
   itemKind: kind,
+  liveSchoolId: schoolId,
+  liveInstructorId: '',
+  liveScheduledAt: '',
+  liveDeliverySource: 'PLATFORM' as LiveDeliverySource,
 });
 
 const newQuestionForm = () => ({
@@ -74,6 +82,7 @@ const newQuestionForm = () => ({
 export function LibraryPage() {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
+  const { schools } = useSchoolOptions();
   const [pageSize, setPageSize] = useState(10);
   const [coursePage, setCoursePage] = useState(1);
   const [courseResult, setCourseResult] = useState<Paginated<Course>>({
@@ -113,6 +122,8 @@ export function LibraryPage() {
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [videoUrl, setVideoUrl] = useState('');
   const [questionForm, setQuestionForm] = useState(newQuestionForm);
+  const [liveMembers, setLiveMembers] = useState<Member[]>([]);
+  const [platformInstructors, setPlatformInstructors] = useState<PlatformInstructor[]>([]);
 
   const loadCourses = useCallback((targetPage = coursePage) => {
     const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
@@ -150,6 +161,39 @@ export function LibraryPage() {
 
   useEffect(loadCourses, [loadCourses]);
 
+  useEffect(() => {
+    api<PlatformInstructor[]>('/live/instructors')
+      .then(setPlatformInstructors)
+      .catch(() => setPlatformInstructors([]));
+  }, []);
+
+  useEffect(() => {
+    if (!lessonForm.liveSchoolId) {
+      setLiveMembers([]);
+      return;
+    }
+    api<Paginated<Member>>(`/schools/${lessonForm.liveSchoolId}/members?pageSize=100`)
+      .then((data) => setLiveMembers(data.items))
+      .catch(() => setLiveMembers([]));
+  }, [lessonForm.liveSchoolId]);
+
+  const liveInstructorOptions =
+    lessonForm.liveDeliverySource === 'SCHOOL'
+      ? liveMembers
+          .filter(
+            (member) =>
+              member.status === 'ACTIVE' &&
+              (member.role === 'SCHOOL_TEACHER' || member.role === 'SCHOOL_ADMIN'),
+          )
+          .map((member) => ({
+            id: member.user.id,
+            label: `${member.user.name} — ${member.user.email}`,
+          }))
+      : platformInstructors.map((instructor) => ({
+          id: instructor.id,
+          label: `${instructor.name} — ${instructor.email}`,
+        }));
+
   const afterChange = (message: string) => {
     setNotice(message);
     setCoursePage(1);
@@ -183,12 +227,22 @@ export function LibraryPage() {
       } else if (kind === 'lesson' && parentId) {
         const isAssignment = lessonForm.itemKind === 'ASSIGNMENT';
         const isQuiz = lessonForm.itemKind === 'QUIZ';
+        const isLive = lessonForm.itemKind === 'LESSON' && lessonForm.type === 'LIVE';
         if (
           lessonForm.itemKind === 'LESSON' &&
           lessonForm.type === 'TEXT' &&
           !lessonForm.content.trim()
         ) {
           throw new Error('أدخل محتوى الدرس النصي');
+        }
+        if (
+          isLive &&
+          !editingLessonId &&
+          (!lessonForm.liveSchoolId ||
+            !lessonForm.liveInstructorId ||
+            !lessonForm.liveScheduledAt)
+        ) {
+          throw new Error('اختر المدرسة والمحاضر وموعد الجلسة المباشرة');
         }
         const assignmentFields = {
           ...(isAssignment
@@ -231,6 +285,18 @@ export function LibraryPage() {
             ...(lessonForm.content ? { content: lessonForm.content } : {}),
             order: module?.lessons.length ?? 0,
             ...assignmentFields,
+            ...(isLive
+              ? {
+                  live: {
+                    schoolId: lessonForm.liveSchoolId,
+                    instructorId: lessonForm.liveInstructorId,
+                    scheduledAt: new Date(lessonForm.liveScheduledAt).toISOString(),
+                    deliverySource: lessonForm.liveDeliverySource,
+                    deliveryException: false,
+                    visibleSchoolIds: [],
+                  },
+                }
+              : {}),
           };
           if (!isQuiz && !isAssignment && lessonForm.type === 'VIDEO') {
             if (videoMode === 'link') {
@@ -287,7 +353,8 @@ export function LibraryPage() {
     setError(null);
     if (next === 'lesson') {
       setEditingLessonId('');
-      setLessonForm(emptyLessonForm(itemKind));
+      setLessonForm(emptyLessonForm(itemKind, me?.schoolId ?? ''));
+      setLiveMembers([]);
       setVideoMode('upload');
       setVideoFile(null);
       setVideoUrl('');
@@ -682,7 +749,9 @@ export function LibraryPage() {
                                         ? 'نص'
                                         : lesson.type === 'LIVE_RECORDING'
                                           ? 'تسجيل لايف'
-                                          : 'فيديو'}
+                                          : lesson.type === 'LIVE'
+                                            ? 'جلسة لايف'
+                                            : 'فيديو'}
                                   {lesson.kind === 'LESSON' && lesson.durationSeconds
                                     ? ` · ${lesson.durationSeconds} ث`
                                     : ''}
@@ -920,9 +989,9 @@ export function LibraryPage() {
             />
             {lessonForm.itemKind === 'LESSON' && lessonForm.type !== 'LIVE_RECORDING' && (
               <>
-                <NativeSelect
-                  disabled={busy || Boolean(editingLessonId)}
-                  aria-label="نوع الدرس"
+                <RadioGroup
+                  name="lesson-type"
+                  label="نوع الدرس"
                   title={
                     editingLessonId
                       ? 'لا يمكن تغيير نوع الدرس بعد إنشائه'
@@ -930,13 +999,89 @@ export function LibraryPage() {
                         ? 'درس النص يستخدم محرّر النصوص فقط'
                         : undefined
                   }
+                  disabled={busy || Boolean(editingLessonId)}
                   value={lessonForm.type}
-                  onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}
-                >
-                  <option value="VIDEO">فيديو</option>
-                  <option value="TEXT">نص</option>
-                </NativeSelect>
-                {lessonForm.type === 'VIDEO' && (
+                  onValueChange={(type) => setLessonForm({ ...lessonForm, type })}
+                  options={[
+                    { value: 'VIDEO' as LessonType, label: 'فيديو' },
+                    { value: 'TEXT' as LessonType, label: 'نص' },
+                    { value: 'LIVE' as LessonType, label: 'جلسة لايف' },
+                  ]}
+                />
+                {lessonForm.type === 'LIVE' ? (
+                  editingLessonId ? (
+                    <p className="text-xs text-muted-foreground">
+                      موعد الجلسة والمحاضر غير قابلين للتعديل من هنا.
+                    </p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <SearchableSelect
+                        required
+                        disabled={busy}
+                        label="مدرسة الجلسة"
+                        placeholder="المدرسة"
+                        searchPlaceholder="ابحث عن مدرسة"
+                        emptyMessage="لا توجد مدارس"
+                        value={lessonForm.liveSchoolId}
+                        onValueChange={(liveSchoolId) =>
+                          setLessonForm({ ...lessonForm, liveSchoolId, liveInstructorId: '' })
+                        }
+                        options={schools.map((school) => ({
+                          value: school.id,
+                          label: school.name,
+                        }))}
+                      />
+                      <SearchableSelect<LiveDeliverySource>
+                        disabled={busy}
+                        label="مصدر الجلسة"
+                        placeholder="مصدر الجلسة"
+                        searchPlaceholder="ابحث عن المصدر"
+                        emptyMessage="لا يوجد مصدر"
+                        value={lessonForm.liveDeliverySource}
+                        onValueChange={(liveDeliverySource) => {
+                          if (!liveDeliverySource) return;
+                          setLessonForm({
+                            ...lessonForm,
+                            liveDeliverySource,
+                            liveInstructorId: '',
+                          });
+                        }}
+                        options={[
+                          { value: 'PLATFORM', label: 'مدرسو المنصة' },
+                          { value: 'SCHOOL', label: 'معلمو المدرسة' },
+                        ]}
+                      />
+                      <SearchableSelect
+                        required
+                        disabled={busy}
+                        label="محاضر الجلسة"
+                        placeholder="المحاضر"
+                        searchPlaceholder="ابحث عن محاضر"
+                        emptyMessage="لا يوجد محاضرون"
+                        value={lessonForm.liveInstructorId}
+                        onValueChange={(liveInstructorId) =>
+                          setLessonForm({ ...lessonForm, liveInstructorId })
+                        }
+                        options={liveInstructorOptions.map((instructor) => ({
+                          value: instructor.id,
+                          label: instructor.label,
+                        }))}
+                      />
+                      <Input
+                        required
+                        type="datetime-local"
+                        disabled={busy}
+                        aria-label="موعد الجلسة"
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={error ? 'lesson-error' : undefined}
+                        value={lessonForm.liveScheduledAt}
+                        onChange={(e) =>
+                          setLessonForm({ ...lessonForm, liveScheduledAt: e.target.value })
+                        }
+                      />
+                    </div>
+                  )
+                ) : lessonForm.type === 'VIDEO' ? (
                   <div className="space-y-2">
                     <SegmentedToggle
                       value={videoMode}
@@ -976,7 +1121,7 @@ export function LibraryPage() {
                       />
                     )}
                   </div>
-                )}
+                ) : null}
               </>
             )}
             {lessonForm.itemKind === 'ASSIGNMENT' && (

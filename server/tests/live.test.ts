@@ -357,7 +357,7 @@ describe('live session responses', () => {
       .get(`/api/v1/live/sessions?courseId=${courseA.id}`)
       .set('Authorization', `Bearer ${token}`);
     expect(list.status).toBe(200);
-    const row = list.body.find((item: { id: string }) => item.id === session.id);
+    const row = list.body.items.find((item: { id: string }) => item.id === session.id);
     expect(row).toBeDefined();
     expect(row).not.toHaveProperty('agoraChannel');
     expect(row).not.toHaveProperty('recordingKey');

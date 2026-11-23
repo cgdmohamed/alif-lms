@@ -5,7 +5,7 @@ import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
   LIVE: 'danger',
@@ -645,18 +645,19 @@ export function LivePage() {
                 label="المحاضر من المدرسة"
                 hint="يظهر معلمو المدرسة النشطون فقط؛ اختر واحداً من القائمة"
               >
-                <NativeSelect
+                <SearchableSelect
                   required
+                  label="المحاضر من المدرسة"
+                  placeholder="اختر معلماً"
+                  searchPlaceholder="ابحث عن معلم"
+                  emptyMessage={form.schoolId ? 'لا يوجد معلمون نشطون في هذه المدرسة.' : 'اختر مدرسة أولاً.'}
                   value={form.instructorId}
-                  onChange={(e) => setForm({ ...form, instructorId: e.target.value })}
-                >
-                  <option value="">اختر معلماً</option>
-                  {schoolTrainers.map((member) => (
-                    <option key={member.user.id} value={member.user.id}>
-                      {member.user.name} — {member.user.email}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(instructorId) => setForm({ ...form, instructorId })}
+                  options={schoolTrainers.map((member) => ({
+                    value: member.user.id,
+                    label: `${member.user.name} — ${member.user.email}`,
+                  }))}
+                />
                 {schoolTrainers.length === 0 && (
                   <span className="text-xs text-muted-foreground">
                     {form.schoolId ? 'لا يوجد معلمون نشطون في هذه المدرسة.' : 'اختر مدرسة أولاً.'}
@@ -668,18 +669,19 @@ export function LivePage() {
                 label="المحاضر من المنصة"
                 hint="اختر من طاقم المنصة؛ لا حاجة لإدخال أي معرّف يدوياً"
               >
-                <NativeSelect
+                <SearchableSelect
                   required
+                  label="المحاضر من المنصة"
+                  placeholder="اختر مدرساً"
+                  searchPlaceholder="ابحث عن مدرس"
+                  emptyMessage={instructorsError ? 'تعذر تحميل مدرسي المنصة.' : 'لا يوجد مدرسون في المنصة بعد.'}
                   value={form.instructorId}
-                  onChange={(e) => setForm({ ...form, instructorId: e.target.value })}
-                >
-                  <option value="">اختر مدرساً</option>
-                  {platformInstructors.map((instructor) => (
-                    <option key={instructor.id} value={instructor.id}>
-                      {instructor.name} — {instructor.email}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(instructorId) => setForm({ ...form, instructorId })}
+                  options={platformInstructors.map((instructor) => ({
+                    value: instructor.id,
+                    label: `${instructor.name} — ${instructor.email}`,
+                  }))}
+                />
                 {instructorsError && (
                   <span className="text-xs text-destructive">
                     تعذر تحميل مدرسي المنصة: {instructorsError}
