@@ -238,7 +238,9 @@ export function AgoraRtc({
     mountedRef.current = true;
     let cancelled = false;
     const current = tokenRef.current;
-    const client = AgoraRTC.createClient({ mode: 'rtc', codec: 'vp8' });
+    // Live mode is required for setClientRole(host/audience); rtc mode rejects it.
+    // This matches the native engine's clientRoleType behaviour.
+    const client = AgoraRTC.createClient({ mode: 'live', codec: 'vp8' });
     clientRef.current = client;
     reportStatus('connecting');
 
@@ -303,7 +305,11 @@ export function AgoraRtc({
 
     const join = async () => {
       try {
-        await client.setClientRole(current.role === 'publisher' ? 'host' : 'audience');
+        try {
+          await client.setClientRole(current.role === 'publisher' ? 'host' : 'audience');
+        } catch {
+          // Role is a privilege detail; a join attempt is still worthwhile.
+        }
         await client.join(current.appId, current.channel, current.token, current.uid);
         if (cancelled) {
           await client.leave();
