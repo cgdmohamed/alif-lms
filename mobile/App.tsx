@@ -97,7 +97,11 @@ function Navigator() {
           />
         )}
         {route.key === 'course' && (
-          <CourseDetailScreen courseId={route.courseId} initialLessonId={route.lessonId} />
+          <CourseDetailScreen
+            courseId={route.courseId}
+            initialLessonId={route.lessonId}
+            onJoinLive={(liveSession, token) => push({ key: 'room', session: liveSession, token })}
+          />
         )}
         {route.key === 'live' && (
           <LiveScreen onJoin={(liveSession, token) => push({ key: 'room', session: liveSession, token })} />

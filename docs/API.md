@@ -160,9 +160,11 @@
 
 كل عنصر داخل الوحدة يحمل `kind`: إمّا `LESSON` (درس عادي) أو `QUIZ` (اختبار) أو `ASSIGNMENT` (تكليف). تُترتَّب الأنواع الثلاثة معاً في الحقل `order` نفسه، وتُسحب معاً في منشئ الدورات. يحمل عنصر `ASSIGNMENT` أيضاً `instructions` (HTML منظَّف أو `null`) و`dueAt` و`submissionType` (`TEXT` أو `FILE` أو `BOTH`) و`maxPoints` و`timeLimitMinutes`. أسئلة الاختبار تُدار عبر نقاط `/questions` نفسها، ولا تُكشف الإجابة الصحيحة للعميل.
 
-حقل `videoKey` في الدرس يُستهلك داخلياً فقط لحلّ مصدر الفيديو في المشغّل؛ الواجهات لا تعرضه ولا تطلب إدخاله. يقبل السيرفر رابطاً خارجياً `http(s)` أو مفتاح رفع محلياً بصيغة `<uuid>.<ext>`. الروابط الخارجية تُمرَّر إلى المشغّل كما هي، ومفاتيح الرفع تُحلَّل إلى المسار العام `/media/:key`. أسماء ملفات تسجيل Agora تُبقى داخلية ولا تُحوَّل إلى روابط تشغيل.
+لا تُعيد استجابة الدرس حقل `videoKey` الخام أبداً؛ بدلاً منه يظهر `videoUrl` (`string | null`) وهو إمّا رابط خارجي `http(s)` أو مسار عام `/media/:key` لملف مرفوع. أسماء ملفات تسجيل Agora تبقى داخلية، ويُحلّ تشغيلها عبر `GET /live/sessions/:id/playback` فقط. يقبل السيرفر في المدخلات رابطاً خارجياً أو مفتاح رفع بصيغة `<uuid>.<ext>`، ولا تُقبل قيم عشوائية أو مسارات محلية.
 
-يحمل الدرس أيضاً حقل `content` (HTML أو `null`) لمحتوى نصي منسَّق يُحرَّر في لوحة الإدارة ويعرضه تطبيق الموبايل بعد الفيديو. الخادم ينظّف الـ HTML عند كل إنشاء/تحديث ويسمح فقط بوسوم التنسيق المدعومة (`p, br, strong, em, u, s, ul, ol, li, blockquote, h2, h3, a, code, pre`)؛ الروابط تُجبر على `target="_blank" rel="noopener noreferrer"` وتُرفض المخططات غير `http/https/mailto`. أي محتوى فارغ أو إزالة كل الوسوم يُخزَّن كـ `null`. لا يُقبل `content` بأكثر من 50000 حرف.
+نوع الدرس `type` إمّا `VIDEO` أو `TEXT` أو `LIVE_RECORDING`. درس `TEXT` يُحرَّر بمحرّر النصوص فقط ولا يقبل `videoKey` أو `durationSeconds`. تسجيلات `LIVE_RECORDING` تُنشأ تلقائياً من webhook وتحمل `liveSessionId` الذي يربطها بالجلسة الأصلية؛ لا يمكن إنشاؤها يدوياً. الدروس العادية (`kind: "LESSON"` وباستثناء `LIVE_RECORDING`) تقبل مرفقات قابلة للتنزيل عبر النقاط أدناه، ولا تُقبل المرفقات على `QUIZ` أو `ASSIGNMENT`.
+
+يحمل الدرس حقل `content` (HTML أو `null`) للمحتوى المنسَّق. الخادم ينظّف الـ HTML عند كل إنشاء/تحديث ويسمح فقط بوسوم التنسيق المدعومة (`p, br, strong, em, u, s, ul, ol, li, blockquote, h2, h3, a, code, pre`)؛ الروابط تُجبر على `target="_blank" rel="noopener noreferrer"` وتُرفض المخططات غير `http/https/mailto`. أي محتوى فارغ أو إزالة كل الوسوم يُخزَّن كـ `null`. لا يُقبل `content` بأكثر من 50000 حرف. يحمل الدرس أيضاً `attachments`: قائمة `{ id, fileName, mimeType, sizeBytes, createdAt }` دون مفاتيح التخزين.
 
 ### `GET /media/:key` (عام)
 
@@ -170,13 +172,24 @@
 
 ### `POST /library/lessons/:id/video` (مدير المنصة فقط)
 
-رفع `multipart/form-data` بالحقل `file` لإرفاق فيديو بدرس موجود. الامتدادات المسموحة: `mp4`, `m4v`, `webm`, `mov`, `ogv`, `ogg`، والحد الأقصى للحجم `MEDIA_MAX_UPLOAD_MB` (الافتراضي 500 ميجابايت). أي امتداد آخر أو تجاوز الحجم يُعيد `400`. الاستجابة تُعيد الدرس المحدَّث ومعه `videoKey` المولَّد:
+رفع `multipart/form-data` بالحقل `file` لإرفاق فيديو بدرس `VIDEO` موجود. الامتدادات المسموحة: `mp4`, `m4v`, `webm`, `mov`, `ogv`, `ogg`، والحد الأقصى للحجم `MEDIA_MAX_UPLOAD_MB` (الافتراضي 500 ميجابايت). أي امتداد آخر أو تجاوز الحجم يُعيد `400`. الاستجابة تُعيد الدرس المحدَّث مع `videoUrl` آمن فقط:
 
 ```json
-{ "id": "uuid", "videoKey": "7f7a1c9e-...mp4" }
+{ "id": "uuid", "videoUrl": "/media/7f7a1c9e-...mp4" }
 ```
 
-التدفق المعتاد في اللوحة: إنشاء الدرس أولاً عبر `POST /library/modules/:id/lessons` (بدون `videoKey`) ثم استدعاء نقطة الرفع مرة واحدة. بديل ذلك إرسال رابط خارجي في `videoKey` عند إنشاء الدرس؛ لا تُقبل قيم عشوائية أو مسارات محلية.
+التدفق المعتاد في اللوحة: إنشاء الدرس أولاً عبر `POST /library/modules/:id/lessons` (بدون `videoKey`) ثم استدعاء نقطة الرفع مرة واحدة. بديل ذلك إرسال رابط خارجي في `videoKey` عند إنشاء الدرس؛ لا تُقبل قيم عشوائية أو مسارات محلية، ولا تُقبل حقول الفيديو لدرس `TEXT` أو لعناصر `QUIZ`/`ASSIGNMENT`.
+
+### مرفقات الدروس (مدير المنصة للرفع والحذف)
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| GET | `/library/lessons/:id/attachments` | قائمة البيانات الوصفية للمرفقات بعد التحقق من النشر والترخيص والمقاعد والتعيين. تُعيد `{ id, fileName, mimeType, sizeBytes, createdAt }` دون `fileKey`. |
+| POST | `/library/lessons/:id/attachments` | `multipart/form-data` بالحقل `file` — مدير المنصة فقط. الامتدادات: `pdf, doc, docx, txt, rtf, odt, png, jpg, jpeg, gif, zip` والحد الأقصى 25 ميجابايت. تُعيد `201` مع بيانات المرفق دون مفتاح التخزين. تُرفض التسجيلات و`QUIZ`/`ASSIGNMENT` بـ `400`. |
+| DELETE | `/library/attachments/:id` | مدير المنصة فقط؛ يحذف السجل والملف ويُعيد `{ "id" }`. |
+| GET | `/library/attachments/:id/file` | تنزيل محقَّق المصادقة والترخيص، مع `Content-Disposition: attachment` و`Cache-Control: private, no-store`. لا يظهر مفتاح الملف في المسار أو الاستجابة. |
+
+تُخزَّن المرفقات تحت `MEDIA_DIR` بأسماء UUID ولا تُقدَّم عبر `/media/:key` العام.
 
 ### `POST /library/lessons/:id/quiz/submit`
 
@@ -220,10 +233,10 @@
 | POST | `/library/courses` | `{ "title", "description"?, "coverUrl"?, "status"?: "DRAFT"\|"PUBLISHED"\|"ARCHIVED" }` |
 | PATCH | `/library/courses/:id` | أي حقل من الحقول أعلاه |
 | POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
-| POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"LIVE_RECORDING", "kind"?: "LESSON"\|"QUIZ"\|"ASSIGNMENT", "videoKey"?, "durationSeconds"?, "instructions"?, "dueAt"?, "submissionType"?: "TEXT"\|"FILE"\|"BOTH", "maxPoints"?, "timeLimitMinutes"? }` — `kind` يحدد نوع العنصر داخل الوحدة؛ حقول التكليف تُستخدم مع `ASSIGNMENT`. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
-| PATCH | `/library/lessons/:id` | أي حقل من حقول الإنشاء أعلاه — يحدّث العنوان و/أو المحتوى المنسَّق وحقول التكليف؛ أرسل `content: null` لمسح محتوى الدرس، أو `instructions: ""` لمسح تعليمات التكليف. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ويمكن استبدال مصدر الفيديو عبره. لا يمكن تغيير `kind` أو `type` عبر هذه النقطة |
+| POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"TEXT", "kind"?: "LESSON"\|"QUIZ"\|"ASSIGNMENT", "videoKey"?, "durationSeconds"?, "instructions"?, "dueAt"?, "submissionType"?: "TEXT"\|"FILE"\|"BOTH", "maxPoints"?, "timeLimitMinutes"? }` — `kind` يحدد نوع العنصر داخل الوحدة؛ حقول التكليف تُستخدم مع `ASSIGNMENT`. `type: "TEXT"` لا يقبل حقول الفيديو، و`LIVE_RECORDING` تُنشأ تلقائياً فقط. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
+| PATCH | `/library/lessons/:id` | أي حقل من حقول الإنشاء أعلاه عدا `kind` و`type` — يحدّث العنوان و/أو المحتوى المنسَّق وحقول التكليف؛ أرسل `content: null` لمسح محتوى الدرس، أو `instructions: ""` لمسح تعليمات التكليف. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ويُرفض لدرس `TEXT` أو لعنصر غير `LESSON` |
 | DELETE | `/library/lessons/:id` | يحذف العنصر وما يتبعه من أسئلة وتسليمات؛ يُعيد `{ "id" }`. عنصر غير موجود يُعيد `404` |
-| POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو ويُعيد `videoKey` مولَّداً |
+| POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو لدرس `VIDEO` ويُعيد `videoUrl` آمناً |
 | POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` — يُستخدم لعناصر `QUIZ` |
 | PATCH | `/library/questions/:id` | أي حقل من حقول السؤال المذكورة أعلاه؛ الحقول المحذوفة تُبقى كما هي. إن أُرسل `options` مع `correctIndex` يجب أن يكون `correctIndex` داخل النطاق، وإلا `400` |
 | DELETE | `/library/questions/:id` | يحذف السؤال ومحاولاته المرتبطة؛ يُعيد `{ "id" }`. سؤال غير موجود يُعيد `404` |
@@ -316,7 +329,7 @@
 
 ### `GET /live/sessions?schoolId=&courseId=&status=`
 
-قائمة الجلسات المرئية للمستخدم، مرتّبة حسب `scheduledAt` تنازلياً. التصفية اختيارية. `status` أحد `SCHEDULED` | `LIVE` | `ENDED` | `CANCELLED`. كل جلسة تحمل موعدها الكامل `scheduledAt` بصيغة ISO؛ تبني الواجهات جدول الجلسات من هذا الحقل: تقويم شهري في لوحة الإدارة، وأسبوعي في الموبايل، مع جدول أعمال لليوم المختار وقوائم للجلسات القادمة والسابقة. لا تُرسَل قناة Agora أو توكن أو معرّف قناة في بيانات القائمة.
+قائمة الجلسات المرئية للمستخدم، مرتّبة حسب `scheduledAt` تنازلياً. التصفية اختيارية. `status` أحد `SCHEDULED` | `LIVE` | `ENDED` | `CANCELLED`. كل جلسة تحمل موعدها الكامل `scheduledAt` بصيغة ISO وحقل حالة `hasRecording` (boolean) للدلالة على وجود تسجيل مكتمل؛ تبني الواجهات جدول الجلسات من هذا الحقل: تقويم شهري في لوحة الإدارة، وأسبوعي في الموبايل، مع جدول أعمال لليوم المختار وقوائم للجلسات القادمة والسابقة. لا تُرسَل قناة Agora أو مفتاح تسجيل خام أو توكن أو معرّف قناة في بيانات القائمة. الموبايل يعرض عدّاداً تنازلياً للجلسة القادمة، وسجل التسجيلات المنتهية مع التاريخ وزر التشغيل.
 
 ### `POST /live/sessions`
 
@@ -339,7 +352,7 @@
 
 ### `GET /live/sessions/:id`
 
-تفاصيل الجلسة (الدورة، المحاضر، المدرسة).
+تفاصيل الجلسة (الدورة، المحاضر، المدرسة) بالحقول الآمنة نفسها: لا `agoraChannel` ولا `recordingKey`، مع `hasRecording`.
 
 ### `GET /live/sessions/:id/playback`
 
@@ -402,6 +415,8 @@
 ```json
 { "status": "lesson_created" | "duplicate" | "ignored", "eventId": "uuid", "lessonId": "uuid?" }
 ```
+
+عند إنشاء الدرس يكون `type: "LIVE_RECORDING"` و`liveSessionId` مرتبطاً بالجلسة، بينما يبقى `videoKey` (اسم ملف Agora) داخلياً؛ تشغيله يتم عبر نقطة `/playback`.
 
 ### التحكم بالتسجيل (مدير المنصة / المحاضر المُسند / أدمن المدرسة)
 

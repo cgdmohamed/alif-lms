@@ -2,8 +2,17 @@ import { useCallback, useEffect, useState } from 'react';
 import { Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import type { DocumentPickerAsset } from 'expo-document-picker';
+import { downloadAttachment } from '../api/attachments';
 import { api, apiForm, formatDate, resolveVideoUrl } from '../api/client';
-import type { CourseAccess, CourseDetail, QuizResult, Submission } from '../api/types';
+import type {
+  CourseAccess,
+  CourseDetail,
+  LivePlaybackSource,
+  LiveSession,
+  QuizResult,
+  RtcToken,
+  Submission,
+} from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { LessonContent } from '../components/LessonContent';
 import { styles } from '../theme';
@@ -22,12 +31,36 @@ const ALLOWED_FILE_TYPES = [
   'application/zip',
 ];
 
+const formatAttachmentSize = (bytes: number): string =>
+  bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+/** Arabic countdown with explicit ASCII digits, independent of device locale. */
+function countdownLabel(scheduledAt: string, now: number): string {
+  const remaining = new Date(scheduledAt).getTime() - now;
+  if (remaining <= 0) return 'يبدأ الآن';
+  const totalSeconds = Math.floor(remaining / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const parts = [];
+  if (days) parts.push(`${days} يوم`);
+  if (hours) parts.push(`${hours} ساعة`);
+  if (minutes) parts.push(`${minutes} دقيقة`);
+  if (!days && !hours) parts.push(`${seconds} ثانية`);
+  return `يبدأ بعد ${parts.join(' و')}`;
+}
+
 export function CourseDetailScreen({
   courseId,
   initialLessonId,
+  onJoinLive,
 }: {
   courseId: string;
   initialLessonId?: string;
+  onJoinLive?: (session: LiveSession, token: RtcToken) => void;
 }) {
   const { me } = useAuth();
   const [detail, setDetail] = useState<CourseDetail | null>(null);
@@ -41,6 +74,10 @@ export function CourseDetailScreen({
   const [submissions, setSubmissions] = useState<Record<string, Submission | null>>({});
   const [submissionText, setSubmissionText] = useState('');
   const [submissionFile, setSubmissionFile] = useState<PickedFile | null>(null);
+  const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
+  const [playback, setPlayback] = useState<Record<string, LivePlaybackSource>>({});
+  const [downloading, setDownloading] = useState<string | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -61,9 +98,24 @@ export function CourseDetailScreen({
     }
   }, [courseId, me?.globalRole, me?.schoolId]);
 
+  const loadLive = useCallback(async () => {
+    try {
+      setLiveSessions(await api<LiveSession[]>(`/live/sessions?courseId=${courseId}`));
+    } catch {
+      // The course itself remains readable; live panels simply stay hidden.
+      setLiveSessions([]);
+    }
+  }, [courseId]);
+
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadLive();
+  }, [load, loadLive]);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Quiz and assignment lists open the course at a specific content item.
   useEffect(() => {
@@ -88,6 +140,40 @@ export function CourseDetailScreen({
       } catch (err) {
         setError(err instanceof Error ? err.message : 'تعذر تحميل التسليم');
       }
+    }
+  };
+
+  const playRecording = async (sessionId: string, title: string) => {
+    try {
+      const source = await api<LivePlaybackSource>(`/live/sessions/${sessionId}/playback`);
+      if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذه الجلسة بعد');
+      setPlayback((current) => ({ ...current, [sessionId]: source }));
+      setError('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : `تعذر تشغيل ${title}`);
+    }
+  };
+
+  const joinLive = async (session: LiveSession) => {
+    if (!onJoinLive) return;
+    try {
+      const token = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
+      onJoinLive(session, token);
+      setError('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر الانضمام للجلسة');
+    }
+  };
+
+  const downloadLessonAttachment = async (attachment: CourseLesson['attachments'][number]) => {
+    setDownloading(attachment.id);
+    setError('');
+    try {
+      await downloadAttachment(attachment);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تنزيل المرفق');
+    } finally {
+      setDownloading(null);
     }
   };
 
@@ -159,6 +245,20 @@ export function CourseDetailScreen({
     );
   }
 
+  const upcomingSessions = liveSessions
+    .filter(
+      (session) =>
+        session.status !== 'CANCELLED' &&
+        session.status !== 'ENDED' &&
+        (session.status === 'LIVE' || new Date(session.scheduledAt).getTime() >= now),
+    )
+    .sort(
+      (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime(),
+    );
+  const recordedSessions = liveSessions
+    .filter((session) => session.status === 'ENDED' && session.hasRecording)
+    .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
+
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
       {error ? (
@@ -179,6 +279,57 @@ export function CourseDetailScreen({
             </View>
           ) : null}
 
+          {upcomingSessions.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>الجلسات القادمة والجارية</Text>
+              {upcomingSessions.map((session) => (
+                <View key={session.id} style={{ gap: 6, marginBottom: 12 }}>
+                  <Text style={styles.text}>{formatDate(session.scheduledAt)}</Text>
+                  <Text style={styles.tiny}>
+                    {session.status === 'LIVE'
+                      ? 'الجلسة جارية الآن'
+                      : countdownLabel(session.scheduledAt, now)}
+                  </Text>
+                  {session.status === 'LIVE' && onJoinLive ? (
+                    <TouchableOpacity
+                      style={styles.button}
+                      onPress={() => void joinLive(session)}
+                    >
+                      <Text style={styles.buttonText}>انضم إلى الجلسة</Text>
+                    </TouchableOpacity>
+                  ) : null}
+                </View>
+              ))}
+            </View>
+          ) : null}
+
+          {recordedSessions.length > 0 ? (
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>سجل تسجيلات الجلسات</Text>
+              {recordedSessions.map((session) => {
+                const source = playback[session.id];
+                return (
+                  <View key={session.id} style={{ gap: 6, marginBottom: 12 }}>
+                    <Text style={styles.text}>
+                      تسجيل الجلسة · {formatDate(session.scheduledAt)}
+                    </Text>
+                    <TouchableOpacity
+                      style={[styles.button, styles.buttonSecondary]}
+                      onPress={() => void playRecording(session.id, 'تسجيل الجلسة')}
+                    >
+                      <Text style={styles.buttonSecondaryText}>
+                        {source?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
+                      </Text>
+                    </TouchableOpacity>
+                    {source?.url ? (
+                      <VideoPlayer src={source.url} title="تسجيل الجلسة" />
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          ) : null}
+
           {detail.modules.length === 0 ? (
             <View style={styles.card}>
               <Text style={styles.text}>لا توجد وحدات في هذه الدورة بعد.</Text>
@@ -192,9 +343,23 @@ export function CourseDetailScreen({
               </Text>
               {module.lessons.map((lesson) => {
                 const isOpen = openLesson === lesson.id;
-                const videoUrl = lesson.kind === 'LESSON' ? resolveVideoUrl(lesson.videoKey) : null;
-                const icon = lesson.kind === 'QUIZ' ? '📝' : lesson.kind === 'ASSIGNMENT' ? '📎' : '▶';
+                const videoUrl = lesson.kind === 'LESSON' ? resolveVideoUrl(lesson.videoUrl) : null;
+                const icon =
+                  lesson.kind === 'QUIZ'
+                    ? '📝'
+                    : lesson.kind === 'ASSIGNMENT'
+                      ? '📎'
+                      : lesson.type === 'TEXT'
+                        ? '📄'
+                        : lesson.type === 'LIVE_RECORDING'
+                          ? '🎥'
+                          : '▶';
                 const submission = submissions[lesson.id];
+                const liveSessionId = lesson.liveSessionId;
+                const recordingSession = liveSessions.find(
+                  (session) => session.id === liveSessionId,
+                );
+                const recordingSource = liveSessionId ? playback[liveSessionId] : undefined;
                 return (
                   <View key={lesson.id} style={{ gap: 8 }}>
                     <TouchableOpacity
@@ -209,7 +374,11 @@ export function CourseDetailScreen({
                           ? `اختبار · ${lesson.questions.length} سؤال`
                           : lesson.kind === 'ASSIGNMENT'
                             ? `تكليف${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`
-                            : 'درس'}
+                            : lesson.type === 'TEXT'
+                              ? 'درس نصي'
+                              : lesson.type === 'LIVE_RECORDING'
+                                ? 'تسجيل لايف'
+                                : 'درس'}
                         {lesson.kind === 'LESSON' && lesson.durationSeconds
                           ? ` · ${lesson.durationSeconds} ثانية`
                           : ''}
@@ -220,12 +389,57 @@ export function CourseDetailScreen({
                       <View style={{ gap: 10, paddingHorizontal: 4 }}>
                         {lesson.kind === 'LESSON' ? (
                           <>
-                            {videoUrl ? (
-                              <VideoPlayer src={videoUrl} title={lesson.title} />
+                            {lesson.type === 'LIVE_RECORDING' ? (
+                              <View style={styles.card}>
+                                <Text style={styles.tiny}>
+                                  {recordingSession
+                                    ? `تاريخ الجلسة: ${formatDate(recordingSession.scheduledAt)}`
+                                    : 'تسجيل جلسة سابقة'}
+                                </Text>
+                                {liveSessionId ? (
+                                  <TouchableOpacity
+                                    style={[styles.button, styles.buttonSecondary]}
+                                    onPress={() => void playRecording(liveSessionId, lesson.title)}
+                                  >
+                                    <Text style={styles.buttonSecondaryText}>
+                                      {recordingSource?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
+                                    </Text>
+                                  </TouchableOpacity>
+                                ) : null}
+                                {recordingSource?.url ? (
+                                  <VideoPlayer src={recordingSource.url} title={lesson.title} />
+                                ) : null}
+                              </View>
                             ) : (
-                              <Text style={styles.tiny}>لا يوجد ملف فيديو مرتبط بهذا الدرس بعد.</Text>
+                              <>
+                                {lesson.type !== 'TEXT' && videoUrl ? (
+                                  <VideoPlayer src={videoUrl} title={lesson.title} />
+                                ) : null}
+                                {lesson.type !== 'TEXT' && !videoUrl ? (
+                                  <Text style={styles.tiny}>لا يوجد ملف فيديو مرتبط بهذا الدرس بعد.</Text>
+                                ) : null}
+                                <LessonContent html={lesson.content} />
+                              </>
                             )}
-                            <LessonContent html={lesson.content} />
+                            {lesson.type !== 'LIVE_RECORDING' && lesson.attachments.length > 0 ? (
+                              <View style={styles.card}>
+                                <Text style={styles.sectionTitle}>مرفقات الدرس</Text>
+                                {lesson.attachments.map((attachment) => (
+                                  <TouchableOpacity
+                                    key={attachment.id}
+                                    style={styles.option}
+                                    onPress={() => void downloadLessonAttachment(attachment)}
+                                  >
+                                    <Text style={styles.optionText}>📎 {attachment.fileName}</Text>
+                                    <Text style={styles.tiny}>
+                                      {downloading === attachment.id
+                                        ? 'جارٍ التنزيل...'
+                                        : formatAttachmentSize(attachment.sizeBytes)}
+                                    </Text>
+                                  </TouchableOpacity>
+                                ))}
+                              </View>
+                            ) : null}
                           </>
                         ) : null}
 

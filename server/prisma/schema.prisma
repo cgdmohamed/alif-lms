@@ -45,10 +45,13 @@ enum CourseStatus {
 
 enum LessonType {
   VIDEO
+  TEXT
   LIVE_RECORDING
 }
 
-/** Content items inside a module, ordered together by the course builder. */
+/**
+ * Content items inside a module, ordered together by the course builder.
+ */
 enum LessonKind {
   LESSON
   QUIZ
@@ -112,16 +115,16 @@ model User {
 
   memberships          SchoolMembership[]
   refreshTokens        RefreshToken[]
-  auditLogs            AuditLog[]           @relation("AuditActor")
-  taughtLiveSessions   LiveSession[]        @relation("LiveInstructor")
+  auditLogs            AuditLog[]          @relation("AuditActor")
+  taughtLiveSessions   LiveSession[]       @relation("LiveInstructor")
   attempts             Attempt[]
   progress             Progress[]
-  recordedInstallments Installment[]        @relation("InstallmentRecorder")
-  createdOffers        SubscriptionOffer[]  @relation("OfferCreator")
-  assignmentStudents   Assignment[]         @relation("AssignmentStudent")
-  assignmentCreators   Assignment[]         @relation("AssignmentCreator")
-  submissions          Submission[]         @relation("SubmissionStudent")
-  gradedSubmissions    Submission[]         @relation("SubmissionGrader")
+  recordedInstallments Installment[]       @relation("InstallmentRecorder")
+  createdOffers        SubscriptionOffer[] @relation("OfferCreator")
+  assignmentStudents   Assignment[]        @relation("AssignmentStudent")
+  assignmentCreators   Assignment[]        @relation("AssignmentCreator")
+  submissions          Submission[]        @relation("SubmissionStudent")
+  gradedSubmissions    Submission[]        @relation("SubmissionGrader")
 }
 
 model RefreshToken {
@@ -149,33 +152,33 @@ model School {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  memberships     SchoolMembership[]
-  classes         ClassGroup[]
-  offers          SubscriptionOffer[]
-  offerItems      OfferItem[]
-  invoices        Invoice[]
-  installments    Installment[]
-  licenses        License[]
-  assignments     Assignment[]
-  liveSessions    LiveSession[]
-  attempts        Attempt[]
-  progress        Progress[]
-  auditLogs       AuditLog[]
-  submissions     Submission[]
+  memberships  SchoolMembership[]
+  classes      ClassGroup[]
+  offers       SubscriptionOffer[]
+  offerItems   OfferItem[]
+  invoices     Invoice[]
+  installments Installment[]
+  licenses     License[]
+  assignments  Assignment[]
+  liveSessions LiveSession[]
+  attempts     Attempt[]
+  progress     Progress[]
+  auditLogs    AuditLog[]
+  submissions  Submission[]
 }
 
 model SchoolMembership {
-  id           String          @id @default(uuid()) @db.Uuid
-  userId       String          @db.Uuid
-  schoolId     String          @db.Uuid
-  classGroupId String?         @db.Uuid
+  id           String           @id @default(uuid()) @db.Uuid
+  userId       String           @db.Uuid
+  schoolId     String           @db.Uuid
+  classGroupId String?          @db.Uuid
   role         MembershipRole
   status       MembershipStatus @default(ACTIVE)
-  createdAt    DateTime        @default(now())
-  updatedAt    DateTime        @updatedAt
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
 
-  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school     School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
 
   @@unique([userId, schoolId])
@@ -245,14 +248,35 @@ model Lesson {
   submissionType   SubmissionType @default(BOTH)
   maxPoints        Int?
   timeLimitMinutes Int?
+  liveSessionId    String?        @db.Uuid
   createdAt        DateTime       @default(now())
 
-  module      Module       @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  module      Module             @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  liveSession LiveSession?       @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)
   questions   Question[]
   attempts    Attempt[]
   submissions Submission[]
+  attachments LessonAttachment[]
 
   @@index([moduleId, order])
+  @@index([liveSessionId])
+}
+
+/**
+ * Downloadable course files. Storage keys never leave the server.
+ */
+model LessonAttachment {
+  id        String   @id @default(uuid()) @db.Uuid
+  lessonId  String   @db.Uuid
+  fileName  String
+  fileKey   String   @unique
+  mimeType  String?
+  sizeBytes Int
+  createdAt DateTime @default(now())
+
+  lesson Lesson @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+
+  @@index([lessonId, createdAt])
 }
 
 model Question {
@@ -265,7 +289,7 @@ model Question {
   order        Int      @default(0)
   createdAt    DateTime @default(now())
 
-  lesson   Lesson   @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  lesson   Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   attempts Attempt[]
 
   @@index([lessonId, order])
@@ -299,15 +323,15 @@ model Submission {
 // -------------------------- Billing & licenses ------------------------------
 
 model SubscriptionOffer {
-  id          String   @id @default(uuid()) @db.Uuid
-  schoolId    String   @db.Uuid
-  createdById String?  @db.Uuid
-  status      String   @default("DRAFT")
+  id          String    @id @default(uuid()) @db.Uuid
+  schoolId    String    @db.Uuid
+  createdById String?   @db.Uuid
+  status      String    @default("DRAFT")
   validUntil  DateTime?
-  createdAt   DateTime @default(now())
+  createdAt   DateTime  @default(now())
 
-  school   School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  creator  User?        @relation("OfferCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  school   School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  creator  User?       @relation("OfferCreator", fields: [createdById], references: [id], onDelete: SetNull)
   items    OfferItem[]
   invoices Invoice[]
 
@@ -331,24 +355,24 @@ model OfferItem {
 }
 
 model Invoice {
-  id               String        @id @default(uuid()) @db.Uuid
-  schoolId         String        @db.Uuid
-  offerId          String?       @db.Uuid
-  number           String        @unique
-  status           InvoiceStatus @default(DRAFT)
-  currency         String        @default("SAR")
-  vatBasisPoints   Int           @default(1500)
-  subtotalHalalas  Int
-  vatAmountHalalas Int
-  totalHalalas     Int
-  paidAmountHalalas Int          @default(0)
-  bankAccountRef   String
-  paymentReference String        @unique
-  issuedAt         DateTime?
-  dueAt            DateTime?
-  createdAt        DateTime      @default(now())
+  id                String        @id @default(uuid()) @db.Uuid
+  schoolId          String        @db.Uuid
+  offerId           String?       @db.Uuid
+  number            String        @unique
+  status            InvoiceStatus @default(DRAFT)
+  currency          String        @default("SAR")
+  vatBasisPoints    Int           @default(1500)
+  subtotalHalalas   Int
+  vatAmountHalalas  Int
+  totalHalalas      Int
+  paidAmountHalalas Int           @default(0)
+  bankAccountRef    String
+  paymentReference  String        @unique
+  issuedAt          DateTime?
+  dueAt             DateTime?
+  createdAt         DateTime      @default(now())
 
-  school       School        @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  school       School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   offer        SubscriptionOffer? @relation(fields: [offerId], references: [id], onDelete: SetNull)
   installments Installment[]
   licenses     License[]
@@ -357,19 +381,19 @@ model Invoice {
 }
 
 model Installment {
-  id              String   @id @default(uuid()) @db.Uuid
-  schoolId        String   @db.Uuid
-  invoiceId       String   @db.Uuid
-  amountHalalas   Int
-  bankReference   String?
-  receivedAt      DateTime
-  recordedById    String?  @db.Uuid
-  note            String?
-  createdAt       DateTime @default(now())
+  id            String   @id @default(uuid()) @db.Uuid
+  schoolId      String   @db.Uuid
+  invoiceId     String   @db.Uuid
+  amountHalalas Int
+  bankReference String?
+  receivedAt    DateTime
+  recordedById  String?  @db.Uuid
+  note          String?
+  createdAt     DateTime @default(now())
 
-  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
-  recordedBy User?    @relation("InstallmentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  school     School  @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  invoice    Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  recordedBy User?   @relation("InstallmentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
 
   @@index([schoolId, invoiceId])
 }
@@ -395,21 +419,21 @@ model License {
 }
 
 model Assignment {
-  id              String           @id @default(uuid()) @db.Uuid
-  schoolId        String           @db.Uuid
-  courseId        String           @db.Uuid
-  target          AssignmentTarget @default(CLASS)
-  classGroupId    String?          @db.Uuid
-  studentId       String?          @db.Uuid
-  dueAt           DateTime?
-  createdById     String?          @db.Uuid
-  createdAt       DateTime         @default(now())
+  id           String           @id @default(uuid()) @db.Uuid
+  schoolId     String           @db.Uuid
+  courseId     String           @db.Uuid
+  target       AssignmentTarget @default(CLASS)
+  classGroupId String?          @db.Uuid
+  studentId    String?          @db.Uuid
+  dueAt        DateTime?
+  createdById  String?          @db.Uuid
+  createdAt    DateTime         @default(now())
 
-  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  course    Course      @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  school     School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course     Course      @relation(fields: [courseId], references: [id], onDelete: Restrict)
   classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
-  student   User?       @relation("AssignmentStudent", fields: [studentId], references: [id], onDelete: SetNull)
-  creator   User?       @relation("AssignmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  student    User?       @relation("AssignmentStudent", fields: [studentId], references: [id], onDelete: SetNull)
+  creator    User?       @relation("AssignmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([schoolId, courseId])
 }
@@ -436,14 +460,14 @@ model Attempt {
 }
 
 model Progress {
-  id              String   @id @default(uuid()) @db.Uuid
-  schoolId        String   @db.Uuid
-  studentId       String   @db.Uuid
-  courseId        String   @db.Uuid
+  id               String   @id @default(uuid()) @db.Uuid
+  schoolId         String   @db.Uuid
+  studentId        String   @db.Uuid
+  courseId         String   @db.Uuid
   completedLessons Int      @default(0)
-  totalLessons    Int      @default(0)
-  pct             Int      @default(0)
-  updatedAt       DateTime @updatedAt
+  totalLessons     Int      @default(0)
+  pct              Int      @default(0)
+  updatedAt        DateTime @updatedAt
 
   school  School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
@@ -456,24 +480,25 @@ model Progress {
 // -------------------------- Live sessions -----------------------------------
 
 model LiveSession {
-  id              String             @id @default(uuid()) @db.Uuid
-  schoolId        String             @db.Uuid
-  courseId        String             @db.Uuid
-  instructorId    String             @db.Uuid
-  deliverySource  LiveDeliverySource
-  deliveryException Boolean         @default(false)
-  scheduledAt     DateTime
-  startedAt       DateTime?
-  endedAt         DateTime?
-  status          LiveSessionStatus  @default(SCHEDULED)
-  agoraChannel    String             @unique
-  recordingKey    String?
-  visibleSchoolIds Json              @default("[]")
-  createdAt       DateTime           @default(now())
+  id                String             @id @default(uuid()) @db.Uuid
+  schoolId          String             @db.Uuid
+  courseId          String             @db.Uuid
+  instructorId      String             @db.Uuid
+  deliverySource    LiveDeliverySource
+  deliveryException Boolean            @default(false)
+  scheduledAt       DateTime
+  startedAt         DateTime?
+  endedAt           DateTime?
+  status            LiveSessionStatus  @default(SCHEDULED)
+  agoraChannel      String             @unique
+  recordingKey      String?
+  visibleSchoolIds  Json               @default("[]")
+  createdAt         DateTime           @default(now())
 
-  school     School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  course     Course @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  instructor User   @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course     Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  instructor User     @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  lessons    Lesson[]
 
   @@index([schoolId, scheduledAt])
   @@index([status, scheduledAt])

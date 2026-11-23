@@ -2,6 +2,7 @@ export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT';
+export type LessonType = 'VIDEO' | 'TEXT' | 'LIVE_RECORDING';
 export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
 export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
@@ -47,20 +48,31 @@ export type Question = {
   order: number;
 };
 
+export type LessonAttachment = {
+  id: string;
+  fileName: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  createdAt: string;
+};
+
 export type Lesson = {
   id: string;
   title: string;
   content?: string | null;
-  type: 'VIDEO' | 'LIVE_RECORDING';
+  type: LessonType;
   kind: LessonKind;
-  videoKey?: string;
+  /** Safe playback URL or null; raw storage keys never leave the API. */
+  videoUrl: string | null;
   durationSeconds?: number;
   instructions?: string | null;
   dueAt?: string | null;
   submissionType: SubmissionType;
   maxPoints?: number | null;
   timeLimitMinutes?: number | null;
+  liveSessionId?: string | null;
   questions: Question[];
+  attachments: LessonAttachment[];
 };
 
 export type Submission = {
@@ -134,7 +146,8 @@ export type LiveSession = {
   deliveryException: boolean;
   scheduledAt: string;
   status: LiveSessionStatus;
-  agoraChannel: string;
+  /** State only: Agora channels and recording keys stay server-side. */
+  hasRecording: boolean;
   course?: { id: string; title: string };
   instructor?: { id: string; name: string };
   school?: { id: string; name: string };

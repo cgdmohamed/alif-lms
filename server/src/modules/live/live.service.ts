@@ -199,6 +199,14 @@ export function listPlatformInstructors() {
   );
 }
 
+/** Live responses carry state only; channels and recording keys remain server-side. */
+export function toPublicLiveSession<T extends LiveSession>(
+  session: T,
+): Omit<T, 'agoraChannel' | 'recordingKey'> & { hasRecording: boolean } {
+  const { agoraChannel: _agoraChannel, recordingKey, ...rest } = session;
+  return { ...rest, hasRecording: Boolean(recordingKey) };
+}
+
 export function listSessions(filters: ListLiveSessionsInput, auth: AuthContext) {
   // Explicit authorization is needed here because platform instructors can teach
   // sessions that belong to schools other than their own.
@@ -464,6 +472,7 @@ export function handleRecordingCallback(ctx: CallbackContext) {
         title: `تسجيل الجلسة ${session.scheduledAt.toISOString().slice(0, 16).replace('T', ' ')}`,
         type: 'LIVE_RECORDING',
         videoKey: filename,
+        liveSessionId: session.id,
         order: lessonCount,
       },
     });

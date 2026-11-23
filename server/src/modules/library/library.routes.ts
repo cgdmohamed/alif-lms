@@ -48,6 +48,14 @@ import {
   listAssignmentSubmissions,
 } from './submission.service.js';
 import { mediaDirPath, videoUpload } from './video-upload.js';
+import { ATTACHMENT_KEY_PATTERN, attachmentUpload } from './lesson-attachment-upload.js';
+import {
+  createLessonAttachment,
+  deleteLessonAttachment,
+  getLessonAttachmentFile,
+  listLessonAttachments,
+  requireLessonForAttachment,
+} from './lesson-attachment.service.js';
 
 export const libraryRouter = Router();
 
@@ -141,6 +149,66 @@ libraryRouter.get(
   asyncHandler(async (req, res) => {
     const { key, name } = await getSubmissionFileKey(req.params.id, dbContext(req));
     if (!SUBMISSION_KEY_PATTERN.test(key)) throw badRequest('مفتاح الملف غير صالح');
+    const safeName = path.basename(name).replace(/[\r\n"]/g, '_');
+    res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`);
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(key, { root: mediaDirPath, dotfiles: 'deny' });
+  }),
+);
+
+/** Downloadable lesson files: metadata is public to licensed readers, keys never are. */
+libraryRouter.get(
+  '/lessons/:id/attachments',
+  asyncHandler(async (req, res) => {
+    res.json(await listLessonAttachments(req.params.id, dbContext(req)));
+  }),
+);
+
+libraryRouter.post(
+  '/lessons/:id/attachments',
+  requirePlatformOwner,
+  asyncHandler(async (req, _res, next) => {
+    await requireLessonForAttachment(req.params.id);
+    next();
+  }),
+  attachmentUpload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.file) throw badRequest('اختر ملفاً أولاً');
+    if (!ATTACHMENT_KEY_PATTERN.test(req.file.filename)) {
+      await unlink(req.file.path).catch(() => undefined);
+      throw badRequest('نوع الملف غير مدعوم كمرفق درس');
+    }
+    try {
+      res.status(201).json(
+        await createLessonAttachment(req.params.id, {
+          key: req.file.filename,
+          name: req.file.originalname,
+          mimeType: req.file.mimetype,
+          sizeBytes: req.file.size,
+        }),
+      );
+    } catch (error) {
+      await unlink(req.file.path).catch(() => undefined);
+      throw error;
+    }
+  }),
+);
+
+libraryRouter.delete(
+  '/attachments/:id',
+  requirePlatformOwner,
+  asyncHandler(async (req, res) => {
+    const attachment = await deleteLessonAttachment(req.params.id);
+    await unlink(path.join(mediaDirPath, attachment.fileKey)).catch(() => undefined);
+    res.json({ id: attachment.id });
+  }),
+);
+
+libraryRouter.get(
+  '/attachments/:id/file',
+  asyncHandler(async (req, res) => {
+    const { key, name } = await getLessonAttachmentFile(req.params.id, dbContext(req));
+    if (!ATTACHMENT_KEY_PATTERN.test(key)) throw badRequest('مفتاح الملف غير صالح');
     const safeName = path.basename(name).replace(/[\r\n"]/g, '_');
     res.setHeader('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`);
     res.setHeader('Cache-Control', 'private, no-store');

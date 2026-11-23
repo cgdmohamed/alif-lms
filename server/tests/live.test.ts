@@ -338,6 +338,41 @@ describe('instructor picker options', () => {
   });
 });
 
+describe('live session responses', () => {
+  it('hides Agora channels and recording keys from the API', async () => {
+    const session = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+    });
+    const login = await request(createApp())
+      .post('/api/v1/auth/login')
+      .send({ email: owner.email, password: 'Password123!' });
+    expect(login.status).toBe(200);
+    const token = login.body.accessToken as string;
+    const app = createApp();
+
+    const list = await request(app)
+      .get(`/api/v1/live/sessions?courseId=${courseA.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(list.status).toBe(200);
+    const row = list.body.find((item: { id: string }) => item.id === session.id);
+    expect(row).toBeDefined();
+    expect(row).not.toHaveProperty('agoraChannel');
+    expect(row).not.toHaveProperty('recordingKey');
+    expect(row.hasRecording).toBe(false);
+
+    const detail = await request(app)
+      .get(`/api/v1/live/sessions/${session.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body).not.toHaveProperty('agoraChannel');
+    expect(detail.body).not.toHaveProperty('recordingKey');
+    expect(detail.body.hasRecording).toBe(false);
+  });
+});
+
 describe('Agora cloud recording callback', () => {
   it('rejects an unsigned or wrongly signed callback', async () => {
     const res = await request(createApp())
@@ -379,6 +414,7 @@ describe('Agora cloud recording callback', () => {
       tx.lesson.findMany({ where: { type: 'LIVE_RECORDING', videoKey: filename } }),
     );
     expect(lessons).toHaveLength(1);
+    expect(lessons[0]?.liveSessionId).toBe(session.id);
 
     const repeated = await request(createApp())
       .post('/api/v1/live/recordings/callback')

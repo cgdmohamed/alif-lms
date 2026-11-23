@@ -1,4 +1,4 @@
-import { CourseStatus } from '@prisma/client';
+import { CourseStatus, LessonKind, LessonType, type Lesson } from '@prisma/client';
 import { withDb, withSystem } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
@@ -15,6 +15,7 @@ import type {
   UpdateQuestionInput,
 } from './library.schemas.js';
 import { sanitizeLessonContent } from './lesson-content.js';
+import { toPublicLesson } from './lesson-public.js';
 
 export function listCourses(ctx: DbContext) {
   return withDb(ctx, (tx) =>
@@ -41,6 +42,16 @@ export async function getCourse(courseId: string, ctx: DbContext) {
                   orderBy: { order: 'asc' },
                   select: { id: true, prompt: true, options: true, points: true, order: true },
                 },
+                attachments: {
+                  orderBy: { createdAt: 'asc' },
+                  select: {
+                    id: true,
+                    fileName: true,
+                    mimeType: true,
+                    sizeBytes: true,
+                    createdAt: true,
+                  },
+                },
               },
             },
           },
@@ -53,7 +64,13 @@ export async function getCourse(courseId: string, ctx: DbContext) {
       // Content is gated here, not only through /billing/access/:courseId.
       await assertCourseContentAccess(tx, ctx, courseId);
     }
-    return course;
+    return {
+      ...course,
+      modules: course.modules.map((module) => ({
+        ...module,
+        lessons: module.lessons.map(toPublicLesson),
+      })),
+    };
   });
 }
 
@@ -138,11 +155,22 @@ export function createModule(courseId: string, input: CreateModuleInput) {
   });
 }
 
+function assertVideoFieldsAllowed(
+  lesson: Pick<Lesson, 'kind' | 'type'>,
+  input: { videoKey?: unknown; durationSeconds?: unknown },
+) {
+  if (input.videoKey === undefined && input.durationSeconds === undefined) return;
+  if (lesson.kind !== LessonKind.LESSON || lesson.type === LessonType.TEXT) {
+    throw badRequest('هذا العنصر لا يقبل حقول الفيديو');
+  }
+}
+
 export function createLesson(moduleId: string, input: CreateLessonInput) {
   return withSystem(async (tx) => {
     const module = await tx.module.findUnique({ where: { id: moduleId } });
     if (!module) throw notFound('الوحدة غير موجودة');
-    return tx.lesson.create({
+    assertVideoFieldsAllowed({ kind: input.kind, type: input.type }, input);
+    const lesson = await tx.lesson.create({
       data: {
         moduleId,
         title: input.title,
@@ -159,15 +187,20 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
         timeLimitMinutes: input.timeLimitMinutes,
       },
     });
+    return toPublicLesson(lesson);
   });
 }
 
 export function updateLesson(lessonId: string, input: UpdateLessonInput) {
   return withSystem(async (tx) => {
-    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    const lesson = await tx.lesson.findUnique({
+      where: { id: lessonId },
+      select: { id: true, kind: true, type: true },
+    });
     if (!lesson) throw notFound('الدرس غير موجود');
+    assertVideoFieldsAllowed(lesson, input);
     const { content, instructions, ...rest } = input;
-    return tx.lesson.update({
+    const updated = await tx.lesson.update({
       where: { id: lessonId },
       data: {
         ...rest,
@@ -175,6 +208,7 @@ export function updateLesson(lessonId: string, input: UpdateLessonInput) {
         ...(instructions === undefined ? {} : { instructions: sanitizeLessonContent(instructions) }),
       },
     });
+    return toPublicLesson(updated);
   });
 }
 
@@ -191,17 +225,26 @@ export function deleteLesson(lessonId: string) {
 /** Validated before multer writes a file so missing lessons cannot leave orphaned media. */
 export async function requireLessonForVideo(lessonId: string) {
   await withSystem(async (tx) => {
-    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    const lesson = await tx.lesson.findUnique({
+      where: { id: lessonId },
+      select: { id: true, kind: true, type: true },
+    });
     if (!lesson) throw notFound('الدرس غير موجود');
+    assertVideoFieldsAllowed(lesson, { videoKey: 'checked' });
   });
 }
 
 /** Attaches the storage key returned by the local video upload endpoint. */
 export function setLessonVideo(lessonId: string, videoKey: string) {
   return withSystem(async (tx) => {
-    const lesson = await tx.lesson.findUnique({ where: { id: lessonId }, select: { id: true } });
+    const lesson = await tx.lesson.findUnique({
+      where: { id: lessonId },
+      select: { id: true, kind: true, type: true },
+    });
     if (!lesson) throw notFound('الدرس غير موجود');
-    return tx.lesson.update({ where: { id: lessonId }, data: { videoKey } });
+    assertVideoFieldsAllowed(lesson, { videoKey });
+    const updated = await tx.lesson.update({ where: { id: lessonId }, data: { videoKey } });
+    return toPublicLesson(updated);
   });
 }
 

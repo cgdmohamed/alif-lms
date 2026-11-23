@@ -2,14 +2,12 @@ import type { Session } from './types';
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 const STORAGE_KEY = 'alif.admin.session';
-const UPLOAD_MEDIA_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
-
-/** Resolves only upload keys and safe external URLs; Agora recording filenames stay internal. */
-export function resolveLessonVideoUrl(videoKey?: string): string | null {
-  if (!videoKey) return null;
-  if (/^https?:\/\//i.test(videoKey)) return videoKey;
-  if (!UPLOAD_MEDIA_KEY.test(videoKey)) return null;
-  return `${API_URL.replace(/\/api\/v1\/?$/, '')}/media/${encodeURIComponent(videoKey)}`;
+/** Turns the server's safe video URL into a playable absolute URL. */
+export function resolveLessonVideoUrl(videoUrl?: string | null): string | null {
+  if (!videoUrl) return null;
+  if (/^https?:\/\//i.test(videoUrl)) return videoUrl;
+  if (!/^\/media\//.test(videoUrl)) return null;
+  return `${API_URL.replace(/\/api\/v1\/?$/, '')}${videoUrl}`;
 }
 
 type Listener = () => void;

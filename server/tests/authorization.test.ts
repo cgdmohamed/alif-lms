@@ -176,10 +176,12 @@ describe('critical authorization', () => {
         contentType: 'video/mp4',
       });
     expect(uploaded.status).toBe(200);
-    expect(uploaded.body.videoKey).toMatch(MEDIA_KEY_PATTERN);
-    uploadedVideoKey = uploaded.body.videoKey as string;
+    expect(uploaded.body).not.toHaveProperty('videoKey');
+    expect(uploaded.body.videoUrl).toMatch(/^\/media\//);
+    uploadedVideoKey = decodeURIComponent(String(uploaded.body.videoUrl).split('/media/')[1]);
+    expect(uploadedVideoKey).toMatch(MEDIA_KEY_PATTERN);
 
-    const media = await request(app).get(`/media/${uploaded.body.videoKey}`);
+    const media = await request(app).get(`/media/${uploadedVideoKey}`);
     expect(media.status).toBe(200);
     expect((media.body as Buffer).toString()).toBe('fake mp4 content');
 

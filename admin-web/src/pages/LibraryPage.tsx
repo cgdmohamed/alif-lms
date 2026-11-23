@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Check, ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Download, Pencil, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { cn } from 'cn';
-import { api, apiDownload, apiUpload, resolveLessonVideoUrl } from '../api/client';
+import { api, apiDownload, apiUpload, formatDate, resolveLessonVideoUrl } from '../api/client';
 import type {
   Course,
   CourseDetail,
   CourseStatus,
   Lesson as CourseLesson,
+  LessonAttachment,
   LessonKind,
   LessonType,
   Module as CourseModule,
@@ -25,7 +26,12 @@ const STATUS_LABELS: Record<CourseStatus, string> = {
   ARCHIVED: 'مؤرشفة',
 };
 
-type Kind = 'course' | 'module' | 'lesson' | 'question' | 'submissions' | null;
+type Kind = 'course' | 'module' | 'lesson' | 'question' | 'submissions' | 'attachments' | null;
+
+const formatFileSize = (bytes: number): string =>
+  bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
 const CONTENT_KIND_LABELS: Record<LessonKind, string> = {
   LESSON: 'درس',
@@ -84,6 +90,10 @@ export function LibraryPage() {
   const [gradingId, setGradingId] = useState('');
   const [gradePoints, setGradePoints] = useState('');
   const [gradeFeedback, setGradeFeedback] = useState('');
+  const [attachmentLesson, setAttachmentLesson] = useState<CourseLesson | null>(null);
+  const [attachments, setAttachments] = useState<LessonAttachment[]>([]);
+  const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
+  const [attachmentBusy, setAttachmentBusy] = useState(false);
 
   const [courseForm, setCourseForm] = useState({ title: '', description: '', status: 'DRAFT' as CourseStatus });
   const [moduleForm, setModuleForm] = useState({ title: '' });
@@ -145,6 +155,13 @@ export function LibraryPage() {
       } else if (kind === 'lesson' && parentId) {
         const isAssignment = lessonForm.itemKind === 'ASSIGNMENT';
         const isQuiz = lessonForm.itemKind === 'QUIZ';
+        if (
+          lessonForm.itemKind === 'LESSON' &&
+          lessonForm.type === 'TEXT' &&
+          !lessonForm.content.trim()
+        ) {
+          throw new Error('أدخل محتوى الدرس النصي');
+        }
         const assignmentFields = {
           ...(isAssignment
             ? {
@@ -281,7 +298,8 @@ export function LibraryPage() {
       maxPoints: lesson.maxPoints ? String(lesson.maxPoints) : '',
       timeLimitMinutes: lesson.timeLimitMinutes ? String(lesson.timeLimitMinutes) : '',
     });
-    const externalUrl = lesson.videoKey && /^https?:\/\//i.test(lesson.videoKey) ? lesson.videoKey : '';
+    const externalUrl =
+      lesson.videoUrl && /^https?:\/\//i.test(lesson.videoUrl) ? lesson.videoUrl : '';
     setVideoMode(externalUrl ? 'link' : 'upload');
     setVideoUrl(externalUrl);
     setVideoFile(null);
@@ -295,6 +313,65 @@ export function LibraryPage() {
       await api(`/library/lessons/${lesson.id}`, { method: 'DELETE' });
       if (previewLessonId === lesson.id) setPreviewLessonId(null);
       afterChange('تم حذف الدرس');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const loadAttachments = async (lessonId: string) => {
+    try {
+      setAttachments(await api<LessonAttachment[]>(`/library/lessons/${lessonId}/attachments`));
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const openAttachments = (lesson: CourseLesson) => {
+    setAttachmentLesson(lesson);
+    setAttachmentFile(null);
+    setAttachments([]);
+    setError(null);
+    setKind('attachments');
+    void loadAttachments(lesson.id);
+  };
+
+  const uploadAttachment = async () => {
+    if (!attachmentLesson || !attachmentFile) return;
+    setAttachmentBusy(true);
+    setError(null);
+    try {
+      const form = new FormData();
+      form.append('file', attachmentFile);
+      await apiUpload<LessonAttachment>(
+        `/library/lessons/${attachmentLesson.id}/attachments`,
+        form,
+      );
+      setAttachmentFile(null);
+      await loadAttachments(attachmentLesson.id);
+      afterChange('تم رفع المرفق');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setAttachmentBusy(false);
+    }
+  };
+
+  const removeAttachment = async (attachment: LessonAttachment) => {
+    if (!window.confirm('حذف هذا المرفق؟ لا يمكن التراجع عن ذلك.')) return;
+    setError(null);
+    try {
+      await api(`/library/attachments/${attachment.id}`, { method: 'DELETE' });
+      if (attachmentLesson) await loadAttachments(attachmentLesson.id);
+      afterChange('تم حذف المرفق');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
+  const downloadAttachment = async (attachment: LessonAttachment) => {
+    try {
+      await apiDownload(`/library/attachments/${attachment.id}/file`, attachment.fileName);
     } catch (err) {
       setError(errorText(err));
     }
@@ -545,7 +622,7 @@ export function LibraryPage() {
                       label={`ترتيب دروس ${module.title}`}
                       disabled={!isOwner || savingOrder}
                       renderItem={(lesson, _lessonIndex, lessonHandle) => {
-                        const videoUrl = resolveLessonVideoUrl(lesson.videoKey);
+                        const videoUrl = resolveLessonVideoUrl(lesson.videoUrl);
                         const expanded = previewLessonId === lesson.id;
                         const quizOpen = expandedQuizLessonId === lesson.id;
                         return (
@@ -559,9 +636,11 @@ export function LibraryPage() {
                                     ? `اختبار · ${lesson.questions.length} سؤال`
                                     : lesson.kind === 'ASSIGNMENT'
                                       ? `تكليف · ${SUBMISSION_TYPE_LABELS[lesson.submissionType]}${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`
-                                      : lesson.type === 'LIVE_RECORDING'
-                                        ? 'تسجيل لايف'
-                                        : 'فيديو'}
+                                      : lesson.type === 'TEXT'
+                                        ? 'نص'
+                                        : lesson.type === 'LIVE_RECORDING'
+                                          ? 'تسجيل لايف'
+                                          : 'فيديو'}
                                   {lesson.kind === 'LESSON' && lesson.durationSeconds
                                     ? ` · ${lesson.durationSeconds} ث`
                                     : ''}
@@ -599,6 +678,17 @@ export function LibraryPage() {
                                   onClick={() => open('submissions', lesson.id)}
                                 >
                                   تسليمات الطلاب
+                                </Button>
+                              )}
+                              {lesson.kind === 'LESSON' && lesson.type !== 'LIVE_RECORDING' && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => openAttachments(lesson)}
+                                >
+                                  <Paperclip className="h-4 w-4" />
+                                  المرفقات ({lesson.attachments.length})
                                 </Button>
                               )}
                               {isOwner && (
@@ -758,11 +848,17 @@ export function LibraryPage() {
             <Field label={`عنوان ${CONTENT_KIND_LABELS[lessonForm.itemKind]}`}>
               <Input required minLength={2} value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} />
             </Field>
-            {lessonForm.itemKind === 'LESSON' && (
+            {lessonForm.itemKind === 'LESSON' && lessonForm.type !== 'LIVE_RECORDING' && (
             <>
             <Field
               label="النوع"
-              hint={editingLessonId ? 'لا يمكن تغيير نوع الدرس بعد إنشائه' : undefined}
+              hint={
+                editingLessonId
+                  ? 'لا يمكن تغيير نوع الدرس بعد إنشائه'
+                  : lessonForm.type === 'TEXT'
+                    ? 'درس النص يستخدم محرّر النصوص فقط'
+                    : undefined
+              }
             >
               <NativeSelect
                 disabled={Boolean(editingLessonId)}
@@ -770,7 +866,7 @@ export function LibraryPage() {
                 onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}
               >
                 <option value="VIDEO">فيديو</option>
-                <option value="LIVE_RECORDING">تسجيل لايف</option>
+                <option value="TEXT">نص</option>
               </NativeSelect>
             </Field>
             {lessonForm.type === 'VIDEO' && (
@@ -865,7 +961,20 @@ export function LibraryPage() {
                 </div>
               </>
             )}
-            <Field label={lessonForm.itemKind === 'QUIZ' ? 'وصف الاختبار (اختياري)' : 'محتوى الدرس (اختياري)'} hint="يُعرض للطلاب بعد تنسيقه وتنظيفه آمنياً">
+            <Field
+              label={
+                lessonForm.itemKind === 'QUIZ'
+                  ? 'وصف الاختبار (اختياري)'
+                  : lessonForm.itemKind === 'LESSON' && lessonForm.type === 'TEXT'
+                    ? 'محتوى الدرس'
+                    : 'محتوى الدرس (اختياري)'
+              }
+              hint={
+                lessonForm.itemKind === 'LESSON' && lessonForm.type === 'TEXT'
+                  ? 'محرّر النصوص هو المحتوى الوحيد لدرس النص؛ يمكن إرفاق الملفات من زر المرفقات'
+                  : 'يُعرض للطلاب بعد تنسيقه وتنظيفه آمنياً'
+              }
+            >
               <RichTextEditor
                 key={editingLessonId || 'new'}
                 value={lessonForm.content}
@@ -878,6 +987,83 @@ export function LibraryPage() {
               <Button type="submit"  disabled={busy}>حفظ</Button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {kind === 'attachments' && attachmentLesson && (
+        <Modal title={`مرفقات الدرس: ${attachmentLesson.title}`} onClose={() => setKind(null)} wide>
+          <div className="form-grid">
+            <div className="space-y-2">
+              <p className="muted text-sm">ملفات تُحمَّل للطلاب داخل الدرس؛ لا تظهر مفاتيح التخزين في الواجهات.</p>
+              {attachments.length === 0 ? (
+                <Empty>لا توجد مرفقات بعد.</Empty>
+              ) : (
+                <div className="list">
+                  {attachments.map((attachment) => (
+                    <div key={attachment.id} className="list-item">
+                      <div className="min-w-0">
+                        <strong className="block truncate">{attachment.fileName}</strong>
+                        <small className="muted">
+                          {formatFileSize(attachment.sizeBytes)} · {formatDate(attachment.createdAt)}
+                        </small>
+                      </div>
+                      <div className="row">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void downloadAttachment(attachment)}
+                        >
+                          <Download className="h-4 w-4" />
+                          تنزيل
+                        </Button>
+                        {isOwner && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-sm"
+                            className="text-destructive hover:text-destructive"
+                            aria-label={`حذف المرفق ${attachment.fileName}`}
+                            title="حذف المرفق"
+                            onClick={() => void removeAttachment(attachment)}
+                          >
+                            <Trash2 />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            {isOwner && (
+              <Field
+                label="إضافة مرفق"
+                hint="PDF أو Word أو نص أو صور أو ZIP — حتى 25 ميجابايت"
+              >
+                <FileDropzone
+                  value={attachmentFile}
+                  onChange={setAttachmentFile}
+                  label="اسحب ملف المرفق هنا"
+                  hint="ملف واحد في كل مرة"
+                  accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.png,.jpg,.jpeg,.gif,.zip"
+                  disabled={attachmentBusy}
+                />
+                <div className="form-actions">
+                  <Button
+                    type="button"
+                    disabled={!attachmentFile || attachmentBusy}
+                    onClick={() => void uploadAttachment()}
+                  >
+                    رفع المرفق
+                  </Button>
+                </div>
+              </Field>
+            )}
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setKind(null)}>إغلاق</Button>
+            </div>
+          </div>
         </Modal>
       )}
 

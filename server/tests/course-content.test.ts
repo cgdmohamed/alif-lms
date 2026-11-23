@@ -19,6 +19,7 @@ let otherStudentId: string;
 let courseId: string;
 let moduleId: string;
 let lessonId: string;
+let textLessonId: string;
 let quizId: string;
 let assignmentId: string;
 
@@ -156,6 +157,112 @@ describe('course content items', () => {
     const items = detail.body.modules[0].lessons as Array<{ kind: string; order: number }>;
     expect(items.map((item) => item.kind)).toEqual(['LESSON', 'QUIZ', 'ASSIGNMENT']);
     expect(items.map((item) => item.order)).toEqual([0, 1, 2]);
+  });
+
+  it('creates editor-only TEXT lessons and hides raw video keys', async () => {
+    const created = await request(app)
+      .post(`/api/v1/library/modules/${moduleId}/lessons`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ title: 'درس نصي', type: 'TEXT', content: '<p>محتوى الدرس</p>', order: 3 });
+    expect(created.status).toBe(201);
+    expect(created.body.type).toBe('TEXT');
+    expect(created.body.videoUrl).toBeNull();
+    expect(created.body.attachments).toEqual([]);
+    expect(created.body).not.toHaveProperty('videoKey');
+    textLessonId = created.body.id;
+
+    const withVideo = await request(app)
+      .post(`/api/v1/library/modules/${moduleId}/lessons`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ title: 'نص مع فيديو', type: 'TEXT', videoKey: 'https://example.com/a.mp4' });
+    expect(withVideo.status).toBe(400);
+
+    const patch = await request(app)
+      .patch(`/api/v1/library/lessons/${textLessonId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ videoKey: 'https://example.com/a.mp4' });
+    expect(patch.status).toBe(400);
+
+    const liveRecording = await request(app)
+      .post(`/api/v1/library/modules/${moduleId}/lessons`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ title: 'تسجيل يدوي', type: 'LIVE_RECORDING' });
+    expect(liveRecording.status).toBe(400);
+  });
+
+  it('shares downloadable attachments without exposing storage keys', async () => {
+    const denied = await request(app).get(`/api/v1/library/lessons/${textLessonId}/attachments`);
+    expect(denied.status).toBe(401);
+
+    const uploaded = await request(app)
+      .post(`/api/v1/library/lessons/${textLessonId}/attachments`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('lesson notes'), {
+        filename: 'lesson-notes.txt',
+        contentType: 'text/plain',
+      });
+    expect(uploaded.status).toBe(201);
+    expect(uploaded.body.fileName).toBe('lesson-notes.txt');
+    expect(uploaded.body).not.toHaveProperty('fileKey');
+    const attachmentId = uploaded.body.id as string;
+
+    const list = await request(app)
+      .get(`/api/v1/library/lessons/${textLessonId}/attachments`)
+      .set('Authorization', `Bearer ${studentToken}`);
+    expect(list.status).toBe(200);
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0]).not.toHaveProperty('fileKey');
+
+    const downloaded = await request(app)
+      .get(`/api/v1/library/attachments/${attachmentId}/file`)
+      .set('Authorization', `Bearer ${otherStudentToken}`);
+    expect(downloaded.status).toBe(200);
+    expect(downloaded.text).toBe('lesson notes');
+    expect(downloaded.headers['content-disposition']).toContain('attachment');
+
+    const detail = await request(app)
+      .get(`/api/v1/library/courses/${courseId}`)
+      .set('Authorization', `Bearer ${studentToken}`);
+    const textLesson = detail.body.modules[0].lessons.find(
+      (item: { id: string }) => item.id === textLessonId,
+    );
+    expect(textLesson.attachments).toHaveLength(1);
+    expect(textLesson.attachments[0]).not.toHaveProperty('fileKey');
+
+    const quizFile = await request(app)
+      .post(`/api/v1/library/lessons/${quizId}/attachments`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('invalid'), {
+        filename: 'notes.txt',
+        contentType: 'text/plain',
+      });
+    expect(quizFile.status).toBe(400);
+
+    const liveLesson = await withSystem((tx) =>
+      tx.lesson.create({
+        data: {
+          moduleId,
+          title: 'تسجيل آلي',
+          type: 'LIVE_RECORDING',
+          videoKey: `recordings/${unique}.mp4`,
+          order: 4,
+        },
+      }),
+    );
+    const liveFile = await request(app)
+      .post(`/api/v1/library/lessons/${liveLesson.id}/attachments`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('invalid'), {
+        filename: 'notes.txt',
+        contentType: 'text/plain',
+      });
+    expect(liveFile.status).toBe(400);
+
+    const removed = await request(app)
+      .delete(`/api/v1/library/attachments/${attachmentId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(removed.status).toBe(200);
+    expect(removed.body).toEqual({ id: attachmentId });
   });
 
   it('keeps content kind and delivery type fixed after creation', async () => {

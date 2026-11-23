@@ -192,7 +192,8 @@ describe('lesson content endpoints', () => {
       .set('Authorization', `Bearer ${ownerToken}`)
       .send({ videoKey: url });
     expect(allowed.status).toBe(200);
-    expect(allowed.body.videoKey).toBe(url);
+    expect(allowed.body.videoUrl).toBe(url);
+    expect(allowed.body).not.toHaveProperty('videoKey');
 
     await deleteLesson(lesson.id);
   });

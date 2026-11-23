@@ -20,6 +20,7 @@ import {
   listPlatformInstructors,
   listSessions,
   setSessionStatus,
+  toPublicLiveSession,
 } from './live.service.js';
 
 export const liveRouter = Router();
@@ -54,7 +55,7 @@ liveRouter.post(
   validate(createLiveSessionSchema),
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    res.status(201).json(await createSession(req.body, req.auth));
+    res.status(201).json(toPublicLiveSession(await createSession(req.body, req.auth)));
   }),
 );
 
@@ -68,7 +69,7 @@ liveRouter.get(
       courseId?: string;
       status?: 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
     };
-    res.json(await listSessions(filters, req.auth));
+    res.json((await listSessions(filters, req.auth)).map(toPublicLiveSession));
   }),
 );
 
@@ -76,7 +77,7 @@ liveRouter.get(
   '/sessions/:id',
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    res.json(await getSession(req.params.id, req.auth));
+    res.json(toPublicLiveSession(await getSession(req.params.id, req.auth)));
   }),
 );
 
@@ -100,7 +101,7 @@ liveRouter.post(
       session.id,
       callbackUrlFor(req, env.AGORA_RECORDING_CALLBACK_URL),
     );
-    res.json({ ...session, recording });
+    res.json(toPublicLiveSession({ ...session, recording }));
   }),
 );
 
@@ -112,7 +113,7 @@ liveRouter.post(
     // Stop the active recording so Agora emits file_list and the existing webhook
     // attaches the LIVE_RECORDING lesson. Ending a session never fails because of Agora.
     const recording = await autoStopRecording(session.id);
-    res.json({ ...session, recording });
+    res.json(toPublicLiveSession({ ...session, recording }));
   }),
 );
 

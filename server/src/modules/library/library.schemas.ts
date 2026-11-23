@@ -15,7 +15,7 @@ export const createModuleSchema = z.object({
   order: z.number().int().min(0).default(0),
 });
 
-const LESSON_VIDEO_KEY_PATTERN =
+export const LESSON_VIDEO_KEY_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
 
 const lessonFields = z.object({
@@ -43,7 +43,18 @@ const lessonFields = z.object({
   timeLimitMinutes: z.number().int().positive().max(1440).optional(),
 });
 
-export const createLessonSchema = lessonFields;
+/** TEXT lessons are editor-only; live recordings are created by the webhook. */
+export const createLessonSchema = lessonFields
+  .refine(
+    (data) =>
+      data.type !== LessonType.TEXT ||
+      (data.videoKey === undefined && data.durationSeconds === undefined),
+    { message: 'درس النص لا يقبل رابط أو ملف فيديو', path: ['type'] },
+  )
+  .refine((data) => data.type !== LessonType.LIVE_RECORDING, {
+    message: 'تسجيلات الللايف تُنشأ تلقائياً عند انتهاء الجلسة',
+    path: ['type'],
+  });
 
 /** Content kind and delivery type are fixed at creation time. */
 export const updateLessonSchema = lessonFields

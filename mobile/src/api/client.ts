@@ -9,15 +9,12 @@ const configuredUrl =
   (Constants.expoConfig?.extra?.apiUrl as string | undefined) ??
   'http://localhost:4000/api/v1';
 export const API_URL = configuredUrl.replace(/\/$/, '');
-const UPLOAD_MEDIA_KEY = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
-
-/** Resolves only upload keys and safe external URLs; Agora recording filenames stay internal. */
-export function resolveVideoUrl(videoKey?: string): string | null {
-  if (!videoKey) return null;
-  if (/^https?:\/\//i.test(videoKey)) return videoKey;
-  if (!UPLOAD_MEDIA_KEY.test(videoKey)) return null;
-  const origin = API_URL.replace(/\/api\/v1\/?$/, '');
-  return `${origin}/media/${encodeURIComponent(videoKey)}`;
+/** Turns the server's safe video URL into a playable absolute URL. */
+export function resolveVideoUrl(videoUrl?: string | null): string | null {
+  if (!videoUrl) return null;
+  if (/^https?:\/\//i.test(videoUrl)) return videoUrl;
+  if (!/^\/media\//.test(videoUrl)) return null;
+  return `${API_URL.replace(/\/api\/v1\/?$/, '')}${videoUrl}`;
 }
 
 const SESSION_KEY = 'alif.mobile.session';

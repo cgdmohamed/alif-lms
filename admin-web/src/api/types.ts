@@ -3,7 +3,7 @@ export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
-export type LessonType = 'VIDEO' | 'LIVE_RECORDING';
+export type LessonType = 'VIDEO' | 'TEXT' | 'LIVE_RECORDING';
 export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT';
 export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
 export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
@@ -93,13 +93,22 @@ export type Question = {
   order: number;
 };
 
+export type LessonAttachment = {
+  id: string;
+  fileName: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  createdAt: string;
+};
+
 export type Lesson = {
   id: string;
   title: string;
   content?: string | null;
   type: LessonType;
   kind: LessonKind;
-  videoKey?: string;
+  /** Safe playback URL or null; raw storage keys never leave the API. */
+  videoUrl: string | null;
   durationSeconds?: number;
   order: number;
   instructions?: string | null;
@@ -108,6 +117,7 @@ export type Lesson = {
   maxPoints?: number | null;
   timeLimitMinutes?: number | null;
   questions: Question[];
+  attachments: LessonAttachment[];
 };
 
 export type Submission = {
@@ -218,8 +228,8 @@ export type LiveSession = {
   startedAt?: string;
   endedAt?: string;
   status: LiveSessionStatus;
-  agoraChannel: string;
-  recordingKey?: string;
+  /** State only: channels and recording keys stay server-side. */
+  hasRecording: boolean;
   /** Present on start/end responses: result of automatic recording control. */
   recording?: RecordingAutomationResult;
   visibleSchoolIds: string[];
