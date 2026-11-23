@@ -17,6 +17,7 @@ import {
   getSession,
   handleRecordingCallback,
   issueRtcToken,
+  leaveLiveAttendance,
   listPlatformInstructors,
   listSessions,
   setSessionStatus,
@@ -124,5 +125,14 @@ liveRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await issueRtcToken(req.params.id, req.auth));
+  }),
+);
+
+/** Students call this when leaving the room; staff calls are harmless no-ops. */
+liveRouter.post(
+  '/sessions/:id/attendance/leave',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await leaveLiveAttendance(req.params.id, req.auth));
   }),
 );

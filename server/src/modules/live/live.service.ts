@@ -344,6 +344,39 @@ export function setSessionStatus(id: string, status: LiveSessionStatus, auth: Au
   });
 }
 
+/**
+ * Token issuance doubles as an attendance join/heartbeat for students. The
+ * unique (sessionId, studentId) index keeps renewals from creating duplicates.
+ */
+export async function markAttendanceJoined(
+  tx: Tx,
+  sessionId: string,
+  studentId: string,
+  schoolId: string,
+): Promise<void> {
+  await tx.liveAttendance.upsert({
+    where: { sessionId_studentId: { sessionId, studentId } },
+    create: { sessionId, studentId, schoolId, lastSeenAt: new Date() },
+    update: { lastSeenAt: new Date(), leftAt: null },
+  });
+}
+
+/** Called when a student leaves the live room. Idempotent. */
+export function leaveLiveAttendance(sessionId: string, auth: AuthContext) {
+  if (auth.schoolRole !== MembershipRole.STUDENT) return Promise.resolve({ count: 0 });
+  return withSystem(async (tx) => {
+    const session = await tx.liveSession.findUnique({
+      where: { id: sessionId },
+      select: { schoolId: true },
+    });
+    if (!session) throw notFound('الجلسة غير موجودة');
+    return tx.liveAttendance.updateMany({
+      where: { sessionId, studentId: auth.userId, schoolId: session.schoolId, leftAt: null },
+      data: { leftAt: new Date() },
+    });
+  });
+}
+
 /** RTC tokens are generated only on the server — credentials never reach the client. */
 export function issueRtcToken(sessionId: string, auth: AuthContext) {
   return withSystem(async (tx) => {
@@ -374,6 +407,11 @@ export function issueRtcToken(sessionId: string, auth: AuthContext) {
       });
       if (!access.allowed) throw forbidden(courseAccessDenialMessage(access.reason));
     }
+    // A student asking for a token is joining (or renewing) the room.
+    if (auth.schoolRole === MembershipRole.STUDENT) {
+      await markAttendanceJoined(tx, session.id, auth.userId, session.schoolId);
+    }
+
     const uid = agoraUid(auth.userId);
     // agora-token treats the privilege argument as an absolute Unix timestamp.
     const expiry = Math.floor(Date.now() / 1000) + env.AGORA_TOKEN_TTL;

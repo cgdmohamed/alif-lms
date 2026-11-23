@@ -119,6 +119,7 @@ model User {
   refreshTokens        RefreshToken[]
   auditLogs            AuditLog[]          @relation("AuditActor")
   taughtLiveSessions   LiveSession[]       @relation("LiveInstructor")
+  liveAttendance       LiveAttendance[]
   attempts             Attempt[]
   progress             Progress[]
   recordedInstallments Installment[]       @relation("InstallmentRecorder")
@@ -163,12 +164,13 @@ model School {
   invoices     Invoice[]
   installments Installment[]
   licenses     License[]
-  assignments  Assignment[]
-  liveSessions LiveSession[]
-  attempts     Attempt[]
-  progress     Progress[]
-  auditLogs    AuditLog[]
-  submissions  Submission[]
+  assignments    Assignment[]
+  liveSessions   LiveSession[]
+  liveAttendance LiveAttendance[]
+  attempts       Attempt[]
+  progress       Progress[]
+  auditLogs      AuditLog[]
+  submissions    Submission[]
 
   @@index([createdAt])
 }
@@ -513,9 +515,33 @@ model LiveSession {
   course     Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
   instructor User     @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
   lessons    Lesson[]
+  attendance LiveAttendance[]
 
   @@index([schoolId, scheduledAt])
   @@index([status, scheduledAt])
+}
+
+/**
+ * One row per student per live session. Token issuance records the join and
+ * renews `lastSeenAt`; leaving the room stamps `leftAt`. Together they give the
+ * 360 profiles real attendance without exposing Agora credentials.
+ */
+model LiveAttendance {
+  id         String    @id @default(uuid()) @db.Uuid
+  schoolId   String    @db.Uuid
+  sessionId  String    @db.Uuid
+  studentId  String    @db.Uuid
+  joinedAt   DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  leftAt     DateTime?
+
+  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  student User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, studentId])
+  @@index([schoolId, studentId, joinedAt])
+  @@index([sessionId, leftAt])
 }
 
 /// One row per processed Agora Cloud Recording callback (idempotency ledger).

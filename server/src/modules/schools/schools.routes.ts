@@ -8,10 +8,14 @@ import { createSchool, getSchool, isUniqueViolation, listSchools } from './schoo
 
 export const schoolsRouter = Router();
 
-schoolsRouter.use(requireAuth, requirePlatformOwner);
+// Guards are per-route: a router-level owner guard would also intercept every
+// other router mounted at /schools (members, assignments, profiles) and block
+// school admins and teachers from their read-only views.
+const ownerGuards = [requireAuth, requirePlatformOwner] as const;
 
 schoolsRouter.get(
   '/',
+  ...ownerGuards,
   validate(listSchoolsQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     res.json(await listSchools(req.query as unknown as { page: number; pageSize: number }));
@@ -20,6 +24,7 @@ schoolsRouter.get(
 
 schoolsRouter.post(
   '/',
+  ...ownerGuards,
   validate(createSchoolSchema),
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
@@ -37,6 +42,7 @@ schoolsRouter.post(
 
 schoolsRouter.get(
   '/:id',
+  ...ownerGuards,
   asyncHandler(async (req, res) => {
     res.json(await getSchool(req.params.id));
   }),

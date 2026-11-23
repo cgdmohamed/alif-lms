@@ -1,0 +1,499 @@
+import { AssignmentTarget, MembershipRole, MembershipStatus } from '@prisma/client';
+import { withDb, type DbContext } from '../../db.js';
+import { forbidden, notFound } from '../../utils/http-error.js';
+import { evaluateCourseAccess, listEffectiveStudentIds } from '../billing/license-access.service.js';
+
+const ACTIVITY_LIMIT = 8;
+
+type ActivityItem = {
+  at: Date;
+  type: 'ATTEMPT' | 'SUBMISSION' | 'ATTENDANCE' | 'PROGRESS';
+  label: string;
+};
+
+/**
+ * Comprehensive read-only view of one student. All reads run through `withDb`
+ * with the caller's context so RLS still confines the data to the right school.
+ */
+export async function getStudentProfile(
+  ctx: DbContext,
+  schoolId: string,
+  membershipId: string,
+) {
+  return withDb(ctx, async (tx) => {
+    const membership = await tx.schoolMembership.findFirst({
+      where: { id: membershipId, schoolId, role: MembershipRole.STUDENT },
+      include: {
+        user: { select: { id: true, name: true, email: true, createdAt: true } },
+        classGroup: { select: { id: true, name: true } },
+        school: { select: { id: true, name: true, code: true } },
+      },
+    });
+    if (!membership) throw notFound('الطالب غير موجود في هذه المدرسة');
+
+    const studentId = membership.userId;
+
+    const assignmentRows = await tx.assignment.findMany({
+      where: {
+        schoolId,
+        OR: [
+          { target: AssignmentTarget.STUDENT, studentId },
+          ...(membership.classGroupId
+            ? [{ target: AssignmentTarget.CLASS, classGroupId: membership.classGroupId }]
+            : []),
+        ],
+      },
+      select: {
+        courseId: true,
+        target: true,
+        dueAt: true,
+        classGroup: { select: { name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const assignmentByCourse = new Map<string, (typeof assignmentRows)[number]>();
+    for (const row of assignmentRows) {
+      if (!assignmentByCourse.has(row.courseId)) assignmentByCourse.set(row.courseId, row);
+    }
+    const courseIds = [...assignmentByCourse.keys()];
+
+    const courses = await tx.course.findMany({
+      where: { id: { in: courseIds } },
+      select: { id: true, title: true, status: true },
+      orderBy: { title: 'asc' },
+    });
+
+    const [progressRows, attempts, submissions, liveSessions] = await Promise.all([
+      tx.progress.findMany({
+        where: { schoolId, studentId, courseId: { in: courseIds } },
+        select: { courseId: true, pct: true, completedLessons: true, totalLessons: true, updatedAt: true },
+      }),
+      tx.attempt.findMany({
+        where: { schoolId, studentId },
+        select: {
+          score: true,
+          isCorrect: true,
+          attemptedAt: true,
+          lesson: {
+            select: {
+              title: true,
+              module: { select: { courseId: true, course: { select: { title: true } } } },
+            },
+          },
+        },
+        orderBy: { attemptedAt: 'desc' },
+        take: 300,
+      }),
+      tx.submission.findMany({
+        where: { schoolId, studentId },
+        select: {
+          id: true,
+          status: true,
+          points: true,
+          feedback: true,
+          submittedAt: true,
+          gradedAt: true,
+          lesson: {
+            select: {
+              title: true,
+              maxPoints: true,
+              module: { select: { courseId: true, course: { select: { title: true } } } },
+            },
+          },
+        },
+        orderBy: { submittedAt: 'desc' },
+        take: 60,
+      }),
+      tx.liveSession.findMany({
+        where: { schoolId, courseId: { in: courseIds } },
+        select: {
+          id: true,
+          status: true,
+          scheduledAt: true,
+          startedAt: true,
+          endedAt: true,
+          deliverySource: true,
+          recordingKey: true,
+          course: { select: { title: true } },
+          attendance: {
+            where: { studentId },
+            select: { joinedAt: true, lastSeenAt: true, leftAt: true },
+            take: 1,
+          },
+        },
+        orderBy: { scheduledAt: 'desc' },
+        take: 20,
+      }),
+    ]);
+
+    const progressByCourse = new Map(progressRows.map((row) => [row.courseId, row]));
+
+    const attemptsByCourse = new Map<string, { count: number; correct: number; score: number }>();
+    for (const attempt of attempts) {
+      const courseId = attempt.lesson.module.courseId;
+      const stats = attemptsByCourse.get(courseId) ?? { count: 0, correct: 0, score: 0 };
+      stats.count += 1;
+      stats.correct += attempt.isCorrect ? 1 : 0;
+      stats.score += attempt.score;
+      attemptsByCourse.set(courseId, stats);
+    }
+
+    const courseViews = [];
+    for (const course of courses) {
+      const access = await evaluateCourseAccess(tx, {
+        schoolId,
+        courseId: course.id,
+        userId: studentId,
+        schoolRole: MembershipRole.STUDENT,
+      });
+      const quiz = attemptsByCourse.get(course.id) ?? { count: 0, correct: 0, score: 0 };
+      const assignment = assignmentByCourse.get(course.id);
+      courseViews.push({
+        courseId: course.id,
+        title: course.title,
+        courseStatus: course.status,
+        assignment: assignment
+          ? {
+              target: assignment.target,
+              className: assignment.classGroup?.name ?? null,
+              dueAt: assignment.dueAt,
+            }
+          : null,
+        license: access.license
+          ? {
+              status: access.license.status,
+              seats: access.seats,
+              used: access.used,
+              remaining: access.remaining,
+              expiresAt: access.license.expiresAt,
+            }
+          : null,
+        access: { allowed: access.allowed, reason: access.reason ?? null, assigned: access.assigned },
+        progress: progressByCourse.get(course.id) ?? null,
+        quiz: {
+          attempts: quiz.count,
+          correct: quiz.correct,
+          totalScore: quiz.score,
+          averageScore: quiz.count ? Math.round((quiz.score / quiz.count) * 100) / 100 : 0,
+        },
+      });
+    }
+
+    const submissionViews = submissions.map((submission) => ({
+      id: submission.id,
+      lessonTitle: submission.lesson.title,
+      courseTitle: submission.lesson.module.course.title,
+      courseId: submission.lesson.module.courseId,
+      status: submission.status,
+      points: submission.points,
+      maxPoints: submission.lesson.maxPoints,
+      feedback: submission.feedback,
+      submittedAt: submission.submittedAt,
+      gradedAt: submission.gradedAt,
+    }));
+
+    const liveViews = liveSessions.map((session) => {
+      const { recordingKey, ...safe } = session;
+      const record = session.attendance[0];
+      return {
+        ...safe,
+        hasRecording: Boolean(recordingKey),
+        hasAttendance: Boolean(record),
+        attendance: record ?? null,
+      };
+    });
+
+    const activity: ActivityItem[] = [
+      ...attempts.slice(0, 5).map((item) => ({
+        at: item.attemptedAt,
+        type: 'ATTEMPT' as const,
+        label: `إجابة على ${item.lesson.title} — ${item.isCorrect ? 'صحيحة' : 'خاطئة'}`,
+      })),
+      ...submissions.slice(0, 5).map((item) => ({
+        at: item.submittedAt,
+        type: 'SUBMISSION' as const,
+        label: `تسليم ${item.lesson.title}`,
+      })),
+      ...liveViews
+        .filter((item) => item.attendance)
+        .map((item) => ({
+          at: item.attendance!.joinedAt,
+          type: 'ATTENDANCE' as const,
+          label: `انضم إلى جلسة ${item.course.title}`,
+        })),
+      ...progressRows.map((item) => ({
+        at: item.updatedAt,
+        type: 'PROGRESS' as const,
+        label: `تقدّم ${item.pct}% في دورة`,
+      })),
+    ]
+      .sort((a, b) => b.at.getTime() - a.at.getTime())
+      .slice(0, ACTIVITY_LIMIT);
+
+    return {
+      identity: {
+        userId: studentId,
+        membershipId: membership.id,
+        name: membership.user.name,
+        email: membership.user.email,
+        studentCode: membership.studentCode,
+        status: membership.status,
+        joinedAt: membership.createdAt,
+        userJoinedAt: membership.user.createdAt,
+        classGroup: membership.classGroup,
+        school: membership.school,
+      },
+      summary: {
+        assignedCourses: courseIds.length,
+        accessibleCourses: courseViews.filter((item) => item.access.allowed).length,
+        averageProgress: courseViews.length
+          ? Math.round(
+              courseViews.reduce((sum, item) => sum + (item.progress?.pct ?? 0), 0) /
+                courseViews.length,
+            )
+          : 0,
+        quizAttempts: attempts.length,
+        submissions: submissions.length,
+        attendedSessions: liveViews.filter((item) => item.hasAttendance).length,
+      },
+      courses: courseViews,
+      submissions: submissionViews,
+      liveSessions: liveViews,
+      activity,
+    };
+  });
+}
+
+/** Comprehensive read-only view of one school for platform owners and its staff. */
+export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
+  return withDb(ctx, async (tx) => {
+    const school = await tx.school.findFirst({
+      where: { id: schoolId },
+      include: {
+        _count: { select: { memberships: true, licenses: true, invoices: true, liveSessions: true } },
+      },
+    });
+    if (!school) throw notFound('المدرسة غير موجودة');
+
+    const [members, classes, licenses, assignments, invoices, liveSessions, activity] =
+      await Promise.all([
+        tx.schoolMembership.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            role: true,
+            status: true,
+            studentCode: true,
+            createdAt: true,
+            user: { select: { id: true, name: true, email: true } },
+            classGroup: { select: { id: true, name: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 100,
+        }),
+        tx.classGroup.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            name: true,
+            grade: true,
+            memberships: {
+              where: { role: MembershipRole.STUDENT, status: MembershipStatus.ACTIVE },
+              select: { id: true },
+            },
+          },
+          orderBy: { name: 'asc' },
+        }),
+        tx.license.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            status: true,
+            seats: true,
+            periodMonths: true,
+            expiresAt: true,
+            activatedAt: true,
+            course: { select: { id: true, title: true } },
+          },
+          orderBy: { expiresAt: 'desc' },
+        }),
+        tx.assignment.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            target: true,
+            dueAt: true,
+            createdAt: true,
+            course: { select: { id: true, title: true } },
+            classGroup: { select: { name: true } },
+            student: { select: { name: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+        }),
+        tx.invoice.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            number: true,
+            status: true,
+            totalHalalas: true,
+            paidAmountHalalas: true,
+            vatAmountHalalas: true,
+            issuedAt: true,
+            dueAt: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        }),
+        tx.liveSession.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            status: true,
+            scheduledAt: true,
+            startedAt: true,
+            endedAt: true,
+            deliverySource: true,
+            recordingKey: true,
+            course: { select: { title: true } },
+            _count: { select: { attendance: true } },
+          },
+          orderBy: { scheduledAt: 'desc' },
+          take: 20,
+        }),
+        tx.auditLog.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            action: true,
+            targetType: true,
+            createdAt: true,
+            actor: { select: { name: true } },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: ACTIVITY_LIMIT,
+        }),
+      ]);
+
+    const licenseViews = [];
+    for (const license of licenses) {
+      const studentIds = await listEffectiveStudentIds(tx, schoolId, license.course.id);
+      licenseViews.push({
+        id: license.id,
+        course: license.course,
+        status: license.status,
+        seats: license.seats,
+        used: studentIds.length,
+        remaining: Math.max(0, license.seats - studentIds.length),
+        periodMonths: license.periodMonths,
+        activatedAt: license.activatedAt,
+        expiresAt: license.expiresAt,
+      });
+    }
+
+    const totalInvoicedHalalas = invoices.reduce((sum, item) => sum + item.totalHalalas, 0);
+    const totalPaidHalalas = invoices.reduce((sum, item) => sum + item.paidAmountHalalas, 0);
+    const activeLicenses = licenseViews.filter((item) => item.status === 'ACTIVE');
+
+    return {
+      school: {
+        id: school.id,
+        name: school.name,
+        code: school.code,
+        vatNumber: school.vatNumber,
+        address: school.address,
+        status: school.status,
+        liveDeliveryMode: school.liveDeliveryMode,
+        createdAt: school.createdAt,
+        counts: school._count,
+      },
+      stats: {
+        students: members.filter((item) => item.role === MembershipRole.STUDENT).length,
+        staff: members.filter((item) => item.role !== MembershipRole.STUDENT).length,
+        activeStudents: members.filter(
+          (item) => item.role === MembershipRole.STUDENT && item.status === MembershipStatus.ACTIVE,
+        ).length,
+        classes: classes.length,
+        activeLicenses: activeLicenses.length,
+        seats: activeLicenses.reduce((sum, item) => sum + item.seats, 0),
+        seatsUsed: activeLicenses.reduce((sum, item) => sum + item.used, 0),
+        totalInvoicedHalalas,
+        totalPaidHalalas,
+        outstandingHalalas: Math.max(0, totalInvoicedHalalas - totalPaidHalalas),
+      },
+      members: members.map((member) => ({
+        membershipId: member.id,
+        userId: member.user.id,
+        name: member.user.name,
+        email: member.user.email,
+        role: member.role,
+        status: member.status,
+        studentCode: member.studentCode,
+        classGroup: member.classGroup,
+        joinedAt: member.createdAt,
+      })),
+      classes: classes.map((item) => ({
+        id: item.id,
+        name: item.name,
+        grade: item.grade,
+        studentCount: item.memberships.length,
+      })),
+      licenses: licenseViews,
+      assignments: assignments.map((item) => ({
+        id: item.id,
+        course: item.course,
+        target: item.target,
+        className: item.classGroup?.name ?? null,
+        studentName: item.student?.name ?? null,
+        dueAt: item.dueAt,
+        createdAt: item.createdAt,
+      })),
+      billing: {
+        invoices: invoices.map((item) => ({
+          id: item.id,
+          number: item.number,
+          status: item.status,
+          totalHalalas: item.totalHalalas,
+          paidAmountHalalas: item.paidAmountHalalas,
+          vatAmountHalalas: item.vatAmountHalalas,
+          issuedAt: item.issuedAt,
+          dueAt: item.dueAt,
+          createdAt: item.createdAt,
+        })),
+      },
+      liveSessions: liveSessions.map((session) => {
+        const { recordingKey, ...safe } = session;
+        return { ...safe, hasRecording: Boolean(recordingKey) };
+      }),
+      activity: activity.map((item) => ({
+        id: item.id,
+        action: item.action,
+        targetType: item.targetType,
+        actorName: item.actor.name,
+        createdAt: item.createdAt,
+      })),
+    };
+  });
+}
+
+/** Student's own 360 payload — same builder, with the school fixed to the caller's context. */
+export async function getMyProfile(ctx: DbContext) {
+  if (!ctx.schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
+  const membershipId = await withDb(ctx, async (tx) => {
+    const membership = await tx.schoolMembership.findFirst({
+      where: {
+        userId: ctx.userId,
+        schoolId: ctx.schoolId,
+        role: MembershipRole.STUDENT,
+        status: MembershipStatus.ACTIVE,
+      },
+      select: { id: true },
+    });
+    if (!membership) throw forbidden('هذا الملف متاح للطلاب فقط');
+    return membership.id;
+  });
+  return getStudentProfile(ctx, ctx.schoolId, membershipId);
+}

@@ -31,6 +31,9 @@ import {
 import { Input as ShadcnInput } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea as ShadcnTextarea } from '@/components/ui/textarea';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+
+export { Tabs, TabsList, TabsTrigger, TabsContent };
 
 export const Button = ShadcnButton;
 export const Input = ShadcnInput;
@@ -663,6 +666,48 @@ export function Badge({ tone = 'neutral', children }: { tone?: string; children:
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+}
+
+/** Reusable compact metric tile built from the shared shadcn card. */
+export function StatCard({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: string;
+}) {
+  return (
+    <ShadcnCard size="sm">
+      <CardHeader>
+        <CardDescription>{label}</CardDescription>
+        <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+        {hint && <CardDescription className="text-xs">{hint}</CardDescription>}
+      </CardHeader>
+    </ShadcnCard>
+  );
+}
+
+/** Reusable bounded progress indicator with an ASCII percentage label. */
+export function ProgressBar({
+  value,
+  tone = 'default',
+}: {
+  value: number;
+  tone?: 'default' | 'success' | 'warning';
+}) {
+  const pct = Math.max(0, Math.min(100, Math.round(value)));
+  const fill =
+    tone === 'success' ? 'bg-emerald-500' : tone === 'warning' ? 'bg-amber-500' : 'bg-primary';
+  return (
+    <div className="flex items-center gap-2">
+      <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+        <div className={cn('h-full rounded-full transition-all', fill)} style={{ width: `${pct}%` }} />
+      </div>
+      <span className="w-12 shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{pct}%</span>
+    </div>
+  );
 }
 
 /** Compact RTL pagination bar for server-paged tables and modals. */

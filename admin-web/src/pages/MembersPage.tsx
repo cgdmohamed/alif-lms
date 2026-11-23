@@ -13,9 +13,11 @@ const ROLES: MembershipRole[] = ['SCHOOL_ADMIN', 'SCHOOL_TEACHER', 'STUDENT'];
 export function MembersPage({
   schoolId,
   onSchoolChange,
+  onStudentProfile,
 }: {
   schoolId: string;
   onSchoolChange: (id: string) => void;
+  onStudentProfile?: (schoolId: string, membershipId: string) => void;
 }) {
   const { schools } = useSchoolOptions();
   const [classPage, setClassPage] = useState(1);
@@ -221,7 +223,21 @@ export function MembersPage({
                   <TableBody>
                     {memberResult.items.map((member) => (
                       <TableRow key={member.id}>
-                        <TableCell>{member.user.name}</TableCell>
+                        <TableCell>
+                          {member.role === 'STUDENT' && onStudentProfile ? (
+                            <Button
+                              type="button"
+                              variant="link"
+                              size="sm"
+                              className="h-auto p-0"
+                              onClick={() => onStudentProfile(schoolId, member.id)}
+                            >
+                              {member.user.name}
+                            </Button>
+                          ) : (
+                            member.user.name
+                          )}
+                        </TableCell>
                         <TableCell dir="ltr">{member.user.email}</TableCell>
                         <TableCell>
                           {member.role === 'STUDENT' ? (

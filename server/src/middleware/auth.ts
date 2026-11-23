@@ -1,4 +1,4 @@
-import type { MembershipRole } from '@prisma/client';
+import { MembershipRole } from '@prisma/client';
 import type { RequestHandler } from 'express';
 import { withSystem, type DbContext } from '../db.js';
 import type { AccessTokenPayload } from '../types/auth.js';
@@ -92,6 +92,27 @@ export const requireSchoolAdminOrPlatform: RequestHandler = (req, _res, next) =>
   }
   if (!req.auth.schoolId || req.auth.schoolRole !== 'SCHOOL_ADMIN') {
     next(forbidden('هذا الإجراء لأدمن المدرسة أو مدير المنصة فقط'));
+    return;
+  }
+  next();
+};
+
+/** Read-only school data: platform owner, school admin or school teacher. */
+export const requireSchoolStaff: RequestHandler = (req, _res, next) => {
+  if (!req.auth) {
+    next(unauthorized());
+    return;
+  }
+  if (req.auth.globalRole === 'PLATFORM_OWNER') {
+    next();
+    return;
+  }
+  if (
+    !req.auth.schoolId ||
+    (req.auth.schoolRole !== MembershipRole.SCHOOL_ADMIN &&
+      req.auth.schoolRole !== MembershipRole.SCHOOL_TEACHER)
+  ) {
+    next(forbidden('هذا الإجراء لأدمن المدرسة أو المعلمين فقط'));
     return;
   }
   next();

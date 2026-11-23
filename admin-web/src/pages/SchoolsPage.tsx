@@ -27,7 +27,13 @@ const EMPTY_FORM: Form = {
   liveDeliveryMode: 'BOTH',
 };
 
-export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: TabKey) => void }) {
+export function SchoolsPage({
+  onManage,
+  onProfile,
+}: {
+  onManage: (schoolId: string, tab: TabKey) => void;
+  onProfile: (schoolId: string) => void;
+}) {
   const { me } = useAuth();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -125,7 +131,15 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
                 {result.items.map((school) => (
                   <TableRow key={school.id}>
                     <TableCell>
-                      <strong>{school.name}</strong>
+                      <Button
+                        type="button"
+                        variant="link"
+                        size="sm"
+                        className="h-auto p-0"
+                        onClick={() => onProfile(school.id)}
+                      >
+                        {school.name}
+                      </Button>
                       {school.address && <small className="muted block">{school.address}</small>}
                     </TableCell>
                     <TableCell dir="ltr">{school.code}</TableCell>

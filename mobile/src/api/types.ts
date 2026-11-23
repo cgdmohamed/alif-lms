@@ -178,3 +178,79 @@ export type RtcToken = {
   expiresAt: string;
   credentialsConfigured: boolean;
 };
+
+export type AccessDenialReason = 'NO_LICENSE' | 'OVER_CAPACITY' | 'NOT_ASSIGNED';
+
+/** GET /profiles/me — the student's own 360 profile. Raw keys/tokens never leave the API. */
+export type StudentProfile = {
+  identity: {
+    userId: string;
+    membershipId: string;
+    name: string;
+    email: string;
+    studentCode: string | null;
+    status: 'ACTIVE' | 'INACTIVE';
+    joinedAt: string;
+    userJoinedAt: string;
+    classGroup: { id: string; name: string } | null;
+    school: { id: string; name: string; code: string };
+  };
+  summary: {
+    assignedCourses: number;
+    accessibleCourses: number;
+    averageProgress: number;
+    quizAttempts: number;
+    submissions: number;
+    attendedSessions: number;
+  };
+  courses: Array<{
+    courseId: string;
+    title: string;
+    courseStatus: CourseStatus;
+    assignment: { target: 'CLASS' | 'STUDENT'; className: string | null; dueAt: string | null } | null;
+    license: {
+      status: 'PENDING' | 'ACTIVE' | 'EXPIRED';
+      seats: number;
+      used: number;
+      remaining: number;
+      expiresAt: string;
+    } | null;
+    access: { allowed: boolean; reason: AccessDenialReason | null; assigned: boolean };
+    progress: {
+      pct: number;
+      completedLessons: number;
+      totalLessons: number;
+      updatedAt: string;
+    } | null;
+    quiz: { attempts: number; correct: number; totalScore: number; averageScore: number };
+  }>;
+  submissions: Array<{
+    id: string;
+    lessonTitle: string;
+    courseTitle: string;
+    courseId: string;
+    status: SubmissionStatus;
+    points: number | null;
+    maxPoints: number | null;
+    feedback: string | null;
+    submittedAt: string;
+    gradedAt: string | null;
+  }>;
+  liveSessions: Array<{
+    id: string;
+    status: LiveSessionStatus;
+    scheduledAt: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    deliverySource: LiveDeliverySource;
+    hasRecording: boolean;
+    hasAttendance: boolean;
+    attendance: { joinedAt: string; lastSeenAt: string; leftAt: string | null } | null;
+    course: { title: string };
+  }>;
+  activity: Array<{
+    at: string;
+    type: 'ATTEMPT' | 'SUBMISSION' | 'ATTENDANCE' | 'PROGRESS';
+    label: string;
+  }>;
+};

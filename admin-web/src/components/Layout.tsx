@@ -3,27 +3,44 @@ import type { Me, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Button } from './ui';
 
-export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'members';
+export type TabKey =
+  | 'overview'
+  | 'schools'
+  | 'school360'
+  | 'library'
+  | 'billing'
+  | 'live'
+  | 'members'
+  | 'student360';
 
 const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'overview', label: 'نظرة عامة' },
   { key: 'schools', label: 'المدارس' },
+  { key: 'school360', label: 'ملف المدرسة 360' },
   { key: 'library', label: 'مكتبة الدورات' },
   { key: 'billing', label: 'الفوترة والتراخيص' },
   { key: 'live', label: 'جلسات اللايف' },
   { key: 'members', label: 'الأعضاء والصفوف' },
+  { key: 'student360', label: 'ملف الطالب 360' },
 ];
 
 export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const globalRole = me?.globalRole ?? session?.user.globalRole;
   const schoolRole = me?.memberships[0]?.role ?? session?.user.schoolRole;
   if (globalRole === 'PLATFORM_OWNER') {
-    return ['overview', 'schools', 'library', 'billing', 'live', 'members'];
+    return [
+      'overview', 'schools', 'school360', 'library', 'billing', 'live', 'members', 'student360',
+    ];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'billing', 'live', 'members'];
+    return ['overview', 'billing', 'live', 'members', 'school360', 'student360'];
   }
-  if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
+  if (schoolRole === 'SCHOOL_TEACHER') {
+    return ['overview', 'live', 'student360'];
+  }
+  // Platform instructors can teach live sessions but have no school membership,
+  // so the student profile API (which requires school staff context) is hidden.
+  if (globalRole === 'PLATFORM_INSTRUCTOR') {
     return ['overview', 'live'];
   }
   return ['overview'];

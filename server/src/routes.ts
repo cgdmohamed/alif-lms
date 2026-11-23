@@ -7,11 +7,16 @@ import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
 import { recordingControlRouter } from './modules/live/recording-control.routes.js';
 import { membersRouter } from './modules/members/members.routes.js';
+import { profilesRouter, schoolProfilesRouter } from './modules/profiles/profiles.routes.js';
 import { schoolsRouter } from './modules/schools/schools.routes.js';
 
 export const apiRouter = Router();
 
 apiRouter.use('/auth', authRouter);
+apiRouter.use('/profiles', profilesRouter);
+// Mounted before schoolsRouter, whose platform-owner guard would otherwise
+// intercept every /schools/* path from school admins and teachers.
+apiRouter.use('/schools', schoolProfilesRouter);
 apiRouter.use('/schools', schoolsRouter);
 apiRouter.use('/library', libraryRouter);
 apiRouter.use('/billing', billingRouter);

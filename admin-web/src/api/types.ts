@@ -314,3 +314,171 @@ export type RecordingAutomationResult = {
   reason?: string;
   requestId?: string;
 };
+
+// ------------------------- 360 profiles ---------------------------------------
+
+export type AccessDenialReason = 'NO_LICENSE' | 'OVER_CAPACITY' | 'NOT_ASSIGNED';
+
+/** GET /profiles/me and /schools/:schoolId/profiles/students/:membershipId */
+export type StudentProfile = {
+  identity: {
+    userId: string;
+    membershipId: string;
+    name: string;
+    email: string;
+    studentCode: string | null;
+    status: 'ACTIVE' | 'INACTIVE';
+    joinedAt: string;
+    userJoinedAt: string;
+    classGroup: { id: string; name: string } | null;
+    school: { id: string; name: string; code: string };
+  };
+  summary: {
+    assignedCourses: number;
+    accessibleCourses: number;
+    averageProgress: number;
+    quizAttempts: number;
+    submissions: number;
+    attendedSessions: number;
+  };
+  courses: Array<{
+    courseId: string;
+    title: string;
+    courseStatus: CourseStatus;
+    assignment: { target: AssignmentTarget; className: string | null; dueAt: string | null } | null;
+    license: {
+      status: LicenseStatus;
+      seats: number;
+      used: number;
+      remaining: number;
+      expiresAt: string;
+    } | null;
+    access: { allowed: boolean; reason: AccessDenialReason | null; assigned: boolean };
+    progress: {
+      pct: number;
+      completedLessons: number;
+      totalLessons: number;
+      updatedAt: string;
+    } | null;
+    quiz: { attempts: number; correct: number; totalScore: number; averageScore: number };
+  }>;
+  submissions: Array<{
+    id: string;
+    lessonTitle: string;
+    courseTitle: string;
+    courseId: string;
+    status: SubmissionStatus;
+    points: number | null;
+    maxPoints: number | null;
+    feedback: string | null;
+    submittedAt: string;
+    gradedAt: string | null;
+  }>;
+  liveSessions: Array<{
+    id: string;
+    status: LiveSessionStatus;
+    scheduledAt: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    deliverySource: LiveDeliverySource;
+    hasRecording: boolean;
+    hasAttendance: boolean;
+    attendance: { joinedAt: string; lastSeenAt: string; leftAt: string | null } | null;
+    course: { title: string };
+  }>;
+  activity: Array<{
+    at: string;
+    type: 'ATTEMPT' | 'SUBMISSION' | 'ATTENDANCE' | 'PROGRESS';
+    label: string;
+  }>;
+};
+
+/** GET /schools/:schoolId/profiles/school */
+export type SchoolProfile = {
+  school: {
+    id: string;
+    name: string;
+    code: string;
+    vatNumber?: string;
+    address?: string;
+    status: 'ACTIVE' | 'SUSPENDED';
+    liveDeliveryMode: LiveDeliveryMode;
+    createdAt: string;
+    counts: { memberships: number; licenses: number; invoices: number; liveSessions: number };
+  };
+  stats: {
+    students: number;
+    staff: number;
+    activeStudents: number;
+    classes: number;
+    activeLicenses: number;
+    seats: number;
+    seatsUsed: number;
+    totalInvoicedHalalas: number;
+    totalPaidHalalas: number;
+    outstandingHalalas: number;
+  };
+  members: Array<{
+    membershipId: string;
+    userId: string;
+    name: string;
+    email: string;
+    role: SchoolRole;
+    status: 'ACTIVE' | 'INACTIVE';
+    studentCode: string | null;
+    classGroup: { id: string; name: string } | null;
+    joinedAt: string;
+  }>;
+  classes: Array<{ id: string; name: string; grade: string | null; studentCount: number }>;
+  licenses: Array<{
+    id: string;
+    course: { id: string; title: string };
+    status: LicenseStatus;
+    seats: number;
+    used: number;
+    remaining: number;
+    periodMonths: number;
+    activatedAt: string | null;
+    expiresAt: string;
+  }>;
+  assignments: Array<{
+    id: string;
+    course: { id: string; title: string };
+    target: AssignmentTarget;
+    className: string | null;
+    studentName: string | null;
+    dueAt: string | null;
+    createdAt: string;
+  }>;
+  billing: {
+    invoices: Array<{
+      id: string;
+      number: string;
+      status: InvoiceStatus;
+      totalHalalas: number;
+      paidAmountHalalas: number;
+      vatAmountHalalas: number;
+      issuedAt: string | null;
+      dueAt: string | null;
+      createdAt: string;
+    }>;
+  };
+  liveSessions: Array<{
+    id: string;
+    status: LiveSessionStatus;
+    scheduledAt: string;
+    startedAt: string | null;
+    endedAt: string | null;
+    deliverySource: LiveDeliverySource;
+    hasRecording: boolean;
+    course: { title: string };
+    _count: { attendance: number };
+  }>;
+  activity: Array<{
+    id: string;
+    action: string;
+    targetType: string;
+    actorName: string;
+    createdAt: string;
+  }>;
+};

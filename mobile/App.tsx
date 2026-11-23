@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { I18nManager, StatusBar, Text, TouchableOpacity, View } from 'react-native';
+import { api } from './src/api/client';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
 import { AssignmentsScreen } from './src/screens/AssignmentsScreen';
 import { CourseDetailScreen } from './src/screens/CourseDetailScreen';
@@ -66,6 +67,17 @@ function Navigator() {
     setRoute(next);
   };
   const back = () => setRoute(previous);
+  const leaveRoom = () => {
+    if (route.key === 'room') {
+      // Token issuance joined/heartbeatted attendance; leaving stamps leftAt.
+      // Best-effort: navigation must never wait on the network, and staff calls
+      // are harmless no-ops on the server.
+      void api(`/live/sessions/${route.session.id}/attendance/leave`, { method: 'POST' }).catch(
+        () => undefined,
+      );
+    }
+    back();
+  };
   const isStackRoute = route.key === 'course' || route.key === 'room';
 
   return (
@@ -73,7 +85,10 @@ function Navigator() {
       <StatusBar barStyle="light-content" />
       <View style={[styles.header, { paddingTop: 34 }]}>
         {isStackRoute ? (
-          <TouchableOpacity style={styles.backButton} onPress={back}>
+          <TouchableOpacity
+            style={styles.backButton}
+            onPress={route.key === 'room' ? leaveRoom : back}
+          >
             <Text style={styles.backText}>← رجوع</Text>
           </TouchableOpacity>
         ) : (
@@ -112,7 +127,7 @@ function Navigator() {
           />
         )}
         {route.key === 'room' && (
-          <LiveRoomScreen session={route.session} token={route.token} onLeave={back} />
+          <LiveRoomScreen session={route.session} token={route.token} onLeave={leaveRoom} />
         )}
         {route.key === 'profile' && <ProfileScreen />}
       </View>
