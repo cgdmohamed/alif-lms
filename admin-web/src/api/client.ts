@@ -2,13 +2,16 @@ import type { Session } from './types';
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 const STORAGE_KEY = 'alif.admin.session';
-/** Turns the server's safe video URL into a playable absolute URL. */
-export function resolveLessonVideoUrl(videoUrl?: string | null): string | null {
-  if (!videoUrl) return null;
-  if (/^https?:\/\//i.test(videoUrl)) return videoUrl;
-  if (!/^\/media\//.test(videoUrl)) return null;
-  return `${API_URL.replace(/\/api\/v1\/?$/, '')}${videoUrl}`;
+/** Turns a server-owned `/media/...` URL into a playable absolute URL. */
+export function resolveMediaUrl(mediaUrl?: string | null): string | null {
+  if (!mediaUrl) return null;
+  if (/^https?:\/\//i.test(mediaUrl)) return mediaUrl;
+  if (!/^\/media\//.test(mediaUrl)) return null;
+  return `${API_URL.replace(/\/api\/v1\/?$/, '')}${mediaUrl}`;
 }
+
+/** Existing name kept for lesson players; both cover and lesson media use the same resolver. */
+export const resolveLessonVideoUrl = resolveMediaUrl;
 
 type Listener = () => void;
 const listeners = new Set<Listener>();

@@ -25,7 +25,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
     return ['overview', 'schools', 'library', 'billing', 'live', 'members'];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'billing', 'live', 'members'];
+    return ['overview', 'library', 'billing', 'live', 'members'];
   }
   if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
     return ['overview', 'live'];

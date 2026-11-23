@@ -5,10 +5,20 @@ import multer from 'multer';
 import { env } from '../../env.js';
 import { badRequest } from '../../utils/http-error.js';
 
-const ALLOWED_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mov', '.ogv', '.ogg']);
+const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.mov', '.ogv', '.ogg']);
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp']);
+const ALLOWED_EXTENSIONS = new Set([...VIDEO_EXTENSIONS, ...IMAGE_EXTENSIONS]);
 
 export const MEDIA_KEY_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg)$/i;
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(mp4|m4v|webm|mov|ogv|ogg|png|jpg|jpeg|gif|webp)$/i;
+
+export function isVideoMediaKey(key: string): boolean {
+  return /\.(mp4|m4v|webm|mov|ogv|ogg)$/i.test(key);
+}
+
+export function publicMediaUrl(key: string): string {
+  return `/media/${encodeURIComponent(key)}`;
+}
 
 export const mediaDirPath = path.resolve(process.cwd(), env.MEDIA_DIR);
 mkdirSync(mediaDirPath, { recursive: true });

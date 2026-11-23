@@ -15,8 +15,12 @@
  */
 import '../src/env.js';
 import { createHash } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { deflateSync } from 'node:zlib';
 import {
   AssignmentTarget,
+  CourseCoverType,
   CourseStatus,
   LessonKind,
   LessonType,
@@ -28,6 +32,7 @@ import {
 } from '@prisma/client';
 import { env } from '../src/env.js';
 import { prisma, withSystem } from '../src/db.js';
+import { mediaDirPath } from '../src/modules/library/video-upload.js';
 import { hashPassword } from '../src/utils/password.js';
 
 const DEMO_PASSWORD = 'Demo@12345';
@@ -60,6 +65,36 @@ const COURSE_TITLES = [
 ];
 
 const LESSON_TOPICS = ['المفاهيم الأساسية', 'تطبيق عملي', 'أمثلة متقدمة', 'مراجعة وتلخيص'];
+
+const CATEGORY_NAMES = [
+  'البرمجة', 'تطوير الويب', 'تحليل البيانات', 'التصميم',
+  'إدارة المشاريع', 'المهارات الشخصية', 'أساسيات', 'تطبيقات عملية',
+];
+
+const COURSE_CATEGORY_NAMES = [
+  ['البرمجة', 'أساسيات'],
+  ['تطوير الويب', 'البرمجة'],
+  ['تحليل البيانات', 'تطبيقات عملية'],
+  ['التصميم', 'تطبيقات عملية'],
+  ['إدارة المشاريع', 'المهارات الشخصية'],
+  ['المهارات الشخصية', 'أساسيات'],
+];
+
+const COURSE_AUDIENCES = [
+  'طلاب المدارس المتوسطة',
+  'طلاب المدارس الثانوية',
+  'المبتدئون في المجال',
+  'المهتمون بالتطوير المهني',
+  'طلاب المرحلة الابتدائية',
+  'المعلمون وأعضاء الهيئة التدريسية',
+];
+
+const COURSE_LENGTHS = ['12 ساعة', '16 ساعة', '10 ساعات', '8 ساعات', '14 ساعة', '6 ساعات'];
+
+const COVER_COLORS: Array<[number, number, number]> = [
+  [30, 64, 175], [16, 185, 129], [180, 83, 9],
+  [124, 58, 237], [220, 38, 38], [13, 148, 136],
+];
 
 const SAMPLE_VIDEOS = [
   'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
@@ -111,6 +146,62 @@ function randomInt(min: number, max: number, tag: string, ...parts: Array<string
   return min + Math.floor(randomUnit(tag, ...parts) * (max - min + 1));
 }
 
+/** Small self-contained PNG writer so demo covers need no external image dependency. */
+function crc32(data: Buffer): number {
+  let crc = 0xffffffff;
+  for (const byte of data) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length, 0);
+  const name = Buffer.from(type, 'ascii');
+  const checksum = Buffer.alloc(4);
+  checksum.writeUInt32BE(crc32(Buffer.concat([name, data])), 0);
+  return Buffer.concat([length, name, data, checksum]);
+}
+
+function demoCoverPng(index: number): Buffer {
+  const width = 640;
+  const height = 360;
+  const [red, green, blue] = COVER_COLORS[index % COVER_COLORS.length];
+  const raw = Buffer.alloc(height * (1 + width * 3));
+
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (1 + width * 3);
+    raw[rowStart] = 0;
+    for (let x = 0; x < width; x += 1) {
+      const shade = (x + y) % 120 < 60 ? 1 : 0.82;
+      const offset = rowStart + 1 + x * 3;
+      raw[offset] = Math.round(red * shade);
+      raw[offset + 1] = Math.round(green * shade);
+      raw[offset + 2] = Math.round(blue * shade);
+    }
+  }
+
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header[8] = 8; // bit depth
+  header[9] = 2; // RGB
+  header[10] = 0; // compression
+  header[11] = 0; // filter
+  header[12] = 0; // interlace
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', header),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 function lessonContent(course: string, unit: number, topic: string): string {
   return [
     `<h3>${course} - الوحدة ${unit}</h3>`,
@@ -136,16 +227,59 @@ async function main(): Promise<void> {
   let randomizedCourseCount = 0;
 
   await withSystem(async (tx) => {
+    // -------------------------- Global categories ---------------------------
+    const categoryIdsByName = new Map<string, string>();
+    for (const name of CATEGORY_NAMES) {
+      const existing = await tx.courseCategory.findUnique({ where: { name } });
+      const categoryId = existing?.id ?? stableId('category', name);
+      await tx.courseCategory.upsert({
+        where: { id: categoryId },
+        create: { id: categoryId, name },
+        update: { name },
+      });
+      categoryIdsByName.set(name, categoryId);
+    }
+
     // ---------------------------- Course library ----------------------------
     for (let c = 0; c < COURSE_COUNT; c += 1) {
       const courseId = stableId('course', c);
       const title = COURSE_TITLES[c];
       const description = `دورة تعليمية متكاملة في ${title}، مقسمة إلى ${MODULES_PER_COURSE} وحدات.`;
+      const targetAudience = COURSE_AUDIENCES[c];
+      const lengthLabel = COURSE_LENGTHS[c];
+      const coverKey = `${stableId('cover', courseId)}.png`;
+      writeFileSync(path.join(mediaDirPath, coverKey), demoCoverPng(c));
+      const categoryIds = COURSE_CATEGORY_NAMES[c]
+        .map((name) => categoryIdsByName.get(name))
+        .filter((id): id is string => Boolean(id));
 
       await tx.course.upsert({
         where: { id: courseId },
-        create: { id: courseId, title, description, status: CourseStatus.PUBLISHED },
-        update: { title, description, status: CourseStatus.PUBLISHED },
+        create: {
+          id: courseId,
+          title,
+          description,
+          targetAudience,
+          lengthLabel,
+          coverKey,
+          coverType: CourseCoverType.IMAGE,
+          coverUrl: null,
+          status: CourseStatus.PUBLISHED,
+        },
+        update: {
+          title,
+          description,
+          targetAudience,
+          lengthLabel,
+          coverKey,
+          coverType: CourseCoverType.IMAGE,
+          coverUrl: null,
+          status: CourseStatus.PUBLISHED,
+        },
+      });
+      await tx.courseCategoryLink.deleteMany({ where: { courseId } });
+      await tx.courseCategoryLink.createMany({
+        data: categoryIds.map((categoryId) => ({ courseId, categoryId })),
       });
 
       for (let m = 0; m < MODULES_PER_COURSE; m += 1) {

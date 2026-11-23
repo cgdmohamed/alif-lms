@@ -3,14 +3,32 @@ import { z } from 'zod';
 import { createLiveSessionSchema } from '../live/live.schemas.js';
 import { paginationQuery } from '../../utils/pagination.js';
 
+const categoryIdsSchema = z.preprocess(
+  (value) => {
+    if (typeof value !== 'string') return value;
+    try {
+      return JSON.parse(value);
+    } catch {
+      return value;
+    }
+  },
+  z.array(z.string().uuid()).min(1, 'اختر تصنيفاً واحداً على الأقل'),
+);
+
 export const createCourseSchema = z.object({
-  title: z.string().min(2).max(200),
-  description: z.string().max(2000).optional(),
-  coverUrl: z.string().url().optional(),
+  title: z.string().trim().min(2).max(200),
+  description: z.string().trim().max(2000).optional(),
+  targetAudience: z.string().trim().min(2).max(200),
+  lengthLabel: z.string().trim().min(1).max(120),
+  categoryIds: categoryIdsSchema,
   status: z.nativeEnum(CourseStatus).default(CourseStatus.DRAFT),
 });
 
 export const updateCourseSchema = createCourseSchema.partial();
+
+export const createCategorySchema = z.object({
+  name: z.string().trim().min(2).max(60),
+});
 
 export const createModuleSchema = z.object({
   title: z.string().min(2).max(200),
@@ -138,6 +156,7 @@ export const listQuerySchema = z.object(paginationQuery);
 
 export type CreateCourseInput = z.infer<typeof createCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
+export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
 export type CreateModuleInput = z.infer<typeof createModuleSchema>;
 export type CreateLessonInput = z.infer<typeof createLessonSchema>;
 export type UpdateLessonInput = z.infer<typeof updateLessonSchema>;

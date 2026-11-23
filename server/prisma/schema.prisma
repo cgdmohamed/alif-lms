@@ -43,6 +43,11 @@ enum CourseStatus {
   ARCHIVED
 }
 
+enum CourseCoverType {
+  IMAGE
+  VIDEO
+}
+
 enum LessonType {
   VIDEO
   TEXT
@@ -214,14 +219,19 @@ model ClassGroup {
 // -------------------------- Course library ----------------------------------
 
 model Course {
-  id          String       @id @default(uuid()) @db.Uuid
-  title       String
-  description String?
-  coverUrl    String?
-  status      CourseStatus @default(DRAFT)
-  createdById String?      @db.Uuid
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
+  id             String           @id @default(uuid()) @db.Uuid
+  title          String
+  description    String?
+  /** Legacy external cover URL; new covers use coverKey and stay private. */
+  coverUrl       String?
+  coverKey       String?          @db.VarChar(255)
+  coverType      CourseCoverType  @default(IMAGE)
+  targetAudience String           @default("")
+  lengthLabel    String           @default("")
+  status         CourseStatus     @default(DRAFT)
+  createdById    String?          @db.Uuid
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
 
   modules      Module[]
   offerItems   OfferItem[]
@@ -229,8 +239,29 @@ model Course {
   assignments  Assignment[]
   liveSessions LiveSession[]
   progress     Progress[]
+  categories   CourseCategoryLink[]
 
   @@index([status, createdAt])
+}
+
+model CourseCategory {
+  id        String               @id @default(uuid()) @db.Uuid
+  name      String               @unique
+  createdAt DateTime             @default(now())
+  courses   CourseCategoryLink[]
+
+  @@index([name])
+}
+
+model CourseCategoryLink {
+  courseId   String @db.Uuid
+  categoryId String @db.Uuid
+
+  course   Course         @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  category CourseCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([courseId, categoryId])
+  @@index([categoryId])
 }
 
 model Module {
@@ -431,6 +462,7 @@ model License {
 
   @@unique([schoolId, courseId, invoiceId])
   @@index([schoolId, status, expiresAt])
+  @@index([courseId, status])
 }
 
 model Assignment {

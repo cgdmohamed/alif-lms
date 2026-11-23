@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Check, ChevronDown, Download, Pencil, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { cn } from 'cn';
-import { api, apiDownload, apiUpload, formatDate, resolveLessonVideoUrl } from '../api/client';
+import { api, apiDownload, apiUpload, formatDate, resolveLessonVideoUrl, resolveMediaUrl } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import type {
   Course,
+  CourseCategory,
+  CourseCoverType,
   CourseDetail,
   CourseStatus,
   Lesson as CourseLesson,
@@ -23,7 +25,7 @@ import type {
 import { useAuth } from '../auth/AuthProvider';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
+import { Badge, Button, Card, CategoryPicker, CoverUpload, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
 
 const STATUS_LABELS: Record<CourseStatus, string> = {
   DRAFT: 'مسودة',
@@ -31,12 +33,22 @@ const STATUS_LABELS: Record<CourseStatus, string> = {
   ARCHIVED: 'مؤرشفة',
 };
 
-type Kind = 'course' | 'module' | 'lesson' | 'question' | 'submissions' | 'attachments' | null;
+type Kind = 'course' | 'cover' | 'module' | 'lesson' | 'question' | 'submissions' | 'attachments' | null;
 
 const formatFileSize = (bytes: number): string =>
   bytes >= 1024 * 1024
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+const emptyCourseForm = () => ({
+  title: '',
+  description: '',
+  targetAudience: '',
+  lengthLabel: '',
+  categoryIds: [] as string[],
+  status: 'DRAFT' as CourseStatus,
+  cover: null as File | null,
+});
 
 const CONTENT_KIND_LABELS: Record<LessonKind, string> = {
   LESSON: 'درس',
@@ -82,6 +94,7 @@ const newQuestionForm = () => ({
 export function LibraryPage() {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
+  const isCatalogOnly = !isOwner;
   const { schools } = useSchoolOptions();
   const [pageSize, setPageSize] = useState(10);
   const [coursePage, setCoursePage] = useState(1);
@@ -115,7 +128,11 @@ export function LibraryPage() {
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
 
-  const [courseForm, setCourseForm] = useState({ title: '', description: '', status: 'DRAFT' as CourseStatus });
+  const [courseForm, setCourseForm] = useState(emptyCourseForm);
+  const [editingCourseId, setEditingCourseId] = useState('');
+  const [categories, setCategories] = useState<CourseCategory[]>([]);
+  const [categoryFilter, setCategoryFilter] = useState('');
+  const [coverFile, setCoverFile] = useState<File | null>(null);
   const [moduleForm, setModuleForm] = useState({ title: '' });
   const [lessonForm, setLessonForm] = useState(emptyLessonForm);
   const [videoMode, setVideoMode] = useState<'upload' | 'link'>('upload');
@@ -144,6 +161,12 @@ export function LibraryPage() {
       .catch((err: unknown) => setError(errorText(err)));
   }, []);
 
+  const loadCategories = useCallback(() => {
+    api<CourseCategory[]>('/library/categories')
+      .then(setCategories)
+      .catch(() => setCategories([]));
+  }, []);
+
   const loadSubmissions = useCallback((lessonId: string, targetPage = submissionPage) => {
     const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
     api<Paginated<Submission>>(`/library/lessons/${lessonId}/submissions?${params.toString()}`)
@@ -160,6 +183,8 @@ export function LibraryPage() {
   }, [submissionPage, pageSize]);
 
   useEffect(loadCourses, [loadCourses]);
+
+  useEffect(loadCategories, [loadCategories]);
 
   useEffect(() => {
     api<PlatformInstructor[]>('/live/instructors')
@@ -194,11 +219,42 @@ export function LibraryPage() {
           label: `${instructor.name} — ${instructor.email}`,
         }));
 
+  const visibleCourses = categoryFilter
+    ? courseResult.items.filter((course) =>
+        course.categories?.some((category) => category.id === categoryFilter),
+      )
+    : courseResult.items;
+  const catalogResult = {
+    ...courseResult,
+    items: visibleCourses,
+    total: visibleCourses.length,
+    totalPages: Math.max(1, Math.ceil(visibleCourses.length / courseResult.pageSize)),
+  };
+  const editingCourse = editingCourseId
+    ? courseResult.items.find((course) => course.id === editingCourseId)
+    : undefined;
+  const coverCourse = parentId
+    ? courseResult.items.find((course) => course.id === parentId)
+    : undefined;
+
   const afterChange = (message: string) => {
     setNotice(message);
     setCoursePage(1);
     loadCourses(1);
     if (detail) loadDetail(detail.id);
+  };
+
+  const createCategoryOption = async (name: string): Promise<CourseCategory> => {
+    const created = await api<CourseCategory>('/library/categories', {
+      method: 'POST',
+      body: { name },
+    });
+    setCategories((current) =>
+      [...current.filter((item) => item.id !== created.id), created].sort((a, b) =>
+        a.name.localeCompare(b.name, 'ar'),
+      ),
+    );
+    return created;
   };
 
   const submit = async (event: FormEvent) => {
@@ -207,16 +263,49 @@ export function LibraryPage() {
     setError(null);
     try {
       if (kind === 'course') {
-        await api('/library/courses', {
-          method: 'POST',
-          body: {
-            title: courseForm.title,
-            ...(courseForm.description ? { description: courseForm.description } : {}),
-            status: courseForm.status,
-          },
-        });
-        setCourseForm({ title: '', description: '', status: 'DRAFT' });
-        afterChange('تم إنشاء الدورة');
+        const wasEditing = Boolean(editingCourseId);
+        if (!wasEditing && !courseForm.cover) throw new Error('ارفع غلاف الدورة أولاً');
+        if (courseForm.categoryIds.length === 0) {
+          throw new Error('اختر تصنيفاً واحداً على الأقل');
+        }
+        if (wasEditing) {
+          await api(`/library/courses/${editingCourseId}`, {
+            method: 'PATCH',
+            body: {
+              title: courseForm.title,
+              description: courseForm.description,
+              targetAudience: courseForm.targetAudience,
+              lengthLabel: courseForm.lengthLabel,
+              categoryIds: courseForm.categoryIds,
+              status: courseForm.status,
+            },
+          });
+          if (courseForm.cover) {
+            const data = new FormData();
+            data.append('cover', courseForm.cover);
+            await apiUpload(`/library/courses/${editingCourseId}/cover`, data);
+          }
+        } else {
+          const data = new FormData();
+          data.append('title', courseForm.title);
+          data.append('description', courseForm.description);
+          data.append('targetAudience', courseForm.targetAudience);
+          data.append('lengthLabel', courseForm.lengthLabel);
+          data.append('categoryIds', JSON.stringify(courseForm.categoryIds));
+          data.append('status', courseForm.status);
+          data.append('cover', courseForm.cover as File);
+          await apiUpload<Course>('/library/courses', data);
+        }
+        setCourseForm(emptyCourseForm());
+        setEditingCourseId('');
+        afterChange(wasEditing ? 'تم حفظ الدورة' : 'تم إنشاء الدورة');
+      } else if (kind === 'cover' && parentId) {
+        if (!coverFile) throw new Error('ارفع غلاف الدورة أولاً');
+        const data = new FormData();
+        data.append('cover', coverFile);
+        await apiUpload(`/library/courses/${parentId}/cover`, data);
+        setCoverFile(null);
+        afterChange('تم تحديث غلاف الدورة');
       } else if (kind === 'module' && detail) {
         await api(`/library/courses/${detail.id}/modules`, {
           method: 'POST',
@@ -351,6 +440,20 @@ export function LibraryPage() {
     setKind(next);
     setParentId(id);
     setError(null);
+    if (next === 'course') {
+      setEditingCourseId(id);
+      const course = id ? courseResult.items.find((item) => item.id === id) : undefined;
+      setCourseForm({
+        title: course?.title ?? '',
+        description: course?.description ?? '',
+        targetAudience: course?.targetAudience ?? '',
+        lengthLabel: course?.lengthLabel ?? '',
+        categoryIds: course?.categories?.map((category) => category.id) ?? [],
+        status: course?.status ?? 'DRAFT',
+        cover: null,
+      });
+    }
+    if (next === 'cover') setCoverFile(null);
     if (next === 'lesson') {
       setEditingLessonId('');
       setLessonForm(emptyLessonForm(itemKind, me?.schoolId ?? ''));
@@ -605,8 +708,12 @@ export function LibraryPage() {
     <div className="page-stack">
       <div className="page-title">
         <div>
-          <h1>مكتبة الدورات</h1>
-          <p className="muted">دورات المنصة تُترخَّص للمدارس، وتظهر للطلاب عند النشر.</p>
+          <h1>{isCatalogOnly ? 'كتالوج الدورات' : 'مكتبة الدورات'}</h1>
+          <p className="muted">
+            {isCatalogOnly
+              ? 'استكشف الدورات المنشورة، تصنيفاتها، وعدد مقاعدها النشطة.'
+              : 'دورات المنصة تُترخَّص للمدارس، وتظهر للطلاب عند النشر.'}
+          </p>
         </div>
         {isOwner && (
           <Button type="button"  onClick={() => open('course')}>
@@ -618,6 +725,43 @@ export function LibraryPage() {
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
 
+      {isCatalogOnly ? (
+        <div className="space-y-4">
+          <Card title="تصفية الكتالوج" subtitle="اختر تصنيفاً لعرض الدورات المرتبطة به">
+            <SearchableSelect
+              options={categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              }))}
+              value={categoryFilter}
+              onValueChange={setCategoryFilter}
+              placeholder="كل التصنيفات"
+              searchPlaceholder="ابحث عن تصنيف..."
+              emptyMessage="لا توجد تصنيفات"
+              clearLabel="كل التصنيفات"
+              clearable
+              label="التصنيف"
+            />
+          </Card>
+          {catalogResult.items.length === 0 ? (
+            <Empty>لا توجد دورات مطابقة.</Empty>
+          ) : (
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {catalogResult.items.map((course) => (
+                <CourseCatalogCard key={course.id} course={course} />
+              ))}
+            </div>
+          )}
+          <Pagination
+            {...catalogResult}
+            onPageChange={setCoursePage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setCoursePage(1);
+            }}
+          />
+        </div>
+      ) : (
       <div className="two-column">
         <Card title="الدورات" subtitle={`${courseResult.total} دورة`}>
           {courseResult.items.length === 0 ? (
@@ -643,9 +787,14 @@ export function LibraryPage() {
                       {STATUS_LABELS[course.status]}
                     </Badge>
                     {isOwner && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => void publish(course)}>
-                        {course.status === 'PUBLISHED' ? 'إلغاء النشر' : 'نشر'}
-                      </Button>
+                      <>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => open('course', course.id)}>
+                          تعديل
+                        </Button>
+                        <Button type="button" variant="ghost" size="sm" onClick={() => void publish(course)}>
+                          {course.status === 'PUBLISHED' ? 'إلغاء النشر' : 'نشر'}
+                        </Button>
+                      </>
                     )}
                   </div>
                 </div>
@@ -667,9 +816,14 @@ export function LibraryPage() {
           subtitle={detail ? `${detail.modules.length} وحدات · اسحب الوحدات وعناصر المحتوى لتغيير الترتيب` : 'اختر دورة من القائمة'}
           actions={
             isOwner && detail ? (
-              <Button type="button" size="sm" onClick={() => open('module')}>
-                وحدة جديدة
-              </Button>
+              <>
+                <Button type="button" size="sm" variant="outline" onClick={() => open('cover', detail.id)}>
+                  تغيير الغلاف
+                </Button>
+                <Button type="button" size="sm" onClick={() => open('module')}>
+                  وحدة جديدة
+                </Button>
+              </>
             ) : undefined
           }
         >
@@ -910,27 +1064,127 @@ export function LibraryPage() {
           )}
         </Card>
       </div>
+      )}
 
       {kind === 'course' && (
-        <Modal title="دورة جديدة" onClose={() => setKind(null)}>
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
+        <Modal
+          title={editingCourseId ? 'تعديل الدورة' : 'دورة جديدة'}
+          onClose={() => setKind(null)}
+          wide
+          footer={
+            <>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setKind(null)}>
+                إلغاء
+              </Button>
+              <Button type="submit" form="course-form" disabled={busy}>
+                {busy ? 'جارٍ الحفظ...' : 'حفظ'}
+              </Button>
+            </>
+          }
+        >
+          <form
+            id="course-form"
+            className="space-y-4"
+            onSubmit={(event) => void submit(event)}
+            aria-busy={busy}
+          >
             <Field label="عنوان الدورة">
-              <Input required minLength={2} value={courseForm.title} onChange={(e) => setCourseForm({ ...courseForm, title: e.target.value })} />
+              <Input
+                required
+                minLength={2}
+                disabled={busy}
+                value={courseForm.title}
+                onChange={(e) => setCourseForm({ ...courseForm, title: e.target.value })}
+              />
             </Field>
-            <Field label="الوصف (اختياري)">
-              <Textarea rows={3} value={courseForm.description} onChange={(e) => setCourseForm({ ...courseForm, description: e.target.value })} />
+            <Field label="الوصف">
+              <Textarea
+                rows={3}
+                disabled={busy}
+                value={courseForm.description}
+                onChange={(e) => setCourseForm({ ...courseForm, description: e.target.value })}
+              />
             </Field>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field label="الجمهور المستهدف">
+                <Input
+                  required
+                  minLength={2}
+                  disabled={busy}
+                  placeholder="مثال: طلاب المرحلة المتوسطة"
+                  value={courseForm.targetAudience}
+                  onChange={(e) => setCourseForm({ ...courseForm, targetAudience: e.target.value })}
+                />
+              </Field>
+              <Field label="المدة">
+                <Input
+                  required
+                  disabled={busy}
+                  placeholder="مثال: 12 ساعة"
+                  value={courseForm.lengthLabel}
+                  onChange={(e) => setCourseForm({ ...courseForm, lengthLabel: e.target.value })}
+                />
+              </Field>
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">التصنيفات</p>
+              <CategoryPicker
+                categories={categories}
+                value={courseForm.categoryIds}
+                disabled={busy}
+                onChange={(categoryIds) => setCourseForm({ ...courseForm, categoryIds })}
+                canCreate
+                onCreate={createCategoryOption}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <p className="text-sm font-medium">غلاف الدورة</p>
+              <CoverUpload
+                value={courseForm.cover}
+                disabled={busy}
+                previewUrl={resolveMediaUrl(editingCourse?.coverUrl)}
+                previewType={editingCourse?.coverType ?? 'IMAGE'}
+                onChange={(cover) => setCourseForm({ ...courseForm, cover })}
+              />
+            </div>
             <Field label="الحالة">
-              <NativeSelect value={courseForm.status} onChange={(e) => setCourseForm({ ...courseForm, status: e.target.value as CourseStatus })}>
+              <NativeSelect
+                disabled={busy}
+                value={courseForm.status}
+                onChange={(e) => setCourseForm({ ...courseForm, status: e.target.value as CourseStatus })}
+              >
                 {(Object.keys(STATUS_LABELS) as CourseStatus[]).map((status) => (
                   <option key={status} value={status}>{STATUS_LABELS[status]}</option>
                 ))}
               </NativeSelect>
             </Field>
-            <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
-              <Button type="submit"  disabled={busy}>حفظ</Button>
-            </div>
+          </form>
+        </Modal>
+      )}
+
+      {kind === 'cover' && parentId && (
+        <Modal
+          title={`تغيير غلاف ${coverCourse?.title ?? 'الدورة'}`}
+          onClose={() => setKind(null)}
+          footer={
+            <>
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setKind(null)}>
+                إلغاء
+              </Button>
+              <Button type="submit" form="cover-form" disabled={busy || !coverFile}>
+                {busy ? 'جارٍ الحفظ...' : 'حفظ'}
+              </Button>
+            </>
+          }
+        >
+          <form id="cover-form" className="space-y-3" onSubmit={(event) => void submit(event)}>
+            <CoverUpload
+              value={coverFile}
+              disabled={busy}
+              previewUrl={resolveMediaUrl(coverCourse?.coverUrl)}
+              previewType={coverCourse?.coverType ?? 'IMAGE'}
+              onChange={setCoverFile}
+            />
           </form>
         </Modal>
       )}
@@ -1459,5 +1713,55 @@ export function LibraryPage() {
         </Modal>
       )}
     </div>
+  );
+}
+
+/** Read-only catalog card used by school admins; metadata comes from the course list API. */
+function CourseCatalogCard({ course }: { course: Course }) {
+  const coverUrl = resolveMediaUrl(course.coverUrl);
+  const coverType: CourseCoverType = course.coverType ?? 'IMAGE';
+
+  return (
+    <Card title={course.title} subtitle={course.targetAudience || 'الجمهور المستهدف غير محدد'}>
+      <div className="space-y-3">
+        <div className="aspect-video overflow-hidden rounded-lg border bg-muted">
+          {coverUrl ? (
+            coverType === 'VIDEO' ? (
+              <video src={coverUrl} controls playsInline className="size-full object-cover" />
+            ) : (
+              <img src={coverUrl} alt={`غلاف ${course.title}`} className="size-full object-cover" />
+            )
+          ) : (
+            <div className="grid size-full place-items-center text-sm text-muted-foreground">
+              لا يوجد غلاف
+            </div>
+          )}
+        </div>
+        {(course.categories?.length ?? 0) > 0 && (
+          <div className="flex flex-wrap gap-2">
+            {course.categories?.map((category) => (
+              <Badge key={category.id} tone="info">{category.name}</Badge>
+            ))}
+          </div>
+        )}
+        <p className="line-clamp-3 text-sm text-muted-foreground">
+          {course.description || 'لا يوجد وصف'}
+        </p>
+        <dl className="grid grid-cols-2 gap-2 text-sm">
+          <div>
+            <dt className="text-xs text-muted-foreground">المدة</dt>
+            <dd className="font-medium">{course.lengthLabel || 'غير محدد'}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-muted-foreground">إجمالي الطلاب</dt>
+            <dd className="font-medium tabular-nums" dir="ltr">{course.totalStudents ?? 0}</dd>
+          </div>
+          <div className="col-span-2">
+            <dt className="text-xs text-muted-foreground">طلاب مدرستك</dt>
+            <dd className="font-medium tabular-nums" dir="ltr">{course.schoolStudents ?? 0}</dd>
+          </div>
+        </dl>
+      </div>
+    </Card>
   );
 }

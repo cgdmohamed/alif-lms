@@ -1,11 +1,21 @@
-import { CourseStatus, LessonKind, LessonType, type Lesson } from '@prisma/client';
+import {
+  CourseStatus,
+  LessonKind,
+  LessonType,
+  LicenseStatus,
+  type CourseCoverType,
+  type Lesson,
+} from '@prisma/client';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { createSessionInTx } from '../live/live.service.js';
 import type { AuthContext } from '../../types/auth.js';
+import { publicMediaUrl } from './video-upload.js';
+import { removeStoredCover } from './cover-upload.js';
 import type {
+  CreateCategoryInput,
   CreateCourseInput,
   CreateLessonInput,
   CreateModuleInput,
@@ -19,20 +29,91 @@ import { sanitizeLessonContent } from './lesson-content.js';
 import { toPublicLesson } from './lesson-public.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
-export function listCourses(ctx: DbContext, paging: Pagination) {
-  return withDb(ctx, async (tx) => {
+type CourseCoverInput = {
+  key: string;
+  type: CourseCoverType;
+};
+
+type CatalogCourse = {
+  id: string;
+  title: string;
+  description: string | null;
+  coverUrl: string | null;
+  coverKey: string | null;
+  coverType: CourseCoverType;
+  targetAudience: string;
+  lengthLabel: string;
+  status: CourseStatus;
+  createdAt: Date;
+  categories: Array<{ category: { id: string; name: string } }>;
+};
+
+const categoryInclude = {
+  categories: {
+    include: { category: { select: { id: true, name: true } } },
+  },
+} as const;
+
+async function activeSeatTotals(tx: Tx, courseId: string, schoolId?: string) {
+  const [global, school] = await Promise.all([
+    tx.license.aggregate({
+      where: { courseId, status: LicenseStatus.ACTIVE },
+      _sum: { seats: true },
+    }),
+    schoolId
+      ? tx.license.aggregate({
+          where: { courseId, schoolId, status: LicenseStatus.ACTIVE },
+          _sum: { seats: true },
+        })
+      : null,
+  ]);
+  return {
+    totalStudents: global._sum.seats ?? 0,
+    schoolStudents: school?._sum.seats ?? 0,
+  };
+}
+
+/** Seat totals are global: run them with platform context so RLS cannot scope them to one school. */
+function courseSeats(courseId: string, schoolId?: string) {
+  return withSystem((tx) => activeSeatTotals(tx, courseId, schoolId));
+}
+
+function toCatalogCourse(
+  course: CatalogCourse,
+  seats: { totalStudents: number; schoolStudents: number },
+) {
+  const { coverKey, coverUrl, categories, ...rest } = course;
+  return {
+    ...rest,
+    coverUrl: coverKey ? publicMediaUrl(coverKey) : coverUrl,
+    categories: categories.map((link) => link.category),
+    ...seats,
+  };
+}
+
+export async function listCourses(ctx: DbContext, paging: Pagination) {
+  const result = await withDb(ctx, async (tx) => {
     const where = ctx.isPlatform ? undefined : { status: CourseStatus.PUBLISHED };
     const [rows, total] = await Promise.all([
       tx.course.findMany({
         where,
         ...pageSkipTake(paging),
         orderBy: { createdAt: 'desc' },
-        include: { _count: { select: { modules: true } } },
+        include: {
+          _count: { select: { modules: true } },
+          ...categoryInclude,
+        },
       }),
       tx.course.count({ where }),
     ]);
-    return paginate(rows, total, paging);
+    return { rows, total };
   });
+  const items = await Promise.all(
+    result.rows.map(async (row) =>
+      toCatalogCourse(row, await courseSeats(row.id, ctx.schoolId)),
+    ),
+  );
+  return paginate(items, result.total, paging);
 }
 
 export async function getCourse(courseId: string, ctx: DbContext) {
@@ -40,6 +121,7 @@ export async function getCourse(courseId: string, ctx: DbContext) {
     const course = await tx.course.findUnique({
       where: { id: courseId },
       include: {
+        ...categoryInclude,
         modules: {
           orderBy: { order: 'asc' },
           include: {
@@ -72,8 +154,9 @@ export async function getCourse(courseId: string, ctx: DbContext) {
       // Content is gated here, not only through /billing/access/:courseId.
       await assertCourseContentAccess(tx, ctx, courseId);
     }
+    const publicCourse = toCatalogCourse(course, await courseSeats(courseId, ctx.schoolId));
     return {
-      ...course,
+      ...publicCourse,
       modules: course.modules.map((module) => ({
         ...module,
         lessons: module.lessons.map(toPublicLesson),
@@ -123,17 +206,53 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
   });
 }
 
-export function createCourse(input: CreateCourseInput, actorId: string) {
+async function assertCategoriesExist(tx: Tx, categoryIds: string[]): Promise<string[]> {
+  const uniqueIds = [...new Set(categoryIds)];
+  const count = await tx.courseCategory.count({ where: { id: { in: uniqueIds } } });
+  if (count !== uniqueIds.length) throw badRequest('بعض التصنيفات المختارة غير موجودة');
+  return uniqueIds;
+}
+
+async function replaceCourseCategories(tx: Tx, courseId: string, categoryIds?: string[]) {
+  if (!categoryIds) return;
+  const uniqueIds = await assertCategoriesExist(tx, categoryIds);
+  await tx.courseCategoryLink.deleteMany({ where: { courseId } });
+  if (uniqueIds.length > 0) {
+    await tx.courseCategoryLink.createMany({
+      data: uniqueIds.map((categoryId) => ({ courseId, categoryId })),
+    });
+  }
+}
+
+async function savedCourse(tx: Tx, courseId: string) {
+  const course = await tx.course.findUnique({
+    where: { id: courseId },
+    include: categoryInclude,
+  });
+  if (!course) throw notFound('الدورة غير موجودة');
+  return toCatalogCourse(course, await activeSeatTotals(tx, courseId));
+}
+
+export function createCourse(
+  input: CreateCourseInput,
+  actorId: string,
+  cover: CourseCoverInput,
+) {
   return withSystem(async (tx) => {
+    if (!cover?.key) throw badRequest('ارفع غلاف الدورة أولاً');
     const course = await tx.course.create({
       data: {
         title: input.title,
         description: input.description,
-        coverUrl: input.coverUrl,
+        targetAudience: input.targetAudience,
+        lengthLabel: input.lengthLabel,
+        coverKey: cover.key,
+        coverType: cover.type,
         status: input.status,
         createdById: actorId,
       },
     });
+    await replaceCourseCategories(tx, course.id, input.categoryIds);
     await writeAudit(tx, {
       actorId,
       action: 'COURSE_CREATED',
@@ -141,7 +260,7 @@ export function createCourse(input: CreateCourseInput, actorId: string) {
       targetId: course.id,
       metadata: { title: course.title },
     });
-    return course;
+    return savedCourse(tx, course.id);
   });
 }
 
@@ -149,7 +268,57 @@ export async function updateCourse(courseId: string, input: UpdateCourseInput) {
   return withSystem(async (tx) => {
     const existing = await tx.course.findUnique({ where: { id: courseId } });
     if (!existing) throw notFound('الدورة غير موجودة');
-    return tx.course.update({ where: { id: courseId }, data: input });
+    const { categoryIds, ...data } = input;
+    await tx.course.update({ where: { id: courseId }, data });
+    await replaceCourseCategories(tx, courseId, categoryIds);
+    return savedCourse(tx, courseId);
+  });
+}
+
+export function setCourseCover(courseId: string, cover: CourseCoverInput, actorId: string) {
+  return withSystem(async (tx) => {
+    if (!cover?.key) throw badRequest('ارفع غلاف الدورة أولاً');
+    const existing = await tx.course.findUnique({ where: { id: courseId } });
+    if (!existing) throw notFound('الدورة غير موجودة');
+    await tx.course.update({
+      where: { id: courseId },
+      data: { coverKey: cover.key, coverType: cover.type, coverUrl: null },
+    });
+    await writeAudit(tx, {
+      actorId,
+      action: 'COURSE_COVER_UPDATED',
+      targetType: 'Course',
+      targetId: courseId,
+      metadata: { title: existing.title },
+    });
+    const result = await savedCourse(tx, courseId);
+    await removeStoredCover(existing.coverKey);
+    return result;
+  });
+}
+
+export function listCategories() {
+  return withSystem((tx) =>
+    tx.courseCategory.findMany({
+      orderBy: { name: 'asc' },
+      select: { id: true, name: true },
+    }),
+  );
+}
+
+export function createCategory(input: CreateCategoryInput, actorId: string) {
+  return withSystem(async (tx) => {
+    const existing = await tx.courseCategory.findUnique({ where: { name: input.name } });
+    if (existing) return existing;
+    const category = await tx.courseCategory.create({ data: { name: input.name } });
+    await writeAudit(tx, {
+      actorId,
+      action: 'COURSE_CATEGORY_CREATED',
+      targetType: 'CourseCategory',
+      targetId: category.id,
+      metadata: { name: category.name },
+    });
+    return category;
   });
 }
 

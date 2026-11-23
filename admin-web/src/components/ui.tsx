@@ -7,7 +7,7 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, Search, UploadCloud } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, Search, UploadCloud, X } from 'lucide-react';
 import { Popover } from 'radix-ui';
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -550,6 +550,154 @@ export function FileDropzone({
   );
 }
 
+/** Reusable cover picker: drag-and-drop upload with an image/video preview. */
+export function CoverUpload({
+  value,
+  onChange,
+  previewUrl,
+  previewType = 'IMAGE',
+  disabled = false,
+}: {
+  value: File | null;
+  onChange: (file: File | null) => void;
+  previewUrl?: string | null;
+  previewType?: 'IMAGE' | 'VIDEO';
+  disabled?: boolean;
+}) {
+  return (
+    <div className="space-y-3">
+      {previewUrl && !value && (
+        previewType === 'VIDEO' ? (
+          <video
+            src={previewUrl}
+            controls
+            playsInline
+            className="aspect-video w-full rounded-lg border bg-muted object-cover"
+          />
+        ) : (
+          <img
+            src={previewUrl}
+            alt="غلاف الدورة"
+            className="aspect-video w-full rounded-lg border bg-muted object-cover"
+          />
+        )
+      )}
+      <FileDropzone
+        value={value}
+        onChange={onChange}
+        label="اسحب غلاف الدورة هنا أو اختر ملفاً"
+        hint="صورة أو فيديو بصيغة PNG أو JPG أو WEBP أو MP4 أو WEBM"
+        accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/webm,video/quicktime,video/ogg"
+        disabled={disabled}
+      />
+    </div>
+  );
+}
+
+/** Reusable multi-category picker with search, existing lookup and owner-only creation. */
+export function CategoryPicker({
+  categories,
+  value,
+  onChange,
+  canCreate = false,
+  onCreate,
+  disabled = false,
+}: {
+  categories: Array<{ id: string; name: string }>;
+  value: string[];
+  onChange: (ids: string[]) => void;
+  canCreate?: boolean;
+  onCreate?: (name: string) => Promise<{ id: string; name: string }>;
+  disabled?: boolean;
+}) {
+  const [newName, setNewName] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const selected = value
+    .map((id) => categories.find((category) => category.id === id))
+    .filter((category): category is { id: string; name: string } => Boolean(category));
+  const available = categories.filter((category) => !value.includes(category.id));
+
+  const addCategory = (id: string) => {
+    if (!id || value.includes(id)) return;
+    onChange([...value, id]);
+  };
+
+  const submitNew = async () => {
+    if (!onCreate || !newName.trim()) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const created = await onCreate(newName.trim());
+      setNewName('');
+      if (!value.includes(created.id)) onChange([...value, created.id]);
+    } catch (error) {
+      setCreateError(errorText(error));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  return (
+    <div className="space-y-2">
+      {selected.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {selected.map((category) => (
+            <Badge key={category.id} tone="info" className="gap-1 pe-1">
+              {category.name}
+              <button
+                type="button"
+                aria-label={`إزالة ${category.name}`}
+                disabled={disabled}
+                className="rounded-full p-0.5 hover:bg-primary/10 disabled:opacity-50"
+                onClick={() => onChange(value.filter((id) => id !== category.id))}
+              >
+                <X className="size-3" aria-hidden />
+              </button>
+            </Badge>
+          ))}
+        </div>
+      )}
+      <SearchableSelect
+        options={available.map((category) => ({ value: category.id, label: category.name }))}
+        value=""
+        onValueChange={addCategory}
+        placeholder="اختر تصنيفاً موجوداً"
+        searchPlaceholder="ابحث عن تصنيف..."
+        emptyMessage="لا توجد تصنيفات إضافية"
+        label="التصنيفات"
+        disabled={disabled || available.length === 0}
+      />
+      {canCreate && onCreate && (
+        <div className="space-y-1">
+          <div className="flex gap-2">
+            <Input
+              value={newName}
+              disabled={disabled || creating}
+              placeholder="أضف تصنيفاً جديداً"
+              onChange={(event) => setNewName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  void submitNew();
+                }
+              }}
+            />
+            <Button
+              type="button"
+              disabled={disabled || creating || !newName.trim()}
+              onClick={() => void submitNew()}
+            >
+              {creating ? 'جارٍ الإضافة...' : 'إضافة'}
+            </Button>
+          </div>
+          {createError && <p className="text-xs text-destructive">{createError}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Card({
   title,
   subtitle,
@@ -659,9 +807,18 @@ const BADGE_VARIANTS = {
   danger: 'destructive',
 } as const;
 
-export function Badge({ tone = 'neutral', children }: { tone?: string; children: ReactNode }) {
+export function Badge({
+  tone = 'neutral',
+  className,
+  children,
+  ...props
+}: ComponentProps<typeof ShadcnBadge> & { tone?: string }) {
   const variant = BADGE_VARIANTS[tone as keyof typeof BADGE_VARIANTS] ?? 'outline';
-  return <ShadcnBadge variant={variant}>{children}</ShadcnBadge>;
+  return (
+    <ShadcnBadge variant={variant} className={className} {...props}>
+      {children}
+    </ShadcnBadge>
+  );
 }
 
 export function Empty({ children }: { children: ReactNode }) {

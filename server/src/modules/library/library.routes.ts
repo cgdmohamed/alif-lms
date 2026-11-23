@@ -7,6 +7,7 @@ import { asyncHandler } from '../../middleware/error.js';
 import { badRequest, unauthorized } from '../../utils/http-error.js';
 import { validate } from '../../middleware/validate.js';
 import {
+  createCategorySchema,
   createCourseSchema,
   createLessonSchema,
   createModuleSchema,
@@ -22,6 +23,7 @@ import {
   updateLessonSchema,
 } from './library.schemas.js';
 import {
+  createCategory,
   createCourse,
   createLiveLesson,
   createLesson,
@@ -30,10 +32,12 @@ import {
   deleteLesson,
   deleteQuestion,
   getCourse,
+  listCategories,
   listCourses,
   reorderLessons,
   reorderModules,
   requireLessonForVideo,
+  setCourseCover,
   setLessonVideo,
   submitQuiz,
   updateCourse,
@@ -50,7 +54,8 @@ import {
   gradeSubmission,
   listAssignmentSubmissions,
 } from './submission.service.js';
-import { mediaDirPath, videoUpload } from './video-upload.js';
+import { MEDIA_KEY_PATTERN, mediaDirPath, videoUpload } from './video-upload.js';
+import { coverTypeForFilename, coverUpload } from './cover-upload.js';
 import { ATTACHMENT_KEY_PATTERN, attachmentUpload } from './lesson-attachment-upload.js';
 import {
   createLessonAttachment,
@@ -259,13 +264,79 @@ libraryRouter.patch(
   }),
 );
 
+/** Shared category lookup; any authenticated member can read it, only the owner can add. */
+libraryRouter.get(
+  '/categories',
+  asyncHandler(async (_req, res) => {
+    res.json(await listCategories());
+  }),
+);
+
+libraryRouter.post(
+  '/categories',
+  requirePlatformOwner,
+  validate(createCategorySchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.status(201).json(await createCategory(req.body, req.auth.userId));
+  }),
+);
+
+/**
+ * Course creation is a single multipart request so a course is never saved
+ * without its cover and the client never handles the raw storage key.
+ */
 libraryRouter.post(
   '/courses',
   requirePlatformOwner,
-  validate(createCourseSchema),
+  coverUpload.single('cover'),
   asyncHandler(async (req, res) => {
-    if (!req.auth) return;
-    res.status(201).json(await createCourse(req.body, req.auth.userId));
+    const file = req.file;
+    if (!file) throw badRequest('ارفع غلاف الدورة أولاً');
+    try {
+      if (!MEDIA_KEY_PATTERN.test(file.filename)) {
+        throw badRequest('صيغة غلاف الدورة غير مدعومة');
+      }
+      const parsed = createCourseSchema.safeParse(req.body);
+      if (!parsed.success) {
+        throw badRequest('بيانات غير صحيحة', parsed.error.flatten());
+      }
+      if (!req.auth) throw unauthorized();
+      res.status(201).json(
+        await createCourse(parsed.data, req.auth.userId, {
+          key: file.filename,
+          type: coverTypeForFilename(file.originalname),
+        }),
+      );
+    } catch (error) {
+      await unlink(file.path).catch(() => undefined);
+      throw error;
+    }
+  }),
+);
+
+libraryRouter.post(
+  '/courses/:id/cover',
+  requirePlatformOwner,
+  coverUpload.single('cover'),
+  asyncHandler(async (req, res) => {
+    const file = req.file;
+    if (!file) throw badRequest('ارفع غلاف الدورة أولاً');
+    try {
+      if (!MEDIA_KEY_PATTERN.test(file.filename)) {
+        throw badRequest('صيغة غلاف الدورة غير مدعومة');
+      }
+      if (!req.auth) throw unauthorized();
+      res.json(
+        await setCourseCover(req.params.id, {
+          key: file.filename,
+          type: coverTypeForFilename(file.originalname),
+        }, req.auth.userId),
+      );
+    } catch (error) {
+      await unlink(file.path).catch(() => undefined);
+      throw error;
+    }
   }),
 );
 

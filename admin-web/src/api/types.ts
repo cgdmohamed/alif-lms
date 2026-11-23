@@ -83,11 +83,26 @@ export type PlatformInstructor = {
   globalRole: GlobalRole;
 };
 
+export type CourseCategory = {
+  id: string;
+  name: string;
+};
+
+export type CourseCoverType = 'IMAGE' | 'VIDEO';
+
 export type Course = {
   id: string;
   title: string;
   description?: string;
+  /** Safe `/media/<key>` URL; raw storage keys never leave the API. */
   coverUrl?: string;
+  coverType?: CourseCoverType;
+  targetAudience?: string;
+  lengthLabel?: string;
+  categories?: CourseCategory[];
+  /** Active license seats across the platform and for the current school. */
+  totalStudents?: number;
+  schoolStudents?: number;
   status: CourseStatus;
   createdAt: string;
   _count?: { modules: number };

@@ -1,0 +1,275 @@
+import { randomUUID } from 'node:crypto';
+import { unlink } from 'node:fs/promises';
+import path from 'node:path';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { prisma, withSystem } from '../src/db.js';
+import { mediaDirPath } from '../src/modules/library/video-upload.js';
+import { hashPassword } from '../src/utils/password.js';
+import { loginUser } from './auth-helpers.js';
+
+const unique = randomUUID().slice(0, 8);
+const password = 'Password123!';
+const app = createApp();
+
+let ownerId: string;
+let adminId: string;
+let schoolAId: string;
+let schoolBId: string;
+let publishedCourseId: string;
+let unlicensedCourseId: string;
+let draftCourseId: string;
+let createdCourseId: string;
+let categoryAId: string;
+let categoryBId: string;
+let ownerToken: string;
+let adminToken: string;
+const createdCoverKeys: string[] = [];
+
+const emails = {
+  owner: `catalog-owner-${unique}@test.local`,
+  admin: `catalog-admin-${unique}@test.local`,
+};
+
+const coverFile = {
+  filename: 'catalog-cover.png',
+  contentType: 'image/png',
+  body: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+};
+
+const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+async function removeStoredFile(coverUrl: string) {
+  const key = coverUrl.split('/').pop();
+  if (!key) return;
+  await unlink(path.join(mediaDirPath, path.basename(key))).catch(() => undefined);
+}
+
+beforeAll(async () => {
+  const hash = await hashPassword(password);
+  await withSystem(async (tx) => {
+    const owner = await tx.user.create({
+      data: {
+        email: emails.owner,
+        name: 'Catalog Owner',
+        passwordHash: hash,
+        globalRole: 'PLATFORM_OWNER',
+      },
+    });
+    ownerId = owner.id;
+    const admin = await tx.user.create({
+      data: { email: emails.admin, name: 'Catalog Admin', passwordHash: hash },
+    });
+    adminId = admin.id;
+
+    const schoolA = await tx.school.create({ data: { name: 'Catalog School A', code: `CA${unique}` } });
+    const schoolB = await tx.school.create({ data: { name: 'Catalog School B', code: `CB${unique}` } });
+    schoolAId = schoolA.id;
+    schoolBId = schoolB.id;
+    await tx.schoolMembership.create({
+      data: { userId: adminId, schoolId: schoolAId, role: 'SCHOOL_ADMIN' },
+    });
+
+    const categoryA = await tx.courseCategory.create({ data: { name: `البرمجة ${unique}` } });
+    const categoryB = await tx.courseCategory.create({ data: { name: `التصميم ${unique}` } });
+    categoryAId = categoryA.id;
+    categoryBId = categoryB.id;
+
+    const published = await tx.course.create({
+      data: {
+        title: `Catalog Published ${unique}`,
+        description: 'دورة منشورة للكتالوج',
+        status: 'PUBLISHED',
+        targetAudience: 'طلاب المدارس',
+        lengthLabel: '12 ساعة',
+        coverKey: `${randomUUID()}.png`,
+        coverType: 'IMAGE',
+      },
+    });
+    publishedCourseId = published.id;
+    await tx.courseCategoryLink.create({
+      data: { courseId: publishedCourseId, categoryId: categoryAId },
+    });
+    const expiresAt = new Date(Date.now() + 30 * 86_400_000);
+    await tx.license.createMany({
+      data: [
+        { schoolId: schoolAId, courseId: publishedCourseId, seats: 7, status: 'ACTIVE', expiresAt },
+        { schoolId: schoolBId, courseId: publishedCourseId, seats: 11, status: 'ACTIVE', expiresAt },
+        { schoolId: schoolAId, courseId: publishedCourseId, seats: 99, status: 'PENDING', expiresAt },
+      ],
+    });
+
+    const unlicensed = await tx.course.create({
+      data: { title: `Catalog Unlicensed ${unique}`, status: 'PUBLISHED' },
+    });
+    unlicensedCourseId = unlicensed.id;
+    const draft = await tx.course.create({
+      data: { title: `Catalog Draft ${unique}`, status: 'DRAFT' },
+    });
+    draftCourseId = draft.id;
+  });
+  ownerToken = await loginUser(app, emails.owner, password);
+  adminToken = await loginUser(app, emails.admin, password);
+});
+
+afterAll(async () => {
+  await withSystem(async (tx) => {
+    const courseIds = [publishedCourseId, unlicensedCourseId, draftCourseId, createdCourseId].filter(
+      Boolean,
+    );
+    await tx.courseCategoryLink.deleteMany({ where: { courseId: { in: courseIds } } });
+    await tx.license.deleteMany({ where: { courseId: { in: courseIds } } });
+    await tx.course.deleteMany({ where: { id: { in: courseIds } } });
+    await tx.courseCategory.deleteMany({ where: { id: { in: [categoryAId, categoryBId] } } });
+    await tx.schoolMembership.deleteMany({ where: { schoolId: { in: [schoolAId, schoolBId] } } });
+    await tx.school.deleteMany({ where: { id: { in: [schoolAId, schoolBId] } } });
+    await tx.auditLog.deleteMany({ where: { actorId: ownerId } });
+    await tx.user.deleteMany({ where: { id: { in: [ownerId, adminId] } } });
+  });
+  await Promise.all(createdCoverKeys.map((key) => removeStoredFile(`/media/${key}`)));
+  await prisma.$disconnect();
+});
+
+describe('school catalog', () => {
+  it('lists published course metadata and active seat totals without raw cover keys', async () => {
+    const response = await request(app)
+      .get('/api/v1/library/courses')
+      .set(auth(adminToken))
+      .expect(200);
+
+    const items = response.body.items as Array<Record<string, unknown>>;
+    expect(items.map((item) => item.id)).toContain(publishedCourseId);
+    expect(items.map((item) => item.id)).not.toContain(draftCourseId);
+
+    const course = items.find((item) => item.id === publishedCourseId);
+    expect(course).toMatchObject({
+      targetAudience: 'طلاب المدارس',
+      lengthLabel: '12 ساعة',
+      coverType: 'IMAGE',
+      totalStudents: 18,
+      schoolStudents: 7,
+    });
+    expect(String(course?.coverUrl)).toMatch(/^\/media\/[0-9a-f-]+\.png$/);
+    expect(course?.categories).toEqual([{ id: categoryAId, name: `البرمجة ${unique}` }]);
+    expect(course).not.toHaveProperty('coverKey');
+  });
+
+  it('keeps licensed content detail gated even when the course appears in the catalog', async () => {
+    const response = await request(app)
+      .get(`/api/v1/library/courses/${unlicensedCourseId}`)
+      .set(auth(adminToken))
+      .expect(403);
+    expect(response.body.error?.code).toBe('FORBIDDEN');
+  });
+});
+
+describe('catalog lookup and owner builder', () => {
+  it('shares categories with readers but restricts category creation to the owner', async () => {
+    const list = await request(app).get('/api/v1/library/categories').set(auth(adminToken)).expect(200);
+    expect(list.body.map((category: { id: string }) => category.id)).toContain(categoryAId);
+
+    const denied = await request(app)
+      .post('/api/v1/library/categories')
+      .set(auth(adminToken))
+      .send({ name: `غير مسموح ${unique}` })
+      .expect(403);
+    expect(denied.body.error?.code).toBe('FORBIDDEN');
+
+    const created = await request(app)
+      .post('/api/v1/library/categories')
+      .set(auth(ownerToken))
+      .send({ name: `مستجد ${unique}` })
+      .expect(201);
+    expect(created.body.name).toBe(`مستجد ${unique}`);
+    categoryBId = created.body.id;
+  });
+
+  it('creates a course with multipart cover and category metadata', async () => {
+    const response = await request(app)
+      .post('/api/v1/library/courses')
+      .set(auth(ownerToken))
+      .field('title', `Catalog Created ${unique}`)
+      .field('description', 'دورة جديدة')
+      .field('targetAudience', 'المبتدئون')
+      .field('lengthLabel', '8 ساعات')
+      .field('categoryIds', JSON.stringify([categoryAId, categoryBId]))
+      .field('status', 'PUBLISHED')
+      .attach('cover', coverFile.body, {
+        filename: coverFile.filename,
+        contentType: coverFile.contentType,
+      })
+      .expect(201);
+
+    createdCourseId = response.body.id;
+    createdCoverKeys.push(String(response.body.coverUrl).split('/').pop() ?? '');
+    expect(response.body).toMatchObject({
+      title: `Catalog Created ${unique}`,
+      targetAudience: 'المبتدئون',
+      lengthLabel: '8 ساعات',
+      coverType: 'IMAGE',
+      status: 'PUBLISHED',
+    });
+    expect(response.body.categories.map((category: { id: string }) => category.id)).toEqual(
+      expect.arrayContaining([categoryAId, categoryBId]),
+    );
+    expect(String(response.body.coverUrl)).toMatch(/^\/media\/[0-9a-f-]+\.png$/);
+    expect(response.body).not.toHaveProperty('coverKey');
+    expect(response.body).not.toHaveProperty('coverUrl', null);
+  });
+
+  it('updates metadata and replaces the cover through separate owner endpoints', async () => {
+    const patched = await request(app)
+      .patch(`/api/v1/library/courses/${createdCourseId}`)
+      .set(auth(ownerToken))
+      .send({
+        title: `Catalog Updated ${unique}`,
+        targetAudience: 'المتقدمون',
+        lengthLabel: '10 ساعات',
+        categoryIds: [categoryBId],
+      })
+      .expect(200);
+    expect(patched.body.targetAudience).toBe('المتقدمون');
+    expect(patched.body.lengthLabel).toBe('10 ساعات');
+    expect(patched.body.categories.map((category: { id: string }) => category.id)).toEqual([
+      categoryBId,
+    ]);
+
+    const previousCover = String(patched.body.coverUrl);
+    const replaced = await request(app)
+      .post(`/api/v1/library/courses/${createdCourseId}/cover`)
+      .set(auth(ownerToken))
+      .attach('cover', coverFile.body, {
+        filename: coverFile.filename,
+        contentType: coverFile.contentType,
+      })
+      .expect(200);
+    createdCoverKeys.push(String(replaced.body.coverUrl).split('/').pop() ?? '');
+    expect(replaced.body.coverUrl).not.toBe(previousCover);
+    expect(replaced.body).not.toHaveProperty('coverKey');
+  });
+
+  it('refuses catalog writes from school admins', async () => {
+    await request(app)
+      .post('/api/v1/library/courses')
+      .set(auth(adminToken))
+      .field('title', `Forbidden ${unique}`)
+      .field('targetAudience', 'طلاب')
+      .field('lengthLabel', '1 ساعة')
+      .field('categoryIds', JSON.stringify([categoryAId]))
+      .attach('cover', coverFile.body, {
+        filename: coverFile.filename,
+        contentType: coverFile.contentType,
+      })
+      .expect(403);
+
+    await request(app)
+      .post(`/api/v1/library/courses/${publishedCourseId}/cover`)
+      .set(auth(adminToken))
+      .attach('cover', coverFile.body, {
+        filename: coverFile.filename,
+        contentType: coverFile.contentType,
+      })
+      .expect(403);
+  });
+});
