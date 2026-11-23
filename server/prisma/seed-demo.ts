@@ -8,7 +8,9 @@
  *   npm run prisma:seed:demo
  *
  * Every row uses a deterministic UUID, so re-running updates the same dataset
- * instead of duplicating it. Staff use DEMO_PASSWORD below; students use their
+ * instead of duplicating it. Course licenses, seats and assignments use stable
+ * pseudo-random values, giving each school/student a varied but repeatable set
+ * of accessible courses. Staff use DEMO_PASSWORD below; students use their
  * generated ALF-XXXX-XXXX code shown in the admin members table.
  */
 import '../src/env.js';
@@ -34,6 +36,10 @@ const TEACHERS_PER_SCHOOL = 4;
 const COURSE_COUNT = 6;
 const MODULES_PER_COURSE = 6;
 const LESSONS_PER_MODULE = 4;
+const STUDENT_BASE_COUNT = 20;
+const STUDENT_VARIANCE = 9;
+const MAX_DEMO_STUDENTS = STUDENT_BASE_COUNT + STUDENT_VARIANCE - 1;
+const LICENSE_PERIODS = [1, 3, 6, 12] as const;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const SCHOOL_NAMES = [
@@ -93,6 +99,18 @@ function demoStudentCode(prefix: string, studentNumber: number): string {
   return `ALF-${body.slice(0, 4)}-${body.slice(4)}`;
 }
 
+/** Stable pseudo-random value in [0, 1), so re-seeding keeps the same demo access. */
+function randomUnit(tag: string, ...parts: Array<string | number>): number {
+  const digest = createHash('sha256')
+    .update(`random:${tag}:${parts.join(':')}`)
+    .digest();
+  return digest.readUInt32BE(0) / 0x100000000;
+}
+
+function randomInt(min: number, max: number, tag: string, ...parts: Array<string | number>): number {
+  return min + Math.floor(randomUnit(tag, ...parts) * (max - min + 1));
+}
+
 function lessonContent(course: string, unit: number, topic: string): string {
   return [
     `<h3>${course} - الوحدة ${unit}</h3>`,
@@ -114,13 +132,11 @@ async function main(): Promise<void> {
   // 5s interactive-transaction timeout.
   const studentPasswordHash = await hashPassword('student-code-placeholder');
   const now = new Date();
-  const licenseExpiresAt = new Date(now.getTime() + 365 * DAY_MS);
   const assignmentDueAt = new Date(now.getTime() + 30 * DAY_MS);
+  let randomizedCourseCount = 0;
 
   await withSystem(async (tx) => {
     // ---------------------------- Course library ----------------------------
-    const courseIds: string[] = [];
-
     for (let c = 0; c < COURSE_COUNT; c += 1) {
       const courseId = stableId('course', c);
       const title = COURSE_TITLES[c];
@@ -131,7 +147,6 @@ async function main(): Promise<void> {
         create: { id: courseId, title, description, status: CourseStatus.PUBLISHED },
         update: { title, description, status: CourseStatus.PUBLISHED },
       });
-      courseIds.push(courseId);
 
       for (let m = 0; m < MODULES_PER_COURSE; m += 1) {
         const moduleId = stableId('module', courseId, m);
@@ -267,11 +282,18 @@ async function main(): Promise<void> {
       }
     }
 
+    // Randomize access for every course in the library, including courses that
+    // were added manually to the demo database, not just the six seed courses.
+    const accessCourseIds = (
+      await tx.course.findMany({ select: { id: true }, orderBy: { title: 'asc' } })
+    ).map((row) => row.id);
+    randomizedCourseCount = accessCourseIds.length;
+
     // ------------------------------- Schools --------------------------------
     for (let s = 0; s < SCHOOL_COUNT; s += 1) {
       const schoolId = stableId('school', s);
       const prefix = `demo.s${pad(s + 1)}`;
-      const studentCount = 20 + (s % 9); // 20 - 28
+      const studentCount = STUDENT_BASE_COUNT + (s % STUDENT_VARIANCE); // 20 - 28
 
       await tx.school.upsert({
         where: { id: schoolId },
@@ -384,53 +406,132 @@ async function main(): Promise<void> {
         });
       }
 
-      // One active license and one class assignment per school/course, so both
-      // staff and students can actually open the seeded content.
-      for (const courseId of courseIds) {
+      // Deterministically randomized course access: active/pending/expired
+      // licenses, varied seat counts, and class, per-student or no assignment.
+      // Re-running keeps the same distribution while resetting stale demo rows.
+      const demoStudentIds = Array.from(
+        { length: MAX_DEMO_STUDENTS },
+        (_, index) => stableId('user', prefix, `st${pad(index + 1)}`),
+      );
+
+      for (const courseId of accessCourseIds) {
+        const statusRoll = randomUnit('license-status', schoolId, courseId);
+        const status =
+          statusRoll < 0.7
+            ? LicenseStatus.ACTIVE
+            : statusRoll < 0.85
+              ? LicenseStatus.PENDING
+              : LicenseStatus.EXPIRED;
+        const expiryOffsetDays =
+          status === LicenseStatus.EXPIRED
+            ? -randomInt(1, 180, 'license-expired-days', schoolId, courseId)
+            : randomInt(180, 720, 'license-active-days', schoolId, courseId);
+        const expiresAt = new Date(now.getTime() + expiryOffsetDays * DAY_MS);
+        const activatedAt =
+          status === LicenseStatus.PENDING
+            ? null
+            : new Date(
+                expiresAt.getTime() -
+                  randomInt(30, 150, 'license-activated-days', schoolId, courseId) * DAY_MS,
+              );
+        const seatRatio = 0.5 + randomUnit('license-seat-ratio', schoolId, courseId) * 0.6;
+        const seats = Math.max(1, Math.round(studentCount * seatRatio));
+        const periodMonths = LICENSE_PERIODS[
+          randomInt(0, LICENSE_PERIODS.length - 1, 'license-period', schoolId, courseId)
+        ];
+
         await tx.license.upsert({
           where: { id: stableId('license', schoolId, courseId) },
           create: {
             id: stableId('license', schoolId, courseId),
             schoolId,
             courseId,
-            seats: studentCount,
-            periodMonths: 12,
-            status: LicenseStatus.ACTIVE,
-            activatedAt: now,
-            expiresAt: licenseExpiresAt,
+            seats,
+            periodMonths,
+            status,
+            activatedAt,
+            expiresAt,
           },
-          update: {
-            seats: studentCount,
-            periodMonths: 12,
-            status: LicenseStatus.ACTIVE,
-            activatedAt: now,
-            expiresAt: licenseExpiresAt,
+          update: { seats, periodMonths, status, activatedAt, expiresAt },
+        });
+
+        const assignmentRoll = randomUnit('assignment-mode', schoolId, courseId);
+        const assignmentMode =
+          assignmentRoll < 0.1 ? 'none' : assignmentRoll < 0.5 ? 'class' : 'student';
+        const dueAt = new Date(
+          now.getTime() + randomInt(7, 120, 'assignment-due', schoolId, courseId) * DAY_MS,
+        );
+
+        // Remove both the old class row and any direct rows from previous runs
+        // so re-seeding really changes each user's effective course access.
+        await tx.assignment.deleteMany({
+          where: {
+            schoolId,
+            courseId,
+            OR: [
+              { id: stableId('course-assignment', schoolId, courseId) },
+              { classGroupId },
+              { studentId: { in: demoStudentIds } },
+            ],
           },
         });
 
-        await tx.assignment.upsert({
-          where: { id: stableId('course-assignment', schoolId, courseId) },
-          create: {
-            id: stableId('course-assignment', schoolId, courseId),
-            schoolId,
-            courseId,
-            target: AssignmentTarget.CLASS,
-            classGroupId,
-            dueAt: licenseExpiresAt,
-          },
-          update: {
-            target: AssignmentTarget.CLASS,
-            classGroupId,
-            dueAt: licenseExpiresAt,
-          },
-        });
+        if (assignmentMode === 'class') {
+          await tx.assignment.upsert({
+            where: { id: stableId('course-assignment', schoolId, courseId) },
+            create: {
+              id: stableId('course-assignment', schoolId, courseId),
+              schoolId,
+              courseId,
+              target: AssignmentTarget.CLASS,
+              classGroupId,
+              dueAt,
+            },
+            update: { target: AssignmentTarget.CLASS, classGroupId, studentId: null, dueAt },
+          });
+        } else if (assignmentMode === 'student') {
+          const density = 0.3 + randomUnit('assignment-density', schoolId, courseId) * 0.55;
+          const assignedStudentIds: string[] = [];
+          for (let st = 1; st <= studentCount; st += 1) {
+            if (randomUnit('assignment-student', schoolId, courseId, st) < density) {
+              assignedStudentIds.push(stableId('user', prefix, `st${pad(st)}`));
+            }
+          }
+          if (assignedStudentIds.length === 0) {
+            const fallback = randomInt(1, studentCount, 'assignment-fallback', schoolId, courseId);
+            assignedStudentIds.push(stableId('user', prefix, `st${pad(fallback)}`));
+          }
+
+          for (const studentId of assignedStudentIds) {
+            const assignmentId = stableId('student-assignment', schoolId, courseId, studentId);
+            await tx.assignment.upsert({
+              where: { id: assignmentId },
+              create: {
+                id: assignmentId,
+                schoolId,
+                courseId,
+                target: AssignmentTarget.STUDENT,
+                studentId,
+                dueAt,
+              },
+              update: {
+                target: AssignmentTarget.STUDENT,
+                classGroupId: null,
+                studentId,
+                dueAt,
+              },
+            });
+          }
+        }
       }
     }
   });
 
   console.log(
-    `Seed ready: ${SCHOOL_COUNT} schools, ${COURSE_COUNT} courses x ${MODULES_PER_COURSE} units ` +
-      `x (${LESSONS_PER_MODULE} lessons + 1 quiz + 1 assignment). Staff password: ${DEMO_PASSWORD}; students use generated codes.`,
+    `Seed ready: ${SCHOOL_COUNT} schools, ${COURSE_COUNT} seed courses x ${MODULES_PER_COURSE} units ` +
+      `x (${LESSONS_PER_MODULE} lessons + 1 quiz + 1 assignment). Randomized licenses, seats and ` +
+      `class/student assignments across ${randomizedCourseCount} courses. ` +
+      `Staff password: ${DEMO_PASSWORD}; students use generated codes.`,
   );
 }
 
