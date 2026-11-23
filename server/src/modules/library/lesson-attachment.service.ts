@@ -4,6 +4,7 @@ import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { toPublicAttachment, type PublicLessonAttachment } from './lesson-public.js';
+import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 export type LessonAttachmentFile = {
   key: string;
@@ -50,21 +51,25 @@ export async function requireLessonForAttachment(lessonId: string) {
   });
 }
 
-export function listLessonAttachments(lessonId: string, ctx: DbContext) {
+export function listLessonAttachments(lessonId: string, ctx: DbContext, paging: Pagination) {
   return withDb(ctx, async (tx) => {
     await assertReadable(tx, await findLesson(tx, lessonId), ctx);
-    const attachments = await tx.lessonAttachment.findMany({
-      where: { lessonId },
-      orderBy: { createdAt: 'asc' },
-      select: {
-        id: true,
-        fileName: true,
-        mimeType: true,
-        sizeBytes: true,
-        createdAt: true,
-      },
-    });
-    return attachments.map(toPublicAttachment);
+    const [rows, total] = await Promise.all([
+      tx.lessonAttachment.findMany({
+        where: { lessonId },
+        ...pageSkipTake(paging),
+        orderBy: { createdAt: 'asc' },
+        select: {
+          id: true,
+          fileName: true,
+          mimeType: true,
+          sizeBytes: true,
+          createdAt: true,
+        },
+      }),
+      tx.lessonAttachment.count({ where: { lessonId } }),
+    ]);
+    return paginate(rows.map(toPublicAttachment), total, paging);
   });
 }
 

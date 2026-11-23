@@ -16,15 +16,22 @@ import type {
 } from './library.schemas.js';
 import { sanitizeLessonContent } from './lesson-content.js';
 import { toPublicLesson } from './lesson-public.js';
+import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
-export function listCourses(ctx: DbContext) {
-  return withDb(ctx, (tx) =>
-    tx.course.findMany({
-      where: ctx.isPlatform ? undefined : { status: CourseStatus.PUBLISHED },
-      orderBy: { createdAt: 'desc' },
-      include: { _count: { select: { modules: true } } },
-    }),
-  );
+export function listCourses(ctx: DbContext, paging: Pagination) {
+  return withDb(ctx, async (tx) => {
+    const where = ctx.isPlatform ? undefined : { status: CourseStatus.PUBLISHED };
+    const [rows, total] = await Promise.all([
+      tx.course.findMany({
+        where,
+        ...pageSkipTake(paging),
+        orderBy: { createdAt: 'desc' },
+        include: { _count: { select: { modules: true } } },
+      }),
+      tx.course.count({ where }),
+    ]);
+    return paginate(rows, total, paging);
+  });
 }
 
 export async function getCourse(courseId: string, ctx: DbContext) {

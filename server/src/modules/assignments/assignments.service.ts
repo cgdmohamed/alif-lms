@@ -8,20 +8,33 @@ import {
   type SeatUsage,
 } from '../billing/license-access.service.js';
 import type { CreateAssignmentInput } from './assignments.schemas.js';
+import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 const include = {
   classGroup: { select: { id: true, name: true } },
   course: { select: { id: true, title: true } },
+  student: { select: { id: true, name: true } },
 } as const;
 
-export function listAssignments(schoolId: string, ctx: DbContext, courseId?: string) {
-  return withDb(ctx, (tx) =>
-    tx.assignment.findMany({
-      where: { schoolId, ...(courseId ? { courseId } : {}) },
-      orderBy: { createdAt: 'desc' },
-      include,
-    }),
-  );
+export function listAssignments(
+  schoolId: string,
+  ctx: DbContext,
+  courseId: string | undefined,
+  paging: Pagination,
+) {
+  return withDb(ctx, async (tx) => {
+    const where = { schoolId, ...(courseId ? { courseId } : {}) };
+    const [rows, total] = await Promise.all([
+      tx.assignment.findMany({
+        where,
+        ...pageSkipTake(paging),
+        orderBy: { createdAt: 'desc' },
+        include,
+      }),
+      tx.assignment.count({ where }),
+    ]);
+    return paginate(rows, total, paging);
+  });
 }
 
 export function getAssignmentSeatUsage(

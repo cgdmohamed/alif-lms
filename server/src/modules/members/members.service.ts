@@ -6,6 +6,7 @@ import { hashPassword } from '../../utils/password.js';
 import { writeAudit } from '../../utils/audit.js';
 import { assertClassSeatCapacity } from '../billing/license-access.service.js';
 import type { CreateClassInput, CreateMemberInput, ImportStudentsInput } from './members.schemas.js';
+import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 function generatedPassword(): string {
   return randomBytes(9).toString('base64url');
@@ -71,17 +72,28 @@ export async function createMember(
   });
 }
 
-export function listMembers(schoolId: string, ctx: DbContext, role?: MembershipRole) {
-  return withDb(ctx, (tx) =>
-    tx.schoolMembership.findMany({
-      where: { schoolId, ...(role ? { role } : {}) },
-      orderBy: { createdAt: 'desc' },
-      include: {
-        user: { select: { id: true, name: true, email: true } },
-        classGroup: { select: { id: true, name: true } },
-      },
-    }),
-  );
+export function listMembers(
+  schoolId: string,
+  ctx: DbContext,
+  role: MembershipRole | undefined,
+  paging: Pagination,
+) {
+  return withDb(ctx, async (tx) => {
+    const where = { schoolId, ...(role ? { role } : {}) };
+    const [rows, total] = await Promise.all([
+      tx.schoolMembership.findMany({
+        where,
+        ...pageSkipTake(paging),
+        orderBy: { createdAt: 'desc' },
+        include: {
+          user: { select: { id: true, name: true, email: true } },
+          classGroup: { select: { id: true, name: true } },
+        },
+      }),
+      tx.schoolMembership.count({ where }),
+    ]);
+    return paginate(rows, total, paging);
+  });
 }
 
 export function createClass(schoolId: string, input: CreateClassInput) {
@@ -94,10 +106,18 @@ export function createClass(schoolId: string, input: CreateClassInput) {
   });
 }
 
-export function listClasses(schoolId: string, ctx: DbContext) {
-  return withDb(ctx, (tx) =>
-    tx.classGroup.findMany({ where: { schoolId }, orderBy: { name: 'asc' } }),
-  );
+export function listClasses(schoolId: string, ctx: DbContext, paging: Pagination) {
+  return withDb(ctx, async (tx) => {
+    const [rows, total] = await Promise.all([
+      tx.classGroup.findMany({
+        where: { schoolId },
+        ...pageSkipTake(paging),
+        orderBy: { name: 'asc' },
+      }),
+      tx.classGroup.count({ where: { schoolId } }),
+    ]);
+    return paginate(rows, total, paging);
+  });
 }
 
 export async function importStudents(

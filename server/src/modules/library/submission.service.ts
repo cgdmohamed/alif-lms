@@ -4,6 +4,7 @@ import type { DbContext, Tx } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import type { CreateSubmissionInput, GradeSubmissionInput } from './library.schemas.js';
+import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 function requireStudentContext(ctx: DbContext): { userId: string; schoolId: string } {
   if (!ctx.userId || !ctx.schoolId) {
@@ -44,26 +45,32 @@ async function assertOpenAssignment(tx: Tx, lessonId: string, ctx: DbContext) {
 }
 
 /** Students see only their own hand-in; teachers/platform see the whole class list. */
-export function listAssignmentSubmissions(lessonId: string, ctx: DbContext) {
+export function listAssignmentSubmissions(lessonId: string, ctx: DbContext, paging: Pagination) {
   return withDb(ctx, async (tx) => {
     await assertOpenAssignment(tx, lessonId, ctx);
-    return tx.submission.findMany({
-      where: isTeacher(ctx) ? { lessonId } : { lessonId, studentId: ctx.userId },
-      orderBy: { submittedAt: 'desc' },
-      select: {
-        id: true,
-        lessonId: true,
-        studentId: true,
-        text: true,
-        fileName: true,
-        status: true,
-        points: true,
-        feedback: true,
-        submittedAt: true,
-        gradedAt: true,
-        student: { select: { id: true, name: true, email: true } },
-      },
-    });
+    const where = isTeacher(ctx) ? { lessonId } : { lessonId, studentId: ctx.userId };
+    const [rows, total] = await Promise.all([
+      tx.submission.findMany({
+        where,
+        ...pageSkipTake(paging),
+        orderBy: { submittedAt: 'desc' },
+        select: {
+          id: true,
+          lessonId: true,
+          studentId: true,
+          text: true,
+          fileName: true,
+          status: true,
+          points: true,
+          feedback: true,
+          submittedAt: true,
+          gradedAt: true,
+          student: { select: { id: true, name: true, email: true } },
+        },
+      }),
+      tx.submission.count({ where }),
+    ]);
+    return paginate(rows, total, paging);
   });
 }
 

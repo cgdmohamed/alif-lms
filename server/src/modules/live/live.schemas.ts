@@ -1,5 +1,6 @@
 import { LiveDeliverySource, LiveSessionStatus } from '@prisma/client';
 import { z } from 'zod';
+import { paginationQuery } from '../../utils/pagination.js';
 
 export const createLiveSessionSchema = z.object({
   /** Only the platform owner may create a session for another school. */
@@ -16,6 +17,7 @@ export const createLiveSessionSchema = z.object({
 });
 
 export const listLiveSessionsSchema = z.object({
+  ...paginationQuery,
   schoolId: z.string().uuid().optional(),
   courseId: z.string().uuid().optional(),
   status: z.nativeEnum(LiveSessionStatus).optional(),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import { api } from '../api/client';
-import type { LiveSession, RtcToken } from '../api/types';
+import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { dateKey, dayLabel, MONTHS, WEEKDAYS, weekDays } from '../api/schedule';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
@@ -23,7 +23,8 @@ export function ScheduleScreen({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setSessions(await api<LiveSession[]>('/live/sessions'));
+      // The weekly timetable needs the full set, so request a larger server page.
+      setSessions((await api<Paginated<LiveSession>>('/live/sessions?page=1&pageSize=100')).items);
       setError('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل جدول الجلسات');

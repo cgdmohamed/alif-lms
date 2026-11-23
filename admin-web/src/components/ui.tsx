@@ -1,5 +1,5 @@
 import { useRef, useState, type ComponentProps, type DragEvent, type ReactNode } from 'react';
-import { GripVertical, UploadCloud } from 'lucide-react';
+import { ChevronLeft, ChevronRight, GripVertical, UploadCloud } from 'lucide-react';
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge as ShadcnBadge } from '@/components/ui/badge';
@@ -15,6 +15,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -54,25 +55,28 @@ export function SegmentedToggle<T extends string>({
   onChange,
   options,
   label,
+  disabled = false,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: Array<{ value: T; label: string }>;
   label?: string;
+  disabled?: boolean;
 }) {
   return (
     <div
       role="group"
       aria-label={label}
-      className="inline-flex w-full gap-1 rounded-lg border border-input bg-muted/40 p-1"
+      className="flex w-full gap-1 rounded-lg border border-input bg-muted/40 p-1"
     >
       {options.map((option) => (
         <ShadcnButton
           key={option.value}
           type="button"
-          size="sm"
+          size="default"
           variant={option.value === value ? 'default' : 'ghost'}
           aria-pressed={option.value === value}
+          disabled={disabled}
           onClick={() => onChange(option.value)}
           className="min-w-0 flex-1"
         >
@@ -243,7 +247,7 @@ export function FileDropzone({
         if (file) onChange(file);
       }}
       className={cn(
-        'rounded-lg border border-dashed p-4 transition-colors',
+        'w-full min-w-0 rounded-lg border border-dashed p-3 transition-colors',
         dragging ? 'border-primary bg-primary/5' : 'border-input bg-muted/20',
         disabled && 'opacity-60',
       )}
@@ -260,9 +264,9 @@ export function FileDropzone({
           event.target.value = '';
         }}
       />
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <UploadCloud className="size-6 shrink-0 text-muted-foreground" />
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <UploadCloud className="size-5 shrink-0 text-muted-foreground" />
           <div className="min-w-0">
             <p className="truncate text-sm font-medium">{value ? value.name : label}</p>
             <p className="text-xs text-muted-foreground">
@@ -272,7 +276,7 @@ export function FileDropzone({
             </p>
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex shrink-0 gap-2">
           <ShadcnButton
             type="button"
             variant="outline"
@@ -334,7 +338,7 @@ export function Field({
   hint?: string;
 }) {
   return (
-    <Label className="mb-3 flex flex-col gap-1.5">
+    <Label className="mb-3 flex flex-col items-start gap-1.5 text-start">
       <span>{label}</span>
       {children}
       {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
@@ -346,11 +350,13 @@ export function Modal({
   title,
   onClose,
   children,
+  footer,
   wide = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
+  footer?: ReactNode;
   wide?: boolean;
 }) {
   return (
@@ -360,11 +366,21 @@ export function Modal({
         if (!open) onClose();
       }}
     >
-      <DialogContent className={wide ? 'sm:max-w-3xl' : 'sm:max-w-md'}>
-        <DialogHeader>
+      <DialogContent
+        className={wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}
+        aria-describedby={undefined}
+      >
+        <DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <div className="max-h-[70vh] overflow-y-auto">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+          {children}
+        </div>
+        {footer && (
+          <DialogFooter className="m-0 shrink-0 rounded-none border-0 border-t bg-muted/30 px-5 py-3 sm:px-6">
+            {footer}
+          </DialogFooter>
+        )}
       </DialogContent>
     </Dialog>
   );
@@ -403,6 +419,68 @@ export function Badge({ tone = 'neutral', children }: { tone?: string; children:
 
 export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+}
+
+/** Compact RTL pagination bar for server-paged tables and modals. */
+export function Pagination({
+  page,
+  pageSize,
+  total,
+  totalPages,
+  onPageChange,
+  onPageSizeChange,
+}: {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange?: (pageSize: number) => void;
+}) {
+  if (total === 0) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-3 border-t pt-3">
+      <span className="text-xs text-muted-foreground">
+        {total} عنصر · صفحة {page} من {totalPages}
+      </span>
+      <div className="flex items-center gap-2">
+        {onPageSizeChange && (
+          <NativeSelect
+            aria-label="عدد الصفوف في الصفحة"
+            className="h-7 w-auto text-xs"
+            value={pageSize}
+            onChange={(event) => onPageSizeChange(Number(event.target.value))}
+          >
+            {[10, 20, 50, 100].map((size) => (
+              <option key={size} value={size}>{size} / صفحة</option>
+            ))}
+          </NativeSelect>
+        )}
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => onPageChange(page - 1)}
+          aria-label="الصفحة السابقة"
+        >
+          <ChevronRight />
+          السابق
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          disabled={page >= totalPages}
+          onClick={() => onPageChange(page + 1)}
+          aria-label="الصفحة التالية"
+        >
+          التالي
+          <ChevronLeft />
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 export function errorText(error: unknown): string {

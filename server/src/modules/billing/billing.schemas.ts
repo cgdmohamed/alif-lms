@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { paginationQuery } from '../../utils/pagination.js';
 
 const offerItemSchema = z.object({
   courseId: z.string().uuid(),
@@ -25,6 +26,7 @@ export const recordInstallmentSchema = z.object({
 });
 
 export const schoolFilterSchema = z.object({
+  ...paginationQuery,
   schoolId: z.string().uuid().optional(),
 });
 

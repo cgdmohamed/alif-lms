@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
   LIVE: 'danger',
@@ -124,7 +124,14 @@ export function LivePage() {
   const { me, session: authSession } = useAuth();
   const { schools } = useSchoolOptions();
   const { courses } = useCourseOptions();
-  const [sessions, setSessions] = useState<LiveSession[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [result, setResult] = useState<Paginated<LiveSession>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
+  const [calendarResult, setCalendarResult] = useState<Paginated<LiveSession>>({
+    items: [], total: 0, page: 1, pageSize: 100, totalPages: 1,
+  });
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -152,26 +159,43 @@ export function LivePage() {
     deliveryException: false,
   });
 
-  const load = useCallback(() => {
-    const params = new URLSearchParams();
+  const sessionQuery = useCallback((targetPage: number, size: number) => {
+    const params = new URLSearchParams({ page: String(targetPage), pageSize: String(size) });
     if (filterSchool) params.set('schoolId', filterSchool);
-    api<LiveSession[]>(`/live/sessions?${params.toString()}`)
-      .then((rows) => {
-        setSessions(rows);
+    return params;
+  }, [filterSchool]);
+
+  const load = useCallback((targetPage = page) => {
+    api<Paginated<LiveSession>>(`/live/sessions?${sessionQuery(targetPage, pageSize).toString()}`)
+      .then((data) => {
+        setResult(data);
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, [filterSchool]);
+  }, [page, pageSize, sessionQuery]);
 
-  useEffect(load, [load]);
+  const loadCalendar = useCallback(() => {
+    api<Paginated<LiveSession>>(`/live/sessions?${sessionQuery(1, 100).toString()}`)
+      .then((data) => setCalendarResult(data))
+      .catch((err: unknown) => setError(errorText(err)));
+  }, [sessionQuery]);
+
+  useEffect(() => {
+    load();
+    loadCalendar();
+  }, [load, loadCalendar]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filterSchool]);
 
   useEffect(() => {
     if (!form.schoolId) {
       setMembers([]);
       return;
     }
-    api<Member[]>(`/schools/${form.schoolId}/members`)
-      .then(setMembers)
+    api<Paginated<Member>>(`/schools/${form.schoolId}/members?pageSize=100`)
+      .then((data) => setMembers(data.items))
       .catch(() => setMembers([]));
   }, [form.schoolId]);
 
@@ -212,7 +236,9 @@ export function LivePage() {
       });
       setShowCreate(false);
       setNotice('تم إنشاء الجلسة');
-      load();
+      setPage(1);
+      load(1);
+      loadCalendar();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -228,6 +254,7 @@ export function LivePage() {
       setError(recordingAutomationNote(updated.recording));
       setNotice(action === 'start' ? 'تم بدء الجلسة' : 'تم إنهاء الجلسة');
       load();
+      loadCalendar();
     } catch (err) {
       setError(errorText(err));
     }
@@ -309,9 +336,10 @@ export function LivePage() {
       : null;
   const configError = recordingView ? isConfigError(recordingView.result) : false;
 
+  const sessions = result.items;
   const sortedSessions = useMemo(
-    () => [...sessions].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()),
-    [sessions],
+    () => [...calendarResult.items].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()),
+    [calendarResult.items],
   );
   const selectedSessions = sortedSessions.filter(
     (session) => dateKey(new Date(session.scheduledAt)) === selectedDay,
@@ -426,7 +454,7 @@ export function LivePage() {
       </div>
 
       {view === 'list' ? (
-      <Card title="الجلسات" subtitle={`${sessions.length} جلسة`}>
+      <Card title="الجلسات" subtitle={`${result.total} جلسة`}>
         {sessions.length === 0 ? (
           <Empty>لا توجد جلسات.</Empty>
         ) : (
@@ -522,6 +550,14 @@ export function LivePage() {
             </Table>
           </div>
         )}
+        <Pagination
+          {...result}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
       </Card>
       ) : (
         <>
@@ -539,7 +575,7 @@ export function LivePage() {
             <LiveCalendar
               month={calendarMonth}
               selectedDay={selectedDay}
-              sessions={sessions}
+              sessions={calendarResult.items}
               onSelectDay={selectDay}
             />
             <div className="mt-4 space-y-2 border-t pt-4">

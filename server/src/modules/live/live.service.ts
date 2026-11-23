@@ -33,6 +33,7 @@ import type {
   ListLiveSessionsInput,
   RecordingCallbackPayload,
 } from './live.schemas.js';
+import { paginate, pageSkipTake } from '../../utils/pagination.js';
 
 const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
 const PLACEHOLDER_AGORA_ID = '00000000000000000000000000000000';
@@ -73,6 +74,17 @@ function visibleTo(auth: AuthContext, session: LiveSession): boolean {
 
 function assertCanView(auth: AuthContext, session: LiveSession): void {
   if (!visibleTo(auth, session)) throw forbidden('لا توجد صلاحية على هذه الجلسة');
+}
+
+/** Same rules as visibleTo(), expressed as SQL so count/skip/take stay correct. */
+function visibilityWhere(auth: AuthContext): Prisma.LiveSessionWhereInput {
+  if (isDevelopment || auth.globalRole === 'PLATFORM_OWNER') return {};
+  const or: Prisma.LiveSessionWhereInput[] = [{ instructorId: auth.userId }];
+  if (auth.schoolId) {
+    or.push({ schoolId: auth.schoolId });
+    or.push({ visibleSchoolIds: { path: [], array_contains: auth.schoolId } });
+  }
+  return { OR: or };
 }
 
 function assertCanManage(auth: AuthContext, session: LiveSession): void {
@@ -209,22 +221,29 @@ export function toPublicLiveSession<T extends LiveSession>(
 
 export function listSessions(filters: ListLiveSessionsInput, auth: AuthContext) {
   // Explicit authorization is needed here because platform instructors can teach
-  // sessions that belong to schools other than their own.
+  // sessions that belong to schools other than their own. Applying it in SQL keeps
+  // the count and skip/take consistent with what the caller is allowed to see.
   return withSystem(async (tx) => {
-    const rows = await tx.liveSession.findMany({
-      where: {
-        ...(filters.schoolId ? { schoolId: filters.schoolId } : {}),
-        ...(filters.courseId ? { courseId: filters.courseId } : {}),
-        ...(filters.status ? { status: filters.status } : {}),
-      },
-      orderBy: { scheduledAt: 'desc' },
-      include: {
-        course: { select: { id: true, title: true } },
-        instructor: { select: { id: true, name: true } },
-        school: { select: { id: true, name: true } },
-      },
-    });
-    return rows.filter((row) => visibleTo(auth, row));
+    const where: Prisma.LiveSessionWhereInput = {
+      ...(filters.schoolId ? { schoolId: filters.schoolId } : {}),
+      ...(filters.courseId ? { courseId: filters.courseId } : {}),
+      ...(filters.status ? { status: filters.status } : {}),
+      ...visibilityWhere(auth),
+    };
+    const [rows, total] = await Promise.all([
+      tx.liveSession.findMany({
+        where,
+        ...pageSkipTake(filters),
+        orderBy: { scheduledAt: 'desc' },
+        include: {
+          course: { select: { id: true, title: true } },
+          instructor: { select: { id: true, name: true } },
+          school: { select: { id: true, name: true } },
+        },
+      }),
+      tx.liveSession.count({ where }),
+    ]);
+    return paginate(rows.map(toPublicLiveSession), total, filters);
   });
 }
 

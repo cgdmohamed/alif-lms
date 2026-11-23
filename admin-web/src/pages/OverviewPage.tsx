@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api/client';
-import type { Course, Invoice, LiveSession, School } from '../api/types';
+import type { Course, Invoice, LiveSession, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Badge, Button, Card } from '../components/ui';
 import { ROLE_LABELS, type TabKey } from '../components/Layout';
@@ -19,13 +19,15 @@ export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
 
   useEffect(() => {
-    const count = <T,>(value: PromiseSettledResult<T[]>): number =>
-      value.status === 'fulfilled' ? value.value.length : 0;
+    const count = <T,>(value: PromiseSettledResult<Paginated<T> | T[]>): number => {
+      if (value.status !== 'fulfilled') return 0;
+      return Array.isArray(value.value) ? value.value.length : value.value.total;
+    };
     Promise.allSettled([
-      isOwner ? api<School[]>('/schools') : Promise.resolve([] as School[]),
-      api<Course[]>('/library/courses'),
-      api<Invoice[]>('/billing/invoices'),
-      api<LiveSession[]>('/live/sessions?status=LIVE'),
+      isOwner ? api<Paginated<School>>('/schools?pageSize=1') : Promise.resolve([] as School[]),
+      api<Paginated<Course>>('/library/courses?pageSize=1'),
+      api<Paginated<Invoice>>('/billing/invoices?pageSize=1'),
+      api<Paginated<LiveSession>>('/live/sessions?status=LIVE&pageSize=1'),
     ]).then(([schools, courses, invoices, live]) =>
       setStats({
         schools: count(schools),

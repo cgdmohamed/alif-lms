@@ -125,6 +125,8 @@ model User {
   assignmentCreators   Assignment[]        @relation("AssignmentCreator")
   submissions          Submission[]        @relation("SubmissionStudent")
   gradedSubmissions    Submission[]        @relation("SubmissionGrader")
+
+  @@index([globalRole, name])
 }
 
 model RefreshToken {
@@ -165,6 +167,8 @@ model School {
   progress     Progress[]
   auditLogs    AuditLog[]
   submissions  Submission[]
+
+  @@index([createdAt])
 }
 
 model SchoolMembership {
@@ -183,6 +187,7 @@ model SchoolMembership {
 
   @@unique([userId, schoolId])
   @@index([schoolId, role])
+  @@index([schoolId, createdAt])
   @@index([classGroupId])
 }
 
@@ -218,6 +223,8 @@ model Course {
   assignments  Assignment[]
   liveSessions LiveSession[]
   progress     Progress[]
+
+  @@index([status, createdAt])
 }
 
 model Module {
@@ -318,6 +325,7 @@ model Submission {
 
   @@unique([lessonId, studentId])
   @@index([schoolId, lessonId])
+  @@index([lessonId, submittedAt])
 }
 
 // -------------------------- Billing & licenses ------------------------------
@@ -378,6 +386,7 @@ model Invoice {
   licenses     License[]
 
   @@index([schoolId, status])
+  @@index([schoolId, createdAt])
 }
 
 model Installment {
@@ -436,6 +445,7 @@ model Assignment {
   creator    User?       @relation("AssignmentCreator", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@index([schoolId, courseId])
+  @@index([schoolId, createdAt])
 }
 
 // -------------------------- Learning activity -------------------------------

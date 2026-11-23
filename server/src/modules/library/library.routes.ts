@@ -12,6 +12,7 @@ import {
   createQuestionSchema,
   createSubmissionSchema,
   gradeSubmissionSchema,
+  listQuerySchema,
   updateQuestionSchema,
   reorderLessonsSchema,
   reorderModulesSchema,
@@ -79,8 +80,9 @@ libraryRouter.get(
 
 libraryRouter.get(
   '/courses',
+  validate(listQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    res.json(await listCourses(dbContext(req)));
+    res.json(await listCourses(dbContext(req), req.query as unknown as { page: number; pageSize: number }));
   }),
 );
 
@@ -130,8 +132,15 @@ libraryRouter.get(
 
 libraryRouter.get(
   '/lessons/:id/submissions',
+  validate(listQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    res.json(await listAssignmentSubmissions(req.params.id, dbContext(req)));
+    res.json(
+      await listAssignmentSubmissions(
+        req.params.id,
+        dbContext(req),
+        req.query as unknown as { page: number; pageSize: number },
+      ),
+    );
   }),
 );
 
@@ -159,8 +168,15 @@ libraryRouter.get(
 /** Downloadable lesson files: metadata is public to licensed readers, keys never are. */
 libraryRouter.get(
   '/lessons/:id/attachments',
+  validate(listQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    res.json(await listLessonAttachments(req.params.id, dbContext(req)));
+    res.json(
+      await listLessonAttachments(
+        req.params.id,
+        dbContext(req),
+        req.query as unknown as { page: number; pageSize: number },
+      ),
+    );
   }),
 );
 

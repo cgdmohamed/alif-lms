@@ -11,6 +11,7 @@ import type {
   LessonKind,
   LessonType,
   Module as CourseModule,
+  Paginated,
   Submission,
   SubmissionStatus,
   SubmissionType,
@@ -18,7 +19,7 @@ import type {
 import { useAuth } from '../auth/AuthProvider';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
 
 const STATUS_LABELS: Record<CourseStatus, string> = {
   DRAFT: 'مسودة',
@@ -73,7 +74,11 @@ const newQuestionForm = () => ({
 export function LibraryPage() {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
-  const [courses, setCourses] = useState<Course[]>([]);
+  const [pageSize, setPageSize] = useState(10);
+  const [coursePage, setCoursePage] = useState(1);
+  const [courseResult, setCourseResult] = useState<Paginated<Course>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [kind, setKind] = useState<Kind>(null);
   const [parentId, setParentId] = useState('');
@@ -86,12 +91,18 @@ export function LibraryPage() {
   const [editingLessonId, setEditingLessonId] = useState('');
   const [editingQuestionId, setEditingQuestionId] = useState('');
   const [expandedQuizLessonId, setExpandedQuizLessonId] = useState<string | null>(null);
-  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [submissionPage, setSubmissionPage] = useState(1);
+  const [submissionResult, setSubmissionResult] = useState<Paginated<Submission>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
   const [gradingId, setGradingId] = useState('');
   const [gradePoints, setGradePoints] = useState('');
   const [gradeFeedback, setGradeFeedback] = useState('');
   const [attachmentLesson, setAttachmentLesson] = useState<CourseLesson | null>(null);
-  const [attachments, setAttachments] = useState<LessonAttachment[]>([]);
+  const [attachmentPage, setAttachmentPage] = useState(1);
+  const [attachmentResult, setAttachmentResult] = useState<Paginated<LessonAttachment>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
 
@@ -103,14 +114,15 @@ export function LibraryPage() {
   const [videoUrl, setVideoUrl] = useState('');
   const [questionForm, setQuestionForm] = useState(newQuestionForm);
 
-  const loadCourses = useCallback(() => {
-    api<Course[]>('/library/courses')
-      .then((rows) => {
-        setCourses(rows);
+  const loadCourses = useCallback((targetPage = coursePage) => {
+    const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
+    api<Paginated<Course>>(`/library/courses?${params.toString()}`)
+      .then((data) => {
+        setCourseResult(data);
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, []);
+  }, [coursePage, pageSize]);
 
   const loadDetail = useCallback((id: string) => {
     api<CourseDetail>(`/library/courses/${id}`)
@@ -121,11 +133,27 @@ export function LibraryPage() {
       .catch((err: unknown) => setError(errorText(err)));
   }, []);
 
+  const loadSubmissions = useCallback((lessonId: string, targetPage = submissionPage) => {
+    const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
+    api<Paginated<Submission>>(`/library/lessons/${lessonId}/submissions?${params.toString()}`)
+      .then((data) => {
+        setSubmissionResult(data);
+        setError(null);
+      })
+      .catch((err: unknown) => setError(errorText(err)));
+  }, [submissionPage, pageSize]);
+
+  useEffect(() => {
+    if (kind === 'submissions' && parentId) loadSubmissions(parentId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [submissionPage, pageSize]);
+
   useEffect(loadCourses, [loadCourses]);
 
   const afterChange = (message: string) => {
     setNotice(message);
-    loadCourses();
+    setCoursePage(1);
+    loadCourses(1);
     if (detail) loadDetail(detail.id);
   };
 
@@ -268,9 +296,8 @@ export function LibraryPage() {
       setGradingId('');
       setGradePoints('');
       setGradeFeedback('');
-      api<Submission[]>(`/library/lessons/${id}/submissions`)
-        .then(setSubmissions)
-        .catch((err: unknown) => setError(errorText(err)));
+      setSubmissionPage(1);
+      loadSubmissions(id, 1);
     }
   };
 
@@ -286,6 +313,7 @@ export function LibraryPage() {
   const openLessonEdit = (moduleId: string, lesson: CourseLesson) => {
     setKind('lesson');
     setParentId(moduleId);
+    setError(null);
     setEditingLessonId(lesson.id);
     setLessonForm({
       ...emptyLessonForm(lesson.kind),
@@ -318,22 +346,32 @@ export function LibraryPage() {
     }
   };
 
-  const loadAttachments = async (lessonId: string) => {
+  const loadAttachments = async (lessonId: string, targetPage = attachmentPage) => {
     try {
-      setAttachments(await api<LessonAttachment[]>(`/library/lessons/${lessonId}/attachments`));
+      const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
+      setAttachmentResult(
+        await api<Paginated<LessonAttachment>>(`/library/lessons/${lessonId}/attachments?${params.toString()}`),
+      );
       setError(null);
     } catch (err) {
       setError(errorText(err));
     }
   };
 
+  useEffect(() => {
+    if (kind === 'attachments' && attachmentLesson) void loadAttachments(attachmentLesson.id);
+    // Reload when the page controls change; openAttachments handles the initial load.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attachmentPage, pageSize]);
+
   const openAttachments = (lesson: CourseLesson) => {
     setAttachmentLesson(lesson);
     setAttachmentFile(null);
-    setAttachments([]);
+    setAttachmentResult({ items: [], total: 0, page: 1, pageSize, totalPages: 1 });
+    setAttachmentPage(1);
     setError(null);
     setKind('attachments');
-    void loadAttachments(lesson.id);
+    void loadAttachments(lesson.id, 1);
   };
 
   const uploadAttachment = async () => {
@@ -406,11 +444,7 @@ export function LibraryPage() {
   };
 
   const reloadSubmissions = () => {
-    if (parentId) {
-      api<Submission[]>(`/library/lessons/${parentId}/submissions`)
-        .then(setSubmissions)
-        .catch((err: unknown) => setError(errorText(err)));
-    }
+    if (parentId) loadSubmissions(parentId);
   };
 
   const grade = async (submission: Submission) => {
@@ -518,12 +552,12 @@ export function LibraryPage() {
       <ErrorBanner error={error} />
 
       <div className="two-column">
-        <Card title="الدورات" subtitle={`${courses.length} دورة`}>
-          {courses.length === 0 ? (
+        <Card title="الدورات" subtitle={`${courseResult.total} دورة`}>
+          {courseResult.items.length === 0 ? (
             <Empty>لا توجد دورات بعد.</Empty>
           ) : (
             <div className="list">
-              {courses.map((course) => (
+              {courseResult.items.map((course) => (
                 <div
                   key={course.id}
                   className={`list-item ${detail?.id === course.id ? 'selected' : ''}`}
@@ -551,6 +585,14 @@ export function LibraryPage() {
               ))}
             </div>
           )}
+          <Pagination
+            {...courseResult}
+            onPageChange={setCoursePage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setCoursePage(1);
+            }}
+          />
         </Card>
 
         <Card
@@ -843,149 +885,163 @@ export function LibraryPage() {
           title={`${editingLessonId ? 'تعديل' : 'إضافة'} ${CONTENT_KIND_LABELS[lessonForm.itemKind]}`}
           onClose={() => setKind(null)}
           wide
-        >
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label={`عنوان ${CONTENT_KIND_LABELS[lessonForm.itemKind]}`}>
-              <Input required minLength={2} value={lessonForm.title} onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })} />
-            </Field>
-            {lessonForm.itemKind === 'LESSON' && lessonForm.type !== 'LIVE_RECORDING' && (
+          footer={
             <>
-            <Field
-              label="النوع"
-              hint={
-                editingLessonId
-                  ? 'لا يمكن تغيير نوع الدرس بعد إنشائه'
-                  : lessonForm.type === 'TEXT'
-                    ? 'درس النص يستخدم محرّر النصوص فقط'
-                    : undefined
-              }
-            >
-              <NativeSelect
-                disabled={Boolean(editingLessonId)}
-                value={lessonForm.type}
-                onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}
-              >
-                <option value="VIDEO">فيديو</option>
-                <option value="TEXT">نص</option>
-              </NativeSelect>
-            </Field>
-            {lessonForm.type === 'VIDEO' && (
-              <Field
-                label="مصدر الفيديو"
-                hint={
-                  editingLessonId && videoMode === 'upload'
-                    ? 'اتركه فارغاً للاحتفاظ بالفيديو الحالي، أو اختر ملفاً جديداً لاستبداله'
-                    : undefined
-                }
-              >
-                <div className="flex flex-col gap-3">
-                  <SegmentedToggle
-                    value={videoMode}
-                    onChange={setVideoMode}
-                    label="مصدر الفيديو"
-                    options={[
-                      { value: 'upload', label: 'رفع ملف' },
-                      { value: 'link', label: 'رابط خارجي' },
-                    ]}
-                  />
-                  {videoMode === 'upload' ? (
-                    <FileDropzone
-                      value={videoFile}
-                      onChange={setVideoFile}
-                      label="اسحب ملف الفيديو هنا"
-                      hint="MP4 أو WebM أو MOV — حتى 500 ميجابايت"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      disabled={busy}
-                    />
-                  ) : (
-                    <Input
-                      dir="ltr"
-                      type="url"
-                      required
-                      placeholder="https://example.com/lesson.mp4"
-                      value={videoUrl}
-                      onChange={(e) => setVideoUrl(e.target.value)}
-                    />
-                  )}
-                </div>
-              </Field>
-            )}
+              <Button type="button" variant="ghost" disabled={busy} onClick={() => setKind(null)}>
+                إلغاء
+              </Button>
+              <Button type="submit" form="lesson-form" disabled={busy}>
+                {busy ? 'جارٍ الحفظ...' : 'حفظ'}
+              </Button>
             </>
+          }
+        >
+          <form
+            id="lesson-form"
+            className="space-y-4"
+            onSubmit={(event) => void submit(event)}
+            aria-busy={busy}
+          >
+            {error && (
+              <div id="lesson-error" className="[&>div]:mb-0">
+                <ErrorBanner error={error} />
+              </div>
+            )}
+            <Input
+              required
+              minLength={2}
+              disabled={busy}
+              aria-label={`عنوان ${CONTENT_KIND_LABELS[lessonForm.itemKind]}`}
+              placeholder={`عنوان ${CONTENT_KIND_LABELS[lessonForm.itemKind]}`}
+              aria-invalid={Boolean(error)}
+              aria-describedby={error ? 'lesson-error' : undefined}
+              value={lessonForm.title}
+              onChange={(e) => setLessonForm({ ...lessonForm, title: e.target.value })}
+            />
+            {lessonForm.itemKind === 'LESSON' && lessonForm.type !== 'LIVE_RECORDING' && (
+              <>
+                <NativeSelect
+                  disabled={busy || Boolean(editingLessonId)}
+                  aria-label="نوع الدرس"
+                  title={
+                    editingLessonId
+                      ? 'لا يمكن تغيير نوع الدرس بعد إنشائه'
+                      : lessonForm.type === 'TEXT'
+                        ? 'درس النص يستخدم محرّر النصوص فقط'
+                        : undefined
+                  }
+                  value={lessonForm.type}
+                  onChange={(e) => setLessonForm({ ...lessonForm, type: e.target.value as LessonType })}
+                >
+                  <option value="VIDEO">فيديو</option>
+                  <option value="TEXT">نص</option>
+                </NativeSelect>
+                {lessonForm.type === 'VIDEO' && (
+                  <div className="space-y-2">
+                    <SegmentedToggle
+                      value={videoMode}
+                      onChange={setVideoMode}
+                      label="مصدر الفيديو"
+                      disabled={busy}
+                      options={[
+                        { value: 'upload', label: 'رفع ملف' },
+                        { value: 'link', label: 'رابط خارجي' },
+                      ]}
+                    />
+                    {videoMode === 'upload' ? (
+                      <FileDropzone
+                        value={videoFile}
+                        onChange={setVideoFile}
+                        label="اسحب ملف الفيديو هنا"
+                        hint={
+                          editingLessonId
+                            ? 'اتركه فارغاً للاحتفاظ بالفيديو الحالي، أو اختر ملفاً جديداً لاستبداله'
+                            : 'MP4 أو WebM أو MOV — حتى 500 ميجابايت'
+                        }
+                        accept="video/mp4,video/webm,video/quicktime"
+                        disabled={busy}
+                      />
+                    ) : (
+                      <Input
+                        dir="ltr"
+                        type="url"
+                        required
+                        disabled={busy}
+                        aria-label="رابط الفيديو"
+                        aria-invalid={Boolean(error)}
+                        aria-describedby={error ? 'lesson-error' : undefined}
+                        placeholder="https://example.com/lesson.mp4"
+                        value={videoUrl}
+                        onChange={(e) => setVideoUrl(e.target.value)}
+                      />
+                    )}
+                  </div>
+                )}
+              </>
             )}
             {lessonForm.itemKind === 'ASSIGNMENT' && (
               <>
-                <Field label="تعليمات التكليف" hint="تُعرض للطالب قبل التسليم؛ يُقبل النص المنسق">
-                  <RichTextEditor
-                    key={`instructions-${editingLessonId || 'new'}`}
-                    value={lessonForm.instructions}
-                    onChange={(instructions) => setLessonForm((current) => ({ ...current, instructions }))}
+                <RichTextEditor
+                  key={`instructions-${editingLessonId || 'new'}`}
+                  value={lessonForm.instructions}
+                  onChange={(instructions) => setLessonForm((current) => ({ ...current, instructions }))}
+                  placeholder="تعليمات التكليف..."
+                  disabled={busy}
+                />
+                <div className="space-y-4">
+                  <NativeSelect
                     disabled={busy}
+                    aria-label="نوع التسليم"
+                    value={lessonForm.submissionType}
+                    onChange={(e) => setLessonForm({ ...lessonForm, submissionType: e.target.value as SubmissionType })}
+                  >
+                    {(Object.keys(SUBMISSION_TYPE_LABELS) as SubmissionType[]).map((type) => (
+                      <option key={type} value={type}>{SUBMISSION_TYPE_LABELS[type]}</option>
+                    ))}
+                  </NativeSelect>
+                  <Input
+                    type="datetime-local"
+                    disabled={busy}
+                    aria-label="موعد التسليم"
+                    value={lessonForm.dueAt}
+                    onChange={(e) => setLessonForm({ ...lessonForm, dueAt: e.target.value })}
                   />
-                </Field>
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Field label="نوع التسليم">
-                    <NativeSelect
-                      value={lessonForm.submissionType}
-                      onChange={(e) => setLessonForm({ ...lessonForm, submissionType: e.target.value as SubmissionType })}
-                    >
-                      {(Object.keys(SUBMISSION_TYPE_LABELS) as SubmissionType[]).map((type) => (
-                        <option key={type} value={type}>{SUBMISSION_TYPE_LABELS[type]}</option>
-                      ))}
-                    </NativeSelect>
-                  </Field>
-                  <Field label="موعد التسليم (اختياري)">
-                    <Input
-                      type="datetime-local"
-                      value={lessonForm.dueAt}
-                      onChange={(e) => setLessonForm({ ...lessonForm, dueAt: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="أعلى درجة (اختياري)">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={1000}
-                      value={lessonForm.maxPoints}
-                      onChange={(e) => setLessonForm({ ...lessonForm, maxPoints: e.target.value })}
-                    />
-                  </Field>
-                  <Field label="المدة بالدقائق (اختياري)">
-                    <Input
-                      type="number"
-                      min={1}
-                      max={1440}
-                      value={lessonForm.timeLimitMinutes}
-                      onChange={(e) => setLessonForm({ ...lessonForm, timeLimitMinutes: e.target.value })}
-                    />
-                  </Field>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={1000}
+                    disabled={busy}
+                    aria-label="أعلى درجة"
+                    placeholder="أعلى درجة (اختياري)"
+                    value={lessonForm.maxPoints}
+                    onChange={(e) => setLessonForm({ ...lessonForm, maxPoints: e.target.value })}
+                  />
+                  <Input
+                    type="number"
+                    min={1}
+                    max={1440}
+                    disabled={busy}
+                    aria-label="المدة بالدقائق"
+                    placeholder="المدة بالدقائق (اختياري)"
+                    value={lessonForm.timeLimitMinutes}
+                    onChange={(e) => setLessonForm({ ...lessonForm, timeLimitMinutes: e.target.value })}
+                  />
                 </div>
               </>
             )}
-            <Field
-              label={
+            <RichTextEditor
+              key={editingLessonId || 'new'}
+              value={lessonForm.content}
+              onChange={(content) => setLessonForm((current) => ({ ...current, content }))}
+              placeholder={
                 lessonForm.itemKind === 'QUIZ'
-                  ? 'وصف الاختبار (اختياري)'
+                  ? 'وصف الاختبار (اختياري)...'
                   : lessonForm.itemKind === 'LESSON' && lessonForm.type === 'TEXT'
-                    ? 'محتوى الدرس'
-                    : 'محتوى الدرس (اختياري)'
+                    ? 'محتوى الدرس...'
+                    : 'محتوى الدرس (اختياري)...'
               }
-              hint={
-                lessonForm.itemKind === 'LESSON' && lessonForm.type === 'TEXT'
-                  ? 'محرّر النصوص هو المحتوى الوحيد لدرس النص؛ يمكن إرفاق الملفات من زر المرفقات'
-                  : 'يُعرض للطلاب بعد تنسيقه وتنظيفه آمنياً'
-              }
-            >
-              <RichTextEditor
-                key={editingLessonId || 'new'}
-                value={lessonForm.content}
-                onChange={(content) => setLessonForm((current) => ({ ...current, content }))}
-                disabled={busy}
-              />
-            </Field>
-            <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
-              <Button type="submit"  disabled={busy}>حفظ</Button>
-            </div>
+              disabled={busy}
+            />
           </form>
         </Modal>
       )}
@@ -995,11 +1051,11 @@ export function LibraryPage() {
           <div className="form-grid">
             <div className="space-y-2">
               <p className="muted text-sm">ملفات تُحمَّل للطلاب داخل الدرس؛ لا تظهر مفاتيح التخزين في الواجهات.</p>
-              {attachments.length === 0 ? (
+              {attachmentResult.items.length === 0 ? (
                 <Empty>لا توجد مرفقات بعد.</Empty>
               ) : (
                 <div className="list">
-                  {attachments.map((attachment) => (
+                  {attachmentResult.items.map((attachment) => (
                     <div key={attachment.id} className="list-item">
                       <div className="min-w-0">
                         <strong className="block truncate">{attachment.fileName}</strong>
@@ -1035,6 +1091,14 @@ export function LibraryPage() {
                   ))}
                 </div>
               )}
+              <Pagination
+                {...attachmentResult}
+                onPageChange={setAttachmentPage}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setAttachmentPage(1);
+                }}
+              />
             </div>
             {isOwner && (
               <Field
@@ -1165,11 +1229,11 @@ export function LibraryPage() {
       {kind === 'submissions' && (
         <Modal title="تسليمات الطلاب" onClose={() => setKind(null)} wide>
           <SuccessBanner message={notice} />
-          {submissions.length === 0 ? (
+          {submissionResult.items.length === 0 ? (
             <Empty>لا توجد تسليمات لهذا التكليف بعد.</Empty>
           ) : (
             <div className="space-y-3">
-              {submissions.map((submission) => (
+              {submissionResult.items.map((submission) => (
                 <div key={submission.id} className="space-y-2 rounded-lg border border-border bg-muted/20 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -1239,6 +1303,14 @@ export function LibraryPage() {
               ))}
             </div>
           )}
+          <Pagination
+            {...submissionResult}
+            onPageChange={setSubmissionPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setSubmissionPage(1);
+            }}
+          />
         </Modal>
       )}
     </div>

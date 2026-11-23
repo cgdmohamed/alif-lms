@@ -1,5 +1,6 @@
 import { CourseStatus, LessonKind, LessonType, SubmissionStatus, SubmissionType } from '@prisma/client';
 import { z } from 'zod';
+import { paginationQuery } from '../../utils/pagination.js';
 
 export const createCourseSchema = z.object({
   title: z.string().min(2).max(200),
@@ -109,6 +110,9 @@ export const reorderLessonsSchema = z.object({
 export const submitQuizSchema = z.object({
   answers: z.array(z.number().int().nonnegative()).max(200),
 });
+
+/** Shared paging query for list responses (courses, submissions, attachments). */
+export const listQuerySchema = z.object(paginationQuery);
 
 export type CreateCourseInput = z.infer<typeof createCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;

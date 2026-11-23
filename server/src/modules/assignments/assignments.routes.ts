@@ -37,8 +37,14 @@ assignmentsRouter.get(
   '/:schoolId/assignments',
   validate(assignmentQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    const { courseId } = req.query as { courseId?: string };
-    res.json(await listAssignments(req.params.schoolId, dbContext(req), courseId));
+    const { courseId, page, pageSize } = req.query as unknown as {
+      courseId?: string;
+      page: number;
+      pageSize: number;
+    };
+    res.json(
+      await listAssignments(req.params.schoolId, dbContext(req), courseId, { page, pageSize }),
+    );
   }),
 );
 

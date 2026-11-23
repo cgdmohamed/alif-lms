@@ -3,7 +3,7 @@ import { requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import { conflict, unauthorized } from '../../utils/http-error.js';
-import { createSchoolSchema } from './schools.schemas.js';
+import { createSchoolSchema, listSchoolsQuerySchema } from './schools.schemas.js';
 import { createSchool, getSchool, isUniqueViolation, listSchools } from './schools.service.js';
 
 export const schoolsRouter = Router();
@@ -12,8 +12,9 @@ schoolsRouter.use(requireAuth, requirePlatformOwner);
 
 schoolsRouter.get(
   '/',
-  asyncHandler(async (_req, res) => {
-    res.json(await listSchools());
+  validate(listSchoolsQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    res.json(await listSchools(req.query as unknown as { page: number; pageSize: number }));
   }),
 );
 

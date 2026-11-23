@@ -1,5 +1,6 @@
 import { AssignmentTarget } from '@prisma/client';
 import { z } from 'zod';
+import { paginationQuery } from '../../utils/pagination.js';
 
 const uuid = z.string().uuid();
 
@@ -38,6 +39,7 @@ export const createAssignmentSchema = z
   });
 
 export const assignmentQuerySchema = z.object({
+  ...paginationQuery,
   courseId: uuid.optional(),
 });
 

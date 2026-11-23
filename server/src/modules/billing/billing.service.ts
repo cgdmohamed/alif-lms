@@ -6,6 +6,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../utils/http-erro
 import { invoiceTotals } from '../../utils/money.js';
 import { writeAudit } from '../../utils/audit.js';
 import type { CreateOfferInput, RecordInstallmentInput } from './billing.schemas.js';
+import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 import { evaluateCourseAccess } from './license-access.service.js';
 
 function addMonths(date: Date, months: number): Date {
@@ -197,17 +198,23 @@ export async function recordInstallment(
   });
 }
 
-export function listInvoices(ctx: DbContext, schoolId?: string) {
-  return withDb(ctx, (tx) =>
-    tx.invoice.findMany({
-      where: schoolId ? { schoolId } : undefined,
-      orderBy: { createdAt: 'desc' },
-      include: {
-        school: { select: { id: true, name: true, code: true } },
-        installments: { orderBy: { createdAt: 'asc' } },
-      },
-    }),
-  );
+export function listInvoices(ctx: DbContext, schoolId: string | undefined, paging: Pagination) {
+  return withDb(ctx, async (tx) => {
+    const where = schoolId ? { schoolId } : undefined;
+    const [rows, total] = await Promise.all([
+      tx.invoice.findMany({
+        where,
+        ...pageSkipTake(paging),
+        orderBy: { createdAt: 'desc' },
+        include: {
+          school: { select: { id: true, name: true, code: true } },
+          installments: { orderBy: { createdAt: 'asc' } },
+        },
+      }),
+      tx.invoice.count({ where }),
+    ]);
+    return paginate(rows, total, paging);
+  });
 }
 
 export function getInvoice(id: string, ctx: DbContext) {
@@ -225,14 +232,20 @@ export function getInvoice(id: string, ctx: DbContext) {
   });
 }
 
-export function listLicenses(ctx: DbContext, schoolId?: string) {
-  return withDb(ctx, (tx) =>
-    tx.license.findMany({
-      where: { ...(schoolId ? { schoolId } : {}), status: LicenseStatus.ACTIVE },
-      orderBy: { expiresAt: 'asc' },
-      include: { course: { select: { id: true, title: true } } },
-    }),
-  );
+export function listLicenses(ctx: DbContext, schoolId: string | undefined, paging: Pagination) {
+  return withDb(ctx, async (tx) => {
+    const where = { ...(schoolId ? { schoolId } : {}), status: LicenseStatus.ACTIVE };
+    const [rows, total] = await Promise.all([
+      tx.license.findMany({
+        where,
+        ...pageSkipTake(paging),
+        orderBy: { expiresAt: 'asc' },
+        include: { course: { select: { id: true, title: true } } },
+      }),
+      tx.license.count({ where }),
+    ]);
+    return paginate(rows, total, paging);
+  });
 }
 
 export async function checkCourseAccess(ctx: DbContext, courseId: string) {

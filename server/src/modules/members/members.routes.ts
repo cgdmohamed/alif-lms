@@ -12,6 +12,8 @@ import {
   createClassSchema,
   createMemberSchema,
   importStudentsSchema,
+  listClassesQuerySchema,
+  listMembersQuerySchema,
 } from './members.schemas.js';
 import {
   createClass,
@@ -28,8 +30,15 @@ membersRouter.use('/:schoolId', requireSchoolParamAccess);
 
 membersRouter.get(
   '/:schoolId/classes',
+  validate(listClassesQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    res.json(await listClasses(req.params.schoolId, dbContext(req)));
+    res.json(
+      await listClasses(
+        req.params.schoolId,
+        dbContext(req),
+        req.query as unknown as { page: number; pageSize: number },
+      ),
+    );
   }),
 );
 
@@ -44,9 +53,14 @@ membersRouter.post(
 
 membersRouter.get(
   '/:schoolId/members',
+  validate(listMembersQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    const role = req.query.role as MembershipRole | undefined;
-    res.json(await listMembers(req.params.schoolId, dbContext(req), role));
+    const { role, page, pageSize } = req.query as unknown as {
+      role?: MembershipRole;
+      page: number;
+      pageSize: number;
+    };
+    res.json(await listMembers(req.params.schoolId, dbContext(req), role, { page, pageSize }));
   }),
 );
 

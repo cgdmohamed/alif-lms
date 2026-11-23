@@ -13,6 +13,15 @@ export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
 export type AssignmentTarget = 'CLASS' | 'STUDENT';
 
+/** Server-side pagination envelope shared by all list endpoints. */
+export type Paginated<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
 export type SessionUser = {
   id: string;
   name: string;
@@ -189,6 +198,7 @@ export type Assignment = {
   dueAt?: string;
   createdAt: string;
   classGroup?: { id: string; name: string };
+  student?: { id: string; name: string };
   course: { id: string; title: string };
 };
 

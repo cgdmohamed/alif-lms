@@ -6,6 +6,7 @@ import type {
   ClassGroup,
   Course,
   Member,
+  Paginated,
   SeatUsage,
 } from '../api/types';
 import {
@@ -19,6 +20,7 @@ import {
   Input,
   Modal,
   NativeSelect,
+  Pagination,
   SuccessBanner,
   Table,
   TableBody,
@@ -38,8 +40,6 @@ const EMPTY_FORM = {
 
 type Props = {
   schoolId: string;
-  classes: ClassGroup[];
-  members: Member[];
 };
 
 function SeatSummary({ usage }: { usage: SeatUsage | null }) {
@@ -56,9 +56,15 @@ function SeatSummary({ usage }: { usage: SeatUsage | null }) {
   );
 }
 
-export function AssignmentsPanel({ schoolId, classes, members }: Props) {
+export function AssignmentsPanel({ schoolId }: Props) {
   const [courses, setCourses] = useState<Course[]>([]);
-  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [classes, setClasses] = useState<ClassGroup[]>([]);
+  const [students, setStudents] = useState<Member[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [result, setResult] = useState<Paginated<Assignment>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
   const [seatUsage, setSeatUsage] = useState<SeatUsage | null>(null);
   const [formSeatUsage, setFormSeatUsage] = useState<SeatUsage | null>(null);
   const [filterCourseId, setFilterCourseId] = useState('');
@@ -68,17 +74,13 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const students = members.filter(
-    (member) => member.role === 'STUDENT' && member.status === 'ACTIVE',
-  );
-
   useEffect(() => {
     let active = true;
-    api<Course[]>('/library/courses')
-      .then((rows) => {
+    api<Paginated<Course>>('/library/courses?pageSize=100')
+      .then((data) => {
         if (!active) return;
-        setCourses(rows);
-        setFilterCourseId((current) => current || rows[0]?.id || '');
+        setCourses(data.items);
+        setFilterCourseId((current) => current || data.items[0]?.id || '');
       })
       .catch((err: unknown) => {
         if (active) setError(errorText(err));
@@ -88,16 +90,17 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
     };
   }, []);
 
-  const loadAssignments = useCallback(() => {
-    if (!schoolId) {
-      setAssignments([]);
-      return;
-    }
+  useEffect(() => {
+    if (!schoolId) return;
     let active = true;
-    const query = filterCourseId ? `?courseId=${encodeURIComponent(filterCourseId)}` : '';
-    api<Assignment[]>(`/schools/${schoolId}/assignments${query}`)
-      .then((rows) => {
-        if (active) setAssignments(rows);
+    Promise.all([
+      api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?pageSize=100`),
+      api<Paginated<Member>>(`/schools/${schoolId}/members?role=STUDENT&pageSize=100`),
+    ])
+      .then(([classData, memberData]) => {
+        if (!active) return;
+        setClasses(classData.items);
+        setStudents(memberData.items.filter((member) => member.status === 'ACTIVE'));
       })
       .catch((err: unknown) => {
         if (active) setError(errorText(err));
@@ -105,9 +108,33 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
     return () => {
       active = false;
     };
-  }, [schoolId, filterCourseId]);
+  }, [schoolId]);
+
+  const loadAssignments = useCallback(() => {
+    if (!schoolId) {
+      setResult({ items: [], total: 0, page, pageSize, totalPages: 1 });
+      return;
+    }
+    let active = true;
+    const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize) });
+    if (filterCourseId) query.set('courseId', filterCourseId);
+    api<Paginated<Assignment>>(`/schools/${schoolId}/assignments?${query.toString()}`)
+      .then((data) => {
+        if (active) setResult(data);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(errorText(err));
+      });
+    return () => {
+      active = false;
+    };
+  }, [schoolId, filterCourseId, page, pageSize]);
 
   useEffect(loadAssignments, [loadAssignments]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [schoolId, filterCourseId]);
 
   useEffect(() => {
     if (!schoolId || !filterCourseId) {
@@ -175,6 +202,7 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
       setNotice('تم تعيين الدورة');
       setModalOpen(false);
       setFilterCourseId(form.courseId);
+      setPage(1);
       loadAssignments();
     } catch (err) {
       setError(errorText(err));
@@ -199,8 +227,7 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
 
   const targetName = (assignment: Assignment): string => {
     if (assignment.target === 'CLASS') return assignment.classGroup?.name ?? 'صف محذوف';
-    const member = students.find((item) => item.user.id === assignment.studentId);
-    return member ? member.user.name : 'طالب غير معروف';
+    return assignment.student?.name ?? students.find((item) => item.user.id === assignment.studentId)?.user.name ?? 'طالب غير معروف';
   };
 
   return (
@@ -223,7 +250,7 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
 
       <SeatSummary usage={seatUsage} />
 
-      {assignments.length === 0 ? (
+      {result.items.length === 0 ? (
         <Empty>لا توجد تعيينات لهذه الدورة.</Empty>
       ) : (
         <div className="table-wrap">
@@ -238,7 +265,7 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {assignments.map((assignment) => (
+              {result.items.map((assignment) => (
                 <TableRow key={assignment.id}>
                   <TableCell>{assignment.course?.title ?? '—'}</TableCell>
                   <TableCell>
@@ -269,6 +296,14 @@ export function AssignmentsPanel({ schoolId, classes, members }: Props) {
           </Table>
         </div>
       )}
+      <Pagination
+        {...result}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
 
       {modalOpen && (
         <Modal title="تعيين دورة" onClose={() => setModalOpen(false)}>

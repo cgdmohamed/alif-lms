@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { api } from './client';
-import type { Course, School } from './types';
+import type { Course, Paginated, School } from './types';
 
 export type Option = { id: string; name: string };
 
@@ -14,9 +14,9 @@ export function useSchoolOptions() {
   const reload = useCallback(() => {
     if (me?.globalRole === 'PLATFORM_OWNER') {
       setLoading(true);
-      api<School[]>('/schools')
-        .then((rows) => {
-          setSchools(rows.map((row) => ({ id: row.id, name: row.name })));
+      api<Paginated<School>>('/schools?pageSize=100')
+        .then((result) => {
+          setSchools(result.items.map((row) => ({ id: row.id, name: row.name })));
           setError(null);
         })
         .catch((err: unknown) => setError(err instanceof Error ? err.message : 'تعذر تحميل المدارس'))
@@ -41,8 +41,8 @@ export function useCourseOptions() {
 
   const reload = useCallback(() => {
     setLoading(true);
-    api<Course[]>('/library/courses')
-      .then((rows) => setCourses(rows.map((row) => ({ id: row.id, name: row.title }))))
+    api<Paginated<Course>>('/library/courses?pageSize=100')
+      .then((result) => setCourses(result.items.map((row) => ({ id: row.id, name: row.title }))))
       .catch(() => setCourses([]))
       .finally(() => setLoading(false));
   }, []);

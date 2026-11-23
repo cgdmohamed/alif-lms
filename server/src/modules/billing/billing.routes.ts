@@ -48,8 +48,12 @@ billingRouter.get(
   '/invoices',
   validate(schoolFilterSchema, 'query'),
   asyncHandler(async (req, res) => {
-    const { schoolId } = req.query as { schoolId?: string };
-    res.json(await listInvoices(dbContext(req), schoolId));
+    const { schoolId, page, pageSize } = req.query as unknown as {
+      schoolId?: string;
+      page: number;
+      pageSize: number;
+    };
+    res.json(await listInvoices(dbContext(req), schoolId, { page, pageSize }));
   }),
 );
 
@@ -85,8 +89,12 @@ billingRouter.get(
   '/licenses',
   validate(schoolFilterSchema, 'query'),
   asyncHandler(async (req, res) => {
-    const { schoolId } = req.query as { schoolId?: string };
-    res.json(await listLicenses(dbContext(req), schoolId));
+    const { schoolId, page, pageSize } = req.query as unknown as {
+      schoolId?: string;
+      page: number;
+      pageSize: number;
+    };
+    res.json(await listLicenses(dbContext(req), schoolId, { page, pageSize }));
   }),
 );
 

@@ -1,5 +1,6 @@
 import { MembershipRole } from '@prisma/client';
 import { z } from 'zod';
+import { paginationQuery } from '../../utils/pagination.js';
 
 export const createMemberSchema = z.object({
   email: z.string().email(),
@@ -17,6 +18,13 @@ export const createClassSchema = z.object({
 export const importStudentsSchema = z.object({
   csv: z.string().min(1).max(1_000_000),
   defaultClassId: z.string().uuid().optional(),
+});
+
+export const listClassesQuerySchema = z.object(paginationQuery);
+
+export const listMembersQuerySchema = z.object({
+  ...paginationQuery,
+  role: z.nativeEnum(MembershipRole).optional(),
 });
 
 export type CreateMemberInput = z.infer<typeof createMemberSchema>;

@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
-import type { ClassGroup, Member, MembershipRole } from '../api/types';
+import type { ClassGroup, Member, MembershipRole, Paginated } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; passwords: Array<{ email: string; password: string }> };
 
@@ -18,8 +18,15 @@ export function MembersPage({
   onSchoolChange: (id: string) => void;
 }) {
   const { schools } = useSchoolOptions();
-  const [classes, setClasses] = useState<ClassGroup[]>([]);
-  const [members, setMembers] = useState<Member[]>([]);
+  const [classPage, setClassPage] = useState(1);
+  const [memberPage, setMemberPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [classResult, setClassResult] = useState<Paginated<ClassGroup>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
+  const [memberResult, setMemberResult] = useState<Paginated<Member>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
   const [modal, setModal] = useState<'class' | 'member' | 'import' | null>(null);
   const [classForm, setClassForm] = useState({ name: '', grade: '' });
   const [memberForm, setMemberForm] = useState({ email: '', name: '', role: 'STUDENT' as MembershipRole, password: '', classGroupId: '' });
@@ -31,23 +38,29 @@ export function MembersPage({
 
   const load = useCallback(() => {
     if (!schoolId) {
-      setClasses([]);
-      setMembers([]);
+      setClassResult({ items: [], total: 0, page: classPage, pageSize, totalPages: 1 });
+      setMemberResult({ items: [], total: 0, page: memberPage, pageSize, totalPages: 1 });
       return;
     }
+    const query = new URLSearchParams({ pageSize: String(pageSize) });
     Promise.all([
-      api<ClassGroup[]>(`/schools/${schoolId}/classes`),
-      api<Member[]>(`/schools/${schoolId}/members`),
+      api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?${query}&page=${classPage}`),
+      api<Paginated<Member>>(`/schools/${schoolId}/members?${query}&page=${memberPage}`),
     ])
-      .then(([classRows, memberRows]) => {
-        setClasses(classRows);
-        setMembers(memberRows);
+      .then(([classData, memberData]) => {
+        setClassResult(classData);
+        setMemberResult(memberData);
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, [schoolId]);
+  }, [schoolId, classPage, memberPage, pageSize]);
 
   useEffect(load, [load]);
+
+  useEffect(() => {
+    setClassPage(1);
+    setMemberPage(1);
+  }, [schoolId]);
 
   useEffect(() => {
     if (!schoolId && schools.length === 1) onSchoolChange(schools[0].id);
@@ -91,6 +104,8 @@ export function MembersPage({
         setNotice(`تم استيراد ${result.created} طالب`);
       }
       setModal(null);
+      setClassPage(1);
+      setMemberPage(1);
       load();
     } catch (err) {
       setError(errorText(err));
@@ -142,12 +157,12 @@ export function MembersPage({
         <Empty>اختر مدرسة لعرض صفوفها وأعضائها.</Empty>
       ) : (
         <div className="two-column">
-          <Card title="الصفوف" subtitle={`${classes.length} صف`}>
-            {classes.length === 0 ? (
+          <Card title="الصفوف" subtitle={`${classResult.total} صف`}>
+            {classResult.items.length === 0 ? (
               <Empty>لا توجد صفوف.</Empty>
             ) : (
               <div className="list">
-                {classes.map((item) => (
+                {classResult.items.map((item) => (
                   <div key={item.id} className="list-item">
                     <strong>{item.name}</strong>
                     {item.grade && <Badge>{item.grade}</Badge>}
@@ -155,17 +170,25 @@ export function MembersPage({
                 ))}
               </div>
             )}
+            <Pagination
+              {...classResult}
+              onPageChange={setClassPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setClassPage(1);
+              }}
+            />
           </Card>
 
-          <Card title="الأعضاء" subtitle={`${members.length} عضو`}>
-            {members.length === 0 ? (
+          <Card title="الأعضاء" subtitle={`${memberResult.total} عضو`}>
+            {memberResult.items.length === 0 ? (
               <Empty>لا توجد أعضاء.</Empty>
             ) : (
               <div className="table-wrap">
                 <Table>
                   <TableHeader><TableRow><TableHead>الاسم</TableHead><TableHead>الإيميل</TableHead><TableHead>الدور</TableHead><TableHead>الصف</TableHead><TableHead>الحالة</TableHead></TableRow></TableHeader>
                   <TableBody>
-                    {members.map((member) => (
+                    {memberResult.items.map((member) => (
                       <TableRow key={member.id}>
                         <TableCell>{member.user.name}</TableCell>
                         <TableCell dir="ltr">{member.user.email}</TableCell>
@@ -178,11 +201,19 @@ export function MembersPage({
                 </Table>
               </div>
             )}
+            <Pagination
+              {...memberResult}
+              onPageChange={setMemberPage}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setMemberPage(1);
+              }}
+            />
           </Card>
         </div>
       )}
 
-      {schoolId && <AssignmentsPanel schoolId={schoolId} classes={classes} members={members} />}
+      {schoolId && <AssignmentsPanel schoolId={schoolId} />}
 
       {modal === 'class' && (
         <Modal title="صف جديد" onClose={() => setModal(null)}>
@@ -210,7 +241,7 @@ export function MembersPage({
             <Field label="الصف">
               <NativeSelect value={memberForm.classGroupId} onChange={(e) => setMemberForm({ ...memberForm, classGroupId: e.target.value })}>
                 <option value="">بدون صف</option>
-                {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                {classResult.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </NativeSelect>
             </Field>
             <Field label="كلمة المرور (اختياري)" hint="تُولَّد تلقائياً وتظهر بعد الإنشاء إن تُركت فارغة">

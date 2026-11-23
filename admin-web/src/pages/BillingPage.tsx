@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, apiDownload, formatDate, formatSar, sarToHalalas } from '../api/client';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { Invoice, License, Offer } from '../api/types';
+import type { Invoice, License, Offer, Paginated } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 
 type OfferItemForm = { courseId: string; seats: number; periodMonths: number; priceSar: string };
 
@@ -22,8 +22,15 @@ export function BillingPage() {
   const { schools } = useSchoolOptions();
   const { courses } = useCourseOptions();
 
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [licenses, setLicenses] = useState<License[]>([]);
+  const [invoicePage, setInvoicePage] = useState(1);
+  const [licensePage, setLicensePage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [invoiceResult, setInvoiceResult] = useState<Paginated<Invoice>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
+  const [licenseResult, setLicenseResult] = useState<Paginated<License>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
   const [filterSchool, setFilterSchool] = useState('');
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [showOffer, setShowOffer] = useState(false);
@@ -38,17 +45,28 @@ export function BillingPage() {
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
-    const query = filterSchool ? `?schoolId=${filterSchool}` : '';
-    Promise.all([api<Invoice[]>(`/billing/invoices${query}`), api<License[]>(`/billing/licenses${query}`)])
-      .then(([invoiceRows, licenseRows]) => {
-        setInvoices(invoiceRows);
-        setLicenses(licenseRows);
+    const query = new URLSearchParams({ page: String(invoicePage), pageSize: String(pageSize) });
+    if (filterSchool) query.set('schoolId', filterSchool);
+    const licenseQuery = new URLSearchParams({ page: String(licensePage), pageSize: String(pageSize) });
+    if (filterSchool) licenseQuery.set('schoolId', filterSchool);
+    Promise.all([
+      api<Paginated<Invoice>>(`/billing/invoices?${query.toString()}`),
+      api<Paginated<License>>(`/billing/licenses?${licenseQuery.toString()}`),
+    ])
+      .then(([invoiceData, licenseData]) => {
+        setInvoiceResult(invoiceData);
+        setLicenseResult(licenseData);
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, [filterSchool]);
+  }, [filterSchool, invoicePage, licensePage, pageSize]);
 
   useEffect(load, [load]);
+
+  useEffect(() => {
+    setInvoicePage(1);
+    setLicensePage(1);
+  }, [filterSchool]);
 
   const createOffer = async (event: FormEvent) => {
     event.preventDefault();
@@ -88,6 +106,7 @@ export function BillingPage() {
       setLastOffer(null);
       setShowOffer(false);
       setNotice(`تم إصدار الفاتورة ${invoice.number}`);
+      setInvoicePage(1);
       load();
       setSelected(invoice);
     } catch (err) {
@@ -166,8 +185,8 @@ export function BillingPage() {
         </Field>
       </div>
 
-      <Card title="الفواتير" subtitle={`${invoices.length} فاتورة`}>
-        {invoices.length === 0 ? (
+      <Card title="الفواتير" subtitle={`${invoiceResult.total} فاتورة`}>
+        {invoiceResult.items.length === 0 ? (
           <Empty>لا توجد فواتير.</Empty>
         ) : (
           <div className="table-wrap">
@@ -185,7 +204,7 @@ export function BillingPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {invoices.map((invoice) => (
+                {invoiceResult.items.map((invoice) => (
                   <TableRow key={invoice.id}>
                     <TableCell dir="ltr">{invoice.number}</TableCell>
                     <TableCell>{invoice.school?.name ?? '—'}</TableCell>
@@ -212,10 +231,18 @@ export function BillingPage() {
             </Table>
           </div>
         )}
+        <Pagination
+          {...invoiceResult}
+          onPageChange={setInvoicePage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setInvoicePage(1);
+          }}
+        />
       </Card>
 
-      <Card title="التراخيص النشطة" subtitle={`${licenses.length} ترخيص`}>
-        {licenses.length === 0 ? (
+      <Card title="التراخيص النشطة" subtitle={`${licenseResult.total} ترخيص`}>
+        {licenseResult.items.length === 0 ? (
           <Empty>لا توجد تراخيص نشطة.</Empty>
         ) : (
           <div className="table-wrap">
@@ -231,7 +258,7 @@ export function BillingPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {licenses.map((license) => (
+                {licenseResult.items.map((license) => (
                   <TableRow key={license.id}>
                     <TableCell>{license.course?.title ?? license.courseId}</TableCell>
                     <TableCell>{schools.find((school) => school.id === license.schoolId)?.name ?? '—'}</TableCell>
@@ -245,6 +272,14 @@ export function BillingPage() {
             </Table>
           </div>
         )}
+        <Pagination
+          {...licenseResult}
+          onPageChange={setLicensePage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setLicensePage(1);
+          }}
+        />
       </Card>
 
       {showOffer && (

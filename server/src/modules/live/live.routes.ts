@@ -64,12 +64,14 @@ liveRouter.get(
   validate(listLiveSessionsSchema, 'query'),
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    const filters = req.query as {
+    const filters = req.query as unknown as {
       schoolId?: string;
       courseId?: string;
       status?: 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
+      page: number;
+      pageSize: number;
     };
-    res.json((await listSessions(filters, req.auth)).map(toPublicLiveSession));
+    res.json(await listSessions(filters, req.auth));
   }),
 );
 

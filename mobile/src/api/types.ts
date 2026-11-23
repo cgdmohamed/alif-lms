@@ -8,6 +8,15 @@ export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
 
+/** Envelope returned by the server's paginated list endpoints. */
+export type Paginated<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+};
+
 export type SessionUser = {
   id: string;
   name: string;

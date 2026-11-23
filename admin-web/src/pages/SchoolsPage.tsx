@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api/client';
-import type { LiveDeliveryMode, School } from '../api/types';
+import type { LiveDeliveryMode, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 import type { TabKey } from '../components/Layout';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
@@ -29,24 +29,29 @@ const EMPTY_FORM: Form = {
 
 export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: TabKey) => void }) {
   const { me } = useAuth();
-  const [schools, setSchools] = useState<School[]>([]);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [result, setResult] = useState<Paginated<School>>({
+    items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+  });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Form>(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    api<School[]>('/schools')
-      .then((rows) => {
-        setSchools(rows);
+  const load = useCallback((targetPage = page) => {
+    const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
+    api<Paginated<School>>(`/schools?${params.toString()}`)
+      .then((data) => {
+        setResult(data);
         setError(null);
       })
       .catch((err: unknown) => {
-        setSchools([]);
+        setResult({ items: [], total: 0, page: targetPage, pageSize, totalPages: 1 });
         setError(errorText(err));
       });
-  }, []);
+  }, [page, pageSize]);
 
   useEffect(load, [load]);
 
@@ -68,7 +73,8 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
       setForm(EMPTY_FORM);
       setShowForm(false);
       setNotice('تم إنشاء المدرسة بنجاح');
-      load();
+      setPage(1);
+      load(1);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -98,8 +104,8 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
 
-      <Card title="قائمة المدارس" subtitle={`${schools.length} مدرسة`}>
-        {schools.length === 0 ? (
+      <Card title="قائمة المدارس" subtitle={`${result.total} مدرسة`}>
+        {result.items.length === 0 ? (
           <Empty>لا توجد مدارس لعرضها.</Empty>
         ) : (
           <div className="table-wrap">
@@ -116,7 +122,7 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {schools.map((school) => (
+                {result.items.map((school) => (
                   <TableRow key={school.id}>
                     <TableCell>
                       <strong>{school.name}</strong>
@@ -144,6 +150,14 @@ export function SchoolsPage({ onManage }: { onManage: (schoolId: string, tab: Ta
             </Table>
           </div>
         )}
+        <Pagination
+          {...result}
+          onPageChange={setPage}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
+        />
       </Card>
 
       {showForm && (
