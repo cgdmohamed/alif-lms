@@ -668,6 +668,16 @@ export function Empty({ children }: { children: ReactNode }) {
   return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
 }
 
+/** Reusable back link for drill-down pages; the arrow is RTL-aware. */
+export function PageBack({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <Button type="button" variant="ghost" size="sm" className="w-fit gap-1 px-2" onClick={onClick}>
+      <ChevronRight className="size-4" aria-hidden />
+      {label}
+    </Button>
+  );
+}
+
 /** Reusable compact metric tile built from the shared shadcn card. */
 export function StatCard({
   label,

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useAuth } from './auth/AuthProvider';
-import { Layout, visibleTabs, type TabKey } from './components/Layout';
+import { Layout, TAB_LABELS, visibleTabs, type TabKey } from './components/Layout';
 import { BillingPage } from './pages/BillingPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LivePage } from './pages/LivePage';
@@ -11,63 +11,90 @@ import { School360Page } from './pages/School360Page';
 import { SchoolsPage } from './pages/SchoolsPage';
 import { Student360Page } from './pages/Student360Page';
 
+/** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
+type ProfileView =
+  | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
+  | { kind: 'school'; schoolId: string; origin: TabKey };
+
 export default function App() {
   const { session, me, checking } = useAuth();
   const [tab, setTab] = useState<TabKey>('overview');
   const [schoolId, setSchoolId] = useState('');
-  const [membershipId, setMembershipId] = useState('');
+  const [profiles, setProfiles] = useState<ProfileView[]>([]);
 
   if (checking) return <div className="loading-screen">جارٍ تحميل الجلسة...</div>;
   if (!session) return <LoginPage />;
 
   const allowed = visibleTabs(me, session);
   const current: TabKey = allowed.includes(tab) ? tab : 'overview';
+  const profile = profiles[profiles.length - 1];
+  // Keep the originating list highlighted while a detail view is open.
+  const activeTab: TabKey = profiles[0]?.origin ?? current;
 
-  const openStudent = (id: string, studentMembershipId: string) => {
+  const goTab = (next: TabKey) => {
+    setProfiles([]);
+    setTab(next);
+  };
+  const popProfile = () => setProfiles((previous) => previous.slice(0, -1));
+
+  const openStudent = (id: string, studentMembershipId: string, origin: TabKey = 'members') => {
     setSchoolId(id);
-    setMembershipId(studentMembershipId);
-    setTab('student360');
+    setProfiles((previous) => [
+      ...previous,
+      { kind: 'student', schoolId: id, membershipId: studentMembershipId, origin },
+    ]);
+  };
+  const openSchool = (id: string) => {
+    setSchoolId(id);
+    setProfiles((previous) => [...previous, { kind: 'school', schoolId: id, origin: 'schools' }]);
+  };
+
+  const backLabel = (index: number): string => {
+    const parent = profiles[index - 1];
+    if (parent?.kind === 'school') return 'ملف المدرسة 360';
+    if (parent?.kind === 'student') return 'ملف الطالب 360';
+    return TAB_LABELS[profiles[index]?.origin ?? current];
   };
 
   return (
-    <Layout active={current} onChange={setTab}>
-      {current === 'overview' && <OverviewPage onNavigate={setTab} />}
-      {current === 'schools' && (
-        <SchoolsPage
-          onManage={(id, next) => {
-            setSchoolId(id);
-            setTab(next);
-          }}
-          onProfile={(id) => {
-            setSchoolId(id);
-            setTab('school360');
-          }}
-        />
-      )}
-      {current === 'school360' && (
-        <School360Page
-          schoolId={schoolId}
-          onSchoolChange={setSchoolId}
-          onStudent={openStudent}
-        />
-      )}
-      {current === 'library' && <LibraryPage />}
-      {current === 'billing' && <BillingPage />}
-      {current === 'live' && <LivePage />}
-      {current === 'members' && (
-        <MembersPage
-          schoolId={schoolId}
-          onSchoolChange={setSchoolId}
-          onStudentProfile={openStudent}
-        />
-      )}
-      {current === 'student360' && (
+    <Layout active={activeTab} onChange={goTab}>
+      {profile?.kind === 'student' ? (
         <Student360Page
-          schoolId={schoolId}
-          onSchoolChange={setSchoolId}
-          initialMembershipId={membershipId}
-          onStudentChange={setMembershipId}
+          schoolId={profile.schoolId}
+          initialMembershipId={profile.membershipId}
+          backLabel={backLabel(profiles.length - 1)}
+          onBack={popProfile}
         />
+      ) : profile?.kind === 'school' ? (
+        <School360Page
+          schoolId={profile.schoolId}
+          backLabel={backLabel(profiles.length - 1)}
+          onBack={popProfile}
+          onStudent={(id, studentMembershipId) => openStudent(id, studentMembershipId, 'schools')}
+        />
+      ) : (
+        <>
+          {current === 'overview' && <OverviewPage onNavigate={goTab} />}
+          {current === 'schools' && (
+            <SchoolsPage
+              onManage={(id, next) => {
+                setSchoolId(id);
+                goTab(next);
+              }}
+              onProfile={openSchool}
+            />
+          )}
+          {current === 'library' && <LibraryPage />}
+          {current === 'billing' && <BillingPage />}
+          {current === 'live' && <LivePage />}
+          {current === 'members' && (
+            <MembersPage
+              schoolId={schoolId}
+              onSchoolChange={setSchoolId}
+              onStudentProfile={openStudent}
+            />
+          )}
+        </>
       )}
     </Layout>
   );

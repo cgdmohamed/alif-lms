@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api, formatDate } from '../api/client';
-import { useSchoolOptions } from '../api/hooks';
 import type { AccessDenialReason, Member, Paginated, StudentProfile } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
 import {
@@ -12,6 +11,7 @@ import {
   errorText,
   Field,
   NativeSelect,
+  PageBack,
   ProgressBar,
   StatCard,
   Table,
@@ -60,19 +60,17 @@ function label(value: string): string {
 
 export function Student360Page({
   schoolId,
-  onSchoolChange,
   initialMembershipId,
-  onStudentChange,
+  backLabel,
+  onBack,
 }: {
   schoolId: string;
-  onSchoolChange: (id: string) => void;
   initialMembershipId?: string;
-  onStudentChange?: (id: string) => void;
+  backLabel: string;
+  onBack: () => void;
 }) {
-  const { schools } = useSchoolOptions();
   const [students, setStudents] = useState<Member[]>([]);
   const [membershipId, setMembershipId] = useState(initialMembershipId ?? '');
-  const [query, setQuery] = useState('');
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -92,17 +90,6 @@ export function Student360Page({
       .catch(() => setStudents([]));
   }, [schoolId]);
 
-  const filteredStudents = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return students;
-    return students.filter(
-      (student) =>
-        student.user.name.toLowerCase().includes(q) ||
-        student.user.email.toLowerCase().includes(q) ||
-        (student.studentCode ?? '').toLowerCase().includes(q),
-    );
-  }, [students, query]);
-
   const load = useCallback(() => {
     if (!schoolId || !membershipId) {
       setProfile(null);
@@ -121,69 +108,48 @@ export function Student360Page({
 
   useEffect(load, [load]);
 
-  const chooseStudent = (id: string) => {
-    setMembershipId(id);
-    onStudentChange?.(id);
-  };
+  const selectedName = students.find((student) => student.id === membershipId)?.user.name;
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>ملف الطالب 360</h1>
-          <p className="muted">نظرة شاملة على الهوية والوصول والتقدّم والتسليمات والنشاط.</p>
+      <div>
+        <PageBack label={backLabel} onClick={onBack} />
+        <div className="page-title">
+          <div>
+            <h1>ملف الطالب 360</h1>
+            <p className="muted">
+              {selectedName ? `${selectedName} · ` : ''}
+              نظرة شاملة على الهوية والوصول والتقدّم والتسليمات والنشاط.
+            </p>
+          </div>
+          {membershipId && (
+            <Button type="button" variant="ghost" onClick={load} disabled={loading}>
+              تحديث
+            </Button>
+          )}
         </div>
       </div>
 
       <div className="filter-bar">
-        <Field label="المدرسة">
-          <NativeSelect
-            value={schoolId}
-            onChange={(event) => {
-              onSchoolChange(event.target.value);
-              setMembershipId('');
-              onStudentChange?.('');
-            }}
-          >
-            <option value="">اختر مدرسة</option>
-            {schools.map((school) => (
-              <option key={school.id} value={school.id}>{school.name}</option>
-            ))}
-          </NativeSelect>
-        </Field>
-        <Field label="الطالب">
+        <Field label="تبديل الطالب">
           <NativeSelect
             value={membershipId}
-            onChange={(event) => chooseStudent(event.target.value)}
+            onChange={(event) => setMembershipId(event.target.value)}
             disabled={!schoolId}
           >
-            <option value="">اختر طالباً</option>
-            {(query ? filteredStudents : students).map((student) => (
+            {students.map((student) => (
               <option key={student.id} value={student.id}>
                 {student.user.name} · {student.studentCode ?? '—'}
               </option>
             ))}
           </NativeSelect>
         </Field>
-        <Field label="بحث بالاسم أو الرمز">
-          <input
-            className="h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="ابحث..."
-          />
-        </Field>
-        {membershipId && (
-          <Button type="button" variant="ghost" onClick={load} disabled={loading}>
-            تحديث
-          </Button>
-        )}
       </div>
 
       <ErrorBanner error={error} />
 
       {!schoolId || !membershipId ? (
-        <Empty>اختر مدرسة ثم طالباً لعرض ملفه الشامل.</Empty>
+        <Empty>افتح ملف طالب من قائمة الأعضاء أو من ملف المدرسة.</Empty>
       ) : loading && !profile ? (
         <Empty>جارٍ تحميل الملف...</Empty>
       ) : profile ? (

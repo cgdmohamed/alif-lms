@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, formatDate, formatSar } from '../api/client';
-import { useSchoolOptions } from '../api/hooks';
 import type { LiveDeliveryMode, SchoolProfile } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
 import {
@@ -10,8 +9,7 @@ import {
   Empty,
   ErrorBanner,
   errorText,
-  Field,
-  NativeSelect,
+  PageBack,
   ProgressBar,
   StatCard,
   Table,
@@ -60,14 +58,15 @@ function label(value: string): string {
 
 export function School360Page({
   schoolId,
-  onSchoolChange,
+  backLabel,
+  onBack,
   onStudent,
 }: {
   schoolId: string;
-  onSchoolChange: (id: string) => void;
-  onStudent?: (schoolId: string, membershipId: string) => void;
+  backLabel: string;
+  onBack: () => void;
+  onStudent: (schoolId: string, membershipId: string) => void;
 }) {
-  const { schools } = useSchoolOptions();
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -92,27 +91,22 @@ export function School360Page({
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>ملف المدرسة 360</h1>
-          <p className="muted">نظرة شاملة على الأعضاء والتراخيص والفوترة وجلسات اللايف والنشاط.</p>
+      <div>
+        <PageBack label={backLabel} onClick={onBack} />
+        <div className="page-title">
+          <div>
+            <h1>ملف المدرسة 360</h1>
+            <p className="muted">
+              {profile ? `${profile.school.name} · ` : ''}
+              نظرة شاملة على الأعضاء والتراخيص والفوترة وجلسات اللايف والنشاط.
+            </p>
+          </div>
+          {schoolId && (
+            <Button type="button" variant="ghost" onClick={load} disabled={loading}>
+              تحديث
+            </Button>
+          )}
         </div>
-      </div>
-
-      <div className="filter-bar">
-        <Field label="المدرسة">
-          <NativeSelect value={schoolId} onChange={(event) => onSchoolChange(event.target.value)}>
-            <option value="">اختر مدرسة</option>
-            {schools.map((school) => (
-              <option key={school.id} value={school.id}>{school.name}</option>
-            ))}
-          </NativeSelect>
-        </Field>
-        {schoolId && (
-          <Button type="button" variant="ghost" onClick={load} disabled={loading}>
-            تحديث
-          </Button>
-        )}
       </div>
 
       <ErrorBanner error={error} />
