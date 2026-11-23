@@ -117,7 +117,8 @@ describe('autoStartRecording', () => {
     expect(auditActions).toContain('LIVE_RECORDING_AUTO_START');
   });
 
-  it('skips when Agora credentials are still placeholders', async () => {
+  it('skips when Agora credentials are still placeholders outside development', async () => {
+    vi.stubEnv('NODE_ENV', 'production');
     vi.stubEnv('AGORA_APP_ID', '00000000000000000000000000000000');
     const { autoStartRecording } = await loadService();
 
@@ -125,6 +126,21 @@ describe('autoStartRecording', () => {
     expect(result).toEqual({ status: 'skipped', reason: 'AGORA_CREDENTIALS_NOT_CONFIGURED' });
     expect(mocks.fetch).not.toHaveBeenCalled();
     expect(auditActions).toContain('LIVE_RECORDING_AUTO_SKIPPED');
+  });
+
+  it('attempts Agora with placeholder credentials in development', async () => {
+    vi.stubEnv('AGORA_APP_ID', '00000000000000000000000000000000');
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (String(url).endsWith('/acquire')) return okResponse({ resourceId: 'resource-1' });
+      if (String(url).endsWith('/start')) return okResponse({ sid: 'sid-1' });
+      return okResponse({});
+    });
+    const { autoStartRecording } = await loadService();
+
+    const result = await autoStartRecording(session.id, 'https://callbacks.example.invalid/cb');
+    expect(result.status).toBe('started');
+    expect(mocks.fetch).toHaveBeenCalled();
+    expect(auditActions).toContain('LIVE_RECORDING_AUTO_START');
   });
 
   it('skips when no callback URL is available', async () => {

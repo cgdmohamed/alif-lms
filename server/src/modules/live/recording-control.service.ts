@@ -4,7 +4,7 @@ import type { LiveSession, Prisma } from '@prisma/client';
 // failing under tsx / ESM (the same pattern is used by the live service).
 import agoraToken from 'agora-token';
 import { withSystem, type Tx } from '../../db.js';
-import { env } from '../../env.js';
+import { env, isDevelopment } from '../../env.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
 import {
@@ -555,7 +555,10 @@ export async function autoStartRecording(
   const context = await loadAutomationContext(sessionId);
   if (!context) return { status: 'skipped', reason: 'SESSION_NOT_FOUND' };
 
-  if (!credentialsConfigured()) {
+  // Development bypass: exercise the full Agora path locally even with
+  // placeholder credentials (the request will fail at Agora and be reported as
+  // `failed`, which is useful for testing the automation flow).
+  if (!isDevelopment && !credentialsConfigured()) {
     return skippedAutomation(
       context.session,
       'LIVE_RECORDING_AUTO_SKIPPED',

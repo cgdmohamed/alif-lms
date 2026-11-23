@@ -360,7 +360,7 @@
 
 ### `POST /live/sessions/:id/start` و `POST /live/sessions/:id/end`
 
-تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر المُسند أو أدمن المدرسة أو مدير المنصة فقط).
+تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر المُسند أو أدمن المدرسة أو مدير المنصة فقط). في وضع التطوير المحلي (`NODE_ENV=development`) يمكن إعادة بدء جلسة منتهية؛ القاعدة نفسها مطبّقة في `production` و`test`.
 
 التسجيل تلقائي لكل الجلسات: عند `start` يُبدأ تسجيل Agora، وعند `end` يُوقف أي تسجيل نشط فيُرسل Agora حدث `file_list` ويُنشأ درس `LIVE_RECORDING` عبر الـ webhook. الاستجابة تُعيد الجلسة مع حقل `recording`:
 
@@ -368,7 +368,7 @@
 { "status": "started", "requestId": "uuid" }
 ```
 
-الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason` (مثل `AGORA_RECORDING_CALLBACK_URL_MISSING`). فشل Agora لا يُفشل بدء الجلسة أو إنهاءها؛ استخدم أزرار `/recording/start` و`/recording/stop` اليدوية للطوارئ. يتطلب التسجيل التلقائي ضبط `AGORA_RECORDING_CALLBACK_URL` بعنوان عام يمكن لـ Agora الوصول إليه.
+الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason` (مثل `AGORA_RECORDING_CALLBACK_URL_MISSING`). فشل Agora لا يُفشل بدء الجلسة أو إنهاءها؛ استخدم أزرار `/recording/start` و`/recording/stop` اليدوية للطوارئ. يتطلب التسجيل التلقائي ضبط `AGORA_RECORDING_CALLBACK_URL` بعنوان عام يمكن لـ Agora الوصول إليه. في `NODE_ENV=development` فقط يُتجاوز فحص بيانات Agora العنصرية في مسار التسجيل محاولة الاتصال فعلياً (وتُعاد `failed` عند رفض Agora).
 
 ### `POST /live/sessions/:id/token`
 
@@ -386,7 +386,7 @@
 }
 ```
 
-`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`. التوكن والـ uid والقناة وApp ID تُستخدم داخلياً فقط؛ لا توجد حقول لإدخالها أو لصقها يدوياً في أي واجهة، ويجب على العميل تجديد التوكن تلقائياً قبل `expiresAt`.
+`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`. التوكن والـ uid والقناة وApp ID تُستخدم داخلياً فقط؛ لا توجد حقول لإدخالها أو لصقها يدوياً في أي واجهة، ويجب على العميل تجديد التوكن تلقائياً قبل `expiresAt`. في `NODE_ENV=development` فقط يُسمح بإصدار التوكن لجلسات SCHEDULED أو ENDED وللمستخدمين خارج نطاق ظهور الجلسة لتسهيل الاختبار؛ بوابة الترخيص/المقاعد/التعيين لا تُخفَّف.
 
 إصدار الرمز يخضع لنفس بوابة الترخيص والمقاعد والتعيين المستخدمة في محتوى الدورة:
 

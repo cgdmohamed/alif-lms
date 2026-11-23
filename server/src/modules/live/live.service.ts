@@ -13,7 +13,7 @@ import agoraToken from 'agora-token';
 
 const { RtcRole, RtcTokenBuilder } = agoraToken;
 import { withSystem } from '../../db.js';
-import { env } from '../../env.js';
+import { env, isDevelopment } from '../../env.js';
 import {
   courseAccessDenialMessage,
   evaluateCourseAccess,
@@ -61,6 +61,9 @@ export function agoraUid(userId: string): number {
 }
 
 function visibleTo(auth: AuthContext, session: LiveSession): boolean {
+  // Local development only: every signed-in user can see every session so the
+  // web flow can be exercised without seeding cross-school visibility.
+  if (isDevelopment) return true;
   if (auth.globalRole === 'PLATFORM_OWNER') return true;
   if (auth.userId === session.instructorId) return true;
   if (auth.schoolId === session.schoolId) return true;
@@ -100,11 +103,21 @@ export function createSession(input: CreateLiveSessionInput, auth: AuthContext) 
     const school = await tx.school.findUnique({ where: { id: schoolId } });
     if (!school) throw notFound('المدرسة غير موجودة');
 
-    const source = input.deliverySource ?? defaultSource(school.liveDeliveryMode);
-    if (!sourceAllowed(school.liveDeliveryMode, source) && !input.deliveryException) {
+    // Delivery-mode/source constraints are relaxed only in local development.
+    const source =
+      input.deliverySource ??
+      (isDevelopment && school.liveDeliveryMode === 'BOTH'
+        ? 'PLATFORM'
+        : defaultSource(school.liveDeliveryMode));
+    if (
+      !isDevelopment &&
+      !sourceAllowed(school.liveDeliveryMode, source) &&
+      !input.deliveryException
+    ) {
       throw forbidden(`نمط التسليم لهذه المدرسة لا يسمح بمصدر ${source}`);
     }
     if (
+      !isDevelopment &&
       input.deliveryException &&
       auth.globalRole !== 'PLATFORM_OWNER' &&
       auth.schoolRole !== 'SCHOOL_ADMIN'
@@ -114,23 +127,25 @@ export function createSession(input: CreateLiveSessionInput, auth: AuthContext) 
 
     const instructor = await tx.user.findUnique({ where: { id: input.instructorId } });
     if (!instructor) throw notFound('المحاضر غير موجود');
-    if (source === 'PLATFORM') {
-      if (
-        instructor.globalRole !== 'PLATFORM_INSTRUCTOR' &&
-        instructor.globalRole !== 'PLATFORM_OWNER'
-      ) {
-        throw badRequest('مصدر المنصة يتطلب مدرساً من مدرسي المنصة');
-      }
-    } else {
-      const membership = await tx.schoolMembership.findUnique({
-        where: { userId_schoolId: { userId: input.instructorId, schoolId } },
-      });
-      if (
-        !membership ||
-        membership.status !== 'ACTIVE' ||
-        (membership.role !== 'SCHOOL_TEACHER' && membership.role !== 'SCHOOL_ADMIN')
-      ) {
-        throw badRequest('مصدر المدرسة يتطلب معلماً نشطاً في هذه المدرسة');
+    if (!isDevelopment) {
+      if (source === 'PLATFORM') {
+        if (
+          instructor.globalRole !== 'PLATFORM_INSTRUCTOR' &&
+          instructor.globalRole !== 'PLATFORM_OWNER'
+        ) {
+          throw badRequest('مصدر المنصة يتطلب مدرساً من مدرسي المنصة');
+        }
+      } else {
+        const membership = await tx.schoolMembership.findUnique({
+          where: { userId_schoolId: { userId: input.instructorId, schoolId } },
+        });
+        if (
+          !membership ||
+          membership.status !== 'ACTIVE' ||
+          (membership.role !== 'SCHOOL_TEACHER' && membership.role !== 'SCHOOL_ADMIN')
+        ) {
+          throw badRequest('مصدر المدرسة يتطلب معلماً نشطاً في هذه المدرسة');
+        }
       }
     }
 
@@ -268,7 +283,10 @@ export function setSessionStatus(id: string, status: LiveSessionStatus, auth: Au
     assertCanManage(auth, session);
 
     if (status === 'LIVE') {
-      if (session.status === 'ENDED' || session.status === 'CANCELLED') {
+      if (
+        !isDevelopment &&
+        (session.status === 'ENDED' || session.status === 'CANCELLED')
+      ) {
         throw conflict('لا يمكن بدء جلسة منتهية أو ملغية');
       }
       if (session.status === 'LIVE') return session;
@@ -302,7 +320,10 @@ export function issueRtcToken(sessionId: string, auth: AuthContext) {
     const session = await tx.liveSession.findUnique({ where: { id: sessionId } });
     if (!session) throw notFound('الجلسة غير موجودة');
     assertCanView(auth, session);
-    if (session.status === 'ENDED' || session.status === 'CANCELLED') {
+    if (
+      !isDevelopment &&
+      (session.status === 'ENDED' || session.status === 'CANCELLED')
+    ) {
       throw conflict('الجلسة منتهية أو ملغية');
     }
 

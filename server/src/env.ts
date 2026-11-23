@@ -96,3 +96,10 @@ export const envSchema = z.object({
 });
 
 export const env = envSchema.parse(process.env);
+
+/**
+ * Dev-only relaxations are keyed off NODE_ENV on the server, never off a client
+ * flag. `test` is intentionally excluded so the automated suite keeps enforcing
+ * the production rules.
+ */
+export const isDevelopment = env.NODE_ENV === 'development';
