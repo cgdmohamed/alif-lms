@@ -1,0 +1,420 @@
+/**
+ * Reusable demo dataset: 20 schools with staff and students, plus a shared
+ * course library with modules, lessons, quizzes and assignments.
+ *
+ * Run against an isolated database only:
+ *   DATABASE_URL='...5433/alif_platform?schema=public' \
+ *   APP_DATABASE_URL='...5433/alif_platform?schema=public' \
+ *   npm run prisma:seed:demo
+ *
+ * Every row uses a deterministic UUID, so re-running updates the same dataset
+ * instead of duplicating it. The demo login password is DEMO_PASSWORD below.
+ */
+import '../src/env.js';
+import { createHash } from 'node:crypto';
+import {
+  AssignmentTarget,
+  CourseStatus,
+  LessonKind,
+  LessonType,
+  LicenseStatus,
+  MembershipRole,
+  MembershipStatus,
+  SchoolStatus,
+  SubmissionType,
+} from '@prisma/client';
+import { env } from '../src/env.js';
+import { prisma, withSystem } from '../src/db.js';
+import { hashPassword } from '../src/utils/password.js';
+
+const DEMO_PASSWORD = 'Demo@12345';
+const SCHOOL_COUNT = 20;
+const TEACHERS_PER_SCHOOL = 4;
+const COURSE_COUNT = 6;
+const MODULES_PER_COURSE = 6;
+const LESSONS_PER_MODULE = 4;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+const SCHOOL_NAMES = [
+  'مدرسة النور', 'مدرسة الهدى', 'مدرسة الزهراء', 'مدرسة الفجر',
+  'مدرسة الرسالة', 'مدرسة الإخلاص', 'مدرسة التقدم', 'مدرسة الوفاء',
+  'مدرسة الأفق', 'مدرسة المجد', 'مدرسة السلام', 'مدرسة الإبداع',
+  'مدرسة المعرفة', 'مدرسة الريادة', 'مدرسة الأمل', 'مدرسة التعاون',
+  'مدرسة الرواد', 'مدرسة الرفد', 'مدرسة البناء', 'مدرسة المستقبل',
+];
+
+const COURSE_TITLES = [
+  'أساسيات البرمجة',
+  'تطوير الويب الحديث',
+  'تحليل البيانات',
+  'التصميم الرقمي',
+  'إدارة المشاريع',
+  'مهارات التواصل',
+];
+
+const LESSON_TOPICS = ['المفاهيم الأساسية', 'تطبيق عملي', 'أمثلة متقدمة', 'مراجعة وتلخيص'];
+
+const SAMPLE_VIDEOS = [
+  'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
+  'https://storage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
+  'https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4',
+  'https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+];
+
+/** Deterministic UUID v4-shaped id, so repeated runs upsert the same rows. */
+function stableId(kind: string, ...parts: Array<string | number>): string {
+  const hash = createHash('sha256')
+    .update([kind, ...parts].join(':'))
+    .digest('hex');
+  const variant = ((Number.parseInt(hash.charAt(16), 16) & 0x3) | 0x8).toString(16);
+  return [
+    hash.slice(0, 8),
+    hash.slice(8, 12),
+    `4${hash.slice(13, 16)}`,
+    `${variant}${hash.slice(17, 20)}`,
+    hash.slice(20, 32),
+  ].join('-');
+}
+
+const pad = (value: number): string => String(value).padStart(2, '0');
+
+function lessonContent(course: string, unit: number, topic: string): string {
+  return [
+    `<h3>${course} - الوحدة ${unit}</h3>`,
+    `<p>في هذا الدرس نتعرف على ${topic} من خلال أمثلة عملية واضحة.</p>`,
+    '<ul><li>شرح المفاهيم الأساسية.</li><li>تطبيق عملي خطوة بخطوة.</li><li>تمارين للمراجعة.</li></ul>',
+  ].join('');
+}
+
+async function main(): Promise<void> {
+  if (/:5432\//.test(env.DATABASE_URL) && process.env.ALLOW_SEED_ON_5432 !== '1') {
+    throw new Error(
+      'Refusing to seed the shared instance on port 5432. Use the isolated 5433 database or set ALLOW_SEED_ON_5432=1 explicitly.',
+    );
+  }
+
+  const passwordHash = await hashPassword(DEMO_PASSWORD);
+  const now = new Date();
+  const licenseExpiresAt = new Date(now.getTime() + 365 * DAY_MS);
+  const assignmentDueAt = new Date(now.getTime() + 30 * DAY_MS);
+
+  await withSystem(async (tx) => {
+    // ---------------------------- Course library ----------------------------
+    const courseIds: string[] = [];
+
+    for (let c = 0; c < COURSE_COUNT; c += 1) {
+      const courseId = stableId('course', c);
+      const title = COURSE_TITLES[c];
+      const description = `دورة تعليمية متكاملة في ${title}، مقسمة إلى ${MODULES_PER_COURSE} وحدات.`;
+
+      await tx.course.upsert({
+        where: { id: courseId },
+        create: { id: courseId, title, description, status: CourseStatus.PUBLISHED },
+        update: { title, description, status: CourseStatus.PUBLISHED },
+      });
+      courseIds.push(courseId);
+
+      for (let m = 0; m < MODULES_PER_COURSE; m += 1) {
+        const moduleId = stableId('module', courseId, m);
+        const moduleTitle = `الوحدة ${m + 1}`;
+
+        await tx.module.upsert({
+          where: { id: moduleId },
+          create: { id: moduleId, courseId, title: moduleTitle, order: m },
+          update: { title: moduleTitle, order: m },
+        });
+
+        for (let l = 0; l < LESSONS_PER_MODULE; l += 1) {
+          const lessonId = stableId('lesson', moduleId, l);
+          const topic = LESSON_TOPICS[l];
+          const type = l % 2 === 0 ? LessonType.VIDEO : LessonType.TEXT;
+          const videoKey =
+            type === LessonType.VIDEO ? SAMPLE_VIDEOS[(c + m + l) % SAMPLE_VIDEOS.length] : null;
+          const content = lessonContent(title, m + 1, topic);
+          const lessonTitle = `الدرس ${l + 1}: ${topic}`;
+          const durationSeconds = 300 + l * 60;
+
+          await tx.lesson.upsert({
+            where: { id: lessonId },
+            create: {
+              id: lessonId,
+              moduleId,
+              title: lessonTitle,
+              content,
+              order: l,
+              type,
+              kind: LessonKind.LESSON,
+              videoKey,
+              durationSeconds: type === LessonType.VIDEO ? durationSeconds : null,
+            },
+            update: {
+              title: lessonTitle,
+              content,
+              order: l,
+              type,
+              kind: LessonKind.LESSON,
+              videoKey,
+              durationSeconds: type === LessonType.VIDEO ? durationSeconds : null,
+            },
+          });
+        }
+
+        // ------------------------------ Quiz --------------------------------
+        const quizId = stableId('quiz', moduleId);
+        const quizTitle = `اختبار الوحدة ${m + 1}`;
+        const quizContent = `<p>أجب عن ${4} أسئلة حول ${title} - ${moduleTitle}.</p>`;
+
+        await tx.lesson.upsert({
+          where: { id: quizId },
+          create: {
+            id: quizId,
+            moduleId,
+            title: quizTitle,
+            content: quizContent,
+            order: LESSONS_PER_MODULE,
+            type: LessonType.VIDEO,
+            kind: LessonKind.QUIZ,
+          },
+          update: {
+            title: quizTitle,
+            content: quizContent,
+            order: LESSONS_PER_MODULE,
+            kind: LessonKind.QUIZ,
+          },
+        });
+
+        for (let q = 0; q < 4; q += 1) {
+          const questionId = stableId('question', quizId, q);
+          const prompt = `س${q + 1}: ما المقصود بـ ${LESSON_TOPICS[q]} في ${title}؟`;
+          const options = [
+            `مفهوم أساسي في ${title}`,
+            'خطوة اختيارية لا تأثير لها',
+            'مصطلح يخص وحدة أخرى',
+            'لا توجد إجابة صحيحة',
+          ];
+          await tx.question.upsert({
+            where: { id: questionId },
+            create: {
+              id: questionId,
+              lessonId: quizId,
+              prompt,
+              options,
+              correctIndex: q % options.length,
+              points: 1,
+              order: q,
+            },
+            update: {
+              prompt,
+              options,
+              correctIndex: q % options.length,
+              points: 1,
+              order: q,
+            },
+          });
+        }
+
+        // --------------------------- Assignment -----------------------------
+        const assignmentLessonId = stableId('assignment', moduleId);
+        const assignmentTitle = `تكليف الوحدة ${m + 1}`;
+        const instructions = [
+          `<p>طبّق ما تعلمته في ${title} - ${moduleTitle}.</p>`,
+          '<p>اكتب إجابتك أو أرفق ملفاً يوضح عملك.</p>',
+        ].join('');
+
+        await tx.lesson.upsert({
+          where: { id: assignmentLessonId },
+          create: {
+            id: assignmentLessonId,
+            moduleId,
+            title: assignmentTitle,
+            instructions,
+            order: LESSONS_PER_MODULE + 1,
+            type: LessonType.VIDEO,
+            kind: LessonKind.ASSIGNMENT,
+            submissionType: SubmissionType.BOTH,
+            maxPoints: 100,
+            dueAt: assignmentDueAt,
+          },
+          update: {
+            title: assignmentTitle,
+            instructions,
+            order: LESSONS_PER_MODULE + 1,
+            kind: LessonKind.ASSIGNMENT,
+            submissionType: SubmissionType.BOTH,
+            maxPoints: 100,
+            dueAt: assignmentDueAt,
+          },
+        });
+      }
+    }
+
+    // ------------------------------- Schools --------------------------------
+    for (let s = 0; s < SCHOOL_COUNT; s += 1) {
+      const schoolId = stableId('school', s);
+      const prefix = `demo.s${pad(s + 1)}`;
+      const studentCount = 20 + (s % 9); // 20 - 28
+
+      await tx.school.upsert({
+        where: { id: schoolId },
+        create: {
+          id: schoolId,
+          name: SCHOOL_NAMES[s],
+          code: `DEMO-S${pad(s + 1)}`,
+          status: SchoolStatus.ACTIVE,
+          address: `الرياض - ${SCHOOL_NAMES[s]}`,
+        },
+        update: {
+          name: SCHOOL_NAMES[s],
+          code: `DEMO-S${pad(s + 1)}`,
+          status: SchoolStatus.ACTIVE,
+          address: `الرياض - ${SCHOOL_NAMES[s]}`,
+        },
+      });
+
+      const classGroupId = stableId('class', schoolId);
+      await tx.classGroup.upsert({
+        where: { id: classGroupId },
+        create: { id: classGroupId, schoolId, name: 'الصف الأول', grade: '1' },
+        update: { name: 'الصف الأول', grade: '1' },
+      });
+
+      const staff: Array<{ key: string; name: string; role: MembershipRole }> = [
+        { key: 'admin', name: 'مدير المدرسة', role: MembershipRole.SCHOOL_ADMIN },
+      ];
+      for (let t = 1; t <= TEACHERS_PER_SCHOOL; t += 1) {
+        staff.push({
+          key: `t${t}`,
+          name: `المعلم ${t}`,
+          role: MembershipRole.SCHOOL_TEACHER,
+        });
+      }
+
+      for (const member of staff) {
+        const userId = stableId('user', prefix, member.key);
+        const email = `${prefix}.${member.key}@alif.test`;
+
+        await tx.user.upsert({
+          where: { id: userId },
+          create: {
+            id: userId,
+            email,
+            name: `${SCHOOL_NAMES[s]} - ${member.name}`,
+            passwordHash,
+            globalRole: 'NONE',
+          },
+          update: {
+            email,
+            name: `${SCHOOL_NAMES[s]} - ${member.name}`,
+            passwordHash,
+            globalRole: 'NONE',
+          },
+        });
+
+        await tx.schoolMembership.upsert({
+          where: { id: stableId('membership', userId, schoolId) },
+          create: {
+            id: stableId('membership', userId, schoolId),
+            userId,
+            schoolId,
+            role: member.role,
+            status: MembershipStatus.ACTIVE,
+          },
+          update: { role: member.role, status: MembershipStatus.ACTIVE },
+        });
+      }
+
+      for (let st = 1; st <= studentCount; st += 1) {
+        const userId = stableId('user', prefix, `st${pad(st)}`);
+        const email = `${prefix}.st${pad(st)}@alif.test`;
+
+        await tx.user.upsert({
+          where: { id: userId },
+          create: {
+            id: userId,
+            email,
+            name: `${SCHOOL_NAMES[s]} - الطالب ${st}`,
+            passwordHash,
+            globalRole: 'NONE',
+          },
+          update: {
+            email,
+            name: `${SCHOOL_NAMES[s]} - الطالب ${st}`,
+            passwordHash,
+            globalRole: 'NONE',
+          },
+        });
+
+        await tx.schoolMembership.upsert({
+          where: { id: stableId('membership', userId, schoolId) },
+          create: {
+            id: stableId('membership', userId, schoolId),
+            userId,
+            schoolId,
+            classGroupId,
+            role: MembershipRole.STUDENT,
+            status: MembershipStatus.ACTIVE,
+          },
+          update: {
+            classGroupId,
+            role: MembershipRole.STUDENT,
+            status: MembershipStatus.ACTIVE,
+          },
+        });
+      }
+
+      // One active license and one class assignment per school/course, so both
+      // staff and students can actually open the seeded content.
+      for (const courseId of courseIds) {
+        await tx.license.upsert({
+          where: { id: stableId('license', schoolId, courseId) },
+          create: {
+            id: stableId('license', schoolId, courseId),
+            schoolId,
+            courseId,
+            seats: studentCount,
+            periodMonths: 12,
+            status: LicenseStatus.ACTIVE,
+            activatedAt: now,
+            expiresAt: licenseExpiresAt,
+          },
+          update: {
+            seats: studentCount,
+            periodMonths: 12,
+            status: LicenseStatus.ACTIVE,
+            activatedAt: now,
+            expiresAt: licenseExpiresAt,
+          },
+        });
+
+        await tx.assignment.upsert({
+          where: { id: stableId('course-assignment', schoolId, courseId) },
+          create: {
+            id: stableId('course-assignment', schoolId, courseId),
+            schoolId,
+            courseId,
+            target: AssignmentTarget.CLASS,
+            classGroupId,
+            dueAt: licenseExpiresAt,
+          },
+          update: {
+            target: AssignmentTarget.CLASS,
+            classGroupId,
+            dueAt: licenseExpiresAt,
+          },
+        });
+      }
+    }
+  });
+
+  console.log(
+    `Seed ready: ${SCHOOL_COUNT} schools, ${COURSE_COUNT} courses x ${MODULES_PER_COURSE} units ` +
+      `x (${LESSONS_PER_MODULE} lessons + 1 quiz + 1 assignment). Demo password: ${DEMO_PASSWORD}`,
+  );
+}
+
+main()
+  .catch((error) => {
+    console.error(error);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());
