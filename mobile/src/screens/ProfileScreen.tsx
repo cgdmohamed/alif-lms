@@ -37,6 +37,11 @@ export function ProfileScreen() {
                 {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
               </Text>
               <Text style={styles.tiny}>نمط اللايف: {membership.school.liveDeliveryMode}</Text>
+              {membership.role === 'STUDENT' && membership.studentCode ? (
+                <Text style={styles.tiny} selectable>
+                  رمز الدخول: {membership.studentCode}
+                </Text>
+              ) : null}
             </View>
           ))
         ) : (

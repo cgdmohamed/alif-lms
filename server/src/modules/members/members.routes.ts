@@ -21,6 +21,7 @@ import {
   importStudents,
   listClasses,
   listMembers,
+  regenerateStudentCode,
 } from './members.service.js';
 
 export const membersRouter = Router();
@@ -81,5 +82,16 @@ membersRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
     res.json(await importStudents(req.params.schoolId, req.body, req.auth.userId));
+  }),
+);
+
+membersRouter.post(
+  '/:schoolId/members/:membershipId/student-code',
+  requireSchoolAdminOrPlatform,
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await regenerateStudentCode(req.params.schoolId, req.params.membershipId, req.auth.userId),
+    );
   }),
 );

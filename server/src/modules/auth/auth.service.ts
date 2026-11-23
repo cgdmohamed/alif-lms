@@ -10,7 +10,8 @@ import {
   verifyRefreshToken,
 } from '../../utils/jwt.js';
 import type { AuthContext } from '../../types/auth.js';
-import type { LoginInput } from './auth.schemas.js';
+import { normalizeStudentCode } from '../../utils/student-code.js';
+import type { LoginInput, StudentLoginInput } from './auth.schemas.js';
 
 export type SessionDto = {
   accessToken: string;
@@ -88,7 +89,37 @@ export async function login(input: LoginInput): Promise<SessionDto> {
       throw unauthorized('لا توجد صلاحية نشطة لهذه المدرسة');
     }
 
+    // Students never authenticate with email/password; they use their generated code.
+    if (selected?.role === 'STUDENT' || (!selected && memberships.some((m) => m.role === 'STUDENT'))) {
+      throw unauthorized('يدخل الطلاب برمز الدخول الخاص بهم');
+    }
+
     return issueSession(tx, user, selected);
+  });
+}
+
+export async function studentLogin(input: StudentLoginInput): Promise<SessionDto> {
+  const code = normalizeStudentCode(input.code);
+
+  return withSystem(async (tx) => {
+    const membership = await tx.schoolMembership.findUnique({
+      where: { studentCode: code },
+      include: { user: true },
+    });
+
+    if (
+      !membership ||
+      membership.role !== 'STUDENT' ||
+      membership.status !== 'ACTIVE' ||
+      !membership.user
+    ) {
+      throw unauthorized('رمز الطالب غير صالح');
+    }
+
+    return issueSession(tx, membership.user, {
+      schoolId: membership.schoolId,
+      role: membership.role,
+    });
   });
 }
 
@@ -146,6 +177,7 @@ export async function getMe(userId: string) {
             schoolId: true,
             role: true,
             classGroupId: true,
+            studentCode: true,
             school: { select: { name: true, code: true, liveDeliveryMode: true } },
           },
         },

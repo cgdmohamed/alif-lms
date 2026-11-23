@@ -13,8 +13,7 @@ import { colors, styles } from '../theme';
 
 export function LoginScreen() {
   const { login } = useAuth();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -22,7 +21,7 @@ export function LoginScreen() {
     setBusy(true);
     setError('');
     try {
-      await login(email.trim(), password);
+      await login(code.trim());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر الدخول');
     } finally {
@@ -55,24 +54,22 @@ export function LoginScreen() {
         </View>
 
         <View style={{ width: '100%', gap: 14 }}>
-          <Text style={styles.text}>البريد الإلكتروني</Text>
+          <Text style={styles.text}>رمز الدخول</Text>
           <TextInput
             style={[styles.input, styles.inputLtr]}
-            placeholder="name@school.example"
+            placeholder="ALF-XXXX-XXXX"
             placeholderTextColor={colors.muted}
-            autoCapitalize="none"
-            keyboardType="email-address"
-            value={email}
-            onChangeText={setEmail}
+            autoCapitalize="characters"
+            autoCorrect={false}
+            keyboardType="ascii-capable"
+            maxLength={16}
+            value={code}
+            onChangeText={setCode}
+            onSubmitEditing={() => void submit()}
           />
-          <Text style={styles.text}>كلمة المرور</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="••••••••"
-            secureTextEntry
-            value={password}
-            onChangeText={setPassword}
-          />
+          <Text style={[styles.muted, { fontSize: 12, textAlign: 'center' }]}>
+            أدخل الرمز الذي زوّدتك به المدرسة. لا تحتاج إلى إيميل أو كلمة مرور.
+          </Text>
 
           {error ? (
             <View style={styles.bannerError}>
@@ -82,7 +79,7 @@ export function LoginScreen() {
 
           <TouchableOpacity
             style={[styles.button, busy && { opacity: 0.6 }]}
-            disabled={busy || !email || !password}
+            disabled={busy || code.trim().length < 8}
             onPress={() => void submit()}
           >
             <Text style={styles.buttonText}>{busy ? 'جارٍ الدخول...' : 'دخول'}</Text>

@@ -3,8 +3,8 @@ import { requireAuth } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import { unauthorized } from '../../utils/http-error.js';
-import { loginSchema, refreshSchema } from './auth.schemas.js';
-import { getMe, login, logout, refresh } from './auth.service.js';
+import { loginSchema, refreshSchema, studentLoginSchema } from './auth.schemas.js';
+import { getMe, login, logout, refresh, studentLogin } from './auth.service.js';
 
 export const authRouter = Router();
 
@@ -13,6 +13,14 @@ authRouter.post(
   validate(loginSchema),
   asyncHandler(async (req, res) => {
     res.json(await login(req.body));
+  }),
+);
+
+authRouter.post(
+  '/student-login',
+  validate(studentLoginSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await studentLogin(req.body));
   }),
 );
 

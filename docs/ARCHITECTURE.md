@@ -39,8 +39,9 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
 
 ## المصادقة
 
-- `POST /auth/login` يُعيد `accessToken` (JWT قصير، افتراضياً 15 دقيقة) و`refreshToken` (7 أيام) وملخص المستخدم.
-- كلمة المرور تُخزَّن كـ bcrypt hash. الـ refresh token يُخزَّن كـ hash في قاعدة البيانات ويمكن إلغاؤه (`/auth/logout`).
+- `POST /auth/login` (إيميل/كلمة مرور) للأدمن والموظفين فقط، ويُعيد `accessToken` (JWT قصير، افتراضياً 15 دقيقة) و`refreshToken` (7 أيام) وملخص المستخدم. أي مستخدم لديه عضوية `STUDENT` يُرفض هنا.
+- `POST /auth/student-login` للطلاب فقط: `{ "code": "ALF-XXXX-XXXX" }`. الرمز يُخزَّن كنص عادي في `SchoolMembership.studentCode` ليتمكن الموظفون من قراءته ومشاركته، ويُطبَّع إلى `ALF-XXXX-XXXX` عند الإدخال. الإيميل يبقى معلومة ثانوية للمراسلة فقط.
+- كلمات مرور الموظفين تُخزَّن كـ bcrypt hash. الـ refresh token يُخزَّن كـ hash في قاعدة البيانات ويمكن إلغاؤه (`/auth/logout`). الطلاب لا يملكون كلمة مرور صالحة للدخول؛ حقل `passwordHash` لديهمplaceholder غير مستخدم.
 - توكن الوصول يحمل `userId` و`globalRole` وربما `schoolId`/`schoolRole` (أول عضوية نشطة، أو المدرسة المطلوبة في طلب الدخول).
 - الأدوار:
   - `PLATFORM_OWNER`: مدير المنصة، يملك المكتبة والفوترة وكل المدارس.

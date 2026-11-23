@@ -6,7 +6,7 @@ type AuthValue = {
   session: Session | null;
   me: Me | null;
   ready: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (code: string) => Promise<void>;
   logout: () => Promise<void>;
 };
 
@@ -41,10 +41,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [session?.accessToken]);
 
-  const login = useCallback(async (email: string, password: string) => {
-    const next = await api<Session>('/auth/login', {
+  const login = useCallback(async (code: string) => {
+    const next = await api<Session>('/auth/student-login', {
       method: 'POST',
-      body: { email, password },
+      body: { code },
       auth: false,
     });
     await saveSession(next);

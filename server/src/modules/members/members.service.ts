@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { MembershipRole } from '@prisma/client';
-import { withDb, withSystem, type DbContext } from '../../db.js';
+import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../utils/http-error.js';
 import { hashPassword } from '../../utils/password.js';
+import { generateStudentCode } from '../../utils/student-code.js';
 import { writeAudit } from '../../utils/audit.js';
 import { assertClassSeatCapacity } from '../billing/license-access.service.js';
 import type { CreateClassInput, CreateMemberInput, ImportStudentsInput } from './members.schemas.js';
@@ -10,6 +11,16 @@ import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.
 
 function generatedPassword(): string {
   return randomBytes(9).toString('base64url');
+}
+
+/** Student codes are stored in plain text so staff can read and share them. */
+async function uniqueStudentCode(tx: Tx): Promise<string> {
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const code = generateStudentCode();
+    const existing = await tx.schoolMembership.findUnique({ where: { studentCode: code } });
+    if (!existing) return code;
+  }
+  throw conflict('تعذر توليد رمز طالب فريد، حاول مرة أخرى');
 }
 
 export async function createMember(
@@ -27,7 +38,12 @@ export async function createMember(
       if (existingMembership) throw conflict('هذا المستخدم عضو في المدرسة بالفعل');
     }
 
-    const password = input.password ?? generatedPassword();
+    // Students never receive a password. The stored hash is only a placeholder
+    // because the User model requires one; email/password login rejects students.
+    const isStudent = input.role === MembershipRole.STUDENT;
+    const password = isStudent
+      ? randomBytes(32).toString('hex')
+      : (input.password ?? generatedPassword());
     const user =
       existingUser ??
       (await tx.user.create({
@@ -55,6 +71,7 @@ export async function createMember(
         schoolId,
         role: input.role,
         classGroupId: input.classGroupId,
+        studentCode: isStudent ? await uniqueStudentCode(tx) : undefined,
       },
       include: { user: { select: { id: true, email: true, name: true } } },
     });
@@ -68,7 +85,10 @@ export async function createMember(
       metadata: { role: input.role },
     });
 
-    return { ...membership, generatedPassword: input.password ? undefined : password };
+    return {
+      ...membership,
+      generatedPassword: !isStudent && !input.password ? password : undefined,
+    };
   });
 }
 
@@ -120,6 +140,37 @@ export function listClasses(schoolId: string, ctx: DbContext, paging: Pagination
   });
 }
 
+export async function regenerateStudentCode(
+  schoolId: string,
+  membershipId: string,
+  actorId: string,
+) {
+  return withSystem(async (tx) => {
+    const membership = await tx.schoolMembership.findFirst({
+      where: { id: membershipId, schoolId, role: MembershipRole.STUDENT },
+      select: { id: true },
+    });
+    if (!membership) throw notFound('الطالب غير موجود في هذه المدرسة');
+
+    const studentCode = await uniqueStudentCode(tx);
+    await tx.schoolMembership.update({
+      where: { id: membership.id },
+      data: { studentCode },
+    });
+
+    await writeAudit(tx, {
+      actorId,
+      action: 'STUDENT_CODE_REGENERATED',
+      targetType: 'SchoolMembership',
+      targetId: membership.id,
+      schoolId,
+      metadata: {},
+    });
+
+    return { studentCode };
+  });
+}
+
 export async function importStudents(
   schoolId: string,
   input: ImportStudentsInput,
@@ -148,7 +199,7 @@ export async function importStudents(
 
   const created: string[] = [];
   const errors: Array<{ line: number; reason: string }> = [];
-  const passwords: Array<{ email: string; password: string }> = [];
+  const codes: Array<{ email: string; code: string }> = [];
 
   for (const [index, line] of lines.entries()) {
     const [name, email, className] = line.split(',').map((value) => value.trim());
@@ -159,22 +210,24 @@ export async function importStudents(
 
     try {
       await withSystem(async (tx) => {
-        const password = generatedPassword();
+        const password = randomBytes(32).toString('hex');
         const user = await tx.user.create({
           data: { email: email.toLowerCase(), name, passwordHash: await hashPassword(password) },
         });
         if (input.defaultClassId) {
           await assertClassSeatCapacity(tx, schoolId, input.defaultClassId, [user.id]);
         }
+        const studentCode = await uniqueStudentCode(tx);
         await tx.schoolMembership.create({
           data: {
             userId: user.id,
             schoolId,
             role: MembershipRole.STUDENT,
             classGroupId: input.defaultClassId,
+            studentCode,
           },
         });
-        passwords.push({ email, password });
+        codes.push({ email, code: studentCode });
         created.push(email);
       });
     } catch {
@@ -193,5 +246,5 @@ export async function importStudents(
     }),
   );
 
-  return { created: created.length, failed: errors.length, errors, passwords };
+  return { created: created.length, failed: errors.length, errors, codes };
 }

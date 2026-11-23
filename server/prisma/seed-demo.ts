@@ -8,7 +8,8 @@
  *   npm run prisma:seed:demo
  *
  * Every row uses a deterministic UUID, so re-running updates the same dataset
- * instead of duplicating it. The demo login password is DEMO_PASSWORD below.
+ * instead of duplicating it. Staff use DEMO_PASSWORD below; students use their
+ * generated ALF-XXXX-XXXX code shown in the admin members table.
  */
 import '../src/env.js';
 import { createHash } from 'node:crypto';
@@ -78,6 +79,20 @@ function stableId(kind: string, ...parts: Array<string | number>): string {
 
 const pad = (value: number): string => String(value).padStart(2, '0');
 
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+/** Deterministic ALF-XXXX-XXXX code so re-running the seeder keeps the same codes. */
+function demoStudentCode(prefix: string, studentNumber: number): string {
+  const digest = createHash('sha256')
+    .update(`student-code:${prefix}:st${pad(studentNumber)}`)
+    .digest();
+  let body = '';
+  for (let i = 0; i < 8; i += 1) {
+    body += CODE_ALPHABET[digest[i] % CODE_ALPHABET.length];
+  }
+  return `ALF-${body.slice(0, 4)}-${body.slice(4)}`;
+}
+
 function lessonContent(course: string, unit: number, topic: string): string {
   return [
     `<h3>${course} - الوحدة ${unit}</h3>`,
@@ -94,6 +109,10 @@ async function main(): Promise<void> {
   }
 
   const passwordHash = await hashPassword(DEMO_PASSWORD);
+  // Students authenticate by code, so a single unusable placeholder hash is
+  // enough for every student. Hashing inside the transaction would exceed the
+  // 5s interactive-transaction timeout.
+  const studentPasswordHash = await hashPassword('student-code-placeholder');
   const now = new Date();
   const licenseExpiresAt = new Date(now.getTime() + 365 * DAY_MS);
   const assignmentDueAt = new Date(now.getTime() + 30 * DAY_MS);
@@ -326,6 +345,7 @@ async function main(): Promise<void> {
       for (let st = 1; st <= studentCount; st += 1) {
         const userId = stableId('user', prefix, `st${pad(st)}`);
         const email = `${prefix}.st${pad(st)}@alif.test`;
+        const studentCode = demoStudentCode(prefix, st);
 
         await tx.user.upsert({
           where: { id: userId },
@@ -333,13 +353,13 @@ async function main(): Promise<void> {
             id: userId,
             email,
             name: `${SCHOOL_NAMES[s]} - الطالب ${st}`,
-            passwordHash,
+            passwordHash: studentPasswordHash,
             globalRole: 'NONE',
           },
           update: {
             email,
             name: `${SCHOOL_NAMES[s]} - الطالب ${st}`,
-            passwordHash,
+            passwordHash: studentPasswordHash,
             globalRole: 'NONE',
           },
         });
@@ -352,11 +372,13 @@ async function main(): Promise<void> {
             schoolId,
             classGroupId,
             role: MembershipRole.STUDENT,
+            studentCode,
             status: MembershipStatus.ACTIVE,
           },
           update: {
             classGroupId,
             role: MembershipRole.STUDENT,
+            studentCode,
             status: MembershipStatus.ACTIVE,
           },
         });
@@ -408,7 +430,7 @@ async function main(): Promise<void> {
 
   console.log(
     `Seed ready: ${SCHOOL_COUNT} schools, ${COURSE_COUNT} courses x ${MODULES_PER_COURSE} units ` +
-      `x (${LESSONS_PER_MODULE} lessons + 1 quiz + 1 assignment). Demo password: ${DEMO_PASSWORD}`,
+      `x (${LESSONS_PER_MODULE} lessons + 1 quiz + 1 assignment). Staff password: ${DEMO_PASSWORD}; students use generated codes.`,
   );
 }
 

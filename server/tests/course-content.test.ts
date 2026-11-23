@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
+import { loginUser } from './auth-helpers.js';
 import { hashPassword } from '../src/utils/password.js';
 
 const unique = randomUUID().slice(0, 8);
@@ -31,9 +32,7 @@ const emails = {
 };
 
 async function login(email: string): Promise<string> {
-  const res = await request(app).post('/api/v1/auth/login').send({ email, password });
-  expect(res.status).toBe(200);
-  return res.body.accessToken as string;
+  return loginUser(app, email, password);
 }
 
 beforeAll(async () => {

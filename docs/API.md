@@ -30,10 +30,35 @@
 
 ## المصادقة — `/auth`
 
-### `POST /auth/login` (عام)
+### `POST /auth/login` (عام — للأدمن والموظفين فقط)
 
 ```json
 { "email": "owner@alif.local", "password": "ChangeMe123!", "schoolId": "<uuid اختياري>" }
+```
+
+> **الطلاب لا يستخدمون هذا المسار.** أي مستخدم لديه عضوية `STUDENT` يُرفض هنا حتى لو عرف إيميله وكلمة مروره. الطلاب يسجّلون الدخول برمز الدخول الخاص بهم عبر `POST /auth/student-login`. الإيميل للمراسلة فقط.
+
+### `POST /auth/student-login` (عام — للطلاب فقط)
+
+```json
+{ "code": "ALF-XXXX-XXXX" }
+```
+
+يقبل الرمز بأحرف صغيرة أو بمسافات/شرطات مختلفة ويُطبَّع إلى `ALF-XXXX-XXXX`. يُعيد نفس شكل استجابة `login` أعلاه مع `schoolRole: "STUDENT"` و`schoolId`. الرمز غير الصالح أو غير النشط يُعيد `401`.
+
+```json
+{
+  "accessToken": "...",
+  "refreshToken": "...",
+  "user": {
+    "id": "uuid",
+    "name": "الطالب",
+    "email": "student@school.test",
+    "globalRole": "NONE",
+    "schoolId": "uuid",
+    "schoolRole": "STUDENT"
+  }
+}
 ```
 
 الاستجابة:
@@ -71,7 +96,7 @@
 
 ### `GET /auth/me`
 
-يُعيد المستخدم مع عضوياته النشطة (المدرسة، الدور، الصف، و`liveDeliveryMode`).
+يُعيد المستخدم مع عضوياته النشطة (المدرسة، الدور، الصف، `liveDeliveryMode`، وللطلاب `studentCode`).
 
 ---
 
@@ -110,8 +135,9 @@
 | GET | `/schools/:schoolId/classes` | الصفوف |
 | POST | `/schools/:schoolId/classes` | إنشاء صف: `{ "name": "أول متوسط", "grade": "1م" }` |
 | GET | `/schools/:schoolId/members?role=STUDENT` | الأعضاء، مع تصفية اختيارية حسب الدور |
-| POST | `/schools/:schoolId/members` | `{ "email", "name", "role", "password"?, "classGroupId"? }` — إن لم يُعطَ password يُولَّد ويُعاد في الحقل `generatedPassword` |
-| POST | `/schools/:schoolId/members/import` | `{ "csv": "اسم,ايميل,صف\n...", "defaultClassId"? }` — يُعيد `{ created, failed, errors, passwords }` |
+| POST | `/schools/:schoolId/members` | `{ "email", "name", "role", "password"?, "classGroupId"? }` — للأدمن/المعلمين: إن لم يُعطَ password يُولَّد ويُعاد في `generatedPassword`. للطالب: يُولَّد `studentCode` ويُعرض في جدول الأعضاء، ولا تُستخدم كلمة مرور |
+| POST | `/schools/:schoolId/members/import` | `{ "csv": "اسم,ايميل,صف\n...", "defaultClassId"? }` — يُعيد `{ created, failed, errors, codes: [{ email, code }] }` |
+| POST | `/schools/:schoolId/members/:membershipId/student-code` | توليد رمز دخول جديد للطالب ويُبطل القديم؛ يُعيد `{ "studentCode": "ALF-XXXX-XXXX" }`. يتطلب صلاحية مدير المدرسة أو مدير المنصة |
 
 صيغة سطر CSV: `الاسم,الإيميل,اسم الصف` (الصف اختياري ويُستخدم `defaultClassId` بدلاً منه). يُتجاهل سطر العنوان إن احتوى `email` أو `الإيميل` أو `البريد`.
 

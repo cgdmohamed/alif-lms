@@ -5,6 +5,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
+import { loginUser } from './auth-helpers.js';
 import { MEDIA_KEY_PATTERN, mediaDirPath } from '../src/modules/library/video-upload.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -23,9 +24,7 @@ let uploadedVideoKey: string | undefined;
 let studentUserId: string;
 
 async function login(email: string): Promise<string> {
-  const res = await request(app).post('/api/v1/auth/login').send({ email, password });
-  expect(res.status).toBe(200);
-  return res.body.accessToken as string;
+  return loginUser(app, email, password);
 }
 
 beforeAll(async () => {

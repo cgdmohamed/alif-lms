@@ -6,7 +6,7 @@ import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
-type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; passwords: Array<{ email: string; password: string }> };
+type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
 
 const ROLES: MembershipRole[] = ['SCHOOL_ADMIN', 'SCHOOL_TEACHER', 'STUDENT'];
 
@@ -85,14 +85,18 @@ export function MembersPage({
             email: memberForm.email,
             name: memberForm.name,
             role: memberForm.role,
-            ...(memberForm.password ? { password: memberForm.password } : {}),
+            ...(memberForm.role !== 'STUDENT' && memberForm.password
+              ? { password: memberForm.password }
+              : {}),
             ...(memberForm.classGroupId ? { classGroupId: memberForm.classGroupId } : {}),
           },
         });
         setNotice(
-          created.generatedPassword
-            ? `تم إنشاء العضو — كلمة المرور: ${created.generatedPassword}`
-            : 'تمت إضافة العضو',
+          created.role === 'STUDENT' && created.studentCode
+            ? `تم إنشاء الطالب — رمز الدخول: ${created.studentCode}`
+            : created.generatedPassword
+              ? `تم إنشاء العضو — كلمة المرور: ${created.generatedPassword}`
+              : 'تمت إضافة العضو',
         );
         setMemberForm({ email: '', name: '', role: 'STUDENT', password: '', classGroupId: '' });
       } else if (modal === 'import') {
@@ -116,6 +120,23 @@ export function MembersPage({
 
   const readFile = async (file: File | undefined) => {
     if (file) setCsv(await file.text());
+  };
+
+  const regenerateCode = async (member: Member) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await api<{ studentCode: string }>(
+        `/schools/${schoolId}/members/${member.id}/student-code`,
+        { method: 'POST' },
+      );
+      setNotice(`رمز الدخول الجديد للطالب ${member.user.name}: ${result.studentCode}`);
+      load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   return (
@@ -152,6 +173,16 @@ export function MembersPage({
             .join('، ')}`}
         />
       )}
+      {importResult && importResult.codes.length > 0 && (
+        <div className="list">
+          {importResult.codes.slice(0, 20).map((item) => (
+            <div key={item.email} className="list-item">
+              <span dir="ltr">{item.email}</span>
+              <code dir="ltr">{item.code}</code>
+            </div>
+          ))}
+        </div>
+      )}
 
       {!schoolId ? (
         <Empty>اختر مدرسة لعرض صفوفها وأعضائها.</Empty>
@@ -186,12 +217,30 @@ export function MembersPage({
             ) : (
               <div className="table-wrap">
                 <Table>
-                  <TableHeader><TableRow><TableHead>الاسم</TableHead><TableHead>الإيميل</TableHead><TableHead>الدور</TableHead><TableHead>الصف</TableHead><TableHead>الحالة</TableHead></TableRow></TableHeader>
+                  <TableHeader><TableRow><TableHead>الاسم</TableHead><TableHead>الإيميل</TableHead><TableHead>رمز الدخول</TableHead><TableHead>الدور</TableHead><TableHead>الصف</TableHead><TableHead>الحالة</TableHead></TableRow></TableHeader>
                   <TableBody>
                     {memberResult.items.map((member) => (
                       <TableRow key={member.id}>
                         <TableCell>{member.user.name}</TableCell>
                         <TableCell dir="ltr">{member.user.email}</TableCell>
+                        <TableCell>
+                          {member.role === 'STUDENT' ? (
+                            <div className="row">
+                              <code dir="ltr">{member.studentCode ?? '—'}</code>
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => void regenerateCode(member)}
+                              >
+                                توليد
+                              </Button>
+                            </div>
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </TableCell>
                         <TableCell>{ROLE_LABELS[member.role] ?? member.role}</TableCell>
                         <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
                         <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{member.status}</Badge></TableCell>
@@ -244,9 +293,15 @@ export function MembersPage({
                 {classResult.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
               </NativeSelect>
             </Field>
-            <Field label="كلمة المرور (اختياري)" hint="تُولَّد تلقائياً وتظهر بعد الإنشاء إن تُركت فارغة">
-              <Input type="password" value={memberForm.password} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} />
-            </Field>
+            {memberForm.role !== 'STUDENT' ? (
+              <Field label="كلمة المرور (اختياري)" hint="تُولَّد تلقائياً وتظهر بعد الإنشاء إن تُركت فارغة">
+                <Input type="password" value={memberForm.password ?? ''} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} />
+              </Field>
+            ) : (
+              <Field label="رمز الدخول" hint="يُولَّد تلقائياً للطالب ويظهر في جدول الأعضاء؛ الإيميل للمراسلة فقط">
+                <Input value="سيُولَّد بعد الحفظ" disabled readOnly />
+              </Field>
+            )}
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setModal(null)}>إلغاء</Button>
               <Button type="submit"  disabled={busy}>حفظ</Button>
@@ -258,7 +313,7 @@ export function MembersPage({
       {modal === 'import' && (
         <Modal title="استيراد طلاب من CSV" onClose={() => setModal(null)} wide>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="ملف CSV" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري)">
+            <Field label="ملف CSV" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري). تظهر رموز الدخول في جدول الأعضاء بعد الاستيراد.">
               <Input type="file" accept=".csv,text/csv" onChange={(e) => void readFile(e.target.files?.[0])} />
             </Field>
             <Field label="أو الصق محتوى الملف">

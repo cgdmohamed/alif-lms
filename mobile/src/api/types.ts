@@ -36,6 +36,7 @@ export type Me = SessionUser & {
   memberships: Array<{
     schoolId: string;
     role: SchoolRole;
+    studentCode?: string | null;
     school: { name: string; code: string; liveDeliveryMode: string };
   }>;
 };
