@@ -10,9 +10,9 @@ import {
   ErrorBanner,
   errorText,
   Field,
-  NativeSelect,
   PageBack,
   ProgressBar,
+  SearchableSelect,
   StatCard,
   Table,
   TableBody,
@@ -132,17 +132,20 @@ export function Student360Page({
 
       <div className="filter-bar">
         <Field label="تبديل الطالب">
-          <NativeSelect
-            value={membershipId}
-            onChange={(event) => setMembershipId(event.target.value)}
+          <SearchableSelect
+            label="تبديل الطالب"
+            placeholder="اختر طالباً"
+            searchPlaceholder="ابحث بالاسم أو برمز الدخول"
+            emptyMessage="لا يوجد طلاب"
             disabled={!schoolId}
-          >
-            {students.map((student) => (
-              <option key={student.id} value={student.id}>
-                {student.user.name} · {student.studentCode ?? '—'}
-              </option>
-            ))}
-          </NativeSelect>
+            value={membershipId}
+            onValueChange={setMembershipId}
+            options={students.map((student) => ({
+              value: student.id,
+              label: student.user.name,
+              hint: student.studentCode ?? undefined,
+            }))}
+          />
         </Field>
       </div>
 

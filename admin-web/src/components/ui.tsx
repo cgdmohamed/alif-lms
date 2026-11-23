@@ -244,7 +244,7 @@ export function SearchableSelect<T extends string>({
           aria-label={label}
           aria-required={required}
           className={cn(
-            'flex h-8 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 py-1 text-start text-sm outline-none',
+            'flex h-8 w-full min-w-[12rem] items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 py-1 text-start text-sm outline-none',
             'focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
             'data-[state=open]:border-ring data-[state=open]:ring-3 data-[state=open]:ring-ring/50',
             'disabled:cursor-not-allowed disabled:opacity-50',

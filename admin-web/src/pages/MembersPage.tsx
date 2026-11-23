@@ -4,7 +4,7 @@ import { useSchoolOptions } from '../api/hooks';
 import type { ClassGroup, Member, MembershipRole, Paginated } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
 
@@ -152,10 +152,22 @@ export function MembersPage({
 
       <div className="filter-bar">
         <Field label="المدرسة">
-          <NativeSelect value={schoolId} onChange={(e) => onSchoolChange(e.target.value)}>
-            <option value="">اختر مدرسة</option>
-            {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-          </NativeSelect>
+          <SearchableSelect
+            clearable
+            label="المدرسة"
+            placeholder="اختر مدرسة"
+            searchPlaceholder="ابحث عن مدرسة"
+            emptyMessage="لا توجد مدارس"
+            value={schoolId}
+            onValueChange={(nextSchoolId) => {
+              onSchoolChange(nextSchoolId);
+              setMemberForm((current) => ({ ...current, classGroupId: '' }));
+            }}
+            options={schools.map((school) => ({
+              value: school.id,
+              label: school.name,
+            }))}
+          />
         </Field>
         {schoolId && (
           <div className="row">
@@ -304,10 +316,22 @@ export function MembersPage({
               </NativeSelect>
             </Field>
             <Field label="الصف">
-              <NativeSelect value={memberForm.classGroupId} onChange={(e) => setMemberForm({ ...memberForm, classGroupId: e.target.value })}>
-                <option value="">بدون صف</option>
-                {classResult.items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-              </NativeSelect>
+              <SearchableSelect
+                clearable
+                label="الصف"
+                placeholder="بدون صف"
+                clearLabel="بدون صف"
+                searchPlaceholder="ابحث عن صف"
+                emptyMessage="لا توجد صفوف"
+                value={memberForm.classGroupId}
+                onValueChange={(classGroupId) =>
+                  setMemberForm({ ...memberForm, classGroupId })
+                }
+                options={classResult.items.map((item) => ({
+                  value: item.id,
+                  label: item.name,
+                }))}
+              />
             </Field>
             {memberForm.role !== 'STUDENT' ? (
               <Field label="كلمة المرور (اختياري)" hint="تُولَّد تلقائياً وتظهر بعد الإنشاء إن تُركت فارغة">

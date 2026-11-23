@@ -4,7 +4,7 @@ import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { Invoice, License, Offer, Paginated } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 
 type OfferItemForm = { courseId: string; seats: number; periodMonths: number; priceSar: string };
 
@@ -176,12 +176,19 @@ export function BillingPage() {
 
       <div className="filter-bar">
         <Field label="تصفية حسب المدرسة">
-          <NativeSelect value={filterSchool} onChange={(e) => setFilterSchool(e.target.value)}>
-            <option value="">كل المدارس</option>
-            {schools.map((school) => (
-              <option key={school.id} value={school.id}>{school.name}</option>
-            ))}
-          </NativeSelect>
+          <SearchableSelect
+            clearable
+            label="تصفية حسب المدرسة"
+            placeholder="كل المدارس"
+            searchPlaceholder="ابحث عن مدرسة"
+            emptyMessage="لا توجد مدارس"
+            value={filterSchool}
+            onValueChange={setFilterSchool}
+            options={schools.map((school) => ({
+              value: school.id,
+              label: school.name,
+            }))}
+          />
         </Field>
       </div>
 
@@ -286,9 +293,19 @@ export function BillingPage() {
         <Modal title="بناء عرض اشتراك" onClose={() => setShowOffer(false)} wide>
           <form className="form-grid" onSubmit={(event) => void createOffer(event)}>
             <Field label="المدرسة">
-              <NativeSelect required value={offerSchool} onChange={(e) => setOfferSchool(e.target.value)}>
-                {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-              </NativeSelect>
+              <SearchableSelect
+                required
+                label="المدرسة"
+                placeholder="اختر مدرسة"
+                searchPlaceholder="ابحث عن مدرسة"
+                emptyMessage="لا توجد مدارس"
+                value={offerSchool}
+                onValueChange={setOfferSchool}
+                options={schools.map((school) => ({
+                  value: school.id,
+                  label: school.name,
+                }))}
+              />
             </Field>
 
             <div className="items-editor">
@@ -306,18 +323,23 @@ export function BillingPage() {
               </div>
               {items.map((item, index) => (
                 <div className="item-row" key={index}>
-                  <NativeSelect
+                  <SearchableSelect
                     required
+                    label={`دورة البند ${index + 1}`}
+                    placeholder="اختر دورة"
+                    searchPlaceholder="ابحث عن دورة"
+                    emptyMessage="لا توجد دورات"
                     value={item.courseId}
-                    onChange={(e) => {
+                    onValueChange={(courseId) => {
                       const next = [...items];
-                      next[index] = { ...item, courseId: e.target.value };
+                      next[index] = { ...item, courseId };
                       setItems(next);
                     }}
-                  >
-                    <option value="">اختر دورة</option>
-                    {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
-                  </NativeSelect>
+                    options={courses.map((course) => ({
+                      value: course.id,
+                      label: course.name,
+                    }))}
+                  />
                   <Input
                     aria-label="المقاعد"
                     type="number"

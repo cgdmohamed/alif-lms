@@ -21,6 +21,7 @@ import {
   Modal,
   NativeSelect,
   Pagination,
+  SearchableSelect,
   SuccessBanner,
   Table,
   TableBody,
@@ -241,10 +242,19 @@ export function AssignmentsPanel({ schoolId }: Props) {
 
       <div className="filter-bar">
         <Field label="الدورة">
-          <NativeSelect value={filterCourseId} onChange={(event) => setFilterCourseId(event.target.value)}>
-            <option value="">كل الدورات</option>
-            {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
-          </NativeSelect>
+          <SearchableSelect
+            clearable
+            label="الدورة"
+            placeholder="كل الدورات"
+            searchPlaceholder="ابحث عن دورة"
+            emptyMessage="لا توجد دورات"
+            value={filterCourseId}
+            onValueChange={setFilterCourseId}
+            options={courses.map((course) => ({
+              value: course.id,
+              label: course.title,
+            }))}
+          />
         </Field>
       </div>
 
@@ -309,14 +319,19 @@ export function AssignmentsPanel({ schoolId }: Props) {
         <Modal title="تعيين دورة" onClose={() => setModalOpen(false)}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="الدورة">
-              <NativeSelect
+              <SearchableSelect
                 required
+                label="الدورة"
+                placeholder="اختر دورة"
+                searchPlaceholder="ابحث عن دورة"
+                emptyMessage="لا توجد دورات"
                 value={form.courseId}
-                onChange={(event) => setForm({ ...form, courseId: event.target.value })}
-              >
-                <option value="">اختر دورة</option>
-                {courses.map((course) => <option key={course.id} value={course.id}>{course.title}</option>)}
-              </NativeSelect>
+                onValueChange={(courseId) => setForm({ ...form, courseId })}
+                options={courses.map((course) => ({
+                  value: course.id,
+                  label: course.title,
+                }))}
+              />
             </Field>
             <Field label="نوع التعيين">
               <NativeSelect
@@ -336,27 +351,36 @@ export function AssignmentsPanel({ schoolId }: Props) {
             </Field>
             {form.target === 'CLASS' ? (
               <Field label="الصف">
-                <NativeSelect
+                <SearchableSelect
                   required
+                  label="الصف"
+                  placeholder="اختر صف"
+                  searchPlaceholder="ابحث عن صف"
+                  emptyMessage="لا توجد صفوف"
                   value={form.classGroupId}
-                  onChange={(event) => setForm({ ...form, classGroupId: event.target.value })}
-                >
-                  <option value="">اختر صف</option>
-                  {classes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-                </NativeSelect>
+                  onValueChange={(classGroupId) => setForm({ ...form, classGroupId })}
+                  options={classes.map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                  }))}
+                />
               </Field>
             ) : (
               <Field label="الطالب">
-                <NativeSelect
+                <SearchableSelect
                   required
+                  label="الطالب"
+                  placeholder="اختر طالب"
+                  searchPlaceholder="ابحث عن طالب"
+                  emptyMessage="لا يوجد طلاب"
                   value={form.studentId}
-                  onChange={(event) => setForm({ ...form, studentId: event.target.value })}
-                >
-                  <option value="">اختر طالب</option>
-                  {students.map((student) => (
-                    <option key={student.user.id} value={student.user.id}>{student.user.name}</option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(studentId) => setForm({ ...form, studentId })}
+                  options={students.map((student) => ({
+                    value: student.user.id,
+                    label: student.user.name,
+                    hint: student.user.email,
+                  }))}
+                />
               </Field>
             )}
             <Field label="موعد الاستحقاق (اختياري)">

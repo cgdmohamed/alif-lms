@@ -5,7 +5,7 @@ import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 const STATUS_TONE: Record<LiveSessionStatus, string> = {
   LIVE: 'danger',
@@ -434,10 +434,19 @@ export function LivePage() {
 
       <div className="filter-bar">
         <Field label="المدرسة">
-          <NativeSelect value={filterSchool} onChange={(e) => setFilterSchool(e.target.value)}>
-            <option value="">كل المدارس</option>
-            {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-          </NativeSelect>
+          <SearchableSelect
+            clearable
+            label="المدرسة"
+            placeholder="كل المدارس"
+            searchPlaceholder="ابحث عن مدرسة"
+            emptyMessage="لا توجد مدارس"
+            value={filterSchool}
+            onValueChange={setFilterSchool}
+            options={schools.map((school) => ({
+              value: school.id,
+              label: school.name,
+            }))}
+          />
         </Field>
       </div>
 
@@ -614,19 +623,34 @@ export function LivePage() {
         <Modal title="جلسة جديدة" onClose={() => setShowCreate(false)} wide>
           <form className="form-grid" onSubmit={(event) => void create(event)}>
             <Field label="المدرسة">
-              <NativeSelect
+              <SearchableSelect
                 required
+                label="المدرسة"
+                placeholder="اختر مدرسة"
+                searchPlaceholder="ابحث عن مدرسة"
+                emptyMessage="لا توجد مدارس"
                 value={form.schoolId}
-                onChange={(e) => setForm({ ...form, schoolId: e.target.value, instructorId: '' })}
-              >
-                {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-              </NativeSelect>
+                onValueChange={(schoolId) => setForm({ ...form, schoolId, instructorId: '' })}
+                options={schools.map((school) => ({
+                  value: school.id,
+                  label: school.name,
+                }))}
+              />
             </Field>
             <Field label="الدورة">
-              <NativeSelect required value={form.courseId} onChange={(e) => setForm({ ...form, courseId: e.target.value })}>
-                <option value="">اختر دورة</option>
-                {courses.map((course) => <option key={course.id} value={course.id}>{course.name}</option>)}
-              </NativeSelect>
+              <SearchableSelect
+                required
+                label="الدورة"
+                placeholder="اختر دورة"
+                searchPlaceholder="ابحث عن دورة"
+                emptyMessage="لا توجد دورات"
+                value={form.courseId}
+                onValueChange={(courseId) => setForm({ ...form, courseId })}
+                options={courses.map((course) => ({
+                  value: course.id,
+                  label: course.name,
+                }))}
+              />
             </Field>
             <div className="mb-3 flex flex-col gap-1.5">
               <span className="text-sm font-medium leading-none">نوع المحاضر</span>
