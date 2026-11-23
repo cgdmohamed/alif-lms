@@ -15,7 +15,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { LessonContent } from '../components/LessonContent';
-import { styles } from '../theme';
+import { colors, styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
 
 type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
@@ -35,6 +35,17 @@ const formatAttachmentSize = (bytes: number): string =>
   bytes >= 1024 * 1024
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+
+const LIVE_STATUS_LABELS: Record<string, string> = {
+  SCHEDULED: 'قريباً',
+  LIVE: 'مباشر الآن',
+  ENDED: 'انتهت',
+  CANCELLED: 'ملغية',
+};
+
+function deliverySourceLabel(session: LiveSession): string {
+  return session.deliverySource === 'PLATFORM' ? 'مدرسو المنصة' : 'معلمو المدرسة';
+}
 
 /** Arabic countdown with explicit ASCII digits, independent of device locale. */
 function countdownLabel(scheduledAt: string, now: number): string {
@@ -282,24 +293,40 @@ export function CourseDetailScreen({
           {upcomingSessions.length > 0 ? (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>الجلسات القادمة والجارية</Text>
-              {upcomingSessions.map((session) => (
-                <View key={session.id} style={{ gap: 6, marginBottom: 12 }}>
-                  <Text style={styles.text}>{formatDate(session.scheduledAt)}</Text>
-                  <Text style={styles.tiny}>
-                    {session.status === 'LIVE'
-                      ? 'الجلسة جارية الآن'
-                      : countdownLabel(session.scheduledAt, now)}
-                  </Text>
-                  {session.status === 'LIVE' && onJoinLive ? (
-                    <TouchableOpacity
-                      style={styles.button}
-                      onPress={() => void joinLive(session)}
-                    >
-                      <Text style={styles.buttonText}>انضم إلى الجلسة</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </View>
-              ))}
+              {upcomingSessions.map((session) => {
+                const live = session.status === 'LIVE';
+                return (
+                  <View key={session.id} style={styles.listItem}>
+                    <View style={styles.row}>
+                      <Text style={[styles.sectionTitle, { flex: 1 }]}>
+                        {session.course?.title ?? 'جلسة لايف'}
+                      </Text>
+                      <View style={[styles.badge, live && { backgroundColor: colors.dangerLight }]}>
+                        <Text style={[styles.tiny, live && { color: colors.danger }]}>
+                          {LIVE_STATUS_LABELS[session.status] ?? session.status}
+                        </Text>
+                      </View>
+                    </View>
+                    <Text style={styles.muted}>{formatDate(session.scheduledAt)}</Text>
+                    <Text style={styles.tiny}>
+                      {live ? 'الجلسة جارية الآن' : countdownLabel(session.scheduledAt, now)}
+                    </Text>
+                    <Text style={styles.tiny}>
+                      المدرس: {session.instructor?.name ?? '—'} · تخصص:{' '}
+                      {session.school?.name ?? '—'}
+                    </Text>
+                    <Text style={styles.tiny}>
+                      المصدر: {deliverySourceLabel(session)}
+                      {session.deliveryException ? ' · استثناء' : ''}
+                    </Text>
+                    {live && onJoinLive ? (
+                      <TouchableOpacity style={styles.button} onPress={() => void joinLive(session)}>
+                        <Text style={styles.buttonText}>انضم إلى الجلسة</Text>
+                      </TouchableOpacity>
+                    ) : null}
+                  </View>
+                );
+              })}
             </View>
           ) : null}
 
@@ -308,22 +335,33 @@ export function CourseDetailScreen({
               <Text style={styles.sectionTitle}>سجل تسجيلات الجلسات</Text>
               {recordedSessions.map((session) => {
                 const source = playback[session.id];
+                const recordingTitle = session.course?.title ?? 'تسجيل الجلسة';
                 return (
-                  <View key={session.id} style={{ gap: 6, marginBottom: 12 }}>
-                    <Text style={styles.text}>
-                      تسجيل الجلسة · {formatDate(session.scheduledAt)}
+                  <View key={session.id} style={styles.listItem}>
+                    <View style={styles.row}>
+                      <Text style={[styles.text, { flex: 1 }]}>
+                        تسجيل الجلسة · {formatDate(session.scheduledAt)}
+                      </Text>
+                      <View style={styles.badge}>
+                        <Text style={styles.tiny}>متاح</Text>
+                      </View>
+                    </View>
+                    <Text style={styles.tiny}>
+                      {recordingTitle} · المدرس: {session.instructor?.name ?? '—'}
+                    </Text>
+                    <Text style={styles.tiny}>
+                      تخصص: {session.school?.name ?? '—'} · المصدر:{' '}
+                      {deliverySourceLabel(session)}
                     </Text>
                     <TouchableOpacity
                       style={[styles.button, styles.buttonSecondary]}
-                      onPress={() => void playRecording(session.id, 'تسجيل الجلسة')}
+                      onPress={() => void playRecording(session.id, recordingTitle)}
                     >
                       <Text style={styles.buttonSecondaryText}>
                         {source?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
                       </Text>
                     </TouchableOpacity>
-                    {source?.url ? (
-                      <VideoPlayer src={source.url} title="تسجيل الجلسة" />
-                    ) : null}
+                    {source?.url ? <VideoPlayer src={source.url} title={recordingTitle} /> : null}
                   </View>
                 );
               })}

@@ -111,7 +111,9 @@ function Navigator() {
             onJoin={(liveSession, token) => push({ key: 'room', session: liveSession, token })}
           />
         )}
-        {route.key === 'room' && <LiveRoomScreen session={route.session} token={route.token} />}
+        {route.key === 'room' && (
+          <LiveRoomScreen session={route.session} token={route.token} onLeave={back} />
+        )}
         {route.key === 'profile' && <ProfileScreen />}
       </View>
 

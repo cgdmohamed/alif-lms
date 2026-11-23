@@ -1,0 +1,19 @@
+/*
+ * The Video.js default skin hides the control bar until the player is hovered
+ * or started. Touch devices have no hover, so learners saw a video with no
+ * visible play / volume / fullscreen controls. Keep them available always.
+ */
+.media-skin[data-preset='video'] {
+  --media-controls-before-start: visible;
+}
+
+.media-skin[data-preset='video'] video-controls-content,
+.media-skin[data-preset='video'] video-controls-content .video-controls-primary,
+.media-skin[data-preset='video'] video-controls-content .video-controls-secondary {
+  visibility: visible !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  translate: none !important;
+  scale: none !important;
+  filter: none !important;
+}

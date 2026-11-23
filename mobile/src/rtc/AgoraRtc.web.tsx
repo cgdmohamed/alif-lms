@@ -42,6 +42,13 @@ const localStyles = StyleSheet.create({
     backgroundColor: colors.text,
   },
   videoLabel: { marginBottom: -6 },
+  videoPlaceholder: {
+    ...StyleSheet.absoluteFill,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 16,
+  },
+  videoPlaceholderText: { color: '#fff', textAlign: 'center' },
   fallback: {
     backgroundColor: colors.surface,
     borderRadius: 12,
@@ -49,8 +56,12 @@ const localStyles = StyleSheet.create({
     borderColor: colors.border,
     padding: 16,
   },
-  controls: { flexDirection: 'row', gap: 10 },
+  controls: { flexDirection: 'row', gap: 10, marginTop: 10 },
   controlButton: { flex: 1 },
+  controlButtonOff: { backgroundColor: colors.surface, borderColor: colors.danger },
+  controlButtonOffText: { color: colors.danger },
+  controlButtonDisabled: { opacity: 0.5 },
+  participantLabel: { marginBottom: -6, marginTop: 4 },
 });
 
 function safeTimestamp(value: string): number {
@@ -83,8 +94,9 @@ export function AgoraRtc({
   const remoteUsersRef = useRef(new Map<UID, IAgoraRTCRemoteUser>());
 
   const [remoteUids, setRemoteUids] = useState<UID[]>([]);
-  const [micEnabled, setMicEnabled] = useState(token.role === 'publisher');
-  const [cameraEnabled, setCameraEnabled] = useState(token.role === 'publisher');
+  const [micEnabled, setMicEnabled] = useState(false);
+  const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [localMedia, setLocalMedia] = useState({ mic: false, camera: false });
   const [role, setRole] = useState<RtcToken['role']>(token.role);
   const [connectionStatus, setConnectionStatus] = useState<RtcStatus>('connecting');
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
@@ -138,6 +150,13 @@ export function AgoraRtc({
     }
     if (audioTrackRef.current) tracks.push(audioTrackRef.current);
     if (videoTrackRef.current) tracks.push(videoTrackRef.current);
+    // Media can be denied by the browser; keep the UI state in sync with what exists.
+    setLocalMedia({
+      mic: Boolean(audioTrackRef.current),
+      camera: Boolean(videoTrackRef.current),
+    });
+    setMicEnabled(Boolean(audioTrackRef.current));
+    setCameraEnabled(Boolean(videoTrackRef.current));
     return tracks;
   }, [reportError]);
 
@@ -173,8 +192,6 @@ export function AgoraRtc({
             await client.setClientRole('host');
             const tracks = await ensureLocalTracks();
             if (tracks.length) await client.publish(tracks);
-            setMicEnabled(true);
-            setCameraEnabled(true);
             playLocalVideo();
           } else {
             await client.unpublish();
@@ -425,28 +442,73 @@ export function AgoraRtc({
                   localVideoRef.current = node as unknown as HTMLElement | null;
                 }}
                 style={localStyles.video}
-              />
+              >
+                {!localMedia.camera ? (
+                  <View style={localStyles.videoPlaceholder}>
+                    <Text style={localStyles.videoPlaceholderText}>
+                      الكاميرا غير متاحة. سيستمر الاتصال بالصوت فقط.
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <View style={localStyles.controls}>
                 <TouchableOpacity
-                  style={[styles.button, localStyles.controlButton]}
+                  style={[
+                    styles.button,
+                    localStyles.controlButton,
+                    !micEnabled && localStyles.controlButtonOff,
+                    !localMedia.mic && localStyles.controlButtonDisabled,
+                  ]}
                   onPress={toggleMic}
+                  disabled={!localMedia.mic}
                 >
-                  <Text style={styles.buttonText}>
-                    {micEnabled ? 'إيقاف الميكروفون' : 'تشغيل الميكروفون'}
+                  <Text style={[styles.buttonText, !micEnabled && localStyles.controlButtonOffText]}>
+                    {!localMedia.mic
+                      ? 'الميكروفون غير متاح'
+                      : micEnabled
+                        ? 'إيقاف الميكروفون'
+                        : 'تشغيل الميكروفون'}
                   </Text>
                 </TouchableOpacity>
                 <TouchableOpacity
-                  style={[styles.button, styles.buttonSecondary, localStyles.controlButton]}
+                  style={[
+                    styles.button,
+                    styles.buttonSecondary,
+                    localStyles.controlButton,
+                    !cameraEnabled && localStyles.controlButtonOff,
+                    !localMedia.camera && localStyles.controlButtonDisabled,
+                  ]}
                   onPress={toggleCamera}
+                  disabled={!localMedia.camera}
                 >
-                  <Text style={styles.buttonSecondaryText}>
-                    {cameraEnabled ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'}
+                  <Text
+                    style={[
+                      styles.buttonSecondaryText,
+                      !cameraEnabled && localStyles.controlButtonOffText,
+                    ]}
+                  >
+                    {!localMedia.camera
+                      ? 'الكاميرا غير متاحة'
+                      : cameraEnabled
+                        ? 'إيقاف الكاميرا'
+                        : 'تشغيل الكاميرا'}
                   </Text>
                 </TouchableOpacity>
               </View>
             </View>
-          ) : null}
+          ) : (
+            <View style={styles.bannerWarning}>
+              <Text style={styles.bannerWarningText}>
+                أنت مشاهد في هذه الجلسة. يمكنك متابعة البث من المشاركين أدناه.
+              </Text>
+            </View>
+          )}
 
+          {remoteUids.length > 0 ? (
+            <Text style={[styles.tiny, localStyles.participantLabel]}>
+              المشاركون في الجلسة ({remoteUids.length})
+            </Text>
+          ) : null}
           {remoteUids.map((uid) => (
             <View key={String(uid)}>
               <Text style={[styles.tiny, localStyles.videoLabel]}>مشارك في الجلسة</Text>

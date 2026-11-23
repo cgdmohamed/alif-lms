@@ -1,4 +1,5 @@
 import '@videojs/react/video/skin.css';
+import './videojs-controls.css';
 import '@videojs/react/i18n/locales/ar/register';
 import { HlsJsVideo } from '@videojs/react/media/hlsjs-video';
 import { Video, VideoPlayer as VjsPlayer, VideoSkin } from '@videojs/react/video';
