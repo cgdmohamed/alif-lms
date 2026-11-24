@@ -8,11 +8,18 @@ import {
 } from 'react-native';
 import { api } from '../api/client';
 import type { Course, Paginated } from '../api/types';
+import { QuickLinks, type QuickLinkKey } from '../components/QuickLinks';
 import { colors, styles } from '../theme';
 
 const PAGE_SIZE = 10;
 
-export function CoursesScreen({ onSelect }: { onSelect: (courseId: string) => void }) {
+export function CoursesScreen({
+  onSelect,
+  onQuickNavigate,
+}: {
+  onSelect: (courseId: string) => void;
+  onQuickNavigate?: (key: QuickLinkKey) => void;
+}) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -55,6 +62,7 @@ export function CoursesScreen({ onSelect }: { onSelect: (courseId: string) => vo
     >
       <Text style={styles.title}>الدورات</Text>
       <Text style={styles.muted}>الدورات المنشورة المتاحة لمدرستك.</Text>
+      {onQuickNavigate ? <QuickLinks onNavigate={onQuickNavigate} /> : null}
 
       {error ? (
         <View style={styles.bannerError}>

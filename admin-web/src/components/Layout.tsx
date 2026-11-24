@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   LibraryBig,
   LogOut,
+  Plus,
   Radio,
   ReceiptText,
   School,
@@ -10,9 +11,26 @@ import {
 } from 'lucide-react';
 import type { Me, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Button } from './ui';
+import { ActionsMenuButton, Badge, Button } from './ui';
 
 export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live';
+
+export type NavAction =
+  | 'manage-school'
+  | 'create-school'
+  | 'create-course'
+  | 'create-invoice'
+  | 'create-live'
+  | 'create-student'
+  | 'create-class'
+  | 'import-students';
+
+export type SchoolContext = { schoolId: string; schoolName: string };
+
+export type PageActionProps = {
+  initialAction?: NavAction | null;
+  onActionConsumed?: () => void;
+};
 
 const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
@@ -22,24 +40,26 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'live', label: 'اللقاءات', icon: Radio },
 ];
 
+const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
+  { label: 'الرئيسية', keys: ['overview'] },
+  { label: 'الإدارة', keys: ['schools', 'billing'] },
+  { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
+];
+
+const ACTION_ITEMS: Record<NavAction, string> = {
+  'manage-school': 'إدارة مدرستي',
+  'create-school': 'مدرسة جديدة',
+  'create-course': 'دورة جديدة',
+  'create-invoice': 'فاتورة جديدة',
+  'create-live': 'لقاء جديد',
+  'create-student': 'طالب جديد',
+  'create-class': 'صف جديد',
+  'import-students': 'استيراد طلاب من CSV',
+};
+
 export const TAB_LABELS: Record<TabKey, string> = Object.fromEntries(
   TABS.map((tab) => [tab.key, tab.label]),
 ) as Record<TabKey, string>;
-
-export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
-  const globalRole = me?.globalRole ?? session?.user.globalRole;
-  const schoolRole = me?.memberships[0]?.role ?? session?.user.schoolRole;
-  if (globalRole === 'PLATFORM_OWNER') {
-    return ['overview', 'schools', 'library', 'billing', 'live'];
-  }
-  if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'library', 'billing', 'live'];
-  }
-  if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
-    return ['overview', 'live'];
-  }
-  return ['overview'];
-}
 
 export const ROLE_LABELS: Record<string, string> = {
   PLATFORM_OWNER: 'مدير المنصة',
@@ -50,18 +70,76 @@ export const ROLE_LABELS: Record<string, string> = {
   NONE: 'مستخدم',
 };
 
+function resolveContext(me: Me | null, session: Session | null) {
+  const globalRole = me?.globalRole ?? session?.user.globalRole;
+  const membership =
+    me?.memberships.find((row) => row.role === 'SCHOOL_ADMIN') ??
+    me?.memberships.find((row) => row.role !== 'STUDENT') ??
+    me?.memberships[0] ??
+    null;
+  const schoolRole = membership?.role ?? session?.user.schoolRole;
+  return { globalRole, membership, schoolRole };
+}
+
+export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
+  const { globalRole, schoolRole } = resolveContext(me, session);
+  if (globalRole === 'PLATFORM_OWNER') {
+    return ['overview', 'schools', 'library', 'billing', 'live'];
+  }
+  if (schoolRole === 'SCHOOL_ADMIN') {
+    return ['overview', 'library', 'billing', 'live'];
+  }
+  if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
+    return ['overview', 'library', 'live'];
+  }
+  return ['overview'];
+}
+
+/** The school a non-owner staff member manages, used by sidebar shortcuts. */
+export function managedSchool(me: Me | null, session: Session | null): SchoolContext | null {
+  const { globalRole, membership } = resolveContext(me, session);
+  if (globalRole === 'PLATFORM_OWNER') return null;
+  if (membership && membership.role !== 'STUDENT') {
+    return { schoolId: membership.schoolId, schoolName: membership.school.name };
+  }
+  if (session?.user.schoolId) {
+    return { schoolId: session.user.schoolId, schoolName: 'مدرستي' };
+  }
+  return null;
+}
+
+export function navActions(me: Me | null, session: Session | null): NavAction[] {
+  const { globalRole, schoolRole } = resolveContext(me, session);
+  if (globalRole === 'PLATFORM_OWNER') {
+    return ['create-school', 'create-course', 'create-invoice', 'create-live'];
+  }
+  if (schoolRole === 'SCHOOL_ADMIN') {
+    return ['manage-school', 'create-student', 'create-class', 'import-students', 'create-live'];
+  }
+  if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
+    return ['create-live'];
+  }
+  return [];
+}
+
 export function Layout({
   active,
   onChange,
+  onAction,
   children,
 }: {
   active: TabKey;
   onChange: (tab: TabKey) => void;
+  onAction: (action: NavAction) => void;
   children: ReactNode;
 }) {
   const { me, session, logout } = useAuth();
   const tabs = visibleTabs(me, session);
-  const membership = me?.memberships[0];
+  const actions = navActions(me, session);
+  const { globalRole, membership } = resolveContext(me, session);
+  const contextLabel = membership
+    ? `${membership.school.name} — ${ROLE_LABELS[membership.role] ?? membership.role}`
+    : (ROLE_LABELS[globalRole ?? ''] ?? 'مستخدم');
 
   return (
     <div className="min-h-screen bg-background">
@@ -78,11 +156,7 @@ export function Layout({
         <div className="flex items-center gap-4">
           <div className="hidden leading-tight sm:block">
             <strong className="block text-sm">{me?.name ?? session?.user.name}</strong>
-            <small className="block text-xs text-primary-foreground/70">
-              {membership
-                ? `${ROLE_LABELS[membership.role] ?? membership.role} · ${membership.school.name}`
-                : (ROLE_LABELS[session?.user.globalRole ?? ''] ?? '')}
-            </small>
+            <small className="block text-xs text-primary-foreground/70">{contextLabel}</small>
           </div>
           <Button
             type="button"
@@ -102,18 +176,57 @@ export function Layout({
           aria-label="القائمة الرئيسية"
           className="flex gap-1 overflow-x-auto border-b bg-card p-3 md:flex-col md:overflow-visible md:border-b-0 md:border-e"
         >
-          {TABS.filter((tab) => tabs.includes(tab.key)).map((tab) => (
-            <Button
-              key={tab.key}
-              type="button"
-              variant={active === tab.key ? 'secondary' : 'ghost'}
-              className="w-full shrink-0 justify-start text-start"
-              onClick={() => onChange(tab.key)}
-            >
-              <tab.icon className="size-4 shrink-0" aria-hidden />
-              {tab.label}
-            </Button>
-          ))}
+          <Badge tone="info" className="hidden max-w-full truncate md:inline-flex">
+            {contextLabel}
+          </Badge>
+
+          {NAV_SECTIONS.map((section) => {
+            const sectionTabs = TABS.filter(
+              (tab) => section.keys.includes(tab.key) && tabs.includes(tab.key),
+            );
+            if (sectionTabs.length === 0) return null;
+            return (
+              <div key={section.label} className="flex shrink-0 items-center gap-1 md:block">
+                <p className="hidden px-2 pb-1 pt-3 text-[11px] font-semibold text-muted-foreground md:block">
+                  {section.label}
+                </p>
+                {sectionTabs.map((tab) => (
+                  <Button
+                    key={tab.key}
+                    type="button"
+                    variant={active === tab.key ? 'secondary' : 'ghost'}
+                    className={
+                      'w-full shrink-0 justify-start text-start ' +
+                      (active === tab.key ? 'border-s-2 border-primary bg-primary/10 text-primary' : '')
+                    }
+                    aria-current={active === tab.key ? 'page' : undefined}
+                    onClick={() => onChange(tab.key)}
+                  >
+                    <tab.icon className="size-4 shrink-0" aria-hidden />
+                    {tab.label}
+                  </Button>
+                ))}
+              </div>
+            );
+          })}
+
+          {actions.length > 0 && (
+            <div className="shrink-0 md:pt-3">
+              <p className="hidden px-2 pb-1 text-[11px] font-semibold text-muted-foreground md:block">
+                إجراءات سريعة
+              </p>
+              <ActionsMenuButton
+                label="إجراء سريع"
+                items={actions.map((action) => ({
+                  label: ACTION_ITEMS[action],
+                  onSelect: () => onAction(action),
+                }))}
+                className="w-full justify-start"
+              >
+                <Plus className="size-4" aria-hidden />
+              </ActionsMenuButton>
+            </div>
+          )}
         </nav>
         <main className="min-w-0 p-4 md:p-6">{children}</main>
       </div>

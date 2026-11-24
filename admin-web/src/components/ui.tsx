@@ -412,6 +412,52 @@ export function SearchableSelect<T extends string>({
   );
 }
 
+export function ActionsMenuButton({
+  items,
+  label,
+  variant = 'outline',
+  size = 'sm',
+  className,
+  children,
+}: {
+  items: Array<{ label: string; onSelect: () => void; disabled?: boolean }>;
+  label: string;
+  variant?: ComponentProps<typeof ShadcnButton>['variant'];
+  size?: ComponentProps<typeof ShadcnButton>['size'];
+  className?: string;
+  children?: ReactNode;
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <ShadcnButton type="button" variant={variant} size={size} className={className}>
+          {children}
+          {label}
+          <ChevronDown className="size-4 opacity-70" aria-hidden />
+        </ShadcnButton>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="start"
+          sideOffset={6}
+          className="z-50 min-w-48 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+        >
+          {items.map((item) => (
+            <DropdownMenu.Item
+              key={item.label}
+              disabled={item.disabled}
+              onSelect={item.onSelect}
+              className="cursor-pointer rounded-md px-2 py-1.5 text-sm outline-none focus:bg-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+            >
+              {item.label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  );
+}
+
 export function ActionsMenu({
   items,
   label = 'خيارات',

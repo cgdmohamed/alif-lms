@@ -14,7 +14,7 @@ import {
 import { api, formatDate, formatSar } from '../api/client';
 import type { LiveDeliveryMode, Member, Paginated, School, SchoolProfile } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { ROLE_LABELS } from '../components/Layout';
+import { ROLE_LABELS, type PageActionProps } from '../components/Layout';
 import { MembersPage } from './MembersPage';
 import {
   Badge,
@@ -155,6 +155,8 @@ export function School360Page({
   onStudent,
   onNameChange,
   initialTab = 'overview',
+  initialAction,
+  onActionConsumed,
 }: {
   schoolId: string;
   backLabel: string;
@@ -162,8 +164,16 @@ export function School360Page({
   onStudent: (schoolId: string, membershipId: string) => void;
   onNameChange: (schoolId: string, name: string) => void;
   initialTab?: string;
-}) {
+} & PageActionProps) {
   const { me } = useAuth();
+  const initialModal =
+    initialAction === 'create-student'
+      ? 'member'
+      : initialAction === 'create-class'
+        ? 'class'
+        : initialAction === 'import-students'
+          ? 'import'
+          : null;
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -381,6 +391,8 @@ export function School360Page({
               memberRole="STUDENT"
               onStudentProfile={onStudent}
               onChanged={refreshAfterMemberChange}
+              initialModal={initialModal}
+              onActionConsumed={onActionConsumed}
             />
           </TabsContent>
 

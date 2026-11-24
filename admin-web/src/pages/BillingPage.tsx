@@ -4,6 +4,7 @@ import { api, apiDownload, formatDate, formatSar, sarToHalalas } from '../api/cl
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { CourseAccessRequest, Invoice, License, Offer, Paginated } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import type { PageActionProps } from '../components/Layout';
 import { INVOICE_STATUS_LABELS } from '../i18n/status';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
@@ -34,7 +35,7 @@ const emptyRequestResult: Paginated<CourseAccessRequest> = {
   items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
 };
 
-export function BillingPage() {
+export function BillingPage({ initialAction, onActionConsumed }: PageActionProps) {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
   const { schools } = useSchoolOptions();
@@ -88,6 +89,13 @@ export function BillingPage() {
   }, [filterSchool, invoicePage, licensePage, requestPage, pageSize, isOwner]);
 
   useEffect(load, [load]);
+
+  useEffect(() => {
+    if (initialAction === 'create-invoice') {
+      setShowOffer(true);
+      onActionConsumed?.();
+    }
+  }, [initialAction, onActionConsumed]);
 
   useEffect(() => {
     setInvoicePage(1);

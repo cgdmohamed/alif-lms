@@ -1,6 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from './auth/AuthProvider';
-import { Layout, TAB_LABELS, visibleTabs, type TabKey } from './components/Layout';
+import {
+  Layout,
+  TAB_LABELS,
+  managedSchool,
+  visibleTabs,
+  type NavAction,
+  type TabKey,
+} from './components/Layout';
 import { BillingPage } from './pages/BillingPage';
 import { CourseDetailsPage } from './pages/CourseDetailsPage';
 import { LibraryPage } from './pages/LibraryPage';
@@ -21,11 +28,14 @@ export default function App() {
   const { session, me, checking } = useAuth();
   const [tab, setTab] = useState<TabKey>('overview');
   const [profiles, setProfiles] = useState<ProfileView[]>([]);
+  const [pendingAction, setPendingAction] = useState<NavAction | null>(null);
   const sessionUserId = session?.user.id ?? '';
+  const clearAction = useCallback(() => setPendingAction(null), []);
 
   // A different login must not inherit the previous user's detail stack or school context.
   useEffect(() => {
     setProfiles([]);
+    setPendingAction(null);
     setTab('overview');
   }, [sessionUserId]);
 
@@ -40,6 +50,7 @@ export default function App() {
 
   const goTab = (next: TabKey) => {
     setProfiles([]);
+    setPendingAction(null);
     setTab(next);
   };
   const popProfile = () => setProfiles((previous) => previous.slice(0, -1));
@@ -48,6 +59,19 @@ export default function App() {
     setProfiles((previous) => [
       ...previous,
       { kind: 'student', schoolId: id, membershipId: studentMembershipId, origin },
+    ]);
+  };
+  const openOwnSchool = (initialTab = 'members') => {
+    const school = managedSchool(me, session);
+    if (!school) return;
+    setProfiles([
+      {
+        kind: 'school',
+        schoolId: school.schoolId,
+        schoolName: school.schoolName,
+        initialTab,
+        origin: current,
+      },
     ]);
   };
   const openSchool = (id: string, schoolName: string, initialTab = 'overview') => {
@@ -64,7 +88,32 @@ export default function App() {
     );
   };
   const openCourse = (id: string) => {
+    setPendingAction(null);
     setProfiles((previous) => [...previous, { kind: 'course', courseId: id, origin: 'library' }]);
+  };
+
+  const runAction = (action: NavAction) => {
+    if (action === 'manage-school') {
+      setPendingAction(null);
+      openOwnSchool('members');
+      return;
+    }
+    if (action === 'create-student' || action === 'create-class' || action === 'import-students') {
+      setPendingAction(action);
+      openOwnSchool('members');
+      return;
+    }
+    const target: TabKey =
+      action === 'create-school'
+        ? 'schools'
+        : action === 'create-course'
+          ? 'library'
+          : action === 'create-invoice'
+            ? 'billing'
+            : 'live';
+    setProfiles([]);
+    setPendingAction(action);
+    setTab(target);
   };
 
   const backLabel = (index: number): string => {
@@ -76,7 +125,7 @@ export default function App() {
   };
 
   return (
-    <Layout active={activeTab} onChange={goTab}>
+    <Layout active={activeTab} onChange={goTab} onAction={runAction}>
       {profile?.kind === 'course' ? (
         <CourseDetailsPage
           courseId={profile.courseId}
@@ -99,6 +148,8 @@ export default function App() {
           onBack={popProfile}
           onStudent={(id, studentMembershipId) => openStudent(id, studentMembershipId, 'schools')}
           onNameChange={renameSchool}
+          initialAction={pendingAction}
+          onActionConsumed={clearAction}
         />
       ) : (
         <>
@@ -106,11 +157,25 @@ export default function App() {
             <OverviewPage onNavigate={goTab} onManageSchool={openSchool} />
           )}
           {current === 'schools' && (
-            <SchoolsPage onProfile={openSchool} />
+            <SchoolsPage
+              onProfile={openSchool}
+              initialAction={pendingAction}
+              onActionConsumed={clearAction}
+            />
           )}
-          {current === 'library' && <LibraryPage onOpenCourse={openCourse} />}
-          {current === 'billing' && <BillingPage />}
-          {current === 'live' && <LivePage />}
+          {current === 'library' && (
+            <LibraryPage
+              onOpenCourse={openCourse}
+              initialAction={pendingAction}
+              onActionConsumed={clearAction}
+            />
+          )}
+          {current === 'billing' && (
+            <BillingPage initialAction={pendingAction} onActionConsumed={clearAction} />
+          )}
+          {current === 'live' && (
+            <LivePage initialAction={pendingAction} onActionConsumed={clearAction} />
+          )}
         </>
       )}
     </Layout>

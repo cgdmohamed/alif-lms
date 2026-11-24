@@ -3,6 +3,7 @@ import { Plus } from 'lucide-react';
 import { api } from '../api/client';
 import type { LiveDeliveryMode, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import type { PageActionProps } from '../components/Layout';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
@@ -29,9 +30,11 @@ const EMPTY_FORM: Form = {
 
 export function SchoolsPage({
   onProfile,
+  initialAction,
+  onActionConsumed,
 }: {
   onProfile: (schoolId: string, schoolName: string, initialTab?: string) => void;
-}) {
+} & PageActionProps) {
   const { me } = useAuth();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -58,6 +61,13 @@ export function SchoolsPage({
   }, [page, pageSize]);
 
   useEffect(load, [load]);
+
+  useEffect(() => {
+    if (initialAction === 'create-school') {
+      setShowForm(true);
+      onActionConsumed?.();
+    }
+  }, [initialAction, onActionConsumed]);
 
   const create = async (event: FormEvent) => {
     event.preventDefault();

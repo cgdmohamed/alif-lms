@@ -22,6 +22,7 @@ import type {
   SubmissionType,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import type { PageActionProps } from '../components/Layout';
 import { CourseCover } from '../components/CourseCover';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
@@ -91,7 +92,13 @@ const newQuestionForm = () => ({
   points: 1,
 });
 
-export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string) => void }) {
+export function LibraryPage({
+  onOpenCourse,
+  initialAction,
+  onActionConsumed,
+}: {
+  onOpenCourse: (courseId: string) => void;
+} & PageActionProps) {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
   const isCatalogOnly = !isOwner;
@@ -470,6 +477,15 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
       loadSubmissions(id, 1);
     }
   };
+
+  useEffect(() => {
+    if (initialAction === 'create-course') {
+      open('course');
+      onActionConsumed?.();
+    }
+    // `open` is recreated on every render; only the incoming action should trigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAction, onActionConsumed]);
 
   const toggleModule = (moduleId: string) => {
     setCollapsedModules((current) => {

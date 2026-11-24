@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { I18nManager, StatusBar, Text, TouchableOpacity, View } from 'react-native';
 import { api } from './src/api/client';
+import type { Me, Session } from './src/api/types';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
+import { TabBar, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
 import { AssignmentsScreen } from './src/screens/AssignmentsScreen';
 import { CourseDetailScreen } from './src/screens/CourseDetailScreen';
 import { CoursesScreen } from './src/screens/CoursesScreen';
@@ -29,29 +31,40 @@ type Route =
   | { key: 'profile' };
 
 const TITLES: Record<Route['key'], string> = {
-  courses: 'الدورات',
-  quizzes: 'الاختبارات',
-  assignments: 'التكليفات',
+  ...MOBILE_TAB_TITLES,
   course: 'تفاصيل الدورة',
-  live: 'اللقاءات',
-  schedule: 'جدول اللقاءات',
   room: 'غرفة اللقاء',
-  profile: 'حسابي',
 };
 
-const TAB_TITLES = {
-  courses: 'الدورات',
-  quizzes: 'اختبارات',
-  assignments: 'تكليفات',
-  schedule: 'الجدول',
-  live: 'اللقاءات',
-  profile: 'حسابي',
-} as const;
+function isStackRoute(route: Route): boolean {
+  return route.key === 'course' || route.key === 'room';
+}
+
+/** Student login is code-only; staff links are kept ready for a staff session. */
+function isStudentSession(me: Me | null, session: Session | null): boolean {
+  return (
+    session?.user.schoolRole === 'STUDENT' ||
+    Boolean(me?.memberships.some((membership) => membership.role === 'STUDENT'))
+  );
+}
+
+function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey[] {
+  if (isStudentSession(me, session)) {
+    return ['courses', 'quizzes', 'assignments', 'schedule', 'live', 'profile'];
+  }
+  return ['courses', 'schedule', 'live', 'profile'];
+}
 
 function Navigator() {
-  const { session, ready } = useAuth();
+  const { session, me, ready } = useAuth();
   const [route, setRoute] = useState<Route>({ key: 'courses' });
   const [previous, setPrevious] = useState<Route>({ key: 'courses' });
+
+  useEffect(() => {
+    if (!ready || !session || isStackRoute(route)) return;
+    const tabs = visibleMobileTabs(me, session);
+    if (!tabs.includes(route.key as MobileTabKey)) setRoute({ key: tabs[0] });
+  }, [ready, session, me, route.key]);
 
   if (!ready) {
     return (
@@ -61,6 +74,12 @@ function Navigator() {
     );
   }
   if (!session) return <LoginScreen />;
+
+  const tabs = visibleMobileTabs(me, session);
+  const student = isStudentSession(me, session);
+  const activeTab: MobileTabKey = tabs.includes(route.key as MobileTabKey)
+    ? (route.key as MobileTabKey)
+    : tabs[0];
 
   const push = (next: Route) => {
     setPrevious(route);
@@ -78,13 +97,13 @@ function Navigator() {
     }
     back();
   };
-  const isStackRoute = route.key === 'course' || route.key === 'room';
+  const stacked = isStackRoute(route);
 
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="light-content" />
       <View style={[styles.header, { paddingTop: 34 }]}>
-        {isStackRoute ? (
+        {stacked ? (
           <TouchableOpacity
             style={styles.backButton}
             onPress={route.key === 'room' ? leaveRoom : back}
@@ -99,7 +118,10 @@ function Navigator() {
 
       <View style={{ flex: 1 }}>
         {route.key === 'courses' && (
-          <CoursesScreen onSelect={(courseId) => push({ key: 'course', courseId })} />
+          <CoursesScreen
+            onSelect={(courseId) => push({ key: 'course', courseId })}
+            onQuickNavigate={student ? (key) => setRoute({ key }) : undefined}
+          />
         )}
         {route.key === 'quizzes' && (
           <QuizzesScreen
@@ -132,18 +154,8 @@ function Navigator() {
         {route.key === 'profile' && <ProfileScreen />}
       </View>
 
-      {!isStackRoute ? (
-        <View style={styles.tabBar}>
-          {(['courses', 'quizzes', 'assignments', 'schedule', 'live', 'profile'] as const).map((key) => (
-            <TouchableOpacity
-              key={key}
-              style={[styles.tab, route.key === key && styles.tabActive]}
-              onPress={() => setRoute({ key })}
-            >
-              <Text style={styles.tabText}>{TAB_TITLES[key]}</Text>
-            </TouchableOpacity>
-          ))}
-        </View>
+      {!stacked ? (
+        <TabBar tabs={tabs} active={activeTab} onChange={(key) => setRoute({ key })} />
       ) : null}
     </View>
   );

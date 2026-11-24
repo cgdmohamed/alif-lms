@@ -19,6 +19,8 @@ export function MembersPage({
   embedded = false,
   memberRole,
   onChanged,
+  initialModal,
+  onActionConsumed,
 }: {
   schoolId: string;
   onSchoolChange?: (id: string) => void;
@@ -26,6 +28,8 @@ export function MembersPage({
   embedded?: boolean;
   memberRole?: MembershipRole;
   onChanged?: () => void;
+  initialModal?: 'class' | 'member' | 'import' | null;
+  onActionConsumed?: () => void;
 }) {
   const { schools } = useSchoolOptions();
   const [classPage, setClassPage] = useState(1);
@@ -69,6 +73,12 @@ export function MembersPage({
   }, [schoolId, classPage, memberPage, pageSize, memberRole]);
 
   useEffect(load, [load]);
+
+  useEffect(() => {
+    if (!initialModal) return;
+    setModal(initialModal);
+    onActionConsumed?.();
+  }, [initialModal, onActionConsumed]);
 
   useEffect(() => {
     setClassPage(1);

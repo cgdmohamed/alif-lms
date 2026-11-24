@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import { Activity, Eye, Play, Plus, Square } from 'lucide-react';
 import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
+import type { PageActionProps } from '../components/Layout';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
 import { LIVE_STATUS_LABELS } from '../i18n/status';
@@ -122,7 +123,7 @@ type FormState = {
   deliveryException: boolean;
 };
 
-export function LivePage() {
+export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
   const { me, session: authSession } = useAuth();
   const { schools } = useSchoolOptions();
   const { courses } = useCourseOptions();
@@ -249,6 +250,28 @@ export function LivePage() {
       setBusy(false);
     }
   };
+
+  const openCreate = () => {
+    setForm({
+      schoolId: schools[0]?.id ?? '',
+      courseId: courses[0]?.id ?? '',
+      instructorId: '',
+      scheduledAt: '',
+      deliverySource: 'PLATFORM',
+      deliveryException: false,
+    });
+    setCreateError(null);
+    setShowCreate(true);
+  };
+
+  useEffect(() => {
+    if (initialAction === 'create-live') {
+      openCreate();
+      onActionConsumed?.();
+    }
+    // `openCreate` is recreated on every render; only the incoming action should trigger this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialAction, onActionConsumed]);
 
   const changeStatus = async (session: LiveSession, action: 'start' | 'end') => {
     try {
@@ -423,18 +446,7 @@ export function LivePage() {
         </div>
         <Button
           type="button"
-          onClick={() => {
-            setForm({
-              schoolId: schools[0]?.id ?? '',
-              courseId: courses[0]?.id ?? '',
-              instructorId: '',
-              scheduledAt: '',
-              deliverySource: 'PLATFORM',
-              deliveryException: false,
-            });
-            setCreateError(null);
-            setShowCreate(true);
-          }}
+          onClick={openCreate}
         >
           <Plus className="size-4" aria-hidden />
           لقاء جديد
