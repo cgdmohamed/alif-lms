@@ -21,13 +21,33 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   }
   req.auth = auth;
 
-  // The token's school role can be stale. Re-read the active membership on every
-  // request so demotions and removals take effect without waiting for re-login.
-  if (!auth.schoolId) {
-    next();
-    return;
-  }
   try {
+    // Revoked/expired refresh sessions must stop working immediately, not only
+    // at the next refresh. Older access tokens without a session id still pass.
+    if (auth.sessionId) {
+      const session = await withSystem((tx) =>
+        tx.refreshToken.findFirst({
+          where: {
+            id: auth.sessionId,
+            userId: auth.userId,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+          },
+          select: { id: true },
+        }),
+      );
+      if (!session) {
+        next(unauthorized('الجلسة منتهية'));
+        return;
+      }
+    }
+
+    // The token's school role can be stale. Re-read the active membership on every
+    // request so demotions and removals take effect without waiting for re-login.
+    if (!auth.schoolId) {
+      next();
+      return;
+    }
     const membership = await withSystem((tx) =>
       tx.schoolMembership.findFirst({
         where: { userId: auth.userId, schoolId: auth.schoolId, status: 'ACTIVE' },

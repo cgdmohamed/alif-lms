@@ -5,6 +5,8 @@ export type AuthContext = {
   globalRole: GlobalRole;
   schoolId?: string;
   schoolRole?: MembershipRole;
+  /** Identifies the refresh-token row backing the current access token. */
+  sessionId?: string;
 };
 
 export type AccessTokenPayload = AuthContext & {

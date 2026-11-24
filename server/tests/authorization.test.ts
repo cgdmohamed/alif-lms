@@ -71,9 +71,12 @@ afterAll(async () => {
     await tx.assignment.deleteMany({ where: { schoolId, courseId } });
     await tx.license.deleteMany({ where: { schoolId, courseId } });
     await tx.schoolMembership.deleteMany({ where: { schoolId } });
-    await tx.user.deleteMany({
-      where: { email: { in: [ownerEmail, studentEmail, teacherEmail] } },
+    const emails = [ownerEmail, studentEmail, teacherEmail];
+    const users = await tx.user.findMany({ where: { email: { in: emails } }, select: { id: true } });
+    await tx.auditLog.deleteMany({
+      where: { actorId: { in: users.map((user) => user.id) } },
     });
+    await tx.user.deleteMany({ where: { email: { in: emails } } });
     await tx.course.delete({ where: { id: courseId } });
     await tx.school.delete({ where: { id: schoolId } });
   });

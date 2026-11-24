@@ -7,6 +7,7 @@ import {
   Radio,
   ReceiptText,
   School,
+  UserRound,
   type LucideIcon,
 } from 'lucide-react';
 import type { Me, Session } from '../api/types';
@@ -126,11 +127,13 @@ export function Layout({
   active,
   onChange,
   onAction,
+  onOpenProfile,
   children,
 }: {
   active: TabKey;
   onChange: (tab: TabKey) => void;
   onAction: (action: NavAction) => void;
+  onOpenProfile: () => void;
   children: ReactNode;
 }) {
   const { me, session, logout } = useAuth();
@@ -153,11 +156,22 @@ export function Layout({
             <small className="block text-xs text-primary-foreground/70">لوحة الإدارة</small>
           </div>
         </div>
-        <div className="flex items-center gap-4">
-          <div className="hidden leading-tight sm:block">
-            <strong className="block text-sm">{me?.name ?? session?.user.name}</strong>
-            <small className="block text-xs text-primary-foreground/70">{contextLabel}</small>
-          </div>
+        <div className="flex items-center gap-2 sm:gap-4">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="justify-start gap-2 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
+            onClick={onOpenProfile}
+            aria-label="فتح حسابي"
+          >
+            <UserRound className="size-4" aria-hidden />
+            <span className="hidden leading-tight text-start sm:block">
+              <strong className="block text-sm">{me?.name ?? session?.user.name}</strong>
+              <small className="block text-xs text-primary-foreground/70">{contextLabel}</small>
+            </span>
+            <span className="sm:hidden">حسابي</span>
+          </Button>
           <Button
             type="button"
             variant="ghost"

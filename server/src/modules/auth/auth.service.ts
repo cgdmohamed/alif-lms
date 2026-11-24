@@ -1,7 +1,8 @@
-import type { GlobalRole, MembershipRole, User } from '@prisma/client';
+import { Prisma, type GlobalRole, type MembershipRole, type User } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
-import { unauthorized } from '../../utils/http-error.js';
-import { comparePassword } from '../../utils/password.js';
+import { badRequest, conflict, notFound, unauthorized } from '../../utils/http-error.js';
+import { comparePassword, hashPassword } from '../../utils/password.js';
+import { writeAudit } from '../../utils/audit.js';
 import {
   hashToken,
   signAccessToken,
@@ -11,7 +12,12 @@ import {
 } from '../../utils/jwt.js';
 import type { AuthContext } from '../../types/auth.js';
 import { normalizeStudentCode } from '../../utils/student-code.js';
-import type { LoginInput, StudentLoginInput } from './auth.schemas.js';
+import type {
+  ChangeEmailInput,
+  ChangePasswordInput,
+  LoginInput,
+  StudentLoginInput,
+} from './auth.schemas.js';
 
 export type SessionDto = {
   accessToken: string;
@@ -24,6 +30,47 @@ export type SessionDto = {
     schoolId?: string;
     schoolRole?: MembershipRole;
   };
+};
+
+export type RequestMeta = { ip?: string; userAgent?: string };
+type LoginMethod = 'PASSWORD' | 'STUDENT_CODE';
+type IssueOptions = { audit?: { method: LoginMethod; meta: RequestMeta } };
+
+export type AccountSession = {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  current: boolean;
+};
+
+export type AccountLoginEvent = {
+  id: string;
+  createdAt: string;
+  method: LoginMethod | 'UNKNOWN';
+  ip: string | null;
+  userAgent: string | null;
+  schoolId: string | null;
+};
+
+export type AccountProfile = {
+  user: {
+    id: string;
+    name: string;
+    email: string;
+    globalRole: GlobalRole;
+    avatarUrl: string | null;
+    createdAt: string;
+    updatedAt: string;
+    memberships: Array<{
+      schoolId: string;
+      role: MembershipRole;
+      classGroupId: string | null;
+      studentCode: string | null;
+      school: { name: string; code: string; liveDeliveryMode: string };
+    }>;
+  };
+  sessions: AccountSession[];
+  loginHistory: AccountLoginEvent[];
 };
 
 function buildContext(
@@ -42,18 +89,36 @@ async function issueSession(
   tx: Tx,
   user: User,
   membership?: { schoolId: string; role: MembershipRole },
+  options: IssueOptions = {},
 ) {
-  const auth = buildContext(user, membership);
-  const accessToken = signAccessToken(auth);
   const refreshToken = signRefreshToken(user.id);
-
-  await tx.refreshToken.create({
+  const stored = await tx.refreshToken.create({
     data: {
       userId: user.id,
       tokenHash: hashToken(refreshToken),
       expiresAt: tokenExpiry(refreshToken),
     },
+    select: { id: true },
   });
+
+  // Let requireAuth identify the browser's own session without exposing the token hash.
+  const accessToken = signAccessToken({ ...buildContext(user, membership), sessionId: stored.id });
+
+  if (options.audit) {
+    const { method, meta } = options.audit;
+    await writeAudit(tx, {
+      actorId: user.id,
+      action: 'USER_LOGGED_IN',
+      targetType: 'USER',
+      targetId: user.id,
+      schoolId: membership?.schoolId,
+      metadata: {
+        method,
+        ip: meta.ip ?? null,
+        userAgent: meta.userAgent ?? null,
+      },
+    });
+  }
 
   return {
     accessToken,
@@ -68,7 +133,7 @@ async function issueSession(
   } satisfies SessionDto;
 }
 
-export async function login(input: LoginInput): Promise<SessionDto> {
+export async function login(input: LoginInput, meta: RequestMeta = {}): Promise<SessionDto> {
   return withSystem(async (tx) => {
     const user = await tx.user.findUnique({ where: { email: input.email.toLowerCase() } });
     if (!user || !(await comparePassword(input.password, user.passwordHash))) {
@@ -94,11 +159,11 @@ export async function login(input: LoginInput): Promise<SessionDto> {
       throw unauthorized('يدخل الطلاب برمز الدخول الخاص بهم');
     }
 
-    return issueSession(tx, user, selected);
+    return issueSession(tx, user, selected, { audit: { method: 'PASSWORD', meta } });
   });
 }
 
-export async function studentLogin(input: StudentLoginInput): Promise<SessionDto> {
+export async function studentLogin(input: StudentLoginInput, meta: RequestMeta = {}): Promise<SessionDto> {
   const code = normalizeStudentCode(input.code);
 
   return withSystem(async (tx) => {
@@ -119,7 +184,7 @@ export async function studentLogin(input: StudentLoginInput): Promise<SessionDto
     return issueSession(tx, membership.user, {
       schoolId: membership.schoolId,
       role: membership.role,
-    });
+    }, { audit: { method: 'STUDENT_CODE', meta } });
   });
 }
 
@@ -171,6 +236,8 @@ export async function getMe(userId: string) {
         email: true,
         globalRole: true,
         avatarUrl: true,
+        createdAt: true,
+        updatedAt: true,
         memberships: {
           where: { status: 'ACTIVE' },
           select: {
@@ -185,5 +252,227 @@ export async function getMe(userId: string) {
     });
     if (!user) throw unauthorized();
     return user;
+  });
+}
+
+function loginMetadata(value: Prisma.JsonValue): Omit<AccountLoginEvent, 'id' | 'createdAt' | 'schoolId'> {
+  const fallback = { method: 'UNKNOWN' as const, ip: null, userAgent: null };
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return fallback;
+  const row = value as Record<string, unknown>;
+  return {
+    method: row.method === 'PASSWORD' || row.method === 'STUDENT_CODE' ? row.method : 'UNKNOWN',
+    ip: typeof row.ip === 'string' ? row.ip : null,
+    userAgent: typeof row.userAgent === 'string' ? row.userAgent : null,
+  };
+}
+
+/** Active refresh tokens are the platform's open sessions; token hashes are never returned. */
+export async function getAccount(userId: string, currentSessionId?: string): Promise<AccountProfile> {
+  return withSystem(async (tx) => {
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        globalRole: true,
+        avatarUrl: true,
+        createdAt: true,
+        updatedAt: true,
+        memberships: {
+          where: { status: 'ACTIVE' },
+          select: {
+            schoolId: true,
+            role: true,
+            classGroupId: true,
+            studentCode: true,
+            school: { select: { name: true, code: true, liveDeliveryMode: true } },
+          },
+        },
+      },
+    });
+    if (!user) throw unauthorized();
+
+    const now = new Date();
+    const [tokens, events] = await Promise.all([
+      tx.refreshToken.findMany({
+        where: { userId, revokedAt: null, expiresAt: { gt: now } },
+        select: { id: true, createdAt: true, expiresAt: true },
+        orderBy: { createdAt: 'desc' },
+      }),
+      tx.auditLog.findMany({
+        where: { actorId: userId, action: 'USER_LOGGED_IN' },
+        select: { id: true, createdAt: true, metadata: true, schoolId: true },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+    ]);
+
+    return {
+      user: {
+        ...user,
+        createdAt: user.createdAt.toISOString(),
+        updatedAt: user.updatedAt.toISOString(),
+        memberships: user.memberships.map((membership) => ({
+          ...membership,
+          school: { ...membership.school, liveDeliveryMode: membership.school.liveDeliveryMode },
+        })),
+      },
+      sessions: tokens.map((token) => ({
+        id: token.id,
+        createdAt: token.createdAt.toISOString(),
+        expiresAt: token.expiresAt.toISOString(),
+        current: token.id === currentSessionId,
+      })),
+      loginHistory: events.map((event) => ({
+        id: event.id,
+        createdAt: event.createdAt.toISOString(),
+        schoolId: event.schoolId,
+        ...loginMetadata(event.metadata),
+      })),
+    };
+  });
+}
+
+async function revokeOtherTokens(
+  tx: Tx,
+  userId: string,
+  currentSessionId?: string,
+): Promise<number> {
+  const { count } = await tx.refreshToken.updateMany({
+    where: {
+      userId,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+      ...(currentSessionId ? { id: { not: currentSessionId } } : {}),
+    },
+    data: { revokedAt: new Date() },
+  });
+  return count;
+}
+
+export async function changeEmail(
+  userId: string,
+  input: ChangeEmailInput,
+  currentSessionId?: string,
+): Promise<{ email: string }> {
+  const email = input.email.trim().toLowerCase();
+
+  return withSystem(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user) throw unauthorized();
+    if (!(await comparePassword(input.currentPassword, user.passwordHash))) {
+      throw unauthorized('كلمة المرور الحالية غير صحيحة');
+    }
+    if (user.email === email) return { email: user.email };
+
+    const duplicate = await tx.user.findFirst({
+      where: { email, id: { not: userId } },
+      select: { id: true },
+    });
+    if (duplicate) throw conflict('الإيميل مستخدم بالفعل');
+
+    try {
+      const updated = await tx.user.update({
+        where: { id: userId },
+        data: { email },
+        select: { email: true },
+      });
+      const ended = await revokeOtherTokens(tx, userId, currentSessionId);
+      await writeAudit(tx, {
+        actorId: userId,
+        action: 'USER_EMAIL_CHANGED',
+        targetType: 'USER',
+        targetId: userId,
+        metadata: { from: user.email, to: email, sessionsEnded: ended },
+      });
+      return updated;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw conflict('الإيميل مستخدم بالفعل');
+      }
+      throw error;
+    }
+  });
+}
+
+export async function changePassword(
+  userId: string,
+  input: ChangePasswordInput,
+  currentSessionId?: string,
+): Promise<void> {
+  await withSystem(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user) throw unauthorized();
+    if (!(await comparePassword(input.currentPassword, user.passwordHash))) {
+      throw unauthorized('كلمة المرور الحالية غير صحيحة');
+    }
+    if (await comparePassword(input.newPassword, user.passwordHash)) {
+      throw conflict('كلمة المرور الجديدة مطابقة للحالية');
+    }
+
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash: await hashPassword(input.newPassword) },
+    });
+    const ended = await revokeOtherTokens(tx, userId, currentSessionId);
+    await writeAudit(tx, {
+      actorId: userId,
+      action: 'USER_PASSWORD_CHANGED',
+      targetType: 'USER',
+      targetId: userId,
+      metadata: { sessionsEnded: ended },
+    });
+  });
+}
+
+export async function revokeSession(
+  userId: string,
+  sessionId: string,
+  currentSessionId?: string,
+): Promise<void> {
+  await withSystem(async (tx) => {
+    const token = await tx.refreshToken.findFirst({
+      where: { id: sessionId, userId },
+      select: { id: true, revokedAt: true, expiresAt: true },
+    });
+    if (!token) throw notFound('الجلسة غير موجودة');
+    if (token.revokedAt || token.expiresAt <= new Date()) {
+      throw badRequest('الجلسة غير نشطة');
+    }
+    if (sessionId === currentSessionId) {
+      throw badRequest('لا يمكن إنهاء الجلسة الحالية؛ استخدم الخروج من الحساب');
+    }
+
+    await tx.refreshToken.update({
+      where: { id: sessionId },
+      data: { revokedAt: new Date() },
+    });
+    await writeAudit(tx, {
+      actorId: userId,
+      action: 'USER_SESSION_REVOKED',
+      targetType: 'USER',
+      targetId: userId,
+      metadata: { sessionId },
+    });
+  });
+}
+
+export async function revokeOtherSessions(
+  userId: string,
+  currentSessionId?: string,
+): Promise<{ revoked: number }> {
+  return withSystem(async (tx) => {
+    const revoked = await revokeOtherTokens(tx, userId, currentSessionId);
+    if (revoked > 0) {
+      await writeAudit(tx, {
+        actorId: userId,
+        action: 'USER_SESSIONS_REVOKED',
+        targetType: 'USER',
+        targetId: userId,
+        metadata: { sessionsEnded: revoked },
+      });
+    }
+    return { revoked };
   });
 }

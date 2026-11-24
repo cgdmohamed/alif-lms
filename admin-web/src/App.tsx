@@ -8,6 +8,7 @@ import {
   type NavAction,
   type TabKey,
 } from './components/Layout';
+import { AccountPage } from './pages/AccountPage';
 import { BillingPage } from './pages/BillingPage';
 import { CourseDetailsPage } from './pages/CourseDetailsPage';
 import { LibraryPage } from './pages/LibraryPage';
@@ -20,6 +21,7 @@ import { Student360Page } from './pages/Student360Page';
 
 /** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
+  | { kind: 'account'; origin: TabKey }
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
   | { kind: 'school'; schoolId: string; schoolName: string; initialTab: string; origin: TabKey }
   | { kind: 'course'; courseId: string; origin: TabKey };
@@ -91,6 +93,10 @@ export default function App() {
     setPendingAction(null);
     setProfiles((previous) => [...previous, { kind: 'course', courseId: id, origin: 'library' }]);
   };
+  const openAccount = () => {
+    setPendingAction(null);
+    setProfiles([{ kind: 'account', origin: current }]);
+  };
 
   const runAction = (action: NavAction) => {
     if (action === 'manage-school') {
@@ -125,8 +131,13 @@ export default function App() {
   };
 
   return (
-    <Layout active={activeTab} onChange={goTab} onAction={runAction}>
-      {profile?.kind === 'course' ? (
+    <Layout active={activeTab} onChange={goTab} onAction={runAction} onOpenProfile={openAccount}>
+      {profile?.kind === 'account' ? (
+        <AccountPage
+          backLabel={backLabel(profiles.length - 1)}
+          onBack={popProfile}
+        />
+      ) : profile?.kind === 'course' ? (
         <CourseDetailsPage
           courseId={profile.courseId}
           backLabel={backLabel(profiles.length - 1)}

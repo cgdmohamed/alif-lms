@@ -39,12 +39,39 @@ export type Session = {
 
 export type Me = SessionUser & {
   avatarUrl?: string;
+  createdAt?: string;
+  updatedAt?: string;
   memberships: Array<{
     schoolId: string;
     role: SchoolRole;
     classGroupId?: string;
+    studentCode?: string;
     school: { name: string; code: string; liveDeliveryMode: LiveDeliveryMode };
   }>;
+};
+
+export type AccountSession = {
+  id: string;
+  createdAt: string;
+  expiresAt: string;
+  current: boolean;
+};
+
+export type AccountLoginMethod = 'PASSWORD' | 'STUDENT_CODE' | 'UNKNOWN';
+
+export type AccountLoginEvent = {
+  id: string;
+  createdAt: string;
+  method: AccountLoginMethod;
+  ip: string | null;
+  userAgent: string | null;
+  schoolId: string | null;
+};
+
+export type AccountProfile = {
+  user: Me & { avatarUrl: string | null; createdAt: string; updatedAt: string };
+  sessions: AccountSession[];
+  loginHistory: AccountLoginEvent[];
 };
 
 export type School = {

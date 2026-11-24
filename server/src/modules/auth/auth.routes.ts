@@ -1,18 +1,48 @@
+import type { Request } from 'express';
 import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import { unauthorized } from '../../utils/http-error.js';
-import { loginSchema, refreshSchema, studentLoginSchema } from './auth.schemas.js';
-import { getMe, login, logout, refresh, studentLogin } from './auth.service.js';
+import {
+  changeEmailSchema,
+  changePasswordSchema,
+  loginSchema,
+  refreshSchema,
+  revokeSessionSchema,
+  studentLoginSchema,
+} from './auth.schemas.js';
+import {
+  changeEmail,
+  changePassword,
+  getAccount,
+  getMe,
+  login,
+  logout,
+  refresh,
+  revokeOtherSessions,
+  revokeSession,
+  studentLogin,
+  type RequestMeta,
+} from './auth.service.js';
 
 export const authRouter = Router();
+
+function requestMeta(req: Request): RequestMeta {
+  const forwarded = req.headers['x-forwarded-for'];
+  const rawIp = typeof forwarded === 'string' ? forwarded.split(',')[0] : req.ip;
+  const userAgent = req.headers['user-agent'];
+  return {
+    ip: rawIp?.trim().slice(0, 64) || undefined,
+    userAgent: typeof userAgent === 'string' ? userAgent.slice(0, 300) : undefined,
+  };
+}
 
 authRouter.post(
   '/login',
   validate(loginSchema),
   asyncHandler(async (req, res) => {
-    res.json(await login(req.body));
+    res.json(await login(req.body, requestMeta(req)));
   }),
 );
 
@@ -20,7 +50,7 @@ authRouter.post(
   '/student-login',
   validate(studentLoginSchema),
   asyncHandler(async (req, res) => {
-    res.json(await studentLogin(req.body));
+    res.json(await studentLogin(req.body, requestMeta(req)));
   }),
 );
 
@@ -47,5 +77,55 @@ authRouter.get(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await getMe(req.auth.userId));
+  }),
+);
+
+authRouter.get(
+  '/profile',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await getAccount(req.auth.userId, req.auth.sessionId));
+  }),
+);
+
+authRouter.patch(
+  '/profile/email',
+  requireAuth,
+  validate(changeEmailSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await changeEmail(req.auth.userId, req.body, req.auth.sessionId));
+  }),
+);
+
+authRouter.post(
+  '/profile/password',
+  requireAuth,
+  validate(changePasswordSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    await changePassword(req.auth.userId, req.body, req.auth.sessionId);
+    res.status(204).send();
+  }),
+);
+
+authRouter.post(
+  '/profile/sessions/revoke-others',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await revokeOtherSessions(req.auth.userId, req.auth.sessionId));
+  }),
+);
+
+authRouter.post(
+  '/profile/sessions/revoke',
+  requireAuth,
+  validate(revokeSessionSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    await revokeSession(req.auth.userId, req.body.sessionId, req.auth.sessionId);
+    res.status(204).send();
   }),
 );

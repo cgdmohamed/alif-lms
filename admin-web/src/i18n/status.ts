@@ -1,4 +1,4 @@
-import type { InvoiceStatus, LiveSessionStatus, Member } from '../api/types';
+import type { AccountLoginMethod, InvoiceStatus, LiveSessionStatus, Member } from '../api/types';
 
 /** Arabic labels for enum values that appear in admin badges. */
 export const LIVE_STATUS_LABELS: Record<LiveSessionStatus, string> = {
@@ -19,4 +19,10 @@ export const INVOICE_STATUS_LABELS: Record<InvoiceStatus, string> = {
   PARTIAL: 'جزئي',
   PAID: 'مدفوع',
   VOID: 'ملغي',
+};
+
+export const LOGIN_METHOD_LABELS: Record<AccountLoginMethod, string> = {
+  PASSWORD: 'إيميل وكلمة مرور',
+  STUDENT_CODE: 'رمز الطالب',
+  UNKNOWN: 'غير محدد',
 };

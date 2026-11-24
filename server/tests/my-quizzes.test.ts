@@ -92,7 +92,12 @@ afterAll(async () => {
     await tx.schoolMembership.deleteMany({ where: { schoolId } });
     await tx.school.delete({ where: { id: schoolId } });
     await tx.course.delete({ where: { id: courseId } });
-    await tx.user.deleteMany({ where: { email: { in: [assignedEmail, unassignedEmail] } } });
+    const emails = [assignedEmail, unassignedEmail];
+    const users = await tx.user.findMany({ where: { email: { in: emails } }, select: { id: true } });
+    await tx.auditLog.deleteMany({
+      where: { actorId: { in: users.map((user) => user.id) } },
+    });
+    await tx.user.deleteMany({ where: { email: { in: emails } } });
   });
   await prisma.$disconnect();
 });

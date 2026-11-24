@@ -15,6 +15,23 @@ export const refreshSchema = z.object({
   refreshToken: z.string().min(1),
 });
 
+export const changeEmailSchema = z.object({
+  email: z.string().email(),
+  currentPassword: z.string().min(1),
+});
+
+export const changePasswordSchema = z.object({
+  currentPassword: z.string().min(1),
+  newPassword: z.string().min(8).max(72),
+});
+
+export const revokeSessionSchema = z.object({
+  sessionId: z.string().uuid(),
+});
+
 export type LoginInput = z.infer<typeof loginSchema>;
 export type StudentLoginInput = z.infer<typeof studentLoginSchema>;
 export type RefreshInput = z.infer<typeof refreshSchema>;
+export type ChangeEmailInput = z.infer<typeof changeEmailSchema>;
+export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
+export type RevokeSessionInput = z.infer<typeof revokeSessionSchema>;
