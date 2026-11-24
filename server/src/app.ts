@@ -58,6 +58,12 @@ export function createApp() {
 
   app.use(
     '/api/v1',
+    // Authenticated API responses are per-user and change often; browsers must
+    // not replay them from cache or turn a repeated GET into a 304 with no body.
+    (_req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    },
     rateLimit({
       windowMs: 60_000,
       limit: 120,

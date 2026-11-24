@@ -70,6 +70,7 @@ describe('auth endpoints', () => {
       .send({ email, password });
 
     expect(res.status).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
     expect(res.body.accessToken).toBeTypeOf('string');
     expect(res.body.refreshToken).toBeTypeOf('string');
     expect(res.body.user.globalRole).toBe('PLATFORM_OWNER');

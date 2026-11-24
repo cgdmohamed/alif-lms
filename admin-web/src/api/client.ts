@@ -82,6 +82,7 @@ async function refreshSession(): Promise<Session | null> {
   try {
     const response = await fetch(`${API_URL}/auth/refresh`, {
       method: 'POST',
+      cache: 'no-store',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken: current.refreshToken }),
     });
@@ -107,6 +108,7 @@ async function headers(options: ApiOptions): Promise<Record<string, string>> {
 export async function api<T>(path: string, options: ApiOptions = {}, retry = true): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     method: options.method ?? 'GET',
+    cache: 'no-store',
     headers: await headers(options),
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   });
@@ -126,6 +128,7 @@ export async function apiUpload<T>(path: string, body: FormData, retry = true): 
   const token = authStore.get()?.accessToken;
   const response = await fetch(`${API_URL}${path}`, {
     method: 'POST',
+    cache: 'no-store',
     headers: token ? { Authorization: `Bearer ${token}` } : {},
     body,
   });
@@ -142,6 +145,7 @@ export async function apiUpload<T>(path: string, body: FormData, retry = true): 
 /** Authenticated file download (used for the invoice PDF). */
 export async function apiDownload(path: string, filename: string, retry = true): Promise<void> {
   const response = await fetch(`${API_URL}${path}`, {
+    cache: 'no-store',
     headers: await headers({}),
   });
   if (response.status === 401 && retry) {
