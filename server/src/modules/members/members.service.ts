@@ -1,16 +1,39 @@
 import { randomBytes } from 'node:crypto';
-import { MembershipRole } from '@prisma/client';
+import { MembershipRole, Prisma } from '@prisma/client';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { badRequest, conflict, notFound } from '../../utils/http-error.js';
 import { hashPassword } from '../../utils/password.js';
 import { generateStudentCode } from '../../utils/student-code.js';
 import { writeAudit } from '../../utils/audit.js';
 import { assertClassSeatCapacity } from '../billing/license-access.service.js';
-import type { CreateClassInput, CreateMemberInput, ImportStudentsInput, ListMembersRole } from './members.schemas.js';
+import type {
+  CreateClassInput,
+  CreateMemberInput,
+  ImportStudentsInput,
+  ListMembersRole,
+  UpdateMemberInput,
+} from './members.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 function generatedPassword(): string {
   return randomBytes(9).toString('base64url');
+}
+
+async function revokeUserSessions(
+  tx: Tx,
+  userId: string,
+  keepSessionId?: string,
+): Promise<number> {
+  const { count } = await tx.refreshToken.updateMany({
+    where: {
+      userId,
+      revokedAt: null,
+      expiresAt: { gt: new Date() },
+      ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
+    },
+    data: { revokedAt: new Date() },
+  });
+  return count;
 }
 
 /** Student codes are stored in plain text so staff can read and share them. */
@@ -89,6 +112,80 @@ export async function createMember(
       ...membership,
       generatedPassword: !isStudent && !input.password ? password : undefined,
     };
+  });
+}
+
+/** School admins edit the person behind a staff membership, never its role or status. */
+export async function updateMember(
+  schoolId: string,
+  membershipId: string,
+  input: UpdateMemberInput,
+  actorId: string,
+  actorSessionId?: string,
+) {
+  return withSystem(async (tx) => {
+    const membership = await tx.schoolMembership.findFirst({
+      where: { id: membershipId, schoolId },
+      select: { id: true, userId: true, role: true },
+    });
+    if (!membership) throw notFound('عضو المدرسة غير موجود');
+    if (membership.role === MembershipRole.STUDENT) {
+      throw badRequest('بيانات الطلاب تُدار برمز الدخول ولا يمكن تعديلها هنا');
+    }
+
+    const email = input.email?.trim().toLowerCase();
+    if (email) {
+      const duplicate = await tx.user.findFirst({
+        where: { email, id: { not: membership.userId } },
+        select: { id: true },
+      });
+      if (duplicate) throw conflict('الإيميل مستخدم بالفعل');
+    }
+
+    const fields: string[] = [];
+    if (input.name !== undefined) fields.push('name');
+    if (email !== undefined) fields.push('email');
+    if (input.password !== undefined) fields.push('password');
+
+    try {
+      const user = await tx.user.update({
+        where: { id: membership.userId },
+        data: {
+          ...(input.name !== undefined ? { name: input.name.trim() } : {}),
+          ...(email !== undefined ? { email } : {}),
+          ...(input.password !== undefined
+            ? { passwordHash: await hashPassword(input.password) }
+            : {}),
+        },
+        select: { id: true, name: true, email: true },
+      });
+
+      // Changing a login identifier or password invalidates the target's other sessions.
+      const sessionsEnded =
+        email !== undefined || input.password !== undefined
+          ? await revokeUserSessions(
+              tx,
+              membership.userId,
+              membership.userId === actorId ? actorSessionId : undefined,
+            )
+          : 0;
+
+      await writeAudit(tx, {
+        actorId,
+        action: 'MEMBER_UPDATED',
+        targetType: 'SchoolMembership',
+        targetId: membership.id,
+        schoolId,
+        metadata: { fields, sessionsEnded },
+      });
+
+      return { ...user, sessionsEnded };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw conflict('الإيميل مستخدم بالفعل');
+      }
+      throw error;
+    }
   });
 }
 

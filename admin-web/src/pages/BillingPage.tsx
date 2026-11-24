@@ -35,7 +35,15 @@ const emptyRequestResult: Paginated<CourseAccessRequest> = {
   items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
 };
 
-export function BillingPage({ initialAction, onActionConsumed }: PageActionProps) {
+export function BillingPage({
+  initialAction,
+  onActionConsumed,
+  initialInvoiceId,
+  onInvoiceConsumed,
+}: PageActionProps & {
+  initialInvoiceId?: string | null;
+  onInvoiceConsumed?: () => void;
+}) {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
   const { schools } = useSchoolOptions();
@@ -96,6 +104,27 @@ export function BillingPage({ initialAction, onActionConsumed }: PageActionProps
       onActionConsumed?.();
     }
   }, [initialAction, onActionConsumed]);
+
+  // Global search can land directly on an invoice detail without a list click.
+  useEffect(() => {
+    if (!initialInvoiceId) return;
+    let cancelled = false;
+    api<Invoice>(`/billing/invoices/${initialInvoiceId}`)
+      .then((invoice) => {
+        if (cancelled) return;
+        setSelected(invoice);
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(errorText(err));
+      })
+      .finally(() => {
+        if (!cancelled) onInvoiceConsumed?.();
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialInvoiceId, onInvoiceConsumed]);
 
   useEffect(() => {
     setInvoicePage(1);

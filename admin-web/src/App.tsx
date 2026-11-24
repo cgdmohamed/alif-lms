@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { SearchSelection, TrainerSearchHit } from './api/types';
 import { useAuth } from './auth/AuthProvider';
 import {
   Layout,
@@ -8,6 +9,7 @@ import {
   type NavAction,
   type TabKey,
 } from './components/Layout';
+import type { SearchIntent } from './components/GlobalSearch';
 import { AccountPage } from './pages/AccountPage';
 import { BillingPage } from './pages/BillingPage';
 import { CourseDetailsPage } from './pages/CourseDetailsPage';
@@ -23,7 +25,14 @@ import { Student360Page } from './pages/Student360Page';
 type ProfileView =
   | { kind: 'account'; origin: TabKey }
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
-  | { kind: 'school'; schoolId: string; schoolName: string; initialTab: string; origin: TabKey }
+  | {
+      kind: 'school';
+      schoolId: string;
+      schoolName: string;
+      initialTab: string;
+      origin: TabKey;
+      initialStaff?: TrainerSearchHit;
+    }
   | { kind: 'course'; courseId: string; origin: TabKey };
 
 export default function App() {
@@ -31,13 +40,16 @@ export default function App() {
   const [tab, setTab] = useState<TabKey>('overview');
   const [profiles, setProfiles] = useState<ProfileView[]>([]);
   const [pendingAction, setPendingAction] = useState<NavAction | null>(null);
+  const [pendingInvoiceId, setPendingInvoiceId] = useState<string | null>(null);
   const sessionUserId = session?.user.id ?? '';
   const clearAction = useCallback(() => setPendingAction(null), []);
+  const clearInvoice = useCallback(() => setPendingInvoiceId(null), []);
 
   // A different login must not inherit the previous user's detail stack or school context.
   useEffect(() => {
     setProfiles([]);
     setPendingAction(null);
+    setPendingInvoiceId(null);
     setTab('overview');
   }, [sessionUserId]);
 
@@ -53,6 +65,7 @@ export default function App() {
   const goTab = (next: TabKey) => {
     setProfiles([]);
     setPendingAction(null);
+    setPendingInvoiceId(null);
     setTab(next);
   };
   const popProfile = () => setProfiles((previous) => previous.slice(0, -1));
@@ -76,10 +89,15 @@ export default function App() {
       },
     ]);
   };
-  const openSchool = (id: string, schoolName: string, initialTab = 'overview') => {
+  const openSchool = (
+    id: string,
+    schoolName: string,
+    initialTab = 'overview',
+    initialStaff?: TrainerSearchHit,
+  ) => {
     setProfiles((previous) => [
       ...previous,
-      { kind: 'school', schoolId: id, schoolName, initialTab, origin: current },
+      { kind: 'school', schoolId: id, schoolName, initialTab, origin: current, initialStaff },
     ]);
   };
   const renameSchool = (id: string, schoolName: string) => {
@@ -99,6 +117,7 @@ export default function App() {
   };
 
   const runAction = (action: NavAction) => {
+    setPendingInvoiceId(null);
     if (action === 'manage-school') {
       setPendingAction(null);
       openOwnSchool('members');
@@ -122,6 +141,54 @@ export default function App() {
     setTab(target);
   };
 
+  const handleSearchResult = (selection: SearchSelection, intent?: SearchIntent) => {
+    setProfiles([]);
+    setPendingAction(null);
+    setPendingInvoiceId(null);
+    switch (selection.group) {
+      case 'courses':
+        setProfiles([{ kind: 'course', courseId: selection.item.id, origin: current }]);
+        break;
+      case 'students':
+        setProfiles([
+          {
+            kind: 'student',
+            schoolId: selection.item.schoolId,
+            membershipId: selection.item.membershipId,
+            origin: current,
+          },
+        ]);
+        break;
+      case 'schools':
+        setProfiles([
+          {
+            kind: 'school',
+            schoolId: selection.item.id,
+            schoolName: selection.item.name,
+            initialTab: 'overview',
+            origin: current,
+          },
+        ]);
+        break;
+      case 'trainers':
+        setProfiles([
+          {
+            kind: 'school',
+            schoolId: selection.item.schoolId,
+            schoolName: selection.item.schoolName,
+            initialTab: intent === 'live' ? 'live' : 'staff',
+            origin: current,
+            initialStaff: intent === 'live' ? undefined : selection.item,
+          },
+        ]);
+        break;
+      case 'invoices':
+        setTab('billing');
+        setPendingInvoiceId(selection.item.id);
+        break;
+    }
+  };
+
   const backLabel = (index: number): string => {
     const parent = profiles[index - 1];
     if (parent?.kind === 'school') return parent.schoolName;
@@ -131,7 +198,13 @@ export default function App() {
   };
 
   return (
-    <Layout active={activeTab} onChange={goTab} onAction={runAction} onOpenProfile={openAccount}>
+    <Layout
+      active={activeTab}
+      onChange={goTab}
+      onAction={runAction}
+      onOpenProfile={openAccount}
+      onSearchResult={handleSearchResult}
+    >
       {profile?.kind === 'account' ? (
         <AccountPage
           backLabel={backLabel(profiles.length - 1)}
@@ -152,9 +225,10 @@ export default function App() {
         />
       ) : profile?.kind === 'school' ? (
         <School360Page
-          key={`${profile.schoolId}-${profile.initialTab}`}
+          key={`${profile.schoolId}-${profile.initialTab}-${profile.initialStaff?.membershipId ?? ''}`}
           schoolId={profile.schoolId}
           initialTab={profile.initialTab}
+          initialStaff={profile.initialStaff}
           backLabel={backLabel(profiles.length - 1)}
           onBack={popProfile}
           onStudent={(id, studentMembershipId) => openStudent(id, studentMembershipId, 'schools')}
@@ -182,7 +256,12 @@ export default function App() {
             />
           )}
           {current === 'billing' && (
-            <BillingPage initialAction={pendingAction} onActionConsumed={clearAction} />
+            <BillingPage
+              initialAction={pendingAction}
+              onActionConsumed={clearAction}
+              initialInvoiceId={pendingInvoiceId}
+              onInvoiceConsumed={clearInvoice}
+            />
           )}
           {current === 'live' && (
             <LivePage initialAction={pendingAction} onActionConsumed={clearAction} />

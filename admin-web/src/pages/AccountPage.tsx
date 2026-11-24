@@ -24,6 +24,7 @@ import {
 } from '../components/ui';
 import { LOGIN_METHOD_LABELS } from '../i18n/status';
 
+const emptyNameForm = { name: '', currentPassword: '' };
 const emptyEmailForm = { email: '', currentPassword: '' };
 const emptyPasswordForm = { currentPassword: '', newPassword: '', confirmPassword: '' };
 
@@ -33,7 +34,8 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [modal, setModal] = useState<'email' | 'password' | null>(null);
+  const [modal, setModal] = useState<'name' | 'email' | 'password' | null>(null);
+  const [nameForm, setNameForm] = useState(emptyNameForm);
   const [emailForm, setEmailForm] = useState(emptyEmailForm);
   const [passwordForm, setPasswordForm] = useState(emptyPasswordForm);
 
@@ -52,6 +54,28 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
   const closeModal = () => {
     setModal(null);
     setError(null);
+  };
+
+  const submitName = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api<{ name: string }>('/auth/profile/name', {
+        method: 'PATCH',
+        body: { name: nameForm.name.trim(), currentPassword: nameForm.currentPassword },
+      });
+      setNotice(`تم تحديث الاسم إلى ${result.name}.`);
+      setNameForm(emptyNameForm);
+      setModal(null);
+      await refreshMe();
+      await load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submitEmail = async (event: FormEvent) => {
@@ -165,19 +189,34 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
             title="البيانات الشخصية"
             subtitle="تُستخدم هذه البيانات للتواصل وتسجيل الدخول."
             actions={
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={busy}
-                onClick={() => {
-                  setError(null);
-                  setEmailForm({ email: profile.user.email, currentPassword: '' });
-                  setModal('email');
-                }}
-              >
-                تعديل الإيميل
-              </Button>
+              <div className="row">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setError(null);
+                    setNameForm({ name: profile.user.name, currentPassword: '' });
+                    setModal('name');
+                  }}
+                >
+                  تعديل الاسم
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  onClick={() => {
+                    setError(null);
+                    setEmailForm({ email: profile.user.email, currentPassword: '' });
+                    setModal('email');
+                  }}
+                >
+                  تعديل الإيميل
+                </Button>
+              </div>
             }
           >
             <div className="grid gap-3 sm:grid-cols-2">
@@ -325,6 +364,41 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
               </div>
             )}
           </Card>
+
+          {modal === 'name' && (
+            <Modal title="تعديل الاسم" onClose={closeModal}>
+              <ErrorBanner error={error} />
+              <form className="form-grid" onSubmit={(event) => void submitName(event)}>
+                <Field label="الاسم الجديد">
+                  <Input
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    value={nameForm.name}
+                    onChange={(event) => setNameForm({ ...nameForm, name: event.target.value })}
+                  />
+                </Field>
+                <Field label="كلمة المرور الحالية" hint="مطلوبة لتأكيد تغيير الاسم.">
+                  <Input
+                    type="password"
+                    required
+                    value={nameForm.currentPassword}
+                    onChange={(event) =>
+                      setNameForm({ ...nameForm, currentPassword: event.target.value })
+                    }
+                  />
+                </Field>
+                <div className="form-actions">
+                  <Button type="button" variant="ghost" disabled={busy} onClick={closeModal}>
+                    إلغاء
+                  </Button>
+                  <Button type="submit" disabled={busy}>
+                    حفظ
+                  </Button>
+                </div>
+              </form>
+            </Modal>
+          )}
 
           {modal === 'email' && (
             <Modal title="تعديل الإيميل" onClose={closeModal}>

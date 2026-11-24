@@ -1,0 +1,217 @@
+import { randomUUID } from 'node:crypto';
+import { MembershipRole } from '@prisma/client';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { prisma, withSystem } from '../src/db.js';
+import { hashPassword } from '../src/utils/password.js';
+import { generateStudentCode } from '../src/utils/student-code.js';
+import { loginUser } from './auth-helpers.js';
+
+const unique = randomUUID().slice(0, 8);
+const app = createApp();
+const password = 'Password123!';
+
+const adminEmail = `mem-admin-${unique}@test.local`;
+const teacherEmail = `mem-teacher-${unique}@test.local`;
+const studentEmail = `mem-student-${unique}@test.local`;
+const ownerEmail = `mem-owner-${unique}@test.local`;
+const otherAdminEmail = `mem-other-admin-${unique}@test.local`;
+const duplicateEmail = `mem-duplicate-${unique}@test.local`;
+const renamedEmail = `mem-renamed-${unique}@test.local`;
+const newStaffEmail = `mem-new-${unique}@test.local`;
+const nextPassword = 'NewPassword123!';
+
+let schoolId: string;
+let otherSchoolId: string;
+let targetMembershipId: string;
+let studentMembershipId: string;
+let targetUserId: string;
+let userIds: string[] = [];
+
+const login = (email: string, passwordValue = password) => loginUser(app, email, passwordValue);
+
+beforeAll(async () => {
+  await withSystem(async (tx) => {
+    const hash = await hashPassword(password);
+    const [admin, teacher, student, owner, otherAdmin, duplicate] = await Promise.all([
+      tx.user.create({ data: { email: adminEmail, name: 'Member Admin', passwordHash: hash } }),
+      tx.user.create({ data: { email: teacherEmail, name: 'Member Teacher', passwordHash: hash } }),
+      tx.user.create({ data: { email: studentEmail, name: 'Member Student', passwordHash: hash } }),
+      tx.user.create({
+        data: {
+          email: ownerEmail,
+          name: 'Member Owner',
+          passwordHash: hash,
+          globalRole: 'PLATFORM_OWNER',
+        },
+      }),
+      tx.user.create({
+        data: { email: otherAdminEmail, name: 'Other Admin', passwordHash: hash },
+      }),
+      tx.user.create({ data: { email: duplicateEmail, name: 'Duplicate User', passwordHash: hash } }),
+    ]);
+    userIds = [admin.id, teacher.id, student.id, owner.id, otherAdmin.id, duplicate.id];
+    targetUserId = teacher.id;
+
+    const school = await tx.school.create({ data: { name: 'Member School', code: `MS${unique}` } });
+    const otherSchool = await tx.school.create({
+      data: { name: 'Other Member School', code: `MO${unique}` },
+    });
+    schoolId = school.id;
+    otherSchoolId = otherSchool.id;
+
+    await tx.schoolMembership.createMany({
+      data: [
+        { userId: admin.id, schoolId, role: MembershipRole.SCHOOL_ADMIN },
+        { userId: teacher.id, schoolId, role: MembershipRole.SCHOOL_TEACHER },
+        {
+          userId: student.id,
+          schoolId,
+          role: MembershipRole.STUDENT,
+          studentCode: generateStudentCode(),
+        },
+        { userId: otherAdmin.id, schoolId: otherSchool.id, role: MembershipRole.SCHOOL_ADMIN },
+      ],
+    });
+    const membership = await tx.schoolMembership.findFirstOrThrow({
+      where: { userId: teacher.id, schoolId },
+    });
+    targetMembershipId = membership.id;
+    studentMembershipId = (
+      await tx.schoolMembership.findFirstOrThrow({
+        where: { userId: student.id, schoolId },
+      })
+    ).id;
+  });
+});
+
+afterAll(async () => {
+  await withSystem(async (tx) => {
+    await tx.auditLog.deleteMany({ where: { actorId: { in: userIds } } });
+    await tx.schoolMembership.deleteMany({ where: { schoolId: { in: [schoolId, otherSchoolId] } } });
+    await tx.school.deleteMany({ where: { id: { in: [schoolId, otherSchoolId] } } });
+    await tx.user.deleteMany({ where: { id: { in: userIds } } });
+  });
+  await prisma.$disconnect();
+});
+
+describe('staff creation and profile editing', () => {
+  it('creates a teacher with a generated password and no password hash in the response', async () => {
+    const adminToken = await login(adminEmail);
+    const res = await request(app)
+      .post(`/api/v1/schools/${schoolId}/members`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ email: newStaffEmail, name: 'New Staff', role: MembershipRole.SCHOOL_TEACHER });
+
+    expect(res.status).toBe(201);
+    expect(res.body).toMatchObject({
+      role: MembershipRole.SCHOOL_TEACHER,
+      user: { email: newStaffEmail },
+    });
+    expect(typeof res.body.generatedPassword).toBe('string');
+    expect(res.body.generatedPassword.length).toBeGreaterThanOrEqual(8);
+    expect(res.body).not.toHaveProperty('passwordHash');
+
+    const created = await withSystem((tx) =>
+      tx.user.findUniqueOrThrow({ where: { email: newStaffEmail }, select: { id: true } }),
+    );
+    userIds.push(created.id);
+    expect((await login(newStaffEmail, res.body.generatedPassword as string)).length).toBeGreaterThan(0);
+  });
+
+  it('lets a school admin edit staff name, email and password and revokes old sessions', async () => {
+    const adminToken = await login(adminEmail);
+    const targetToken = await login(teacherEmail);
+
+    const res = await request(app)
+      .patch(`/api/v1/schools/${schoolId}/members/${targetMembershipId}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: 'Renamed Teacher', email: renamedEmail.toUpperCase(), password: nextPassword });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ name: 'Renamed Teacher', email: renamedEmail });
+    expect(res.body).not.toHaveProperty('passwordHash');
+    expect(res.body.sessionsEnded).toBeGreaterThanOrEqual(1);
+
+    const after = await withSystem(async (tx) =>
+      tx.schoolMembership.findUniqueOrThrow({
+        where: { id: targetMembershipId },
+        include: { user: true },
+      }),
+    );
+    expect(after.role).toBe(MembershipRole.SCHOOL_TEACHER);
+    expect(after.status).toBe('ACTIVE');
+    expect(after.user.name).toBe('Renamed Teacher');
+    expect(after.user.email).toBe(renamedEmail);
+
+    expect((await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${targetToken}`)).status).toBe(401);
+    expect((await request(app).post('/api/v1/auth/login').send({ email: teacherEmail, password })).status).toBe(401);
+    expect((await login(renamedEmail, nextPassword)).length).toBeGreaterThan(0);
+
+    const audit = await withSystem((tx) =>
+      tx.auditLog.findFirst({
+        where: { action: 'MEMBER_UPDATED', targetId: targetMembershipId },
+        orderBy: { createdAt: 'desc' },
+      }),
+    );
+    expect(audit).toMatchObject({ actorId: await userIdFor(adminEmail), schoolId });
+    expect(audit?.metadata).toMatchObject({ fields: ['name', 'email', 'password'] });
+  });
+
+  it('lets the owner edit a name without ending sessions', async () => {
+    const ownerToken = await login(ownerEmail);
+    const targetToken = await login(renamedEmail, nextPassword);
+
+    const res = await request(app)
+      .patch(`/api/v1/schools/${schoolId}/members/${targetMembershipId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Owner Renamed Teacher' });
+
+    expect(res.status).toBe(200);
+    expect(res.body.name).toBe('Owner Renamed Teacher');
+    expect(res.body.sessionsEnded).toBe(0);
+    expect((await request(app).get('/api/v1/auth/me').set('Authorization', `Bearer ${targetToken}`)).status).toBe(200);
+  });
+
+  it('rejects teachers, students and admins from other schools', async () => {
+    const cases: Array<[string, string]> = [
+      [renamedEmail, nextPassword],
+      [studentEmail, password],
+      [otherAdminEmail, password],
+    ];
+    for (const [email, passwordValue] of cases) {
+      const token = await login(email, passwordValue);
+      const res = await request(app)
+        .patch(`/api/v1/schools/${schoolId}/members/${targetMembershipId}`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ name: 'Forbidden' });
+      expect(res.status).toBe(403);
+    }
+  });
+
+  it('rejects duplicate email, unknown fields, empty edits and unknown memberships', async () => {
+    const adminToken = await login(adminEmail);
+    const patch = (body: object, membershipId = targetMembershipId) =>
+      request(app)
+        .patch(`/api/v1/schools/${schoolId}/members/${membershipId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send(body);
+
+    expect((await patch({ email: duplicateEmail })).status).toBe(409);
+    expect((await patch({ role: MembershipRole.SCHOOL_ADMIN })).status).toBe(400);
+    expect((await patch({ status: 'INACTIVE' })).status).toBe(400);
+    expect((await patch({})).status).toBe(400);
+    expect((await patch({ name: 'Nobody' }, randomUUID())).status).toBe(404);
+    expect((await patch({ name: 'Student Name' }, studentMembershipId)).status).toBe(400);
+
+    const unchanged = await withSystem((tx) =>
+      tx.user.findUniqueOrThrow({ where: { id: targetUserId }, select: { name: true, email: true } }),
+    );
+    expect(unchanged).toMatchObject({ name: 'Owner Renamed Teacher', email: renamedEmail });
+  });
+});
+
+async function userIdFor(email: string): Promise<string> {
+  return withSystem(async (tx) => (await tx.user.findUniqueOrThrow({ where: { email } })).id);
+}

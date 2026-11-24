@@ -10,8 +10,9 @@ import {
   UserRound,
   type LucideIcon,
 } from 'lucide-react';
-import type { Me, Session } from '../api/types';
+import type { Me, SearchSelection, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { GlobalSearch, type SearchIntent } from './GlobalSearch';
 import { ActionsMenuButton, Badge, Button } from './ui';
 
 export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live';
@@ -128,12 +129,14 @@ export function Layout({
   onChange,
   onAction,
   onOpenProfile,
+  onSearchResult,
   children,
 }: {
   active: TabKey;
   onChange: (tab: TabKey) => void;
   onAction: (action: NavAction) => void;
   onOpenProfile: () => void;
+  onSearchResult: (selection: SearchSelection, intent?: SearchIntent) => void;
   children: ReactNode;
 }) {
   const { me, session, logout } = useAuth();
@@ -156,7 +159,10 @@ export function Layout({
             <small className="block text-xs text-primary-foreground/70">لوحة الإدارة</small>
           </div>
         </div>
-        <div className="flex items-center gap-2 sm:gap-4">
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-4">
+          <div className="w-full max-w-xs md:max-w-sm">
+            <GlobalSearch onResult={onSearchResult} />
+          </div>
           <Button
             type="button"
             variant="ghost"

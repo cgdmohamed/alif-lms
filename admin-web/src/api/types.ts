@@ -22,6 +22,68 @@ export type Paginated<T> = {
   totalPages: number;
 };
 
+/** Compact results from GET /search; no credentials or gated content is included. */
+export type CourseSearchHit = {
+  id: string;
+  title: string;
+  status: CourseStatus;
+  targetAudience: string;
+  coverUrl: string | null;
+};
+
+export type StudentSearchHit = {
+  membershipId: string;
+  schoolId: string;
+  name: string;
+  email: string;
+  studentCode: string | null;
+  className: string | null;
+  schoolName: string;
+};
+
+export type TrainerSearchHit = {
+  membershipId: string;
+  schoolId: string;
+  userId: string;
+  name: string;
+  email: string;
+  role: MembershipRole;
+  status: 'ACTIVE' | 'INACTIVE';
+  createdAt: string;
+  schoolName: string;
+};
+
+export type InvoiceSearchHit = {
+  id: string;
+  number: string;
+  status: InvoiceStatus;
+  totalHalalas: number;
+  schoolName: string;
+};
+
+export type SchoolSearchHit = {
+  id: string;
+  name: string;
+  code: string;
+  status: 'ACTIVE' | 'SUSPENDED';
+};
+
+export type SearchResult = {
+  query: string;
+  groups: {
+    courses: CourseSearchHit[];
+    students: StudentSearchHit[];
+    trainers: TrainerSearchHit[];
+    invoices: InvoiceSearchHit[];
+    schools: SchoolSearchHit[];
+  };
+};
+
+export type SearchGroupKey = keyof SearchResult['groups'];
+export type SearchSelection = {
+  [K in SearchGroupKey]: { group: K; item: SearchResult['groups'][K][number] };
+}[SearchGroupKey];
+
 export type SessionUser = {
   id: string;
   name: string;
@@ -101,6 +163,19 @@ export type Member = {
   createdAt: string;
   user: { id: string; name: string; email: string };
   classGroup?: { id: string; name: string } | null;
+};
+
+export type UpdateMemberInput = {
+  name?: string;
+  email?: string;
+  password?: string;
+};
+
+export type UpdatedMember = {
+  id: string;
+  name: string;
+  email: string;
+  sessionsEnded: number;
 };
 
 /** Minimal option from GET /live/instructors — never includes credentials. */

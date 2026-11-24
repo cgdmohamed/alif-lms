@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, Send } from 'lucide-react';
 import { api, formatDate } from '../api/client';
 import type { Course, CourseAccess, CourseAccessRequest } from '../api/types';
+import { useAuth } from '../auth/AuthProvider';
 import { CourseCover } from '../components/CourseCover';
 import {
   Badge,
@@ -30,6 +31,12 @@ export function CourseDetailsPage({
   backLabel: string;
   onBack: () => void;
 }) {
+  const { me } = useAuth();
+  // Only school admins may list or create access requests; teachers and
+  // instructors get a read-only catalog view after a global-search click.
+  const canRequest = Boolean(
+    me?.memberships.some((m) => m.role === 'SCHOOL_ADMIN'),
+  );
   const [course, setCourse] = useState<Course | null>(null);
   const [access, setAccess] = useState<CourseAccess | null>(null);
   const [requests, setRequests] = useState<CourseAccessRequest[]>([]);
@@ -45,7 +52,9 @@ export function CourseDetailsPage({
       const [catalogCourse, courseAccess, mine] = await Promise.all([
         api<Course>(`/library/catalog/courses/${courseId}`),
         api<CourseAccess>(`/billing/access/${courseId}`),
-        api<CourseAccessRequest[]>('/library/access-requests/mine'),
+        canRequest
+          ? api<CourseAccessRequest[]>('/library/access-requests/mine')
+          : Promise.resolve([] as CourseAccessRequest[]),
       ]);
       setCourse(catalogCourse);
       setAccess(courseAccess);
@@ -56,7 +65,7 @@ export function CourseDetailsPage({
     } finally {
       setLoading(false);
     }
-  }, [courseId]);
+  }, [courseId, canRequest]);
 
   useEffect(() => {
     void load();
@@ -110,14 +119,16 @@ export function CourseDetailsPage({
               <h1>{course.title}</h1>
               <p className="muted">معلومات الدورة المنشورة وطلب الوصول إليها.</p>
             </div>
-            <Button
-              type="button"
-              disabled={hasAccess || pending || busy || loading}
-              onClick={() => void requestAccess()}
-            >
-              <ActionIcon className="size-4" aria-hidden />
-              {busy ? 'جارٍ الإرسال...' : actionLabel}
-            </Button>
+            {canRequest && (
+              <Button
+                type="button"
+                disabled={hasAccess || pending || busy || loading}
+                onClick={() => void requestAccess()}
+              >
+                <ActionIcon className="size-4" aria-hidden />
+                {busy ? 'جارٍ الإرسال...' : actionLabel}
+              </Button>
+            )}
           </div>
 
           <Card

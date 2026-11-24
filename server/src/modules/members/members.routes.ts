@@ -13,6 +13,7 @@ import {
   importStudentsSchema,
   listClassesQuerySchema,
   listMembersQuerySchema,
+  updateMemberSchema,
   type ListMembersRole,
 } from './members.schemas.js';
 import {
@@ -22,6 +23,7 @@ import {
   listClasses,
   listMembers,
   regenerateStudentCode,
+  updateMember,
 } from './members.service.js';
 
 export const membersRouter = Router();
@@ -72,6 +74,24 @@ membersRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
     res.status(201).json(await createMember(req.params.schoolId, req.body, req.auth.userId));
+  }),
+);
+
+membersRouter.patch(
+  '/:schoolId/members/:membershipId',
+  requireSchoolAdminOrPlatform,
+  validate(updateMemberSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await updateMember(
+        req.params.schoolId,
+        req.params.membershipId,
+        req.body,
+        req.auth.userId,
+        req.auth.sessionId,
+      ),
+    );
   }),
 );
 

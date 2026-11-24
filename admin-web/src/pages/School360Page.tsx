@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Armchair,
   Banknote,
   BookOpen,
   KeyRound,
   Pencil,
+  Plus,
   ReceiptText,
   RefreshCw,
   UserCog,
@@ -12,7 +13,17 @@ import {
   Wallet,
 } from 'lucide-react';
 import { api, formatDate, formatSar } from '../api/client';
-import type { LiveDeliveryMode, Member, Paginated, School, SchoolProfile } from '../api/types';
+import type {
+  LiveDeliveryMode,
+  Member,
+  MembershipRole,
+  Paginated,
+  School,
+  SchoolProfile,
+  TrainerSearchHit,
+  UpdateMemberInput,
+  UpdatedMember,
+} from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { ROLE_LABELS, type PageActionProps } from '../components/Layout';
 import { MembersPage } from './MembersPage';
@@ -30,6 +41,7 @@ import {
   PageBack,
   Pagination,
   ProgressBar,
+  RadioGroup,
   StatCard,
   SuccessBanner,
   Table,
@@ -84,10 +96,12 @@ function MemberRows({
   items,
   students,
   onStudent,
+  onEditStaff,
 }: {
   items: Member[];
   students: boolean;
   onStudent?: (membershipId: string) => void;
+  onEditStaff?: (member: Member) => void;
 }) {
   return (
     <div className="table-wrap">
@@ -100,6 +114,7 @@ function MemberRows({
             {students && <TableHead>رمز الدخول</TableHead>}
             <TableHead>الحالة</TableHead>
             <TableHead>الانضمام</TableHead>
+            {onEditStaff && <TableHead>تعديل</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -126,6 +141,19 @@ function MemberRows({
               {students && <TableCell dir="ltr">{member.studentCode ?? '—'}</TableCell>}
               <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{label(member.status)}</Badge></TableCell>
               <TableCell>{formatDate(member.createdAt)}</TableCell>
+              {onEditStaff && (
+                <TableCell>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => onEditStaff(member)}
+                  >
+                    <Pencil className="size-4" aria-hidden />
+                    تعديل
+                  </Button>
+                </TableCell>
+              )}
             </TableRow>
           ))}
         </TableBody>
@@ -155,6 +183,7 @@ export function School360Page({
   onStudent,
   onNameChange,
   initialTab = 'overview',
+  initialStaff,
   initialAction,
   onActionConsumed,
 }: {
@@ -164,8 +193,30 @@ export function School360Page({
   onStudent: (schoolId: string, membershipId: string) => void;
   onNameChange: (schoolId: string, name: string) => void;
   initialTab?: string;
+  /** Trainer search result: open their staff edit modal as soon as the view mounts. */
+  initialStaff?: TrainerSearchHit;
 } & PageActionProps) {
-  const { me } = useAuth();
+  const { me, refreshMe } = useAuth();
+  const canEdit =
+    me?.globalRole === 'PLATFORM_OWNER' ||
+    Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
+  const focusedStaff = useMemo<Member | null>(
+    () =>
+      initialStaff && canEdit
+        ? {
+            id: initialStaff.membershipId,
+            role: initialStaff.role,
+            status: initialStaff.status,
+            createdAt: initialStaff.createdAt,
+            user: {
+              id: initialStaff.userId,
+              name: initialStaff.name,
+              email: initialStaff.email,
+            },
+          }
+        : null,
+    [initialStaff, canEdit],
+  );
   const initialModal =
     initialAction === 'create-student'
       ? 'member'
@@ -181,14 +232,23 @@ export function School360Page({
   const [busy, setBusy] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [form, setForm] = useState<SchoolForm>(EMPTY_FORM);
+  const [editingStaff, setEditingStaff] = useState<Member | null>(focusedStaff);
+  const [staffForm, setStaffForm] = useState<UpdateMemberInput>(
+    focusedStaff
+      ? { name: focusedStaff.user.name, email: focusedStaff.user.email, password: '' }
+      : {},
+  );
+  const [showAddStaff, setShowAddStaff] = useState(false);
+  const [newStaffForm, setNewStaffForm] = useState({
+    name: '',
+    email: '',
+    role: 'SCHOOL_TEACHER' as MembershipRole,
+    password: '',
+  });
   const [memberPageSize, setMemberPageSize] = useState(10);
   const [staffPage, setStaffPage] = useState(1);
   const [staffResult, setStaffResult] = useState<Paginated<Member>>(emptyMemberPage(10));
   const [memberError, setMemberError] = useState<string | null>(null);
-
-  const canEdit =
-    me?.globalRole === 'PLATFORM_OWNER' ||
-    Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
 
   const load = useCallback(async () => {
     if (!schoolId) {
@@ -286,6 +346,86 @@ export function School360Page({
     }
   };
 
+  const openStaffEdit = (member: Member) => {
+    setStaffForm({ name: member.user.name, email: member.user.email, password: '' });
+    setNotice(null);
+    setError(null);
+    setEditingStaff(member);
+  };
+
+  const setStaffField = <K extends keyof UpdateMemberInput>(key: K, value: string) =>
+    setStaffForm((current) => ({ ...current, [key]: value }));
+
+  const saveStaff = async (event: FormEvent) => {
+    if (!editingStaff) return;
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const body: UpdateMemberInput = {
+        name: staffForm.name?.trim(),
+        email: staffForm.email?.trim(),
+      };
+      if (staffForm.password?.trim()) body.password = staffForm.password.trim();
+      const updated = await api<UpdatedMember>(
+        `/schools/${schoolId}/members/${editingStaff.id}`,
+        { method: 'PATCH', body },
+      );
+      setEditingStaff(null);
+      setNotice(
+        updated.sessionsEnded
+          ? `تم حفظ بيانات ${updated.name}. انتهت ${updated.sessionsEnded} جلسة للموظف.`
+          : `تم حفظ بيانات ${updated.name}.`,
+      );
+      await loadMembers();
+      await refreshMe();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openAddStaff = () => {
+    setNewStaffForm({ name: '', email: '', role: 'SCHOOL_TEACHER', password: '' });
+    setNotice(null);
+    setError(null);
+    setShowAddStaff(true);
+  };
+
+  const saveNewStaff = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const created = await api<Member & { generatedPassword?: string }>(
+        `/schools/${schoolId}/members`,
+        {
+          method: 'POST',
+          body: {
+            name: newStaffForm.name.trim(),
+            email: newStaffForm.email.trim(),
+            role: newStaffForm.role,
+            ...(newStaffForm.password.trim() ? { password: newStaffForm.password.trim() } : {}),
+          },
+        },
+      );
+      setShowAddStaff(false);
+      setStaffPage(1);
+      setNotice(
+        created.generatedPassword
+          ? `تمت إضافة ${created.user.name} — كلمة المرور: ${created.generatedPassword}`
+          : `تمت إضافة ${created.user.name}.`,
+      );
+      await loadMembers();
+      void load();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="page-stack">
       <div>
@@ -367,11 +507,26 @@ export function School360Page({
           </TabsContent>
 
           <TabsContent value="staff" className="space-y-4">
-            <Card title="الفريق المدرسي" subtitle="مديرو المدرسة ومعلموها">
+            <Card
+              title="الفريق المدرسي"
+              subtitle="مديرو المدرسة ومعلموها"
+              actions={
+                canEdit ? (
+                  <Button type="button" size="sm" onClick={openAddStaff}>
+                    <Plus className="size-4" aria-hidden />
+                    إضافة موظف
+                  </Button>
+                ) : undefined
+              }
+            >
               {staffResult.items.length === 0 ? (
                 <Empty>لا يوجد أعضاء في الفريق المدرسي.</Empty>
               ) : (
-                <MemberRows items={staffResult.items} students={false} />
+                <MemberRows
+                  items={staffResult.items}
+                  students={false}
+                  onEditStaff={canEdit ? openStaffEdit : undefined}
+                />
               )}
               <Pagination
                 page={staffResult.page}
@@ -587,6 +742,120 @@ export function School360Page({
               </Button>
               <Button type="submit" disabled={busy}>
                 {busy ? 'جارٍ الحفظ...' : 'حفظ'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {editingStaff && (
+        <Modal
+          title={`تعديل بيانات ${editingStaff.user.name}`}
+          onClose={() => setEditingStaff(null)}
+        >
+          <form className="form-grid" onSubmit={(event) => void saveStaff(event)}>
+            <p className="muted text-sm">
+              تعديل الاسم والإيميل وكلمة المرور. الدور والحالة لا يتغيران.
+            </p>
+            <Field label="الاسم">
+              <Input
+                required
+                minLength={2}
+                maxLength={120}
+                value={staffForm.name ?? ''}
+                onChange={(event) => setStaffField('name', event.target.value)}
+              />
+            </Field>
+            <Field label="الإيميل">
+              <Input
+                required
+                type="email"
+                dir="ltr"
+                value={staffForm.email ?? ''}
+                onChange={(event) => setStaffField('email', event.target.value)}
+              />
+            </Field>
+            <Field label="كلمة مرور جديدة (اختياري)" hint="اتركها فارغة للإبقاء على كلمة المرور الحالية">
+              <Input
+                type="password"
+                dir="ltr"
+                minLength={8}
+                maxLength={72}
+                value={staffForm.password ?? ''}
+                onChange={(event) => setStaffField('password', event.target.value)}
+              />
+            </Field>
+            <p className="muted text-sm">
+              تغيير الإيميل أو كلمة المرور ينهي جلسات هذا الموظف الأخرى.
+            </p>
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setEditingStaff(null)}>
+                إلغاء
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? 'جارٍ الحفظ...' : 'حفظ'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {showAddStaff && (
+        <Modal title="إضافة موظف للمدرسة" onClose={() => setShowAddStaff(false)}>
+          <form className="form-grid" onSubmit={(event) => void saveNewStaff(event)}>
+            <p className="muted text-sm">
+              أضف مدير مدرسة أو معلماً. الطلاب يُضافون من تبويب «الطلاب والصفوف» برمز الدخول.
+            </p>
+            <Field label="الاسم">
+              <Input
+                required
+                minLength={2}
+                maxLength={120}
+                value={newStaffForm.name}
+                onChange={(event) => setNewStaffForm({ ...newStaffForm, name: event.target.value })}
+              />
+            </Field>
+            <Field label="الإيميل">
+              <Input
+                required
+                type="email"
+                dir="ltr"
+                value={newStaffForm.email}
+                onChange={(event) => setNewStaffForm({ ...newStaffForm, email: event.target.value })}
+              />
+            </Field>
+            <RadioGroup
+              name="new-staff-role"
+              label="الدور"
+              value={newStaffForm.role}
+              disabled={busy}
+              onValueChange={(role) => setNewStaffForm({ ...newStaffForm, role })}
+              options={[
+                { value: 'SCHOOL_TEACHER' as MembershipRole, label: 'معلم' },
+                { value: 'SCHOOL_ADMIN' as MembershipRole, label: 'مدير المدرسة' },
+              ]}
+            />
+            <Field
+              label="كلمة المرور (اختياري)"
+              hint="اتركها فارغة لتوليد كلمة مرور تظهر بعد الإضافة."
+            >
+              <Input
+                type="password"
+                dir="ltr"
+                minLength={8}
+                maxLength={128}
+                value={newStaffForm.password}
+                onChange={(event) =>
+                  setNewStaffForm({ ...newStaffForm, password: event.target.value })
+                }
+              />
+            </Field>
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setShowAddStaff(false)}>
+                إلغاء
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? 'جارٍ الإضافة...' : 'إضافة'}
               </Button>
             </div>
           </form>

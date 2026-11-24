@@ -14,6 +14,7 @@ import type { AuthContext } from '../../types/auth.js';
 import { normalizeStudentCode } from '../../utils/student-code.js';
 import type {
   ChangeEmailInput,
+  ChangeNameInput,
   ChangePasswordInput,
   LoginInput,
   StudentLoginInput,
@@ -349,6 +350,33 @@ async function revokeOtherTokens(
     data: { revokedAt: new Date() },
   });
   return count;
+}
+
+export async function changeName(userId: string, input: ChangeNameInput): Promise<{ name: string }> {
+  return withSystem(async (tx) => {
+    const user = await tx.user.findUnique({ where: { id: userId } });
+    if (!user) throw unauthorized();
+    if (!(await comparePassword(input.currentPassword, user.passwordHash))) {
+      throw unauthorized('كلمة المرور الحالية غير صحيحة');
+    }
+
+    const name = input.name.trim();
+    if (user.name === name) return { name: user.name };
+
+    const updated = await tx.user.update({
+      where: { id: userId },
+      data: { name },
+      select: { name: true },
+    });
+    await writeAudit(tx, {
+      actorId: userId,
+      action: 'USER_NAME_CHANGED',
+      targetType: 'USER',
+      targetId: userId,
+      metadata: { from: user.name, to: name },
+    });
+    return updated;
+  });
 }
 
 export async function changeEmail(

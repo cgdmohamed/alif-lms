@@ -182,6 +182,30 @@ describe('account profile endpoints', () => {
     expect(JSON.stringify(res.body)).not.toContain('tokenHash');
   });
 
+  it('requires the current password to change the account name', async () => {
+    const login = await loginProfile();
+    const token = login.body.accessToken as string;
+
+    const wrong = await request(createApp())
+      .patch('/api/v1/auth/profile/name')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Wrong Name', currentPassword: 'WrongPassword123!' });
+    expect(wrong.status).toBe(401);
+
+    const changed = await request(createApp())
+      .patch('/api/v1/auth/profile/name')
+      .set('Authorization', `Bearer ${token}`)
+      .send({ name: 'Profile User Renamed', currentPassword });
+    expect(changed.status).toBe(200);
+    expect(changed.body.name).toBe('Profile User Renamed');
+
+    const me = await request(createApp())
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(me.body.name).toBe('Profile User Renamed');
+    expect((await profileRequest(token)).status).toBe(200);
+  });
+
   it('requires the current password to change email and keeps the active session', async () => {
     const login = await loginProfile();
     const token = login.body.accessToken as string;

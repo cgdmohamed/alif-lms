@@ -6,6 +6,7 @@ import { validate } from '../../middleware/validate.js';
 import { unauthorized } from '../../utils/http-error.js';
 import {
   changeEmailSchema,
+  changeNameSchema,
   changePasswordSchema,
   loginSchema,
   refreshSchema,
@@ -14,6 +15,7 @@ import {
 } from './auth.schemas.js';
 import {
   changeEmail,
+  changeName,
   changePassword,
   getAccount,
   getMe,
@@ -86,6 +88,16 @@ authRouter.get(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await getAccount(req.auth.userId, req.auth.sessionId));
+  }),
+);
+
+authRouter.patch(
+  '/profile/name',
+  requireAuth,
+  validate(changeNameSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await changeName(req.auth.userId, req.body));
   }),
 );
 

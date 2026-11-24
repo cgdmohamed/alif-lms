@@ -10,6 +10,18 @@ export const createMemberSchema = z.object({
   classGroupId: z.string().uuid().optional(),
 });
 
+/** Staff profile edits never include role or status; those are managed separately. */
+export const updateMemberSchema = z
+  .object({
+    name: z.string().min(2).max(120).optional(),
+    email: z.string().email().optional(),
+    password: z.string().min(8).max(72).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'يجب إدخال حقل واحد على الأقل للتعديل',
+  });
+
 export const createClassSchema = z.object({
   name: z.string().min(2).max(120),
   grade: z.string().max(50).optional(),
@@ -33,5 +45,6 @@ export const listMembersQuerySchema = z.object({
 export type ListMembersRole = z.infer<typeof listMemberRoleSchema>;
 
 export type CreateMemberInput = z.infer<typeof createMemberSchema>;
+export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 export type CreateClassInput = z.infer<typeof createClassSchema>;
 export type ImportStudentsInput = z.infer<typeof importStudentsSchema>;
