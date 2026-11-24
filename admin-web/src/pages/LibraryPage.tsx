@@ -6,7 +6,6 @@ import { useSchoolOptions } from '../api/hooks';
 import type {
   Course,
   CourseCategory,
-  CourseCoverType,
   CourseDetail,
   CourseStatus,
   Lesson as CourseLesson,
@@ -23,6 +22,7 @@ import type {
   SubmissionType,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { CourseCover } from '../components/CourseCover';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { Badge, Button, Card, CategoryPicker, CoverUpload, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
@@ -91,7 +91,7 @@ const newQuestionForm = () => ({
   points: 1,
 });
 
-export function LibraryPage() {
+export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string) => void }) {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
   const isCatalogOnly = !isOwner;
@@ -132,7 +132,6 @@ export function LibraryPage() {
   const [editingCourseId, setEditingCourseId] = useState('');
   const [categories, setCategories] = useState<CourseCategory[]>([]);
   const [categoryFilter, setCategoryFilter] = useState('');
-  const [catalogDetail, setCatalogDetail] = useState<Course | null>(null);
   const [coverFile, setCoverFile] = useState<File | null>(null);
   const [moduleForm, setModuleForm] = useState({ title: '' });
   const [lessonForm, setLessonForm] = useState(emptyLessonForm);
@@ -752,7 +751,7 @@ export function LibraryPage() {
                 <CourseCatalogCard
                   key={course.id}
                   course={course}
-                  onOpen={() => setCatalogDetail(course)}
+                  onOpen={() => onOpenCourse(course.id)}
                 />
               ))}
             </div>
@@ -1069,20 +1068,6 @@ export function LibraryPage() {
           )}
         </Card>
       </div>
-      )}
-
-      {isCatalogOnly && catalogDetail && (
-        <Modal
-          title={catalogDetail.title}
-          onClose={() => setCatalogDetail(null)}
-          footer={
-            <Button type="button" variant="ghost" onClick={() => setCatalogDetail(null)}>
-              إغلاق
-            </Button>
-          }
-        >
-          <CourseCatalogDetail course={catalogDetail} />
-        </Modal>
       )}
 
       {kind === 'course' && (
@@ -1735,28 +1720,6 @@ export function LibraryPage() {
   );
 }
 
-/** Shared catalog cover rendering for cards and the catalog detail dialog. */
-function CatalogCover({ course, className = '' }: { course: Course; className?: string }) {
-  const coverUrl = resolveMediaUrl(course.coverUrl);
-  const coverType: CourseCoverType = course.coverType ?? 'IMAGE';
-
-  return (
-    <div className={cn('aspect-video overflow-hidden rounded-lg border bg-muted', className)}>
-      {coverUrl ? (
-        coverType === 'VIDEO' ? (
-          <video src={coverUrl} controls playsInline className="size-full object-cover" />
-        ) : (
-          <img src={coverUrl} alt={`غلاف ${course.title}`} className="size-full object-cover" />
-        )
-      ) : (
-        <div className="grid size-full place-items-center text-sm text-muted-foreground">
-          لا يوجد غلاف
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** Read-only catalog card used by school admins; metadata comes from the course list API. */
 function CourseCatalogCard({
   course,
@@ -1774,7 +1737,11 @@ function CourseCatalogCard({
     >
       <Card title={course.title} subtitle={course.targetAudience || 'الجمهور المستهدف غير محدد'}>
         <div className="space-y-3">
-          <CatalogCover course={course} />
+          <CourseCover
+            title={course.title}
+            coverUrl={course.coverUrl}
+            coverType={course.coverType}
+          />
           {(course.categories?.length ?? 0) > 0 && (
             <div className="flex flex-wrap gap-2">
               {course.categories?.map((category) => (
@@ -1785,43 +1752,5 @@ function CourseCatalogCard({
         </div>
       </Card>
     </button>
-  );
-}
-
-/** Safe catalog detail view: metadata only, never the license-gated course content. */
-function CourseCatalogDetail({ course }: { course: Course }) {
-  return (
-    <div className="space-y-4">
-      <CatalogCover course={course} />
-      {(course.categories?.length ?? 0) > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {course.categories?.map((category) => (
-            <Badge key={category.id} tone="info">{category.name}</Badge>
-          ))}
-        </div>
-      )}
-      <div>
-        <p className="text-xs text-muted-foreground">الوصف</p>
-        <p className="text-sm">{course.description || 'لا يوجد وصف'}</p>
-      </div>
-      <dl className="grid grid-cols-2 gap-3 text-sm">
-        <div>
-          <dt className="text-xs text-muted-foreground">الجمهور المستهدف</dt>
-          <dd className="font-medium">{course.targetAudience || 'غير محدد'}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">المدة</dt>
-          <dd className="font-medium">{course.lengthLabel || 'غير محدد'}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">إجمالي الطلاب</dt>
-          <dd className="font-medium tabular-nums" dir="ltr">{course.totalStudents ?? 0}</dd>
-        </div>
-        <div>
-          <dt className="text-xs text-muted-foreground">طلاب مدرستك</dt>
-          <dd className="font-medium tabular-nums" dir="ltr">{course.schoolStudents ?? 0}</dd>
-        </div>
-      </dl>
-    </div>
   );
 }

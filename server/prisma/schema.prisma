@@ -48,6 +48,12 @@ enum CourseCoverType {
   VIDEO
 }
 
+enum CourseAccessRequestStatus {
+  PENDING
+  FULFILLED
+  DISMISSED
+}
+
 enum LessonType {
   VIDEO
   TEXT
@@ -122,17 +128,19 @@ model User {
 
   memberships          SchoolMembership[]
   refreshTokens        RefreshToken[]
-  auditLogs            AuditLog[]          @relation("AuditActor")
-  taughtLiveSessions   LiveSession[]       @relation("LiveInstructor")
+  auditLogs            AuditLog[]            @relation("AuditActor")
+  taughtLiveSessions   LiveSession[]         @relation("LiveInstructor")
   liveAttendance       LiveAttendance[]
   attempts             Attempt[]
   progress             Progress[]
-  recordedInstallments Installment[]       @relation("InstallmentRecorder")
-  createdOffers        SubscriptionOffer[] @relation("OfferCreator")
-  assignmentStudents   Assignment[]        @relation("AssignmentStudent")
-  assignmentCreators   Assignment[]        @relation("AssignmentCreator")
-  submissions          Submission[]        @relation("SubmissionStudent")
-  gradedSubmissions    Submission[]        @relation("SubmissionGrader")
+  recordedInstallments Installment[]         @relation("InstallmentRecorder")
+  createdOffers        SubscriptionOffer[]   @relation("OfferCreator")
+  requestedAccess      CourseAccessRequest[] @relation("AccessRequestRequester")
+  resolvedAccess       CourseAccessRequest[] @relation("AccessRequestResolver")
+  assignmentStudents   Assignment[]          @relation("AssignmentStudent")
+  assignmentCreators   Assignment[]          @relation("AssignmentCreator")
+  submissions          Submission[]          @relation("SubmissionStudent")
+  gradedSubmissions    Submission[]          @relation("SubmissionGrader")
 
   @@index([globalRole, name])
 }
@@ -162,13 +170,13 @@ model School {
   createdAt        DateTime         @default(now())
   updatedAt        DateTime         @updatedAt
 
-  memberships  SchoolMembership[]
-  classes      ClassGroup[]
-  offers       SubscriptionOffer[]
-  offerItems   OfferItem[]
-  invoices     Invoice[]
-  installments Installment[]
-  licenses     License[]
+  memberships    SchoolMembership[]
+  classes        ClassGroup[]
+  offers         SubscriptionOffer[]
+  offerItems     OfferItem[]
+  invoices       Invoice[]
+  installments   Installment[]
+  licenses       License[]
   assignments    Assignment[]
   liveSessions   LiveSession[]
   liveAttendance LiveAttendance[]
@@ -176,6 +184,7 @@ model School {
   progress       Progress[]
   auditLogs      AuditLog[]
   submissions    Submission[]
+  accessRequests CourseAccessRequest[]
 
   @@index([createdAt])
 }
@@ -186,7 +195,9 @@ model SchoolMembership {
   schoolId     String           @db.Uuid
   classGroupId String?          @db.Uuid
   role         MembershipRole
-  /** Code-only login credential for students, shown to school staff in the admin UI. */
+  /**
+   * Code-only login credential for students, shown to school staff in the admin UI.
+   */
   studentCode  String?          @unique @db.VarChar(16)
   status       MembershipStatus @default(ACTIVE)
   createdAt    DateTime         @default(now())
@@ -219,27 +230,30 @@ model ClassGroup {
 // -------------------------- Course library ----------------------------------
 
 model Course {
-  id             String           @id @default(uuid()) @db.Uuid
+  id             String          @id @default(uuid()) @db.Uuid
   title          String
   description    String?
-  /** Legacy external cover URL; new covers use coverKey and stay private. */
+  /**
+   * Legacy external cover URL; new covers use coverKey and stay private.
+   */
   coverUrl       String?
-  coverKey       String?          @db.VarChar(255)
-  coverType      CourseCoverType  @default(IMAGE)
-  targetAudience String           @default("")
-  lengthLabel    String           @default("")
-  status         CourseStatus     @default(DRAFT)
-  createdById    String?          @db.Uuid
-  createdAt      DateTime         @default(now())
-  updatedAt      DateTime         @updatedAt
+  coverKey       String?         @db.VarChar(255)
+  coverType      CourseCoverType @default(IMAGE)
+  targetAudience String          @default("")
+  lengthLabel    String          @default("")
+  status         CourseStatus    @default(DRAFT)
+  createdById    String?         @db.Uuid
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
-  modules      Module[]
-  offerItems   OfferItem[]
-  licenses     License[]
-  assignments  Assignment[]
-  liveSessions LiveSession[]
-  progress     Progress[]
-  categories   CourseCategoryLink[]
+  modules        Module[]
+  offerItems     OfferItem[]
+  licenses       License[]
+  assignments    Assignment[]
+  liveSessions   LiveSession[]
+  progress       Progress[]
+  categories     CourseCategoryLink[]
+  accessRequests CourseAccessRequest[]
 
   @@index([status, createdAt])
 }
@@ -262,6 +276,32 @@ model CourseCategoryLink {
 
   @@id([courseId, categoryId])
   @@index([categoryId])
+}
+
+/**
+ * School-admin license requests reviewed by the platform owner.
+ */
+model CourseAccessRequest {
+  id             String                    @id @default(uuid()) @db.Uuid
+  schoolId       String                    @db.Uuid
+  courseId       String                    @db.Uuid
+  requestedById  String                    @db.Uuid
+  requestedSeats Int                       @default(5)
+  note           String?                   @db.VarChar(500)
+  status         CourseAccessRequestStatus @default(PENDING)
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+  resolvedById   String?                   @db.Uuid
+  resolvedAt     DateTime?
+
+  school      School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course      Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  requestedBy User   @relation("AccessRequestRequester", fields: [requestedById], references: [id], onDelete: Cascade)
+  resolvedBy  User?  @relation("AccessRequestResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@unique([schoolId, courseId])
+  @@index([status, createdAt])
+  @@index([courseId])
 }
 
 model Module {
@@ -543,9 +583,9 @@ model LiveSession {
   visibleSchoolIds  Json               @default("[]")
   createdAt         DateTime           @default(now())
 
-  school     School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  course     Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  instructor User     @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  school     School           @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course     Course           @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  instructor User             @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
   lessons    Lesson[]
   attendance LiveAttendance[]
 

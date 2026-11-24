@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, apiDownload, formatDate, formatSar, sarToHalalas } from '../api/client';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { Invoice, License, Offer, Paginated } from '../api/types';
+import type { CourseAccessRequest, Invoice, License, Offer, Paginated } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
@@ -16,6 +16,22 @@ const STATUS_TONE: Record<string, string> = {
   VOID: 'danger',
 };
 
+const REQUEST_STATUS_LABELS: Record<CourseAccessRequest['status'], string> = {
+  PENDING: 'قيد المراجعة',
+  FULFILLED: 'تمت التلبية',
+  DISMISSED: 'مرفوض',
+};
+
+const REQUEST_STATUS_TONE: Record<CourseAccessRequest['status'], string> = {
+  PENDING: 'warning',
+  FULFILLED: 'success',
+  DISMISSED: 'danger',
+};
+
+const emptyRequestResult: Paginated<CourseAccessRequest> = {
+  items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
+};
+
 export function BillingPage() {
   const { me } = useAuth();
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
@@ -24,6 +40,7 @@ export function BillingPage() {
 
   const [invoicePage, setInvoicePage] = useState(1);
   const [licensePage, setLicensePage] = useState(1);
+  const [requestPage, setRequestPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [invoiceResult, setInvoiceResult] = useState<Paginated<Invoice>>({
     items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
@@ -31,6 +48,7 @@ export function BillingPage() {
   const [licenseResult, setLicenseResult] = useState<Paginated<License>>({
     items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
   });
+  const [requestResult, setRequestResult] = useState<Paginated<CourseAccessRequest>>(emptyRequestResult);
   const [filterSchool, setFilterSchool] = useState('');
   const [selected, setSelected] = useState<Invoice | null>(null);
   const [showOffer, setShowOffer] = useState(false);
@@ -49,23 +67,30 @@ export function BillingPage() {
     if (filterSchool) query.set('schoolId', filterSchool);
     const licenseQuery = new URLSearchParams({ page: String(licensePage), pageSize: String(pageSize) });
     if (filterSchool) licenseQuery.set('schoolId', filterSchool);
+    const requestQuery = new URLSearchParams({ page: String(requestPage), pageSize: String(pageSize) });
+    if (filterSchool) requestQuery.set('schoolId', filterSchool);
     Promise.all([
       api<Paginated<Invoice>>(`/billing/invoices?${query.toString()}`),
       api<Paginated<License>>(`/billing/licenses?${licenseQuery.toString()}`),
+      isOwner
+        ? api<Paginated<CourseAccessRequest>>(`/library/access-requests?${requestQuery.toString()}`)
+        : Promise.resolve(emptyRequestResult),
     ])
-      .then(([invoiceData, licenseData]) => {
+      .then(([invoiceData, licenseData, requestData]) => {
         setInvoiceResult(invoiceData);
         setLicenseResult(licenseData);
+        setRequestResult(requestData);
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, [filterSchool, invoicePage, licensePage, pageSize]);
+  }, [filterSchool, invoicePage, licensePage, requestPage, pageSize, isOwner]);
 
   useEffect(load, [load]);
 
   useEffect(() => {
     setInvoicePage(1);
     setLicensePage(1);
+    setRequestPage(1);
   }, [filterSchool]);
 
   const createOffer = async (event: FormEvent) => {
@@ -150,6 +175,43 @@ export function BillingPage() {
     }
   };
 
+  /** Prefill the offer editor with the school, course and seats from a school request. */
+  const prefillOffer = (request: CourseAccessRequest) => {
+    setShowOffer(true);
+    setOfferSchool(request.schoolId);
+    setItems([
+      {
+        courseId: request.courseId,
+        seats: request.requestedSeats,
+        periodMonths: 12,
+        priceSar: '100',
+      },
+    ]);
+    setLastOffer(null);
+    setNotice('تم تعبئة العرض من طلب الوصول. راجع المقاعد والسعر قبل الحفظ.');
+  };
+
+  const resolveRequest = async (
+    request: CourseAccessRequest,
+    status: 'FULFILLED' | 'DISMISSED',
+  ) => {
+    if (status === 'DISMISSED' && !window.confirm('رفض طلب الوصول هذا؟')) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/library/access-requests/${request.id}`, {
+        method: 'PATCH',
+        body: { status },
+      });
+      setNotice(status === 'FULFILLED' ? 'تم تسجيل طلب الوصول كمُلبى' : 'تم رفض طلب الوصول');
+      load();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="page-stack">
       <div className="page-title">
@@ -191,6 +253,83 @@ export function BillingPage() {
           />
         </Field>
       </div>
+
+      {isOwner && (
+        <Card title="طلبات الوصول" subtitle={`${requestResult.total} طلب من المدارس`}>
+          {requestResult.items.length === 0 ? (
+            <Empty>لا توجد طلبات وصول.</Empty>
+          ) : (
+            <div className="table-wrap">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>المدرسة</TableHead>
+                    <TableHead>الدورة</TableHead>
+                    <TableHead>المقاعد المطلوبة</TableHead>
+                    <TableHead>مقدم الطلب</TableHead>
+                    <TableHead>التاريخ</TableHead>
+                    <TableHead>الحالة</TableHead>
+                    <TableHead></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {requestResult.items.map((request) => (
+                    <TableRow key={request.id}>
+                      <TableCell>{request.school?.name ?? '—'}</TableCell>
+                      <TableCell>{request.course?.title ?? request.courseId}</TableCell>
+                      <TableCell dir="ltr">{request.requestedSeats}</TableCell>
+                      <TableCell>{request.requestedBy?.name ?? '—'}</TableCell>
+                      <TableCell>{formatDate(request.createdAt)}</TableCell>
+                      <TableCell>
+                        <Badge tone={REQUEST_STATUS_TONE[request.status]}>
+                          {REQUEST_STATUS_LABELS[request.status]}
+                        </Badge>
+                      </TableCell>
+                      <TableCell>
+                        {request.status === 'PENDING' ? (
+                          <div className="row">
+                            <Button type="button" size="sm" onClick={() => prefillOffer(request)}>
+                              إنشاء عرض
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              disabled={busy}
+                              onClick={() => void resolveRequest(request, 'FULFILLED')}
+                            >
+                              تمت التلبية
+                            </Button>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              disabled={busy}
+                              onClick={() => void resolveRequest(request, 'DISMISSED')}
+                            >
+                              رفض
+                            </Button>
+                          </div>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          )}
+          <Pagination
+            {...requestResult}
+            onPageChange={setRequestPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setRequestPage(1);
+            }}
+          />
+        </Card>
+      )}
 
       <Card title="الفواتير" subtitle={`${invoiceResult.total} فاتورة`}>
         {invoiceResult.items.length === 0 ? (

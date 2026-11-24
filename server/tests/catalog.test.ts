@@ -23,6 +23,7 @@ let draftCourseId: string;
 let createdCourseId: string;
 let categoryAId: string;
 let categoryBId: string;
+let accessRequestId: string;
 let ownerToken: string;
 let adminToken: string;
 const createdCoverKeys: string[] = [];
@@ -118,13 +119,14 @@ afterAll(async () => {
     const courseIds = [publishedCourseId, unlicensedCourseId, draftCourseId, createdCourseId].filter(
       Boolean,
     );
+    await tx.courseAccessRequest.deleteMany({ where: { schoolId: { in: [schoolAId, schoolBId] } } });
     await tx.courseCategoryLink.deleteMany({ where: { courseId: { in: courseIds } } });
     await tx.license.deleteMany({ where: { courseId: { in: courseIds } } });
     await tx.course.deleteMany({ where: { id: { in: courseIds } } });
     await tx.courseCategory.deleteMany({ where: { id: { in: [categoryAId, categoryBId] } } });
     await tx.schoolMembership.deleteMany({ where: { schoolId: { in: [schoolAId, schoolBId] } } });
     await tx.school.deleteMany({ where: { id: { in: [schoolAId, schoolBId] } } });
-    await tx.auditLog.deleteMany({ where: { actorId: ownerId } });
+    await tx.auditLog.deleteMany({ where: { actorId: { in: [ownerId, adminId] } } });
     await tx.user.deleteMany({ where: { id: { in: [ownerId, adminId] } } });
   });
   await Promise.all(createdCoverKeys.map((key) => removeStoredFile(`/media/${key}`)));
@@ -271,5 +273,128 @@ describe('catalog lookup and owner builder', () => {
         contentType: coverFile.contentType,
       })
       .expect(403);
+  });
+});
+
+describe('course access requests', () => {
+  it('serves safe catalog details without modules or raw cover keys', async () => {
+    const response = await request(app)
+      .get(`/api/v1/library/catalog/courses/${publishedCourseId}`)
+      .set(auth(adminToken))
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      id: publishedCourseId,
+      description: 'دورة منشورة للكتالوج',
+      targetAudience: 'طلاب المدارس',
+      lengthLabel: '12 ساعة',
+      totalStudents: 18,
+      schoolStudents: 7,
+    });
+    expect(response.body).not.toHaveProperty('coverKey');
+    expect(response.body).not.toHaveProperty('modules');
+    expect(response.body).not.toHaveProperty('categories.0.course');
+
+    await request(app)
+      .get(`/api/v1/library/catalog/courses/${draftCourseId}`)
+      .set(auth(adminToken))
+      .expect(404);
+  });
+
+  it('refuses a request when the school already has active access', async () => {
+    const response = await request(app)
+      .post(`/api/v1/library/courses/${publishedCourseId}/access-request`)
+      .set(auth(adminToken))
+      .send({ seats: 5 })
+      .expect(409);
+    expect(response.body.error?.code).toBe('CONFLICT');
+  });
+
+  it('persists a school request and exposes it only to the owner', async () => {
+    const created = await request(app)
+      .post(`/api/v1/library/courses/${unlicensedCourseId}/access-request`)
+      .set(auth(adminToken))
+      .send({ seats: 9, note: 'نحتاج ترخيصاً للصف الأول' })
+      .expect(201);
+    accessRequestId = created.body.id;
+    expect(created.body).toMatchObject({
+      schoolId: schoolAId,
+      courseId: unlicensedCourseId,
+      requestedSeats: 9,
+      note: 'نحتاج ترخيصاً للصف الأول',
+      status: 'PENDING',
+    });
+    expect(created.body.course.title).toContain('Catalog Unlicensed');
+
+    const mine = await request(app)
+      .get('/api/v1/library/access-requests/mine')
+      .set(auth(adminToken))
+      .expect(200);
+    expect(mine.body.map((item: { id: string }) => item.id)).toContain(accessRequestId);
+
+    const duplicate = await request(app)
+      .post(`/api/v1/library/courses/${unlicensedCourseId}/access-request`)
+      .set(auth(adminToken))
+      .send({ seats: 4 })
+      .expect(409);
+    expect(duplicate.body.error?.code).toBe('CONFLICT');
+
+    const queue = await request(app)
+      .get('/api/v1/library/access-requests')
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(queue.body.items).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: accessRequestId, status: 'PENDING' })]),
+    );
+
+    await request(app)
+      .get('/api/v1/library/access-requests')
+      .set(auth(adminToken))
+      .expect(403);
+    await request(app)
+      .patch(`/api/v1/library/access-requests/${accessRequestId}`)
+      .set(auth(adminToken))
+      .send({ status: 'FULFILLED' })
+      .expect(403);
+  });
+
+  it('lets the owner dismiss, reopen and fulfil a request', async () => {
+    const dismissed = await request(app)
+      .patch(`/api/v1/library/access-requests/${accessRequestId}`)
+      .set(auth(ownerToken))
+      .send({ status: 'DISMISSED' })
+      .expect(200);
+    expect(dismissed.body.status).toBe('DISMISSED');
+
+    const pending = await request(app)
+      .patch(`/api/v1/library/access-requests/${accessRequestId}`)
+      .set(auth(ownerToken))
+      .send({ status: 'FULFILLED' })
+      .expect(409);
+    expect(pending.body.error?.code).toBe('CONFLICT');
+
+    const reopened = await request(app)
+      .post(`/api/v1/library/courses/${unlicensedCourseId}/access-request`)
+      .set(auth(adminToken))
+      .send({ seats: 12 })
+      .expect(201);
+    expect(reopened.body.id).toBe(accessRequestId);
+    expect(reopened.body.status).toBe('PENDING');
+    expect(reopened.body.requestedSeats).toBe(12);
+
+    const fulfilled = await request(app)
+      .patch(`/api/v1/library/access-requests/${accessRequestId}`)
+      .set(auth(ownerToken))
+      .send({ status: 'FULFILLED' })
+      .expect(200);
+    expect(fulfilled.body.status).toBe('FULFILLED');
+
+    const mine = await request(app)
+      .get('/api/v1/library/access-requests/mine')
+      .set(auth(adminToken))
+      .expect(200);
+    expect(mine.body.find((item: { id: string }) => item.id === accessRequestId).status).toBe(
+      'FULFILLED',
+    );
   });
 });

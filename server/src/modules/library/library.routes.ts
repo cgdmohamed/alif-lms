@@ -1,12 +1,23 @@
 import { unlink } from 'node:fs/promises';
 import path from 'node:path';
-import { LessonType } from '@prisma/client';
+import {
+  LessonType,
+  MembershipRole,
+  type CourseAccessRequestStatus,
+} from '@prisma/client';
 import { Router } from 'express';
-import { dbContext, requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
+import {
+  dbContext,
+  requireAuth,
+  requirePlatformOwner,
+  requireSchoolRole,
+} from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { badRequest, unauthorized } from '../../utils/http-error.js';
 import { validate } from '../../middleware/validate.js';
 import {
+  accessRequestQuerySchema,
+  courseAccessRequestSchema,
   createCategorySchema,
   createCourseSchema,
   createLessonSchema,
@@ -15,6 +26,7 @@ import {
   createSubmissionSchema,
   gradeSubmissionSchema,
   listQuerySchema,
+  resolveAccessRequestSchema,
   updateQuestionSchema,
   reorderLessonsSchema,
   reorderModulesSchema,
@@ -31,6 +43,7 @@ import {
   createQuestion,
   deleteLesson,
   deleteQuestion,
+  getCatalogCourse,
   getCourse,
   listCategories,
   listCourses,
@@ -44,6 +57,12 @@ import {
   updateLesson,
   updateQuestion,
 } from './library.service.js';
+import {
+  createCourseAccessRequest,
+  listCourseAccessRequests,
+  listMyCourseAccessRequests,
+  resolveCourseAccessRequest,
+} from './access-request.service.js';
 import { listMyCourseAssignments } from './my-course-assignments.service.js';
 import { listMyQuizzes } from './my-quizzes.service.js';
 import { SUBMISSION_KEY_PATTERN, submissionUpload } from './submission-upload.js';
@@ -90,6 +109,56 @@ libraryRouter.get(
   validate(listQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     res.json(await listCourses(dbContext(req), req.query as unknown as { page: number; pageSize: number }));
+  }),
+);
+
+/** Published metadata for catalog cards; never returns gated course content. */
+libraryRouter.get(
+  '/catalog/courses/:id',
+  asyncHandler(async (req, res) => {
+    res.json(await getCatalogCourse(req.params.id, dbContext(req)));
+  }),
+);
+
+libraryRouter.post(
+  '/courses/:id/access-request',
+  requireSchoolRole(MembershipRole.SCHOOL_ADMIN),
+  validate(courseAccessRequestSchema),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await createCourseAccessRequest(req.params.id, req.body, dbContext(req)));
+  }),
+);
+
+libraryRouter.get(
+  '/access-requests/mine',
+  requireSchoolRole(MembershipRole.SCHOOL_ADMIN),
+  asyncHandler(async (req, res) => {
+    res.json(await listMyCourseAccessRequests(dbContext(req)));
+  }),
+);
+
+libraryRouter.get(
+  '/access-requests',
+  requirePlatformOwner,
+  validate(accessRequestQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    const { page, pageSize, status, schoolId } = req.query as unknown as {
+      page: number;
+      pageSize: number;
+      status?: CourseAccessRequestStatus;
+      schoolId?: string;
+    };
+    res.json(await listCourseAccessRequests(dbContext(req), { page, pageSize }, { status, schoolId }));
+  }),
+);
+
+libraryRouter.patch(
+  '/access-requests/:id',
+  requirePlatformOwner,
+  validate(resolveAccessRequestSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await resolveCourseAccessRequest(req.params.id, req.body, req.auth.userId));
   }),
 );
 

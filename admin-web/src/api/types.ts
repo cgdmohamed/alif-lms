@@ -169,6 +169,35 @@ export type Module = {
 
 export type CourseDetail = Course & { modules: Module[] };
 
+/** Result of GET /billing/access/:courseId; license details stay minimal. */
+export type CourseAccess = {
+  allowed: boolean;
+  reason?: 'NO_LICENSE' | 'OVER_CAPACITY' | 'NOT_ASSIGNED' | null;
+  license: null | { id: string; expiresAt: string; seats: number };
+  seats: number;
+  used: number;
+  remaining: number;
+  assigned: boolean;
+};
+
+export type CourseAccessRequestStatus = 'PENDING' | 'FULFILLED' | 'DISMISSED';
+
+export type CourseAccessRequest = {
+  id: string;
+  schoolId: string;
+  courseId: string;
+  requestedSeats: number;
+  note?: string | null;
+  status: CourseAccessRequestStatus;
+  createdAt: string;
+  updatedAt: string;
+  resolvedAt?: string | null;
+  course?: { id: string; title: string };
+  school?: { id: string; name: string };
+  requestedBy?: { id: string; name: string; email: string };
+  resolvedBy?: { id: string; name: string } | null;
+};
+
 export type OfferItem = {
   id: string;
   courseId: string;

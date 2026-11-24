@@ -1,0 +1,188 @@
+import { useCallback, useEffect, useState } from 'react';
+import { api, formatDate } from '../api/client';
+import type { Course, CourseAccess, CourseAccessRequest } from '../api/types';
+import { CourseCover } from '../components/CourseCover';
+import {
+  Badge,
+  Button,
+  Card,
+  Empty,
+  ErrorBanner,
+  errorText,
+  PageBack,
+  SuccessBanner,
+} from '../components/ui';
+
+const ACCESS_LABELS: Record<string, string> = {
+  NO_LICENSE: 'لا يوجد ترخيص لهذه الدورة',
+  OVER_CAPACITY: 'المقاعد المرخصة مكتملة',
+  NOT_ASSIGNED: 'لم يتم تعيينك لهذه الدورة',
+};
+
+/** Dedicated read-only catalog page; licensed course content is never fetched here. */
+export function CourseDetailsPage({
+  courseId,
+  backLabel,
+  onBack,
+}: {
+  courseId: string;
+  backLabel: string;
+  onBack: () => void;
+}) {
+  const [course, setCourse] = useState<Course | null>(null);
+  const [access, setAccess] = useState<CourseAccess | null>(null);
+  const [requests, setRequests] = useState<CourseAccessRequest[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [catalogCourse, courseAccess, mine] = await Promise.all([
+        api<Course>(`/library/catalog/courses/${courseId}`),
+        api<CourseAccess>(`/billing/access/${courseId}`),
+        api<CourseAccessRequest[]>('/library/access-requests/mine'),
+      ]);
+      setCourse(catalogCourse);
+      setAccess(courseAccess);
+      setRequests(mine);
+    } catch (err: unknown) {
+      setCourse(null);
+      setError(errorText(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [courseId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const pending = requests.some(
+    (request) => request.courseId === courseId && request.status === 'PENDING',
+  );
+  const hasAccess = access?.allowed === true;
+  const actionLabel = loading
+    ? 'جارٍ التحميل...'
+    : hasAccess
+      ? 'لديك وصول بالفعل'
+      : pending
+        ? 'تم إرسال طلب الوصول'
+        : 'طلب الوصول';
+
+  const requestAccess = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/library/courses/${courseId}/access-request`, {
+        method: 'POST',
+        body: { seats: 5 },
+      });
+      setNotice('تم إرسال طلب الوصول. سيتم مراجعته من قِبل مدير المنصة.');
+      await load();
+    } catch (err: unknown) {
+      setError(errorText(err));
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="page-stack">
+      <PageBack label={backLabel} onClick={onBack} />
+      <SuccessBanner message={notice} />
+      <ErrorBanner error={error} />
+
+      {loading && !course ? (
+        <Empty>جارٍ تحميل تفاصيل الدورة...</Empty>
+      ) : !course ? (
+        <Empty>تعذر تحميل تفاصيل الدورة.</Empty>
+      ) : (
+        <>
+          <div className="page-title">
+            <div>
+              <h1>{course.title}</h1>
+              <p className="muted">معلومات الدورة المنشورة وطلب الوصول إليها.</p>
+            </div>
+            <Button
+              type="button"
+              disabled={hasAccess || pending || busy || loading}
+              onClick={() => void requestAccess()}
+            >
+              {busy ? 'جارٍ الإرسال...' : actionLabel}
+            </Button>
+          </div>
+
+          <Card
+            title="نظرة عامة"
+            subtitle="تظهر هنا بيانات الكتالوج فقط، بينما تُعرض محتويات الدورة بعد منح الترخيص."
+          >
+            <div className="space-y-4">
+              <CourseCover
+                title={course.title}
+                coverUrl={course.coverUrl}
+                coverType={course.coverType}
+              />
+              {(course.categories?.length ?? 0) > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {course.categories?.map((category) => (
+                    <Badge key={category.id} tone="info">
+                      {category.name}
+                    </Badge>
+                  ))}
+                </div>
+              )}
+              <div>
+                <p className="text-xs text-muted-foreground">الوصف</p>
+                <p className="text-sm">{course.description || 'لا يوجد وصف'}</p>
+              </div>
+              <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-xs text-muted-foreground">الجمهور المستهدف</dt>
+                  <dd className="font-medium">{course.targetAudience || 'غير محدد'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">المدة</dt>
+                  <dd className="font-medium">{course.lengthLabel || 'غير محدد'}</dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">إجمالي الطلاب</dt>
+                  <dd className="font-medium tabular-nums" dir="ltr">
+                    {course.totalStudents ?? 0}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-xs text-muted-foreground">طلاب مدرستك</dt>
+                  <dd className="font-medium tabular-nums" dir="ltr">
+                    {course.schoolStudents ?? 0}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+          </Card>
+
+          <Card title="حالة الوصول" subtitle="تُحدَّث الحالة بعد مراجعة مدير المنصة للطلب">
+            {hasAccess ? (
+              <p className="text-sm">مدرستك تملك ترخيصاً فعّالاً لهذه الدورة.</p>
+            ) : pending ? (
+              <p className="text-sm">طلب الوصول قيد المراجعة.</p>
+            ) : (
+              <p className="text-sm">
+                {access?.reason ? ACCESS_LABELS[access.reason] ?? 'لا يوجد وصول حالياً' : 'لا يوجد وصول حالياً'}
+              </p>
+            )}
+            {requests.some((request) => request.courseId === courseId) && (
+              <p className="mt-2 text-xs text-muted-foreground">
+                آخر تحديث للطلب: {formatDate(requests.find((r) => r.courseId === courseId)?.updatedAt)}
+              </p>
+            )}
+          </Card>
+        </>
+      )}
+    </div>
+  );
+}

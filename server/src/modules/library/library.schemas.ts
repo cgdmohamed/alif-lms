@@ -1,4 +1,11 @@
-import { CourseStatus, LessonKind, LessonType, SubmissionStatus, SubmissionType } from '@prisma/client';
+import {
+  CourseAccessRequestStatus,
+  CourseStatus,
+  LessonKind,
+  LessonType,
+  SubmissionStatus,
+  SubmissionType,
+} from '@prisma/client';
 import { z } from 'zod';
 import { createLiveSessionSchema } from '../live/live.schemas.js';
 import { paginationQuery } from '../../utils/pagination.js';
@@ -154,6 +161,22 @@ export const submitQuizSchema = z.object({
 /** Shared paging query for list responses (courses, submissions, attachments). */
 export const listQuerySchema = z.object(paginationQuery);
 
+export const courseAccessRequestSchema = z.object({
+  seats: z.number().int().min(1).max(100000).optional(),
+  note: z.string().trim().max(500).optional(),
+});
+
+export const accessRequestQuerySchema = z.object({
+  ...paginationQuery,
+  status: z.nativeEnum(CourseAccessRequestStatus).optional(),
+  schoolId: z.string().uuid().optional(),
+});
+
+/** Owners can only resolve a pending request; PENDING stays a server-owned state. */
+export const resolveAccessRequestSchema = z.object({
+  status: z.enum([CourseAccessRequestStatus.FULFILLED, CourseAccessRequestStatus.DISMISSED]),
+});
+
 export type CreateCourseInput = z.infer<typeof createCourseSchema>;
 export type UpdateCourseInput = z.infer<typeof updateCourseSchema>;
 export type CreateCategoryInput = z.infer<typeof createCategorySchema>;
@@ -167,3 +190,5 @@ export type ReorderLessonsInput = z.infer<typeof reorderLessonsSchema>;
 export type SubmitQuizInput = z.infer<typeof submitQuizSchema>;
 export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
 export type GradeSubmissionInput = z.infer<typeof gradeSubmissionSchema>;
+export type CourseAccessRequestInput = z.infer<typeof courseAccessRequestSchema>;
+export type ResolveAccessRequestInput = z.infer<typeof resolveAccessRequestSchema>;

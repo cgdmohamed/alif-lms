@@ -116,6 +116,22 @@ export async function listCourses(ctx: DbContext, paging: Pagination) {
   return paginate(items, result.total, paging);
 }
 
+/**
+ * Safe catalog detail for school readers: published metadata and seat counts only.
+ * This deliberately never includes modules, lessons, raw keys or licensing tokens.
+ */
+export async function getCatalogCourse(courseId: string, ctx: DbContext) {
+  const course = await withDb(ctx, async (tx) => {
+    const row = await tx.course.findUnique({
+      where: { id: courseId },
+      include: categoryInclude,
+    });
+    if (!row || row.status !== CourseStatus.PUBLISHED) throw notFound('الدورة غير موجودة');
+    return row;
+  });
+  return toCatalogCourse(course, await courseSeats(courseId, ctx.schoolId));
+}
+
 export async function getCourse(courseId: string, ctx: DbContext) {
   return withDb(ctx, async (tx) => {
     const course = await tx.course.findUnique({

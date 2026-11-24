@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useAuth } from './auth/AuthProvider';
 import { Layout, TAB_LABELS, visibleTabs, type TabKey } from './components/Layout';
 import { BillingPage } from './pages/BillingPage';
+import { CourseDetailsPage } from './pages/CourseDetailsPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LivePage } from './pages/LivePage';
 import { LoginPage } from './pages/LoginPage';
@@ -14,13 +15,22 @@ import { Student360Page } from './pages/Student360Page';
 /** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
-  | { kind: 'school'; schoolId: string; origin: TabKey };
+  | { kind: 'school'; schoolId: string; origin: TabKey }
+  | { kind: 'course'; courseId: string; origin: TabKey };
 
 export default function App() {
   const { session, me, checking } = useAuth();
   const [tab, setTab] = useState<TabKey>('overview');
   const [schoolId, setSchoolId] = useState('');
   const [profiles, setProfiles] = useState<ProfileView[]>([]);
+  const sessionUserId = session?.user.id ?? '';
+
+  // A different login must not inherit the previous user's detail stack or school context.
+  useEffect(() => {
+    setProfiles([]);
+    setTab('overview');
+    setSchoolId('');
+  }, [sessionUserId]);
 
   if (checking) return <div className="loading-screen">جارٍ تحميل الجلسة...</div>;
   if (!session) return <LoginPage />;
@@ -48,17 +58,27 @@ export default function App() {
     setSchoolId(id);
     setProfiles((previous) => [...previous, { kind: 'school', schoolId: id, origin: 'schools' }]);
   };
+  const openCourse = (id: string) => {
+    setProfiles((previous) => [...previous, { kind: 'course', courseId: id, origin: 'library' }]);
+  };
 
   const backLabel = (index: number): string => {
     const parent = profiles[index - 1];
     if (parent?.kind === 'school') return 'ملف المدرسة 360';
     if (parent?.kind === 'student') return 'ملف الطالب 360';
+    if (parent?.kind === 'course') return 'تفاصيل الدورة';
     return TAB_LABELS[profiles[index]?.origin ?? current];
   };
 
   return (
     <Layout active={activeTab} onChange={goTab}>
-      {profile?.kind === 'student' ? (
+      {profile?.kind === 'course' ? (
+        <CourseDetailsPage
+          courseId={profile.courseId}
+          backLabel={backLabel(profiles.length - 1)}
+          onBack={popProfile}
+        />
+      ) : profile?.kind === 'student' ? (
         <Student360Page
           schoolId={profile.schoolId}
           initialMembershipId={profile.membershipId}
@@ -84,7 +104,7 @@ export default function App() {
               onProfile={openSchool}
             />
           )}
-          {current === 'library' && <LibraryPage />}
+          {current === 'library' && <LibraryPage onOpenCourse={openCourse} />}
           {current === 'billing' && <BillingPage />}
           {current === 'live' && <LivePage />}
           {current === 'members' && (
