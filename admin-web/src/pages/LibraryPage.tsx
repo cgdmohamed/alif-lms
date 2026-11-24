@@ -785,7 +785,7 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                       title={course.title}
                       coverUrl={course.coverUrl}
                       coverType={course.coverType}
-                      className="w-24 shrink-0 sm:w-28"
+                      className="w-16 shrink-0 sm:w-20"
                     />
                     <div className="min-w-0 space-y-1">
                       <Button
@@ -811,15 +811,16 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                     </div>
                   </div>
                   {isOwner && (
-                    <div className="row shrink-0">
-                      <Button type="button" variant="ghost" size="sm" onClick={() => open('course', course.id)}>
-                        <Pencil className="size-4" aria-hidden />
-                        تعديل البيانات
-                      </Button>
-                      <Button type="button" variant="ghost" size="sm" onClick={() => void publish(course)}>
-                        {course.status === 'PUBLISHED' ? 'إلغاء النشر' : 'نشر'}
-                      </Button>
-                    </div>
+                    <ActionsMenu
+                      label={`خيارات الدورة ${course.title}`}
+                      items={[
+                        { label: 'تعديل البيانات', onSelect: () => open('course', course.id) },
+                        {
+                          label: course.status === 'PUBLISHED' ? 'إلغاء النشر' : 'نشر',
+                          onSelect: () => void publish(course),
+                        },
+                      ]}
+                    />
                   )}
                 </div>
               ))}

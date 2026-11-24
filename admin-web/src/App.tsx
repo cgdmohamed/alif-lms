@@ -6,7 +6,6 @@ import { CourseDetailsPage } from './pages/CourseDetailsPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LivePage } from './pages/LivePage';
 import { LoginPage } from './pages/LoginPage';
-import { MembersPage } from './pages/MembersPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { School360Page } from './pages/School360Page';
 import { SchoolsPage } from './pages/SchoolsPage';
@@ -15,13 +14,12 @@ import { Student360Page } from './pages/Student360Page';
 /** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
-  | { kind: 'school'; schoolId: string; schoolName: string; origin: TabKey }
+  | { kind: 'school'; schoolId: string; schoolName: string; initialTab: string; origin: TabKey }
   | { kind: 'course'; courseId: string; origin: TabKey };
 
 export default function App() {
   const { session, me, checking } = useAuth();
   const [tab, setTab] = useState<TabKey>('overview');
-  const [schoolId, setSchoolId] = useState('');
   const [profiles, setProfiles] = useState<ProfileView[]>([]);
   const sessionUserId = session?.user.id ?? '';
 
@@ -29,7 +27,6 @@ export default function App() {
   useEffect(() => {
     setProfiles([]);
     setTab('overview');
-    setSchoolId('');
   }, [sessionUserId]);
 
   if (checking) return <div className="loading-screen">جارٍ تحميل الجلسة...</div>;
@@ -47,18 +44,16 @@ export default function App() {
   };
   const popProfile = () => setProfiles((previous) => previous.slice(0, -1));
 
-  const openStudent = (id: string, studentMembershipId: string, origin: TabKey = 'members') => {
-    setSchoolId(id);
+  const openStudent = (id: string, studentMembershipId: string, origin: TabKey = 'schools') => {
     setProfiles((previous) => [
       ...previous,
       { kind: 'student', schoolId: id, membershipId: studentMembershipId, origin },
     ]);
   };
-  const openSchool = (id: string, schoolName: string) => {
-    setSchoolId(id);
+  const openSchool = (id: string, schoolName: string, initialTab = 'overview') => {
     setProfiles((previous) => [
       ...previous,
-      { kind: 'school', schoolId: id, schoolName, origin: 'schools' },
+      { kind: 'school', schoolId: id, schoolName, initialTab, origin: current },
     ]);
   };
   const renameSchool = (id: string, schoolName: string) => {
@@ -97,7 +92,9 @@ export default function App() {
         />
       ) : profile?.kind === 'school' ? (
         <School360Page
+          key={`${profile.schoolId}-${profile.initialTab}`}
           schoolId={profile.schoolId}
+          initialTab={profile.initialTab}
           backLabel={backLabel(profiles.length - 1)}
           onBack={popProfile}
           onStudent={(id, studentMembershipId) => openStudent(id, studentMembershipId, 'schools')}
@@ -105,26 +102,15 @@ export default function App() {
         />
       ) : (
         <>
-          {current === 'overview' && <OverviewPage onNavigate={goTab} />}
+          {current === 'overview' && (
+            <OverviewPage onNavigate={goTab} onManageSchool={openSchool} />
+          )}
           {current === 'schools' && (
-            <SchoolsPage
-              onManage={(id, next) => {
-                setSchoolId(id);
-                goTab(next);
-              }}
-              onProfile={openSchool}
-            />
+            <SchoolsPage onProfile={openSchool} />
           )}
           {current === 'library' && <LibraryPage onOpenCourse={openCourse} />}
           {current === 'billing' && <BillingPage />}
           {current === 'live' && <LivePage />}
-          {current === 'members' && (
-            <MembersPage
-              schoolId={schoolId}
-              onSchoolChange={setSchoolId}
-              onStudentProfile={openStudent}
-            />
-          )}
         </>
       )}
     </Layout>

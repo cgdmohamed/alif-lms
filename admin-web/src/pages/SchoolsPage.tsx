@@ -4,7 +4,6 @@ import { api } from '../api/client';
 import type { LiveDeliveryMode, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
-import type { TabKey } from '../components/Layout';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
   PLATFORM_ONLY: 'مدرسو المنصة فقط',
@@ -29,11 +28,9 @@ const EMPTY_FORM: Form = {
 };
 
 export function SchoolsPage({
-  onManage,
   onProfile,
 }: {
-  onManage: (schoolId: string, tab: TabKey) => void;
-  onProfile: (schoolId: string, schoolName: string) => void;
+  onProfile: (schoolId: string, schoolName: string, initialTab?: string) => void;
 }) {
   const { me } = useAuth();
   const [page, setPage] = useState(1);
@@ -155,9 +152,9 @@ export function SchoolsPage({
                       <Button
                         type="button"
                         size="sm"
-                        onClick={() => onManage(school.id, 'members')}
+                        onClick={() => onProfile(school.id, school.name, 'members')}
                       >
-                        إدارة الأعضاء
+                        إدارة المدرسة
                       </Button>
                     </TableCell>
                   </TableRow>

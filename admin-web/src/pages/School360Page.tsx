@@ -15,6 +15,7 @@ import { api, formatDate, formatSar } from '../api/client';
 import type { LiveDeliveryMode, Member, Paginated, School, SchoolProfile } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { ROLE_LABELS } from '../components/Layout';
+import { MembersPage } from './MembersPage';
 import {
   Badge,
   Button,
@@ -153,12 +154,14 @@ export function School360Page({
   onBack,
   onStudent,
   onNameChange,
+  initialTab = 'overview',
 }: {
   schoolId: string;
   backLabel: string;
   onBack: () => void;
   onStudent: (schoolId: string, membershipId: string) => void;
   onNameChange: (schoolId: string, name: string) => void;
+  initialTab?: string;
 }) {
   const { me } = useAuth();
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
@@ -169,9 +172,7 @@ export function School360Page({
   const [showEdit, setShowEdit] = useState(false);
   const [form, setForm] = useState<SchoolForm>(EMPTY_FORM);
   const [memberPageSize, setMemberPageSize] = useState(10);
-  const [studentPage, setStudentPage] = useState(1);
   const [staffPage, setStaffPage] = useState(1);
-  const [studentResult, setStudentResult] = useState<Paginated<Member>>(emptyMemberPage(10));
   const [staffResult, setStaffResult] = useState<Paginated<Member>>(emptyMemberPage(10));
   const [memberError, setMemberError] = useState<string | null>(null);
 
@@ -202,30 +203,22 @@ export function School360Page({
 
   const loadMembers = useCallback(async () => {
     if (!schoolId) {
-      setStudentResult(emptyMemberPage(memberPageSize));
       setStaffResult(emptyMemberPage(memberPageSize));
       setMemberError(null);
       return;
     }
     try {
-      const [students, staff] = await Promise.all([
-        api<Paginated<Member>>(
-          `/schools/${schoolId}/members?role=STUDENT&page=${studentPage}&pageSize=${memberPageSize}`,
-        ),
-        api<Paginated<Member>>(
-          `/schools/${schoolId}/members?role=STAFF&page=${staffPage}&pageSize=${memberPageSize}`,
-        ),
-      ]);
-      setStudentResult(students);
+      const staff = await api<Paginated<Member>>(
+        `/schools/${schoolId}/members?role=STAFF&page=${staffPage}&pageSize=${memberPageSize}`,
+      );
       setStaffResult(staff);
       setMemberError(null);
     } catch (err: unknown) {
       setMemberError(errorText(err));
     }
-  }, [schoolId, studentPage, staffPage, memberPageSize]);
+  }, [schoolId, staffPage, memberPageSize]);
 
   useEffect(() => {
-    setStudentPage(1);
     setStaffPage(1);
   }, [schoolId]);
 
@@ -235,8 +228,12 @@ export function School360Page({
 
   const changeMemberPageSize = (size: number) => {
     setMemberPageSize(size);
-    setStudentPage(1);
     setStaffPage(1);
+  };
+
+  const refreshAfterMemberChange = () => {
+    void load();
+    void loadMembers();
   };
 
   const openEdit = () => {
@@ -323,7 +320,7 @@ export function School360Page({
       ) : loading && !profile ? (
         <Empty>جارٍ تحميل الملف...</Empty>
       ) : profile ? (
-        <Tabs defaultValue="overview">
+        <Tabs defaultValue={initialTab}>
           <TabsList>
             <TabsTrigger value="overview">نظرة عامة</TabsTrigger>
             <TabsTrigger value="staff">الفريق المدرسي</TabsTrigger>
@@ -378,46 +375,13 @@ export function School360Page({
           </TabsContent>
 
           <TabsContent value="members" className="space-y-4">
-            <Card title="الطلاب" subtitle="يُفتح ملف الطالب بالضغط على اسمه">
-              {studentResult.items.length === 0 ? (
-                <Empty>لا يوجد طلاب.</Empty>
-              ) : (
-                <MemberRows
-                  items={studentResult.items}
-                  students
-                  onStudent={(membershipId) => onStudent(schoolId, membershipId)}
-                />
-              )}
-              <Pagination
-                page={studentResult.page}
-                pageSize={studentResult.pageSize}
-                total={studentResult.total}
-                totalPages={studentResult.totalPages}
-                onPageChange={setStudentPage}
-                onPageSizeChange={changeMemberPageSize}
-              />
-            </Card>
-
-            <Card title="الصفوف" subtitle="عدد الطلاب النشطاء في كل صف">
-              {profile.classes.length === 0 ? (
-                <Empty>لا توجد صفوف.</Empty>
-              ) : (
-                <div className="table-wrap">
-                  <Table>
-                    <TableHeader><TableRow><TableHead>الصف</TableHead><TableHead>المرحلة</TableHead><TableHead>الطلاب</TableHead></TableRow></TableHeader>
-                    <TableBody>
-                      {profile.classes.map((item) => (
-                        <TableRow key={item.id}>
-                          <TableCell>{item.name}</TableCell>
-                          <TableCell>{item.grade ?? '—'}</TableCell>
-                          <TableCell dir="ltr">{item.studentCount}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </Card>
+            <MembersPage
+              embedded
+              schoolId={schoolId}
+              memberRole="STUDENT"
+              onStudentProfile={onStudent}
+              onChanged={refreshAfterMemberChange}
+            />
           </TabsContent>
 
           <TabsContent value="licenses" className="space-y-4">

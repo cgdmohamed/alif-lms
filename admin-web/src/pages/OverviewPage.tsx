@@ -13,11 +13,20 @@ type Stats = {
   liveNow: number;
 };
 
-export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void }) {
+export function OverviewPage({
+  onNavigate,
+  onManageSchool,
+}: {
+  onNavigate: (tab: TabKey) => void;
+  onManageSchool: (schoolId: string, schoolName: string, initialTab?: string) => void;
+}) {
   const { me } = useAuth();
   const [stats, setStats] = useState<Stats>({ schools: 0, courses: 0, invoices: 0, liveNow: 0 });
 
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
+  const managedSchool = isOwner
+    ? null
+    : (me?.memberships.find((membership) => membership.role === 'SCHOOL_ADMIN') ?? null);
 
   useEffect(() => {
     const count = <T,>(value: PromiseSettledResult<Paginated<T> | T[]>): number => {
@@ -55,6 +64,18 @@ export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void
         <p className="mt-1 text-sm text-muted-foreground">
           من هنا يمكنك إدارة المدارس والمكتبة والفوترة واللقاءات.
         </p>
+        {managedSchool && (
+          <Button
+            type="button"
+            className="mt-3"
+            onClick={() =>
+              onManageSchool(managedSchool.schoolId, managedSchool.school.name, 'members')
+            }
+          >
+            <SchoolIcon className="size-4" aria-hidden />
+            إدارة مدرستي
+          </Button>
+        )}
       </div>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">

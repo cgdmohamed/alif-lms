@@ -4,6 +4,7 @@ import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import { LIVE_STATUS_LABELS } from '../i18n/status';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
@@ -377,7 +378,7 @@ export function LivePage() {
       <div className="min-w-0">
         <div className="row wrap">
           <strong className="text-sm">{session.course?.title ?? 'لقاء'}</strong>
-          <Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge>
+          <Badge tone={STATUS_TONE[session.status]}>{LIVE_STATUS_LABELS[session.status]}</Badge>
         </div>
         <p className="muted mt-1 text-xs">
           {withDate ? formatDate(session.scheduledAt) : formatTime(session.scheduledAt)} ·{' '}
@@ -503,7 +504,7 @@ export function LivePage() {
                       </div>
                     </TableCell>
                     <TableCell>{formatDate(session.scheduledAt)}</TableCell>
-                    <TableCell><Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge></TableCell>
+                    <TableCell><Badge tone={STATUS_TONE[session.status]}>{LIVE_STATUS_LABELS[session.status]}</Badge></TableCell>
                     <TableCell>
                       <div className="row wrap">
                         {(session.status === 'SCHEDULED' || session.status === 'LIVE') && (

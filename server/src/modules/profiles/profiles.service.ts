@@ -370,13 +370,22 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
             id: true,
             action: true,
             targetType: true,
+            actorId: true,
             createdAt: true,
-            actor: { select: { name: true } },
           },
           orderBy: { createdAt: 'desc' },
           take: ACTIVITY_LIMIT,
         }),
       ]);
+
+    const actorIds = [...new Set(activity.map((item) => item.actorId))];
+    const actors = actorIds.length
+      ? await tx.user.findMany({
+          where: { id: { in: actorIds } },
+          select: { id: true, name: true },
+        })
+      : [];
+    const actorNames = new Map(actors.map((actor) => [actor.id, actor.name]));
 
     const licenseViews = [];
     for (const license of licenses) {
@@ -472,7 +481,7 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
         id: item.id,
         action: item.action,
         targetType: item.targetType,
-        actorName: item.actor.name,
+        actorName: actorNames.get(item.actorId) ?? '—',
         createdAt: item.createdAt,
       })),
     };

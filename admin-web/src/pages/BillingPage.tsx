@@ -4,6 +4,7 @@ import { api, apiDownload, formatDate, formatSar, sarToHalalas } from '../api/cl
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { CourseAccessRequest, Invoice, License, Offer, Paginated } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { INVOICE_STATUS_LABELS } from '../i18n/status';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 
@@ -359,7 +360,7 @@ export function BillingPage() {
                     <TableCell dir="ltr">{invoice.number}</TableCell>
                     <TableCell>{invoice.school?.name ?? '—'}</TableCell>
                     <TableCell>
-                      <Badge tone={STATUS_TONE[invoice.status] ?? 'neutral'}>{invoice.status}</Badge>
+                      <Badge tone={STATUS_TONE[invoice.status] ?? 'neutral'}>{INVOICE_STATUS_LABELS[invoice.status]}</Badge>
                     </TableCell>
                     <TableCell>{formatSar(invoice.totalHalalas)}</TableCell>
                     <TableCell>{formatSar(invoice.paidAmountHalalas)}</TableCell>
@@ -554,7 +555,7 @@ export function BillingPage() {
           <SuccessBanner message={notice} />
           <div className="kv-list">
             <div><span className="muted">المدرسة</span><strong>{selected.school?.name ?? '—'}</strong></div>
-            <div><span className="muted">الحالة</span><Badge tone={STATUS_TONE[selected.status] ?? 'neutral'}>{selected.status}</Badge></div>
+            <div><span className="muted">الحالة</span><Badge tone={STATUS_TONE[selected.status] ?? 'neutral'}>{INVOICE_STATUS_LABELS[selected.status]}</Badge></div>
             <div><span className="muted">المجموع الفرعي</span><strong>{formatSar(selected.subtotalHalalas)}</strong></div>
             <div><span className="muted">الضريبة 15٪</span><strong>{formatSar(selected.vatAmountHalalas)}</strong></div>
             <div><span className="muted">الإجمالي</span><strong>{formatSar(selected.totalHalalas)}</strong></div>

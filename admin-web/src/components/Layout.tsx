@@ -6,14 +6,13 @@ import {
   Radio,
   ReceiptText,
   School,
-  UsersRound,
   type LucideIcon,
 } from 'lucide-react';
 import type { Me, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Button } from './ui';
 
-export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'members';
+export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live';
 
 const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
@@ -21,7 +20,6 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'library', label: 'مكتبة الدورات', icon: LibraryBig },
   { key: 'billing', label: 'الفوترة والتراخيص', icon: ReceiptText },
   { key: 'live', label: 'اللقاءات', icon: Radio },
-  { key: 'members', label: 'الأعضاء والصفوف', icon: UsersRound },
 ];
 
 export const TAB_LABELS: Record<TabKey, string> = Object.fromEntries(
@@ -32,10 +30,10 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const globalRole = me?.globalRole ?? session?.user.globalRole;
   const schoolRole = me?.memberships[0]?.role ?? session?.user.schoolRole;
   if (globalRole === 'PLATFORM_OWNER') {
-    return ['overview', 'schools', 'library', 'billing', 'live', 'members'];
+    return ['overview', 'schools', 'library', 'billing', 'live'];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'library', 'billing', 'live', 'members'];
+    return ['overview', 'library', 'billing', 'live'];
   }
   if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
     return ['overview', 'live'];

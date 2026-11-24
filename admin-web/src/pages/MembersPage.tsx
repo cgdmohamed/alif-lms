@@ -3,6 +3,7 @@ import { Plus, Upload } from 'lucide-react';
 import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import type { ClassGroup, Member, MembershipRole, Paginated } from '../api/types';
+import { MEMBER_STATUS_LABELS } from '../i18n/status';
 import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
@@ -13,12 +14,18 @@ const ROLES: MembershipRole[] = ['SCHOOL_ADMIN', 'SCHOOL_TEACHER', 'STUDENT'];
 
 export function MembersPage({
   schoolId,
-  onSchoolChange,
+  onSchoolChange = () => {},
   onStudentProfile,
+  embedded = false,
+  memberRole,
+  onChanged,
 }: {
   schoolId: string;
-  onSchoolChange: (id: string) => void;
+  onSchoolChange?: (id: string) => void;
   onStudentProfile?: (schoolId: string, membershipId: string) => void;
+  embedded?: boolean;
+  memberRole?: MembershipRole;
+  onChanged?: () => void;
 }) {
   const { schools } = useSchoolOptions();
   const [classPage, setClassPage] = useState(1);
@@ -38,6 +45,7 @@ export function MembersPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const roleOptions = memberRole ? [memberRole] : ROLES;
 
   const load = useCallback(() => {
     if (!schoolId) {
@@ -46,9 +54,11 @@ export function MembersPage({
       return;
     }
     const query = new URLSearchParams({ pageSize: String(pageSize) });
+    const memberQuery = new URLSearchParams(query);
+    if (memberRole) memberQuery.set('role', memberRole);
     Promise.all([
       api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?${query}&page=${classPage}`),
-      api<Paginated<Member>>(`/schools/${schoolId}/members?${query}&page=${memberPage}`),
+      api<Paginated<Member>>(`/schools/${schoolId}/members?${memberQuery}&page=${memberPage}`),
     ])
       .then(([classData, memberData]) => {
         setClassResult(classData);
@@ -56,7 +66,7 @@ export function MembersPage({
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, [schoolId, classPage, memberPage, pageSize]);
+  }, [schoolId, classPage, memberPage, pageSize, memberRole]);
 
   useEffect(load, [load]);
 
@@ -114,6 +124,7 @@ export function MembersPage({
       setClassPage(1);
       setMemberPage(1);
       load();
+      onChanged?.();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -135,6 +146,7 @@ export function MembersPage({
       );
       setNotice(`رمز الدخول الجديد للطالب ${member.user.name}: ${result.studentCode}`);
       load();
+      onChanged?.();
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -143,33 +155,37 @@ export function MembersPage({
   };
 
   return (
-    <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>الأعضاء والصفوف</h1>
-          <p className="muted">أضف الطلاب والمعلمين يدوياً أو استوردهم من ملف CSV.</p>
+    <div className={embedded ? 'space-y-4' : 'page-stack'}>
+      {!embedded && (
+        <div className="page-title">
+          <div>
+            <h1>الأعضاء والصفوف</h1>
+            <p className="muted">أضف الطلاب والمعلمين يدوياً أو استوردهم من ملف CSV.</p>
+          </div>
         </div>
-      </div>
+      )}
 
-      <div className="filter-bar">
-        <Field label="المدرسة">
-          <SearchableSelect
-            clearable
-            label="المدرسة"
-            placeholder="اختر مدرسة"
-            searchPlaceholder="ابحث عن مدرسة"
-            emptyMessage="لا توجد مدارس"
-            value={schoolId}
-            onValueChange={(nextSchoolId) => {
-              onSchoolChange(nextSchoolId);
-              setMemberForm((current) => ({ ...current, classGroupId: '' }));
-            }}
-            options={schools.map((school) => ({
-              value: school.id,
-              label: school.name,
-            }))}
-          />
-        </Field>
+      <div className={embedded ? 'flex flex-wrap items-center gap-2' : 'filter-bar'}>
+        {!embedded && (
+          <Field label="المدرسة">
+            <SearchableSelect
+              clearable
+              label="المدرسة"
+              placeholder="اختر مدرسة"
+              searchPlaceholder="ابحث عن مدرسة"
+              emptyMessage="لا توجد مدارس"
+              value={schoolId}
+              onValueChange={(nextSchoolId) => {
+                onSchoolChange(nextSchoolId);
+                setMemberForm((current) => ({ ...current, classGroupId: '' }));
+              }}
+              options={schools.map((school) => ({
+                value: school.id,
+                label: school.name,
+              }))}
+            />
+          </Field>
+        )}
         {schoolId && (
           <div className="row">
             <Button type="button" onClick={() => setModal('class')}>
@@ -235,7 +251,10 @@ export function MembersPage({
             />
           </Card>
 
-          <Card title="الأعضاء" subtitle={`${memberResult.total} عضو`}>
+          <Card
+            title={memberRole === 'STUDENT' ? 'الطلاب' : 'الأعضاء'}
+            subtitle={`${memberResult.total} ${memberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
+          >
             {memberResult.items.length === 0 ? (
               <Empty>لا توجد أعضاء.</Empty>
             ) : (
@@ -281,7 +300,7 @@ export function MembersPage({
                         </TableCell>
                         <TableCell>{ROLE_LABELS[member.role] ?? member.role}</TableCell>
                         <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
-                        <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{member.status}</Badge></TableCell>
+                        <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{MEMBER_STATUS_LABELS[member.status]}</Badge></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -322,7 +341,7 @@ export function MembersPage({
             <Field label="الإيميل"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
             <Field label="الدور">
               <NativeSelect value={memberForm.role} onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as MembershipRole })}>
-                {ROLES.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
+                {roleOptions.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
               </NativeSelect>
             </Field>
             <Field label="الصف">
