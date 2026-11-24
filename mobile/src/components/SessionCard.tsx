@@ -31,7 +31,7 @@ export function SessionCard({
   return (
     <View style={styles.listItem}>
       <View style={styles.row}>
-        <Text style={[styles.sectionTitle, { flex: 1 }]}>{session.course?.title ?? 'جلسة'}</Text>
+        <Text style={[styles.sectionTitle, { flex: 1 }]}>{session.course?.title ?? 'لقاء'}</Text>
         <View style={[styles.badge, live ? { backgroundColor: colors.dangerLight } : undefined]}>
           <Text style={{ color: live ? colors.danger : colors.primary, fontSize: 12 }}>
             {STATUS_LABELS[session.status] ?? session.status}
@@ -53,7 +53,7 @@ export function SessionCard({
               style={[styles.button, { paddingVertical: 8, paddingHorizontal: 14 }]}
               onPress={() => onChangeStatus(session, 'start')}
             >
-              <Text style={styles.buttonText}>بدء الجلسة</Text>
+              <Text style={styles.buttonText}>بدء اللقاء</Text>
             </TouchableOpacity>
           ) : null}
           {canManage && live ? (

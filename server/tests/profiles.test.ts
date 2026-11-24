@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   AssignmentTarget,
   LicenseStatus,
+  LiveDeliveryMode,
   LiveDeliverySource,
   LiveSessionStatus,
   MembershipRole,
@@ -208,9 +209,9 @@ afterAll(async () => {
     await tx.schoolMembership.deleteMany({ where: { schoolId: { in: [schoolId, otherSchoolId] } } });
     await tx.school.deleteMany({ where: { id: { in: [schoolId, otherSchoolId] } } });
     await tx.course.deleteMany({ where: { id: courseId } });
-    await tx.user.deleteMany({
-      where: { email: { in: [studentEmail, adminEmail, teacherEmail, ownerEmail, outsiderEmail] } },
-    });
+    const emails = [studentEmail, adminEmail, teacherEmail, ownerEmail, outsiderEmail];
+    await tx.auditLog.deleteMany({ where: { actor: { email: { in: emails } } } });
+    await tx.user.deleteMany({ where: { email: { in: emails } } });
   });
   await prisma.$disconnect();
 });
@@ -322,6 +323,61 @@ describe('profile endpoints', () => {
       .get(`/api/v1/schools/${schoolId}/profiles/school`)
       .set('Authorization', `Bearer ${token}`);
     expect(res.status).toBe(403);
+  });
+
+  it('lets a school admin edit the school profile without changing code or status', async () => {
+    const token = await login(adminEmail);
+    const before = await withSystem((tx) => tx.school.findUniqueOrThrow({ where: { id: schoolId } }));
+    const res = await request(app)
+      .patch(`/api/v1/schools/${schoolId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: 'Profile School Renamed',
+        vatNumber: '300000000000999',
+        address: 'جدة',
+        liveDeliveryMode: LiveDeliveryMode.SCHOOL_ONLY,
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.name).toBe('Profile School Renamed');
+    expect(res.body.code).toBe(before.code);
+    expect(res.body.status).toBe(before.status);
+
+    const profile = await request(app)
+      .get(`/api/v1/schools/${schoolId}/profiles/school`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(profile.status).toBe(200);
+    expect(profile.body.school.name).toBe('Profile School Renamed');
+    expect(profile.body.school.vatNumber).toBe('300000000000999');
+    expect(profile.body.school.address).toBe('جدة');
+    expect(profile.body.school.liveDeliveryMode).toBe(LiveDeliveryMode.SCHOOL_ONLY);
+    expect(profile.body.school.code).toBe(before.code);
+  });
+
+  it('lets the owner edit a school profile and rejects teachers or cross-school edits', async () => {
+    const ownerToken = await login(ownerEmail);
+    const ownerRes = await request(app)
+      .patch(`/api/v1/schools/${schoolId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ name: 'Profile School Owner Edit', address: '' });
+    expect(ownerRes.status).toBe(200);
+    expect(ownerRes.body.name).toBe('Profile School Owner Edit');
+    expect(ownerRes.body.address).toBeNull();
+
+    const teacherToken = await login(teacherEmail);
+    expect(
+      (await request(app)
+        .patch(`/api/v1/schools/${schoolId}`)
+        .set('Authorization', `Bearer ${teacherToken}`)
+        .send({ name: 'Forbidden' })).status,
+    ).toBe(403);
+
+    const adminToken = await login(adminEmail);
+    expect(
+      (await request(app)
+        .patch(`/api/v1/schools/${otherSchoolId}`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ name: 'Forbidden' })).status,
+    ).toBe(403);
   });
 
   it('records real attendance when a student requests a live token', async () => {

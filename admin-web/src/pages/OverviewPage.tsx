@@ -42,7 +42,7 @@ export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void
     ...(isOwner ? [{ label: 'المدارس', value: stats.schools, tab: 'schools' as TabKey }] : []),
     { label: 'الدورات', value: stats.courses, tab: 'library' },
     { label: 'الفواتير', value: stats.invoices, tab: 'billing' },
-    { label: 'جلسات مباشرة الآن', value: stats.liveNow, tab: 'live' },
+    { label: 'لقاءات مباشرة الآن', value: stats.liveNow, tab: 'live' },
   ];
 
   return (
@@ -50,7 +50,7 @@ export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void
       <div>
         <h1 className="text-2xl font-semibold">مرحباً، {me?.name ?? 'أهلاً بك'}</h1>
         <p className="mt-1 text-sm text-muted-foreground">
-          من هنا يمكنك إدارة المدارس والمكتبة والفوترة وجلسات اللايف.
+          من هنا يمكنك إدارة المدارس والمكتبة والفوترة واللقاءات.
         </p>
       </div>
 

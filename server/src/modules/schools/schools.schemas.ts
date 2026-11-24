@@ -14,6 +14,16 @@ export const createSchoolSchema = z.object({
   liveDeliveryMode: z.nativeEnum(LiveDeliveryMode).default(LiveDeliveryMode.BOTH),
 });
 
+export const updateSchoolSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    vatNumber: z.string().trim().max(30).optional(),
+    address: z.string().trim().max(300).optional(),
+    liveDeliveryMode: z.nativeEnum(LiveDeliveryMode).optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, 'لا توجد بيانات لتعديلها');
+
 export const listSchoolsQuerySchema = z.object(paginationQuery);
 
 export type CreateSchoolInput = z.infer<typeof createSchoolSchema>;
+export type UpdateSchoolInput = z.infer<typeof updateSchoolSchema>;

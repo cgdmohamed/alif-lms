@@ -10,7 +10,7 @@ const TABS: Array<{ key: TabKey; label: string }> = [
   { key: 'schools', label: 'المدارس' },
   { key: 'library', label: 'مكتبة الدورات' },
   { key: 'billing', label: 'الفوترة والتراخيص' },
-  { key: 'live', label: 'جلسات اللايف' },
+  { key: 'live', label: 'اللقاءات' },
   { key: 'members', label: 'الأعضاء والصفوف' },
 ];
 

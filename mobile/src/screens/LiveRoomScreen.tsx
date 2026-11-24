@@ -8,12 +8,12 @@ import { AgoraRtc, type RtcStatus } from '../rtc/AgoraRtc';
 import { colors, styles } from '../theme';
 
 const STATUS_LABELS: Record<RtcStatus, string> = {
-  connecting: 'جارٍ تجهيز الاتصال بالجلسة...',
-  connected: 'تم الاتصال بالجلسة.',
-  reconnecting: 'جارٍ إعادة الاتصال بالجلسة...',
+  connecting: 'جارٍ تجهيز الاتصال باللقاء...',
+  connected: 'تم الاتصال باللقاء.',
+  reconnecting: 'جارٍ إعادة الاتصال باللقاء...',
   refreshing: 'جارٍ تحديث بيانات الاتصال تلقائياً...',
-  error: 'تعذر الاتصال بالجلسة.',
-  left: 'تم مغادرة الجلسة.',
+  error: 'تعذر الاتصال باللقاء.',
+  left: 'تم مغادرة اللقاء.',
   unsupported: 'الاتصال الصوتي والمرئي متاح في تطبيق الأجهزة فقط.',
 };
 
@@ -67,11 +67,11 @@ export function LiveRoomScreen({
       contentContainerStyle={[styles.container, localStyles.content]}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.title}>{session.course?.title ?? 'جلسة لايف'}</Text>
+      <Text style={styles.title}>{session.course?.title ?? 'لقاء مباشر'}</Text>
       <View style={styles.card}>
         <View style={styles.row}>
           <Text style={[styles.sectionTitle, localStyles.metaTitle]}>
-            {session.course?.title ?? 'جلسة لايف'}
+            {session.course?.title ?? 'لقاء مباشر'}
           </Text>
           <View style={[styles.badge, live && localStyles.badgeLive]}>
             <Text style={[styles.tiny, live && localStyles.badgeTextLive]}>
@@ -133,7 +133,7 @@ export function LiveRoomScreen({
 
       {onLeave ? (
         <TouchableOpacity style={[styles.button, localStyles.leaveButton]} onPress={onLeave}>
-          <Text style={localStyles.leaveText}>مغادرة الجلسة</Text>
+          <Text style={localStyles.leaveText}>مغادرة اللقاء</Text>
         </TouchableOpacity>
       ) : null}
     </ScrollView>

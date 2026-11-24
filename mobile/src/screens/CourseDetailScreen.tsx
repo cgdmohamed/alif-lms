@@ -161,7 +161,7 @@ export function CourseDetailScreen({
   const playRecording = async (sessionId: string, title: string) => {
     try {
       const source = await api<LivePlaybackSource>(`/live/sessions/${sessionId}/playback`);
-      if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذه الجلسة بعد');
+      if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
       setPlayback((current) => ({ ...current, [sessionId]: source }));
       setError('');
     } catch (err) {
@@ -176,7 +176,7 @@ export function CourseDetailScreen({
       onJoinLive(session, token);
       setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر الانضمام للجلسة');
+      setError(err instanceof Error ? err.message : 'تعذر الانضمام إلى اللقاء');
     }
   };
 
@@ -296,14 +296,14 @@ export function CourseDetailScreen({
 
           {upcomingSessions.length > 0 ? (
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>الجلسات القادمة والجارية</Text>
+              <Text style={styles.sectionTitle}>اللقاءات القادمة والجارية</Text>
               {upcomingSessions.map((session) => {
                 const live = session.status === 'LIVE';
                 return (
                   <View key={session.id} style={styles.listItem}>
                     <View style={styles.row}>
                       <Text style={[styles.sectionTitle, { flex: 1 }]}>
-                        {session.course?.title ?? 'جلسة لايف'}
+                        {session.course?.title ?? 'لقاء مباشر'}
                       </Text>
                       <View style={[styles.badge, live && { backgroundColor: colors.dangerLight }]}>
                         <Text style={[styles.tiny, live && { color: colors.danger }]}>
@@ -313,7 +313,7 @@ export function CourseDetailScreen({
                     </View>
                     <Text style={styles.muted}>{formatDate(session.scheduledAt)}</Text>
                     <Text style={styles.tiny}>
-                      {live ? 'الجلسة جارية الآن' : countdownLabel(session.scheduledAt, now)}
+                      {live ? 'اللقاء جارٍ الآن' : countdownLabel(session.scheduledAt, now)}
                     </Text>
                     <Text style={styles.tiny}>
                       المدرس: {session.instructor?.name ?? '—'} · تخصص:{' '}
@@ -325,7 +325,7 @@ export function CourseDetailScreen({
                     </Text>
                     {live && onJoinLive ? (
                       <TouchableOpacity style={styles.button} onPress={() => void joinLive(session)}>
-                        <Text style={styles.buttonText}>انضم إلى الجلسة</Text>
+                        <Text style={styles.buttonText}>انضم إلى اللقاء</Text>
                       </TouchableOpacity>
                     ) : null}
                   </View>
@@ -336,15 +336,15 @@ export function CourseDetailScreen({
 
           {recordedSessions.length > 0 ? (
             <View style={styles.card}>
-              <Text style={styles.sectionTitle}>سجل تسجيلات الجلسات</Text>
+              <Text style={styles.sectionTitle}>سجل تسجيلات اللقاءات</Text>
               {recordedSessions.map((session) => {
                 const source = playback[session.id];
-                const recordingTitle = session.course?.title ?? 'تسجيل الجلسة';
+                const recordingTitle = session.course?.title ?? 'تسجيل اللقاء';
                 return (
                   <View key={session.id} style={styles.listItem}>
                     <View style={styles.row}>
                       <Text style={[styles.text, { flex: 1 }]}>
-                        تسجيل الجلسة · {formatDate(session.scheduledAt)}
+                        تسجيل اللقاء · {formatDate(session.scheduledAt)}
                       </Text>
                       <View style={styles.badge}>
                         <Text style={styles.tiny}>متاح</Text>
@@ -423,7 +423,7 @@ export function CourseDetailScreen({
                               : lesson.type === 'LIVE_RECORDING'
                                 ? 'تسجيل لايف'
                                 : lesson.type === 'LIVE'
-                                  ? 'جلسة لايف'
+                                  ? 'لقاء مباشر'
                                   : 'درس'}
                         {lesson.kind === 'LESSON' && lesson.durationSeconds
                           ? ` · ${lesson.durationSeconds} ثانية`
@@ -439,8 +439,8 @@ export function CourseDetailScreen({
                               <View style={styles.card}>
                                 <Text style={styles.tiny}>
                                   {linkedSession
-                                    ? `موعد الجلسة: ${formatDate(linkedSession.scheduledAt)}`
-                                    : 'موعد الجلسة غير متاح'}
+                                    ? `موعد اللقاء: ${formatDate(linkedSession.scheduledAt)}`
+                                    : 'موعد اللقاء غير متاح'}
                                 </Text>
                                 {linkedSession ? (
                                   <>
@@ -458,7 +458,7 @@ export function CourseDetailScreen({
                                     style={styles.button}
                                     onPress={() => void joinLive(linkedSession)}
                                   >
-                                    <Text style={styles.buttonText}>انضم إلى الجلسة</Text>
+                                    <Text style={styles.buttonText}>انضم إلى اللقاء</Text>
                                   </TouchableOpacity>
                                 ) : linkedSession ? (
                                   <Text style={styles.tiny}>
@@ -470,8 +470,8 @@ export function CourseDetailScreen({
                               <View style={styles.card}>
                                 <Text style={styles.tiny}>
                                   {linkedSession
-                                    ? `تاريخ الجلسة: ${formatDate(linkedSession.scheduledAt)}`
-                                    : 'تسجيل جلسة سابقة'}
+                                    ? `تاريخ اللقاء: ${formatDate(linkedSession.scheduledAt)}`
+                                    : 'تسجيل لقاء سابق'}
                                 </Text>
                                 {liveSessionId ? (
                                   <TouchableOpacity

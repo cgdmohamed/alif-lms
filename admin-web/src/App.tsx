@@ -15,7 +15,7 @@ import { Student360Page } from './pages/Student360Page';
 /** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
-  | { kind: 'school'; schoolId: string; origin: TabKey }
+  | { kind: 'school'; schoolId: string; schoolName: string; origin: TabKey }
   | { kind: 'course'; courseId: string; origin: TabKey };
 
 export default function App() {
@@ -54,9 +54,19 @@ export default function App() {
       { kind: 'student', schoolId: id, membershipId: studentMembershipId, origin },
     ]);
   };
-  const openSchool = (id: string) => {
+  const openSchool = (id: string, schoolName: string) => {
     setSchoolId(id);
-    setProfiles((previous) => [...previous, { kind: 'school', schoolId: id, origin: 'schools' }]);
+    setProfiles((previous) => [
+      ...previous,
+      { kind: 'school', schoolId: id, schoolName, origin: 'schools' },
+    ]);
+  };
+  const renameSchool = (id: string, schoolName: string) => {
+    setProfiles((previous) =>
+      previous.map((view) =>
+        view.kind === 'school' && view.schoolId === id ? { ...view, schoolName } : view,
+      ),
+    );
   };
   const openCourse = (id: string) => {
     setProfiles((previous) => [...previous, { kind: 'course', courseId: id, origin: 'library' }]);
@@ -64,7 +74,7 @@ export default function App() {
 
   const backLabel = (index: number): string => {
     const parent = profiles[index - 1];
-    if (parent?.kind === 'school') return 'ملف المدرسة 360';
+    if (parent?.kind === 'school') return parent.schoolName;
     if (parent?.kind === 'student') return 'ملف الطالب 360';
     if (parent?.kind === 'course') return 'تفاصيل الدورة';
     return TAB_LABELS[profiles[index]?.origin ?? current];
@@ -91,6 +101,7 @@ export default function App() {
           backLabel={backLabel(profiles.length - 1)}
           onBack={popProfile}
           onStudent={(id, studentMembershipId) => openStudent(id, studentMembershipId, 'schools')}
+          onNameChange={renameSchool}
         />
       ) : (
         <>

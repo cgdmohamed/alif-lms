@@ -100,7 +100,7 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
     auth.globalRole === 'PLATFORM_INSTRUCTOR' ||
     auth.schoolRole === 'SCHOOL_ADMIN' ||
     auth.schoolRole === 'SCHOOL_TEACHER';
-  if (!canCreate) throw forbidden('إنشاء الجلسات مقتصر على مدير المنصة أو المدرسين أو أدمن/معلم المدرسة');
+  if (!canCreate) throw forbidden('إنشاء اللقاءات مقتصر على مدير المنصة أو المدرسين أو أدمن/معلم المدرسة');
 
   const schoolId =
     auth.globalRole === 'PLATFORM_OWNER' ? (input.schoolId ?? auth.schoolId) : auth.schoolId;

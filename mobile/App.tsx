@@ -33,9 +33,9 @@ const TITLES: Record<Route['key'], string> = {
   quizzes: 'الاختبارات',
   assignments: 'التكليفات',
   course: 'تفاصيل الدورة',
-  live: 'جلسات اللايف',
-  schedule: 'جدول الجلسات',
-  room: 'غرفة الجلسة',
+  live: 'اللقاءات',
+  schedule: 'جدول اللقاءات',
+  room: 'غرفة اللقاء',
   profile: 'حسابي',
 };
 
@@ -44,7 +44,7 @@ const TAB_TITLES = {
   quizzes: 'اختبارات',
   assignments: 'تكليفات',
   schedule: 'الجدول',
-  live: 'لايف',
+  live: 'اللقاءات',
   profile: 'حسابي',
 } as const;
 
@@ -56,7 +56,7 @@ function Navigator() {
   if (!ready) {
     return (
       <View style={[styles.screen, styles.centered]}>
-        <Text style={styles.muted}>جارٍ تحميل الجلسة...</Text>
+        <Text style={styles.muted}>جارٍ تحميل اللقاء...</Text>
       </View>
     );
   }

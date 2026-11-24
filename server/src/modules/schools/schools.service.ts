@@ -3,7 +3,7 @@ import { withSystem } from '../../db.js';
 import { conflict, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
-import type { CreateSchoolInput } from './schools.schemas.js';
+import type { CreateSchoolInput, UpdateSchoolInput } from './schools.schemas.js';
 
 export async function createSchool(input: CreateSchoolInput, actorId: string) {
   return withSystem(async (tx) => {
@@ -26,6 +26,44 @@ export async function createSchool(input: CreateSchoolInput, actorId: string) {
       metadata: { liveDeliveryMode: school.liveDeliveryMode },
     });
 
+    return school;
+  });
+}
+
+/** School admins may edit their own tenant's profile; owners may edit any school. */
+export async function updateSchool(schoolId: string, input: UpdateSchoolInput, actorId: string) {
+  return withSystem(async (tx) => {
+    const existing = await tx.school.findUnique({ where: { id: schoolId } });
+    if (!existing) throw notFound('المدرسة غير موجودة');
+
+    const data: Prisma.SchoolUpdateInput = {};
+    const changedFields: string[] = [];
+    if (input.name !== undefined) {
+      data.name = input.name;
+      changedFields.push('name');
+    }
+    if (input.vatNumber !== undefined) {
+      data.vatNumber = input.vatNumber || null;
+      changedFields.push('vatNumber');
+    }
+    if (input.address !== undefined) {
+      data.address = input.address || null;
+      changedFields.push('address');
+    }
+    if (input.liveDeliveryMode !== undefined) {
+      data.liveDeliveryMode = input.liveDeliveryMode;
+      changedFields.push('liveDeliveryMode');
+    }
+
+    const school = await tx.school.update({ where: { id: schoolId }, data });
+    await writeAudit(tx, {
+      actorId,
+      action: 'SCHOOL_UPDATED',
+      targetType: 'School',
+      targetId: schoolId,
+      schoolId,
+      metadata: { fields: changedFields },
+    });
     return school;
   });
 }

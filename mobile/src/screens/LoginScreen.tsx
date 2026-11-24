@@ -50,7 +50,7 @@ export function LoginScreen() {
             <Text style={{ color: '#fff', fontSize: 32, fontWeight: 'bold' }}>أ</Text>
           </View>
           <Text style={styles.title}>منصة ألف</Text>
-          <Text style={styles.muted}>دوراتك واختباراتك وجلساتك المباشرة</Text>
+          <Text style={styles.muted}>دوراتك واختباراتك ولقاءاتك المباشرة</Text>
         </View>
 
         <View style={{ width: '100%', gap: 14 }}>

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { api, formatDate, formatSar } from '../api/client';
-import type { LiveDeliveryMode, SchoolProfile } from '../api/types';
+import type { LiveDeliveryMode, School, SchoolProfile } from '../api/types';
+import { useAuth } from '../auth/AuthProvider';
 import { ROLE_LABELS } from '../components/Layout';
 import {
   Badge,
@@ -9,9 +10,14 @@ import {
   Empty,
   ErrorBanner,
   errorText,
+  Field,
+  Input,
+  Modal,
+  NativeSelect,
   PageBack,
   ProgressBar,
   StatCard,
+  SuccessBanner,
   Table,
   TableBody,
   TableCell,
@@ -56,38 +62,106 @@ function label(value: string): string {
   return STATUS_LABELS[value] ?? value;
 }
 
+type SchoolForm = {
+  name: string;
+  vatNumber: string;
+  address: string;
+  liveDeliveryMode: LiveDeliveryMode;
+};
+
+const EMPTY_FORM: SchoolForm = {
+  name: '',
+  vatNumber: '',
+  address: '',
+  liveDeliveryMode: 'BOTH',
+};
+
 export function School360Page({
   schoolId,
   backLabel,
   onBack,
   onStudent,
+  onNameChange,
 }: {
   schoolId: string;
   backLabel: string;
   onBack: () => void;
   onStudent: (schoolId: string, membershipId: string) => void;
+  onNameChange: (schoolId: string, name: string) => void;
 }) {
+  const { me } = useAuth();
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [showEdit, setShowEdit] = useState(false);
+  const [form, setForm] = useState<SchoolForm>(EMPTY_FORM);
 
-  const load = useCallback(() => {
+  const canEdit =
+    me?.globalRole === 'PLATFORM_OWNER' ||
+    Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
+
+  const load = useCallback(async () => {
     if (!schoolId) {
       setProfile(null);
       return;
     }
     setLoading(true);
     setError(null);
-    api<SchoolProfile>(`/schools/${schoolId}/profiles/school`)
-      .then(setProfile)
-      .catch((err: unknown) => {
-        setProfile(null);
-        setError(errorText(err));
-      })
-      .finally(() => setLoading(false));
+    try {
+      setProfile(await api<SchoolProfile>(`/schools/${schoolId}/profiles/school`));
+    } catch (err: unknown) {
+      setProfile(null);
+      setError(errorText(err));
+    } finally {
+      setLoading(false);
+    }
   }, [schoolId]);
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const openEdit = () => {
+    if (!profile) return;
+    setForm({
+      name: profile.school.name,
+      vatNumber: profile.school.vatNumber ?? '',
+      address: profile.school.address ?? '',
+      liveDeliveryMode: profile.school.liveDeliveryMode,
+    });
+    setNotice(null);
+    setShowEdit(true);
+  };
+
+  const set = <K extends keyof SchoolForm>(key: K, value: SchoolForm[K]) =>
+    setForm((current) => ({ ...current, [key]: value }));
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const updated = await api<School>(`/schools/${schoolId}`, {
+        method: 'PATCH',
+        body: {
+          name: form.name,
+          vatNumber: form.vatNumber,
+          address: form.address,
+          liveDeliveryMode: form.liveDeliveryMode,
+        },
+      });
+      setShowEdit(false);
+      onNameChange(schoolId, updated.name);
+      setNotice('تم حفظ بيانات المدرسة');
+      await load();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="page-stack">
@@ -95,21 +169,28 @@ export function School360Page({
         <PageBack label={backLabel} onClick={onBack} />
         <div className="page-title">
           <div>
-            <h1>ملف المدرسة 360</h1>
+            <h1>{profile?.school.name ?? 'المدرسة'}</h1>
             <p className="muted">
-              {profile ? `${profile.school.name} · ` : ''}
-              نظرة شاملة على الأعضاء والتراخيص والفوترة وجلسات اللايف والنشاط.
+              نظرة شاملة على الأعضاء والتراخيص والفوترة واللقاءات والنشاط.
             </p>
           </div>
-          {schoolId && (
-            <Button type="button" variant="ghost" onClick={load} disabled={loading}>
-              تحديث
-            </Button>
-          )}
+          <div className="row">
+            {canEdit && profile && (
+              <Button type="button" variant="outline" onClick={openEdit}>
+                تعديل بيانات المدرسة
+              </Button>
+            )}
+            {schoolId && (
+              <Button type="button" variant="ghost" onClick={() => void load()} disabled={loading}>
+                تحديث
+              </Button>
+            )}
+          </div>
         </div>
       </div>
 
       <ErrorBanner error={error} />
+      <SuccessBanner message={notice} />
 
       {!schoolId ? (
         <Empty>اختر مدرسة لعرض ملفها الشامل.</Empty>
@@ -122,7 +203,7 @@ export function School360Page({
             <TabsTrigger value="members">الأعضاء والصفوف</TabsTrigger>
             <TabsTrigger value="licenses">التراخيص والإسناد</TabsTrigger>
             <TabsTrigger value="billing">الفوترة</TabsTrigger>
-            <TabsTrigger value="live">اللايف والنشاط</TabsTrigger>
+            <TabsTrigger value="live">اللقاءات والنشاط</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
@@ -132,7 +213,7 @@ export function School360Page({
                 <Info label="الكود" value={profile.school.code} dir="ltr" />
                 <Info label="الرقم الضريبي" value={profile.school.vatNumber ?? '—'} dir="ltr" />
                 <Info label="العنوان" value={profile.school.address ?? '—'} />
-                <Info label="نمط اللايف" value={MODE_LABELS[profile.school.liveDeliveryMode]} />
+                <Info label="نمط اللقاءات" value={MODE_LABELS[profile.school.liveDeliveryMode]} />
                 <Info label="الحالة" value={label(profile.school.status)} />
                 <Info label="تاريخ الإنشاء" value={formatDate(profile.school.createdAt)} />
               </div>
@@ -322,9 +403,9 @@ export function School360Page({
           </TabsContent>
 
           <TabsContent value="live" className="space-y-4">
-            <Card title="جلسات اللايف" subtitle="الجلسات المجدولة والسابقة وعدد الحضور">
+            <Card title="اللقاءات" subtitle="اللقاءات المجدولة والسابقة وعدد الحضور">
               {profile.liveSessions.length === 0 ? (
-                <Empty>لا توجد جلسات لايف.</Empty>
+                <Empty>لا توجد لقاءات.</Empty>
               ) : (
                 <div className="table-wrap">
                   <Table>
@@ -372,6 +453,51 @@ export function School360Page({
         </Tabs>
       ) : (
         <Empty>تعذر تحميل الملف.</Empty>
+      )}
+
+      {showEdit && profile && (
+        <Modal title="تعديل بيانات المدرسة" onClose={() => setShowEdit(false)}>
+          <form className="form-grid" onSubmit={(event) => void save(event)}>
+            <Field label="اسم المدرسة">
+              <Input
+                required
+                minLength={2}
+                maxLength={120}
+                value={form.name}
+                onChange={(event) => set('name', event.target.value)}
+              />
+            </Field>
+            <Field label="كود المدرسة" hint="لا يمكن تغيير الكود">
+              <Input dir="ltr" value={profile.school.code} disabled />
+            </Field>
+            <Field label="الرقم الضريبي (اختياري)">
+              <Input dir="ltr" maxLength={30} value={form.vatNumber} onChange={(event) => set('vatNumber', event.target.value)} />
+            </Field>
+            <Field label="العنوان (اختياري)">
+              <Input maxLength={300} value={form.address} onChange={(event) => set('address', event.target.value)} />
+            </Field>
+            <Field label="نمط تسليم اللقاءات">
+              <NativeSelect
+                value={form.liveDeliveryMode}
+                onChange={(event) => set('liveDeliveryMode', event.target.value as LiveDeliveryMode)}
+              >
+                {(Object.keys(MODE_LABELS) as LiveDeliveryMode[]).map((mode) => (
+                  <option key={mode} value={mode}>
+                    {MODE_LABELS[mode]}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setShowEdit(false)}>
+                إلغاء
+              </Button>
+              <Button type="submit" disabled={busy}>
+                {busy ? 'جارٍ الحفظ...' : 'حفظ'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
       )}
     </div>
   );

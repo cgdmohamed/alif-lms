@@ -32,7 +32,7 @@ export function SchoolsPage({
   onProfile,
 }: {
   onManage: (schoolId: string, tab: TabKey) => void;
-  onProfile: (schoolId: string) => void;
+  onProfile: (schoolId: string, schoolName: string) => void;
 }) {
   const { me } = useAuth();
   const [page, setPage] = useState(1);
@@ -120,7 +120,7 @@ export function SchoolsPage({
                 <TableRow>
                   <TableHead>المدرسة</TableHead>
                   <TableHead>الكود</TableHead>
-                  <TableHead>نمط اللايف</TableHead>
+                  <TableHead>نمط اللقاءات</TableHead>
                   <TableHead>الأعضاء</TableHead>
                   <TableHead>التراخيص</TableHead>
                   <TableHead>الفواتير</TableHead>
@@ -136,7 +136,7 @@ export function SchoolsPage({
                         variant="link"
                         size="sm"
                         className="h-auto p-0"
-                        onClick={() => onProfile(school.id)}
+                        onClick={() => onProfile(school.id, school.name)}
                       >
                         {school.name}
                       </Button>
@@ -195,7 +195,7 @@ export function SchoolsPage({
             <Field label="العنوان (اختياري)">
               <Input value={form.address} onChange={(e) => set('address', e.target.value)} />
             </Field>
-            <Field label="نمط تسليم اللايف" hint="يُحدَّد عند الإنشاء ولا يتغير لاحقاً">
+            <Field label="نمط تسليم اللقاءات" hint="يمكن تعديله لاحقاً من صفحة المدرسة">
               <NativeSelect
                 value={form.liveDeliveryMode}
                 onChange={(e) => set('liveDeliveryMode', e.target.value as LiveDeliveryMode)}

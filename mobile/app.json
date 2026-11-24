@@ -17,8 +17,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.alif.platform",
       "infoPlist": {
-        "NSCameraUsageDescription": "يُستخدم الكاميرا لعرض الفيديو في جلسات اللايف.",
-        "NSMicrophoneUsageDescription": "يُستخدم الميكروفون للمشاركة الصوتية في جلسات اللايف."
+        "NSCameraUsageDescription": "يُستخدم الكاميرا لعرض الفيديو في اللقاءات.",
+        "NSMicrophoneUsageDescription": "يُستخدم الميكروفون للمشاركة الصوتية في اللقاءات."
       }
     },
     "android": {

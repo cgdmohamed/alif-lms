@@ -69,7 +69,7 @@ export function LiveCalendar({
       <div className="grid grid-cols-7 gap-1 text-center text-xs font-medium text-muted-foreground">
         {WEEKDAYS.map((weekday) => <div key={weekday} className="py-1">{weekday}</div>)}
       </div>
-      <div className="grid grid-cols-7 gap-1" role="grid" aria-label="جدول الجلسات">
+      <div className="grid grid-cols-7 gap-1" role="grid" aria-label="جدول اللقاءات">
         {cells.map((cell) => {
           const count = counts.get(cell.key) ?? 0;
           const selected = cell.key === selectedDay;
@@ -80,7 +80,7 @@ export function LiveCalendar({
               role="gridcell"
               size="sm"
               variant={selected ? 'default' : 'ghost'}
-              aria-label={`${dayLabel(cell.key)} — ${count} جلسة`}
+              aria-label={`${dayLabel(cell.key)} — ${count} لقاء`}
               aria-pressed={selected}
               onClick={() => onSelectDay(cell.key)}
               className={cn(
@@ -90,7 +90,7 @@ export function LiveCalendar({
               )}
             >
               <span className="text-sm leading-none">{cell.day}</span>
-              {count > 0 && <span className="text-[10px] leading-none opacity-80">{count} جلسة</span>}
+              {count > 0 && <span className="text-[10px] leading-none opacity-80">{count} لقاء</span>}
             </Button>
           );
         })}

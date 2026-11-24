@@ -27,7 +27,7 @@ export function ScheduleScreen({
       setSessions((await api<Paginated<LiveSession>>('/live/sessions?page=1&pageSize=100')).items);
       setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل جدول الجلسات');
+      setError(err instanceof Error ? err.message : 'تعذر تحميل جدول اللقاءات');
     } finally {
       setLoading(false);
     }
@@ -42,7 +42,7 @@ export function ScheduleScreen({
       await api(`/live/sessions/${session.id}/${action}`, { method: 'POST' });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تغيير حالة الجلسة');
+      setError(err instanceof Error ? err.message : 'تعذر تغيير حالة اللقاء');
     }
   };
 
@@ -124,8 +124,8 @@ export function ScheduleScreen({
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} />}
     >
-      <Text style={styles.title}>جدول الجلسات</Text>
-      <Text style={styles.muted}>الجلسات مرتّبة حسب اليوم والوقت، مع القادمة منها والسابقة.</Text>
+      <Text style={styles.title}>جدول اللقاءات</Text>
+      <Text style={styles.muted}>اللقاءات مرتّبة حسب اليوم والوقت، مع القادمة منها والسابقة.</Text>
 
       {error ? (
         <View style={styles.bannerError}>
@@ -171,7 +171,7 @@ export function ScheduleScreen({
                 >
                   <Text style={styles.tiny}>{WEEKDAYS[day.getDay()]}</Text>
                   <Text style={styles.sectionTitle}>{day.getDate()}</Text>
-                  <Text style={styles.tiny}>{counts.get(key) ?? 0} جلسة</Text>
+                  <Text style={styles.tiny}>{counts.get(key) ?? 0} لقاء</Text>
                 </TouchableOpacity>
               );
             })}
@@ -179,9 +179,9 @@ export function ScheduleScreen({
         </ScrollView>
       </View>
 
-      {section(`جلسات ${dayLabel(selectedDay)}`, selectedSessions, false, 'لا توجد جلسات في هذا اليوم.')}
-      {section('الجلسات القادمة', upcoming, true, 'لا توجد جلسات قادمة.')}
-      {section('الجلسات السابقة', past, true, 'لا توجد جلسات سابقة.')}
+      {section(`لقاءات ${dayLabel(selectedDay)}`, selectedSessions, false, 'لا توجد لقاءات في هذا اليوم.')}
+      {section('اللقاءات القادمة', upcoming, true, 'لا توجد لقاءات قادمة.')}
+      {section('اللقاءات السابقة', past, true, 'لا توجد لقاءات سابقة.')}
     </ScrollView>
   );
 }

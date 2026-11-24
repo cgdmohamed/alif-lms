@@ -286,7 +286,7 @@ export function AgoraRtc({
           }
         }
       } catch {
-        reportError('تعذر الاشتراك في بث مشارك بالجلسة.');
+        reportError('تعذر الاشتراك في بث مشارك باللقاء.');
       }
     };
 
@@ -316,7 +316,7 @@ export function AgoraRtc({
     });
     client.on('exception', () => {
       if (cancelled) return;
-      reportError('تعذر الاتصال بالجلسة. تحقق من الشبكة.');
+      reportError('تعذر الاتصال باللقاء. تحقق من الشبكة.');
       reportStatus('error');
     });
 
@@ -343,7 +343,7 @@ export function AgoraRtc({
         }
       } catch {
         if (!cancelled) {
-          reportError('تعذر الانضمام إلى الجلسة. تحقق من الأذونات أو بيانات الاتصال.');
+          reportError('تعذر الانضمام إلى اللقاء. تحقق من الأذونات أو بيانات الاتصال.');
           reportStatus('error');
         }
       }
@@ -429,7 +429,7 @@ export function AgoraRtc({
               <VideoPlayer src={playbackUrl} live title="البث المباشر" />
             </View>
           ) : (
-            <Text style={styles.muted}>لا يوجد رابط مشاهدة مضبوط لهذه الجلسة.</Text>
+            <Text style={styles.muted}>لا يوجد رابط مشاهدة مضبوط لهذا اللقاء.</Text>
           )}
         </View>
       ) : (
@@ -499,19 +499,19 @@ export function AgoraRtc({
           ) : (
             <View style={styles.bannerWarning}>
               <Text style={styles.bannerWarningText}>
-                أنت مشاهد في هذه الجلسة. يمكنك متابعة البث من المشاركين أدناه.
+                أنت مشاهد في هذا اللقاء. يمكنك متابعة البث من المشاركين أدناه.
               </Text>
             </View>
           )}
 
           {remoteUids.length > 0 ? (
             <Text style={[styles.tiny, localStyles.participantLabel]}>
-              المشاركون في الجلسة ({remoteUids.length})
+              المشاركون في اللقاء ({remoteUids.length})
             </Text>
           ) : null}
           {remoteUids.map((uid) => (
             <View key={String(uid)}>
-              <Text style={[styles.tiny, localStyles.videoLabel]}>مشارك في الجلسة</Text>
+              <Text style={[styles.tiny, localStyles.videoLabel]}>مشارك في اللقاء</Text>
               <View
                 ref={(node) => {
                   if (node) remoteNodesRef.current.set(uid, node as unknown as HTMLElement);

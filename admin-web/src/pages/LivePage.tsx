@@ -37,7 +37,7 @@ const AUTOMATION_REASON_LABELS: Record<string, string> = {
   AGORA_RECORDING_CALLBACK_URL_MISSING: 'عنوان callback العام غير مضبوط',
   AGORA_RECORDING_ERROR: 'تعذر الاتصال بخدمة تسجيل Agora',
   AGORA_RECORDING_UNAVAILABLE: 'خدمة تسجيل Agora غير متاحة',
-  SESSION_NOT_FOUND: 'الجلسة غير موجودة',
+  SESSION_NOT_FOUND: 'اللقاء غير موجود',
   UNEXPECTED_ERROR: 'خطأ غير متوقع',
 };
 
@@ -235,7 +235,7 @@ export function LivePage() {
         },
       });
       setShowCreate(false);
-      setNotice('تم إنشاء الجلسة');
+      setNotice('تم إنشاء اللقاء');
       setPage(1);
       load(1);
       loadCalendar();
@@ -252,7 +252,7 @@ export function LivePage() {
         method: 'POST',
       });
       setError(recordingAutomationNote(updated.recording));
-      setNotice(action === 'start' ? 'تم بدء الجلسة' : 'تم إنهاء الجلسة');
+      setNotice(action === 'start' ? 'تم بدء اللقاء' : 'تم إنهاء اللقاء');
       load();
       loadCalendar();
     } catch (err) {
@@ -273,12 +273,12 @@ export function LivePage() {
     try {
       const source = await api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`);
       if (!source.url) {
-        setNotice('لم يتم ضبط رابط المشاهدة لهذه الجلسة على السيرفر بعد.');
+        setNotice('لم يتم ضبط رابط المشاهدة لهذا اللقاء على السيرفر بعد.');
         setPlayback(null);
         return;
       }
       setPlayback({
-        title: session.course?.title ?? 'جلسة لايف',
+        title: session.course?.title ?? 'لقاء مباشر',
         source,
       });
       setError(null);
@@ -375,7 +375,7 @@ export function LivePage() {
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border p-3">
       <div className="min-w-0">
         <div className="row wrap">
-          <strong className="text-sm">{session.course?.title ?? 'جلسة'}</strong>
+          <strong className="text-sm">{session.course?.title ?? 'لقاء'}</strong>
           <Badge tone={STATUS_TONE[session.status]}>{session.status}</Badge>
         </div>
         <p className="muted mt-1 text-xs">
@@ -404,10 +404,10 @@ export function LivePage() {
     <div className="page-stack">
       <div className="page-title">
         <div>
-          <h1>جلسات اللايف</h1>
+          <h1>اللقاءات</h1>
           <p className="muted">
-            الجلسات تخضع لنمط تسليم المدرسة، وتتطلب ترخيصاً فعّالاً للدورة. التسجيل يبدأ تلقائياً عند
-            بدء الجلسة ويتوقف عند إنهائها؛ الأزرار اليدوية للطوارئ فقط.
+            اللقاءات تخضع لنمط تسليم المدرسة، وتتطلب ترخيصاً فعّالاً للدورة. التسجيل يبدأ تلقائياً عند
+            بدء اللقاء ويتوقف عند إنهائه؛ الأزرار اليدوية للطوارئ فقط.
           </p>
         </div>
         <Button
@@ -425,7 +425,7 @@ export function LivePage() {
             setShowCreate(true);
           }}
         >
-          جلسة جديدة
+          لقاء جديد
         </Button>
       </div>
 
@@ -454,7 +454,7 @@ export function LivePage() {
         <SegmentedToggle<'list' | 'calendar'>
           value={view}
           onChange={setView}
-          label="طريقة عرض الجلسات"
+          label="طريقة عرض اللقاءات"
           options={[
             { value: 'list', label: 'القائمة' },
             { value: 'calendar', label: 'الجدول' },
@@ -463,9 +463,9 @@ export function LivePage() {
       </div>
 
       {view === 'list' ? (
-      <Card title="الجلسات" subtitle={`${result.total} جلسة`}>
+      <Card title="اللقاءات" subtitle={`${result.total} لقاء`}>
         {sessions.length === 0 ? (
-          <Empty>لا توجد جلسات.</Empty>
+          <Empty>لا توجد لقاءات.</Empty>
         ) : (
           <div className="table-wrap">
             <Table>
@@ -571,7 +571,7 @@ export function LivePage() {
       ) : (
         <>
           <Card
-            title="جدول الجلسات"
+            title="جدول اللقاءات"
             subtitle={monthTitle(calendarMonth)}
             actions={
               <>
@@ -588,18 +588,18 @@ export function LivePage() {
               onSelectDay={selectDay}
             />
             <div className="mt-4 space-y-2 border-t pt-4">
-              <h3 className="text-sm font-semibold">جلسات {dayLabel(selectedDay)}</h3>
+              <h3 className="text-sm font-semibold">لقاءات {dayLabel(selectedDay)}</h3>
               {selectedSessions.length === 0 ? (
-                <Empty>لا توجد جلسات في هذا اليوم.</Empty>
+                <Empty>لا توجد لقاءات في هذا اليوم.</Empty>
               ) : (
                 selectedSessions.map((session) => <div key={session.id}>{scheduleRow(session, false)}</div>)
               )}
             </div>
           </Card>
 
-          <Card title="الجلسات القادمة" subtitle="مرتّبة حسب الموعد">
+          <Card title="اللقاءات القادمة" subtitle="مرتّبة حسب الموعد">
             {upcomingSessions.length === 0 ? (
-              <Empty>لا توجد جلسات قادمة.</Empty>
+              <Empty>لا توجد لقاءات قادمة.</Empty>
             ) : (
               <div className="space-y-2">
                 {upcomingSessions.map((session) => <div key={session.id}>{scheduleRow(session, true)}</div>)}
@@ -607,9 +607,9 @@ export function LivePage() {
             )}
           </Card>
 
-          <Card title="الجلسات السابقة" subtitle="الأحدث أولاً">
+          <Card title="اللقاءات السابقة" subtitle="الأحدث أولاً">
             {pastSessions.length === 0 ? (
-              <Empty>لا توجد جلسات سابقة.</Empty>
+              <Empty>لا توجد لقاءات سابقة.</Empty>
             ) : (
               <div className="space-y-2">
                 {pastSessions.map((session) => <div key={session.id}>{scheduleRow(session, true)}</div>)}
@@ -620,7 +620,7 @@ export function LivePage() {
       )}
 
       {showCreate && (
-        <Modal title="جلسة جديدة" onClose={() => setShowCreate(false)} wide>
+        <Modal title="لقاء جديد" onClose={() => setShowCreate(false)} wide>
           <form className="form-grid" onSubmit={(event) => void create(event)}>
             <Field label="المدرسة">
               <SearchableSelect
@@ -740,7 +740,7 @@ export function LivePage() {
       )}
 
       {token && (
-        <Modal title="جلسة الانضمام" onClose={() => setToken(null)}>
+        <Modal title="بيانات الانضمام" onClose={() => setToken(null)}>
           {!token.credentialsConfigured && (
             <ErrorBanner error="بيانات Agora لا تزال placeholders. حدّث `AGORA_APP_ID` و`AGORA_APP_CERTIFICATE` في `.env`." />
           )}
@@ -761,7 +761,7 @@ export function LivePage() {
 
       {playback?.source.url && (
         <Modal
-          title={playback.source.kind === 'LIVE' ? 'مشاهدة البث المباشر' : 'مشاهدة تسجيل الجلسة'}
+          title={playback.source.kind === 'LIVE' ? 'مشاهدة البث المباشر' : 'مشاهدة تسجيل اللقاء'}
           onClose={() => setPlayback(null)}
           wide
         >

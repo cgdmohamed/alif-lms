@@ -35,7 +35,7 @@ export function LiveScreen({
       setHasMore(result.page < result.totalPages);
       setError('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل الجلسات');
+      setError(err instanceof Error ? err.message : 'تعذر تحميل اللقاءات');
     } finally {
       setLoading(false);
       setLoadingMore(false);
@@ -53,7 +53,7 @@ export function LiveScreen({
       await api(`/live/sessions/${session.id}/${action}`, { method: 'POST' });
       await load(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تغيير حالة الجلسة');
+      setError(err instanceof Error ? err.message : 'تعذر تغيير حالة اللقاء');
     }
   };
 
@@ -72,8 +72,8 @@ export function LiveScreen({
       contentContainerStyle={styles.container}
       refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load(true)} />}
     >
-      <Text style={styles.title}>جلسات اللايف</Text>
-      <Text style={styles.muted}>الجلسات المتاحة لك حسب مدرستك وتراخيصها.</Text>
+      <Text style={styles.title}>اللقاءات</Text>
+      <Text style={styles.muted}>اللقاءات المتاحة لك حسب مدرستك وتراخيصها.</Text>
 
       {error ? (
         <View style={styles.bannerError}>
@@ -83,7 +83,7 @@ export function LiveScreen({
 
       {sessions.length === 0 && !loading ? (
         <View style={styles.card}>
-          <Text style={styles.text}>لا توجد جلسات حالياً.</Text>
+          <Text style={styles.text}>لا توجد لقاءات حالياً.</Text>
         </View>
       ) : null}
 

@@ -168,7 +168,7 @@ export function AgoraRtc({
       const permissionsOk = await ensureAndroidPermissions();
       if (cancelled) return;
       if (!permissionsOk) {
-        onError?.('يلزم السماح بالكاميرا والميكروفون للانضمام إلى الجلسة.');
+        onError?.('يلزم السماح بالكاميرا والميكروفون للانضمام إلى اللقاء.');
         onStatusChange?.('error');
         return;
       }
@@ -213,7 +213,7 @@ export function AgoraRtc({
           } else if (state === ConnectionStateType.ConnectionStateReconnecting) {
             onStatusChange?.('reconnecting');
           } else if (state === ConnectionStateType.ConnectionStateFailed) {
-            onError?.('تعذر الاتصال بالجلسة. تحقق من الشبكة.');
+            onError?.('تعذر الاتصال باللقاء. تحقق من الشبكة.');
             onStatusChange?.('error');
           }
         },
@@ -245,7 +245,7 @@ export function AgoraRtc({
       if (
         engine.joinChannel(currentToken.token, currentToken.channel, currentToken.uid, options) < 0
       ) {
-        onError?.('تعذر الانضمام إلى الجلسة.');
+        onError?.('تعذر الانضمام إلى اللقاء.');
         onStatusChange?.('error');
         return;
       }
@@ -302,7 +302,7 @@ export function AgoraRtc({
         };
         return (
           <View key={uid}>
-            <Text style={[styles.tiny, localStyles.videoLabel]}>مشارك في الجلسة</Text>
+            <Text style={[styles.tiny, localStyles.videoLabel]}>مشارك في اللقاء</Text>
             <RtcSurfaceView style={localStyles.video} canvas={canvas} />
           </View>
         );

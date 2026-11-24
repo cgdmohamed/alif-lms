@@ -50,7 +50,7 @@ const ACCESS_LABELS: Record<AccessDenialReason, string> = {
 const ACTIVITY_LABELS: Record<string, string> = {
   ATTEMPT: 'اختبار',
   SUBMISSION: 'تسليم',
-  ATTENDANCE: 'حضور لايف',
+  ATTENDANCE: 'حضور لقاء',
   PROGRESS: 'تقدّم',
 };
 
@@ -160,7 +160,7 @@ export function Student360Page({
           <TabsList>
             <TabsTrigger value="overview">نظرة عامة</TabsTrigger>
             <TabsTrigger value="courses">الدورات والتقدّم</TabsTrigger>
-            <TabsTrigger value="activity">التسليمات واللايف</TabsTrigger>
+            <TabsTrigger value="activity">التسليمات واللقاءات</TabsTrigger>
             <TabsTrigger value="log">سجل النشاط</TabsTrigger>
           </TabsList>
 
@@ -183,7 +183,7 @@ export function Student360Page({
               <StatCard label="متوسط التقدّم" value={`${profile.summary.averageProgress}%`} />
               <StatCard label="محاولات الاختبارات" value={profile.summary.quizAttempts} />
               <StatCard label="تسليمات" value={profile.summary.submissions} />
-              <StatCard label="جلسات حضرها" value={profile.summary.attendedSessions} />
+              <StatCard label="لقاءات حضرها" value={profile.summary.attendedSessions} />
             </div>
           </TabsContent>
 
@@ -295,9 +295,9 @@ export function Student360Page({
               )}
             </Card>
 
-            <Card title="جلسات اللايف" subtitle="الجلسات المرتبطة بدورات الطالب وحضوره الفعلي">
+            <Card title="اللقاءات" subtitle="اللقاءات المرتبطة بدورات الطالب وحضوره الفعلي">
               {profile.liveSessions.length === 0 ? (
-                <Empty>لا توجد جلسات لايف مرتبطة.</Empty>
+                <Empty>لا توجد لقاءات مرتبطة.</Empty>
               ) : (
                 <div className="table-wrap">
                   <Table>

@@ -331,7 +331,7 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
             !lessonForm.liveInstructorId ||
             !lessonForm.liveScheduledAt)
         ) {
-          throw new Error('اختر المدرسة والمحاضر وموعد الجلسة المباشرة');
+          throw new Error('اختر المدرسة والمحاضر وموعد اللقاء المباشر');
         }
         const assignmentFields = {
           ...(isAssignment
@@ -906,9 +906,9 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                                       : lesson.type === 'TEXT'
                                         ? 'نص'
                                         : lesson.type === 'LIVE_RECORDING'
-                                          ? 'تسجيل لايف'
+                                          ? 'تسجيل لقاء'
                                           : lesson.type === 'LIVE'
-                                            ? 'جلسة لايف'
+                                            ? 'لقاء مباشر'
                                             : 'فيديو'}
                                   {lesson.kind === 'LESSON' && lesson.durationSeconds
                                     ? ` · ${lesson.durationSeconds} ث`
@@ -1263,20 +1263,20 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                   options={[
                     { value: 'VIDEO' as LessonType, label: 'فيديو' },
                     { value: 'TEXT' as LessonType, label: 'نص' },
-                    { value: 'LIVE' as LessonType, label: 'جلسة لايف' },
+                    { value: 'LIVE' as LessonType, label: 'لقاء مباشر' },
                   ]}
                 />
                 {lessonForm.type === 'LIVE' ? (
                   editingLessonId ? (
                     <p className="text-xs text-muted-foreground">
-                      موعد الجلسة والمحاضر غير قابلين للتعديل من هنا.
+                      موعد اللقاء والمحاضر غير قابلين للتعديل من هنا.
                     </p>
                   ) : (
                     <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                       <SearchableSelect
                         required
                         disabled={busy}
-                        label="مدرسة الجلسة"
+                        label="مدرسة اللقاء"
                         placeholder="المدرسة"
                         searchPlaceholder="ابحث عن مدرسة"
                         emptyMessage="لا توجد مدارس"
@@ -1291,8 +1291,8 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                       />
                       <SearchableSelect<LiveDeliverySource>
                         disabled={busy}
-                        label="مصدر الجلسة"
-                        placeholder="مصدر الجلسة"
+                        label="مصدر اللقاء"
+                        placeholder="مصدر اللقاء"
                         searchPlaceholder="ابحث عن المصدر"
                         emptyMessage="لا يوجد مصدر"
                         value={lessonForm.liveDeliverySource}
@@ -1312,7 +1312,7 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                       <SearchableSelect
                         required
                         disabled={busy}
-                        label="محاضر الجلسة"
+                        label="محاضر اللقاء"
                         placeholder="المحاضر"
                         searchPlaceholder="ابحث عن محاضر"
                         emptyMessage="لا يوجد محاضرون"
@@ -1329,7 +1329,7 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                         required
                         type="datetime-local"
                         disabled={busy}
-                        aria-label="موعد الجلسة"
+                        aria-label="موعد اللقاء"
                         aria-invalid={Boolean(error)}
                         aria-describedby={error ? 'lesson-error' : undefined}
                         value={lessonForm.liveScheduledAt}

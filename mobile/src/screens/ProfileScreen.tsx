@@ -28,7 +28,7 @@ const STATUS_LABELS: Record<string, string> = {
   CANCELLED: 'ملغية',
   ATTEMPT: 'اختبار',
   SUBMISSION: 'تسليم',
-  ATTENDANCE: 'حضور لايف',
+  ATTENDANCE: 'حضور لقاء',
   PROGRESS: 'تقدّم',
 };
 
@@ -179,7 +179,7 @@ export function ProfileScreen() {
                 <Stat label="متوسط التقدّم" value={`${profile.summary.averageProgress}%`} />
                 <Stat label="محاولات" value={profile.summary.quizAttempts} />
                 <Stat label="تسليمات" value={profile.summary.submissions} />
-                <Stat label="جلسات حضرها" value={profile.summary.attendedSessions} />
+                <Stat label="لقاءات حضرها" value={profile.summary.attendedSessions} />
               </View>
 
               <View style={styles.card}>
@@ -233,9 +233,9 @@ export function ProfileScreen() {
               </View>
 
               <View style={styles.card}>
-                <Text style={styles.sectionTitle}>جلسات اللايف</Text>
+                <Text style={styles.sectionTitle}>اللقاءات</Text>
                 {profile.liveSessions.length === 0 ? (
-                  <Text style={styles.muted}>لا توجد جلسات مرتبطة بدوراتك.</Text>
+                  <Text style={styles.muted}>لا توجد لقاءات مرتبطة بدوراتك.</Text>
                 ) : (
                   profile.liveSessions.map((session) => (
                     <View key={session.id} style={styles.listItem}>
@@ -300,7 +300,7 @@ export function ProfileScreen() {
                 <Text style={styles.text}>
                   {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
                 </Text>
-                <Text style={styles.tiny}>نمط اللايف: {membership.school.liveDeliveryMode}</Text>
+                <Text style={styles.tiny}>نمط اللقاءات: {membership.school.liveDeliveryMode}</Text>
               </View>
             ))
           ) : (

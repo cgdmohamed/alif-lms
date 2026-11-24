@@ -1,10 +1,25 @@
 import { Router } from 'express';
-import { requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
+import {
+  requireAuth,
+  requirePlatformOwner,
+  requireSchoolAdminOrPlatform,
+  requireSchoolParamAccess,
+} from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import { conflict, unauthorized } from '../../utils/http-error.js';
-import { createSchoolSchema, listSchoolsQuerySchema } from './schools.schemas.js';
-import { createSchool, getSchool, isUniqueViolation, listSchools } from './schools.service.js';
+import {
+  createSchoolSchema,
+  listSchoolsQuerySchema,
+  updateSchoolSchema,
+} from './schools.schemas.js';
+import {
+  createSchool,
+  getSchool,
+  isUniqueViolation,
+  listSchools,
+  updateSchool,
+} from './schools.service.js';
 
 export const schoolsRouter = Router();
 
@@ -37,6 +52,18 @@ schoolsRouter.post(
       }
       throw error;
     }
+  }),
+);
+
+schoolsRouter.patch(
+  '/:schoolId',
+  requireAuth,
+  requireSchoolParamAccess,
+  requireSchoolAdminOrPlatform,
+  validate(updateSchoolSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await updateSchool(req.params.schoolId, req.body, req.auth.userId));
   }),
 );
 
