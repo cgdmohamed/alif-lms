@@ -1,4 +1,3 @@
-import { MembershipRole } from '@prisma/client';
 import { Router } from 'express';
 import {
   dbContext,
@@ -14,6 +13,7 @@ import {
   importStudentsSchema,
   listClassesQuerySchema,
   listMembersQuerySchema,
+  type ListMembersRole,
 } from './members.schemas.js';
 import {
   createClass,
@@ -57,7 +57,7 @@ membersRouter.get(
   validate(listMembersQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     const { role, page, pageSize } = req.query as unknown as {
-      role?: MembershipRole;
+      role?: ListMembersRole;
       page: number;
       pageSize: number;
     };

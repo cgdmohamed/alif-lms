@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { LibraryBig, Radio, ReceiptText, School as SchoolIcon, type LucideIcon } from 'lucide-react';
 import { api } from '../api/client';
 import type { Course, Invoice, LiveSession, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
@@ -38,11 +39,13 @@ export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void
     );
   }, [isOwner]);
 
-  const tiles: Array<{ label: string; value: number; tab: TabKey }> = [
-    ...(isOwner ? [{ label: 'المدارس', value: stats.schools, tab: 'schools' as TabKey }] : []),
-    { label: 'الدورات', value: stats.courses, tab: 'library' },
-    { label: 'الفواتير', value: stats.invoices, tab: 'billing' },
-    { label: 'لقاءات مباشرة الآن', value: stats.liveNow, tab: 'live' },
+  const tiles: Array<{ label: string; value: number; tab: TabKey; icon: LucideIcon }> = [
+    ...(isOwner
+      ? [{ label: 'المدارس', value: stats.schools, tab: 'schools' as TabKey, icon: SchoolIcon }]
+      : []),
+    { label: 'الدورات', value: stats.courses, tab: 'library', icon: LibraryBig },
+    { label: 'الفواتير', value: stats.invoices, tab: 'billing', icon: ReceiptText },
+    { label: 'لقاءات مباشرة الآن', value: stats.liveNow, tab: 'live', icon: Radio },
   ];
 
   return (
@@ -63,7 +66,10 @@ export function OverviewPage({ onNavigate }: { onNavigate: (tab: TabKey) => void
             className="h-auto flex-col items-start gap-1 rounded-xl p-4 text-right"
             onClick={() => onNavigate(tile.tab)}
           >
-            <span className="text-sm text-muted-foreground">{tile.label}</span>
+            <span className="flex items-center gap-2 text-sm text-muted-foreground">
+              <tile.icon className="size-4 text-primary" aria-hidden />
+              {tile.label}
+            </span>
             <strong className="text-3xl text-primary">{tile.value}</strong>
           </Button>
         ))}

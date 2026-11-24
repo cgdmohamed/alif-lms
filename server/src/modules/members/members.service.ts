@@ -6,7 +6,7 @@ import { hashPassword } from '../../utils/password.js';
 import { generateStudentCode } from '../../utils/student-code.js';
 import { writeAudit } from '../../utils/audit.js';
 import { assertClassSeatCapacity } from '../billing/license-access.service.js';
-import type { CreateClassInput, CreateMemberInput, ImportStudentsInput } from './members.schemas.js';
+import type { CreateClassInput, CreateMemberInput, ImportStudentsInput, ListMembersRole } from './members.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 function generatedPassword(): string {
@@ -95,11 +95,15 @@ export async function createMember(
 export function listMembers(
   schoolId: string,
   ctx: DbContext,
-  role: MembershipRole | undefined,
+  role: ListMembersRole | undefined,
   paging: Pagination,
 ) {
   return withDb(ctx, async (tx) => {
-    const where = { schoolId, ...(role ? { role } : {}) };
+    const roleFilter =
+      role === 'STAFF'
+        ? { in: [MembershipRole.SCHOOL_ADMIN, MembershipRole.SCHOOL_TEACHER] }
+        : role;
+    const where = { schoolId, ...(roleFilter ? { role: roleFilter } : {}) };
     const [rows, total] = await Promise.all([
       tx.schoolMembership.findMany({
         where,

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Plus } from 'lucide-react';
 import { api } from '../api/client';
 import type { LiveDeliveryMode, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
@@ -101,7 +102,8 @@ export function SchoolsPage({
           <p className="muted">كل مدرسة مستأجر مستقل بصلاحيات ومستخدمين منفصلين.</p>
         </div>
         {isOwner && (
-          <Button type="button"  onClick={() => setShowForm(true)}>
+          <Button type="button" onClick={() => setShowForm(true)}>
+            <Plus className="size-4" aria-hidden />
             مدرسة جديدة
           </Button>
         )}

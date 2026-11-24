@@ -1,6 +1,18 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import {
+  Armchair,
+  Banknote,
+  BookOpen,
+  KeyRound,
+  Pencil,
+  ReceiptText,
+  RefreshCw,
+  UserCog,
+  UsersRound,
+  Wallet,
+} from 'lucide-react';
 import { api, formatDate, formatSar } from '../api/client';
-import type { LiveDeliveryMode, School, SchoolProfile } from '../api/types';
+import type { LiveDeliveryMode, Member, Paginated, School, SchoolProfile } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { ROLE_LABELS } from '../components/Layout';
 import {
@@ -15,6 +27,7 @@ import {
   Modal,
   NativeSelect,
   PageBack,
+  Pagination,
   ProgressBar,
   StatCard,
   SuccessBanner,
@@ -62,6 +75,64 @@ function label(value: string): string {
   return STATUS_LABELS[value] ?? value;
 }
 
+function emptyMemberPage(pageSize: number): Paginated<Member> {
+  return { items: [], total: 0, page: 1, pageSize, totalPages: 1 };
+}
+
+function MemberRows({
+  items,
+  students,
+  onStudent,
+}: {
+  items: Member[];
+  students: boolean;
+  onStudent?: (membershipId: string) => void;
+}) {
+  return (
+    <div className="table-wrap">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>الاسم</TableHead>
+            <TableHead>الدور</TableHead>
+            {students && <TableHead>الصف</TableHead>}
+            {students && <TableHead>رمز الدخول</TableHead>}
+            <TableHead>الحالة</TableHead>
+            <TableHead>الانضمام</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((member) => (
+            <TableRow key={member.id}>
+              <TableCell>
+                {students && onStudent ? (
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    className="h-auto p-0"
+                    onClick={() => onStudent(member.id)}
+                  >
+                    {member.user.name}
+                  </Button>
+                ) : (
+                  <strong>{member.user.name}</strong>
+                )}
+                <small className="muted block" dir="ltr">{member.user.email}</small>
+              </TableCell>
+              <TableCell><Badge tone="info">{ROLE_LABELS[member.role] ?? member.role}</Badge></TableCell>
+              {students && <TableCell>{member.classGroup?.name ?? '—'}</TableCell>}
+              {students && <TableCell dir="ltr">{member.studentCode ?? '—'}</TableCell>}
+              <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{label(member.status)}</Badge></TableCell>
+              <TableCell>{formatDate(member.createdAt)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
 type SchoolForm = {
   name: string;
   vatNumber: string;
@@ -97,6 +168,12 @@ export function School360Page({
   const [busy, setBusy] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
   const [form, setForm] = useState<SchoolForm>(EMPTY_FORM);
+  const [memberPageSize, setMemberPageSize] = useState(10);
+  const [studentPage, setStudentPage] = useState(1);
+  const [staffPage, setStaffPage] = useState(1);
+  const [studentResult, setStudentResult] = useState<Paginated<Member>>(emptyMemberPage(10));
+  const [staffResult, setStaffResult] = useState<Paginated<Member>>(emptyMemberPage(10));
+  const [memberError, setMemberError] = useState<string | null>(null);
 
   const canEdit =
     me?.globalRole === 'PLATFORM_OWNER' ||
@@ -122,6 +199,45 @@ export function School360Page({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const loadMembers = useCallback(async () => {
+    if (!schoolId) {
+      setStudentResult(emptyMemberPage(memberPageSize));
+      setStaffResult(emptyMemberPage(memberPageSize));
+      setMemberError(null);
+      return;
+    }
+    try {
+      const [students, staff] = await Promise.all([
+        api<Paginated<Member>>(
+          `/schools/${schoolId}/members?role=STUDENT&page=${studentPage}&pageSize=${memberPageSize}`,
+        ),
+        api<Paginated<Member>>(
+          `/schools/${schoolId}/members?role=STAFF&page=${staffPage}&pageSize=${memberPageSize}`,
+        ),
+      ]);
+      setStudentResult(students);
+      setStaffResult(staff);
+      setMemberError(null);
+    } catch (err: unknown) {
+      setMemberError(errorText(err));
+    }
+  }, [schoolId, studentPage, staffPage, memberPageSize]);
+
+  useEffect(() => {
+    setStudentPage(1);
+    setStaffPage(1);
+  }, [schoolId]);
+
+  useEffect(() => {
+    void loadMembers();
+  }, [loadMembers]);
+
+  const changeMemberPageSize = (size: number) => {
+    setMemberPageSize(size);
+    setStudentPage(1);
+    setStaffPage(1);
+  };
 
   const openEdit = () => {
     if (!profile) return;
@@ -177,11 +293,21 @@ export function School360Page({
           <div className="row">
             {canEdit && profile && (
               <Button type="button" variant="outline" onClick={openEdit}>
+                <Pencil className="size-4" aria-hidden />
                 تعديل بيانات المدرسة
               </Button>
             )}
             {schoolId && (
-              <Button type="button" variant="ghost" onClick={() => void load()} disabled={loading}>
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  void load();
+                  void loadMembers();
+                }}
+                disabled={loading}
+              >
+                <RefreshCw className="size-4" aria-hidden />
                 تحديث
               </Button>
             )}
@@ -189,7 +315,7 @@ export function School360Page({
         </div>
       </div>
 
-      <ErrorBanner error={error} />
+      <ErrorBanner error={error ?? memberError} />
       <SuccessBanner message={notice} />
 
       {!schoolId ? (
@@ -200,7 +326,8 @@ export function School360Page({
         <Tabs defaultValue="overview">
           <TabsList>
             <TabsTrigger value="overview">نظرة عامة</TabsTrigger>
-            <TabsTrigger value="members">الأعضاء والصفوف</TabsTrigger>
+            <TabsTrigger value="staff">الفريق المدرسي</TabsTrigger>
+            <TabsTrigger value="members">الطلاب والصفوف</TabsTrigger>
             <TabsTrigger value="licenses">التراخيص والإسناد</TabsTrigger>
             <TabsTrigger value="billing">الفوترة</TabsTrigger>
             <TabsTrigger value="live">اللقاءات والنشاط</TabsTrigger>
@@ -219,66 +346,56 @@ export function School360Page({
               </div>
             </Card>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-              <StatCard label="الطلاب" value={profile.stats.students} hint={`${profile.stats.activeStudents} نشط`} />
-              <StatCard label="الفريق" value={profile.stats.staff} />
-              <StatCard label="الصفوف" value={profile.stats.classes} />
-              <StatCard label="تراخيص سارية" value={profile.stats.activeLicenses} />
-              <StatCard label="المقاعد المستخدمة" value={`${profile.stats.seatsUsed}/${profile.stats.seats}`} />
+              <StatCard label="الطلاب" value={profile.stats.students} hint={`${profile.stats.activeStudents} نشط`} icon={<UsersRound className="size-4" aria-hidden />} />
+              <StatCard label="الفريق" value={profile.stats.staff} icon={<UserCog className="size-4" aria-hidden />} />
+              <StatCard label="الصفوف" value={profile.stats.classes} icon={<BookOpen className="size-4" aria-hidden />} />
+              <StatCard label="تراخيص سارية" value={profile.stats.activeLicenses} icon={<KeyRound className="size-4" aria-hidden />} />
+              <StatCard label="المقاعد المستخدمة" value={`${profile.stats.seatsUsed}/${profile.stats.seats}`} icon={<Armchair className="size-4" aria-hidden />} />
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <StatCard label="إجمالي المفوتر" value={formatSar(profile.stats.totalInvoicedHalalas)} />
-              <StatCard label="المدفوع" value={formatSar(profile.stats.totalPaidHalalas)} />
-              <StatCard label="المتبقي" value={formatSar(profile.stats.outstandingHalalas)} />
+              <StatCard label="إجمالي المفوتر" value={formatSar(profile.stats.totalInvoicedHalalas)} icon={<ReceiptText className="size-4" aria-hidden />} />
+              <StatCard label="المدفوع" value={formatSar(profile.stats.totalPaidHalalas)} icon={<Wallet className="size-4" aria-hidden />} />
+              <StatCard label="المتبقي" value={formatSar(profile.stats.outstandingHalalas)} icon={<Banknote className="size-4" aria-hidden />} />
             </div>
           </TabsContent>
 
-          <TabsContent value="members" className="space-y-4">
-            <Card title="الأعضاء" subtitle="يُفتح ملف الطالب بالضغط على اسمه">
-              {profile.members.length === 0 ? (
-                <Empty>لا يوجد أعضاء.</Empty>
+          <TabsContent value="staff" className="space-y-4">
+            <Card title="الفريق المدرسي" subtitle="مديرو المدرسة ومعلموها">
+              {staffResult.items.length === 0 ? (
+                <Empty>لا يوجد أعضاء في الفريق المدرسي.</Empty>
               ) : (
-                <div className="table-wrap">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>الاسم</TableHead>
-                        <TableHead>الدور</TableHead>
-                        <TableHead>الصف</TableHead>
-                        <TableHead>رمز الدخول</TableHead>
-                        <TableHead>الحالة</TableHead>
-                        <TableHead>الانضمام</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {profile.members.map((member) => (
-                        <TableRow key={member.membershipId}>
-                          <TableCell>
-                            {member.role === 'STUDENT' && onStudent ? (
-                              <Button
-                                type="button"
-                                variant="link"
-                                size="sm"
-                                className="h-auto p-0"
-                                onClick={() => onStudent(schoolId, member.membershipId)}
-                              >
-                                {member.name}
-                              </Button>
-                            ) : (
-                              <strong>{member.name}</strong>
-                            )}
-                            <small className="muted block" dir="ltr">{member.email}</small>
-                          </TableCell>
-                          <TableCell><Badge tone="info">{ROLE_LABELS[member.role] ?? member.role}</Badge></TableCell>
-                          <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
-                          <TableCell dir="ltr">{member.studentCode ?? '—'}</TableCell>
-                          <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{label(member.status)}</Badge></TableCell>
-                          <TableCell>{formatDate(member.joinedAt)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
+                <MemberRows items={staffResult.items} students={false} />
               )}
+              <Pagination
+                page={staffResult.page}
+                pageSize={staffResult.pageSize}
+                total={staffResult.total}
+                totalPages={staffResult.totalPages}
+                onPageChange={setStaffPage}
+                onPageSizeChange={changeMemberPageSize}
+              />
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="members" className="space-y-4">
+            <Card title="الطلاب" subtitle="يُفتح ملف الطالب بالضغط على اسمه">
+              {studentResult.items.length === 0 ? (
+                <Empty>لا يوجد طلاب.</Empty>
+              ) : (
+                <MemberRows
+                  items={studentResult.items}
+                  students
+                  onStudent={(membershipId) => onStudent(schoolId, membershipId)}
+                />
+              )}
+              <Pagination
+                page={studentResult.page}
+                pageSize={studentResult.pageSize}
+                total={studentResult.total}
+                totalPages={studentResult.totalPages}
+                onPageChange={setStudentPage}
+                onPageSizeChange={changeMemberPageSize}
+              />
             </Card>
 
             <Card title="الصفوف" subtitle="عدد الطلاب النشطاء في كل صف">

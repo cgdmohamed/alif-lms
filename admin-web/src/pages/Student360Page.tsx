@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
+import {
+  BookOpen,
+  BookOpenCheck,
+  CalendarCheck2,
+  ClipboardCheck,
+  ClipboardList,
+  RefreshCw,
+  TrendingUp,
+} from 'lucide-react';
 import { api, formatDate } from '../api/client';
-import type { AccessDenialReason, Member, Paginated, StudentProfile } from '../api/types';
+import type { AccessDenialReason, StudentProfile } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
 import {
   Badge,
@@ -9,10 +18,8 @@ import {
   Empty,
   ErrorBanner,
   errorText,
-  Field,
   PageBack,
   ProgressBar,
-  SearchableSelect,
   StatCard,
   Table,
   TableBody,
@@ -69,7 +76,6 @@ export function Student360Page({
   backLabel: string;
   onBack: () => void;
 }) {
-  const [students, setStudents] = useState<Member[]>([]);
   const [membershipId, setMembershipId] = useState(initialMembershipId ?? '');
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -78,17 +84,6 @@ export function Student360Page({
   useEffect(() => {
     if (initialMembershipId) setMembershipId(initialMembershipId);
   }, [initialMembershipId]);
-
-  useEffect(() => {
-    if (!schoolId) {
-      setStudents([]);
-      return;
-    }
-    const params = new URLSearchParams({ role: 'STUDENT', pageSize: '100' });
-    api<Paginated<Member>>(`/schools/${schoolId}/members?${params.toString()}`)
-      .then((result) => setStudents(result.items))
-      .catch(() => setStudents([]));
-  }, [schoolId]);
 
   const load = useCallback(() => {
     if (!schoolId || !membershipId) {
@@ -108,45 +103,22 @@ export function Student360Page({
 
   useEffect(load, [load]);
 
-  const selectedName = students.find((student) => student.id === membershipId)?.user.name;
-
   return (
     <div className="page-stack">
       <div>
         <PageBack label={backLabel} onClick={onBack} />
         <div className="page-title">
           <div>
-            <h1>ملف الطالب 360</h1>
-            <p className="muted">
-              {selectedName ? `${selectedName} · ` : ''}
-              نظرة شاملة على الهوية والوصول والتقدّم والتسليمات والنشاط.
-            </p>
+            <h1>{profile?.identity.name ?? 'ملف الطالب'}</h1>
+            <p className="muted">نظرة شاملة على الهوية والوصول والتقدّم والتسليمات والنشاط.</p>
           </div>
           {membershipId && (
             <Button type="button" variant="ghost" onClick={load} disabled={loading}>
+              <RefreshCw className="size-4" aria-hidden />
               تحديث
             </Button>
           )}
         </div>
-      </div>
-
-      <div className="filter-bar">
-        <Field label="تبديل الطالب">
-          <SearchableSelect
-            label="تبديل الطالب"
-            placeholder="اختر طالباً"
-            searchPlaceholder="ابحث بالاسم أو برمز الدخول"
-            emptyMessage="لا يوجد طلاب"
-            disabled={!schoolId}
-            value={membershipId}
-            onValueChange={setMembershipId}
-            options={students.map((student) => ({
-              value: student.id,
-              label: student.user.name,
-              hint: student.studentCode ?? undefined,
-            }))}
-          />
-        </Field>
       </div>
 
       <ErrorBanner error={error} />
@@ -178,12 +150,12 @@ export function Student360Page({
               </div>
             </Card>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
-              <StatCard label="دورات مُسندة" value={profile.summary.assignedCourses} />
-              <StatCard label="دورات متاحة" value={profile.summary.accessibleCourses} />
-              <StatCard label="متوسط التقدّم" value={`${profile.summary.averageProgress}%`} />
-              <StatCard label="محاولات الاختبارات" value={profile.summary.quizAttempts} />
-              <StatCard label="تسليمات" value={profile.summary.submissions} />
-              <StatCard label="لقاءات حضرها" value={profile.summary.attendedSessions} />
+              <StatCard label="دورات مُسندة" value={profile.summary.assignedCourses} icon={<BookOpenCheck className="size-4" aria-hidden />} />
+              <StatCard label="دورات متاحة" value={profile.summary.accessibleCourses} icon={<BookOpen className="size-4" aria-hidden />} />
+              <StatCard label="متوسط التقدّم" value={`${profile.summary.averageProgress}%`} icon={<TrendingUp className="size-4" aria-hidden />} />
+              <StatCard label="محاولات الاختبارات" value={profile.summary.quizAttempts} icon={<ClipboardCheck className="size-4" aria-hidden />} />
+              <StatCard label="تسليمات" value={profile.summary.submissions} icon={<ClipboardList className="size-4" aria-hidden />} />
+              <StatCard label="لقاءات حضرها" value={profile.summary.attendedSessions} icon={<CalendarCheck2 className="size-4" aria-hidden />} />
             </div>
           </TabsContent>
 

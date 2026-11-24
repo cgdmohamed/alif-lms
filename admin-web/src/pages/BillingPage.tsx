@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Check, Download, FileText, Plus, X } from 'lucide-react';
 import { api, apiDownload, formatDate, formatSar, sarToHalalas } from '../api/client';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { CourseAccessRequest, Invoice, License, Offer, Paginated } from '../api/types';
@@ -222,12 +223,12 @@ export function BillingPage() {
         {isOwner && (
           <Button
             type="button"
-            
             onClick={() => {
               setShowOffer(true);
               setOfferSchool(schools[0]?.id ?? '');
             }}
           >
+            <Plus className="size-4" aria-hidden />
             عرض اشتراك جديد
           </Button>
         )}
@@ -289,6 +290,7 @@ export function BillingPage() {
                         {request.status === 'PENDING' ? (
                           <div className="row">
                             <Button type="button" size="sm" onClick={() => prefillOffer(request)}>
+                              <Plus className="size-4" aria-hidden />
                               إنشاء عرض
                             </Button>
                             <Button
@@ -298,6 +300,7 @@ export function BillingPage() {
                               disabled={busy}
                               onClick={() => void resolveRequest(request, 'FULFILLED')}
                             >
+                              <Check className="size-4" aria-hidden />
                               تمت التلبية
                             </Button>
                             <Button
@@ -307,6 +310,7 @@ export function BillingPage() {
                               disabled={busy}
                               onClick={() => void resolveRequest(request, 'DISMISSED')}
                             >
+                              <X className="size-4" aria-hidden />
                               رفض
                             </Button>
                           </div>
@@ -364,9 +368,11 @@ export function BillingPage() {
                     <TableCell>
                       <div className="row">
                         <Button type="button" size="sm" onClick={() => setSelected(invoice)}>
+                          <FileText className="size-4" aria-hidden />
                           تفاصيل
                         </Button>
                         <Button type="button" variant="ghost" size="sm" onClick={() => void downloadPdf(invoice)}>
+                          <Download className="size-4" aria-hidden />
                           PDF
                         </Button>
                       </div>

@@ -1,17 +1,27 @@
 import type { ReactNode } from 'react';
+import {
+  LayoutDashboard,
+  LibraryBig,
+  LogOut,
+  Radio,
+  ReceiptText,
+  School,
+  UsersRound,
+  type LucideIcon,
+} from 'lucide-react';
 import type { Me, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Button } from './ui';
 
 export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'members';
 
-const TABS: Array<{ key: TabKey; label: string }> = [
-  { key: 'overview', label: 'نظرة عامة' },
-  { key: 'schools', label: 'المدارس' },
-  { key: 'library', label: 'مكتبة الدورات' },
-  { key: 'billing', label: 'الفوترة والتراخيص' },
-  { key: 'live', label: 'اللقاءات' },
-  { key: 'members', label: 'الأعضاء والصفوف' },
+const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
+  { key: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
+  { key: 'schools', label: 'المدارس', icon: School },
+  { key: 'library', label: 'مكتبة الدورات', icon: LibraryBig },
+  { key: 'billing', label: 'الفوترة والتراخيص', icon: ReceiptText },
+  { key: 'live', label: 'اللقاءات', icon: Radio },
+  { key: 'members', label: 'الأعضاء والصفوف', icon: UsersRound },
 ];
 
 export const TAB_LABELS: Record<TabKey, string> = Object.fromEntries(
@@ -83,6 +93,7 @@ export function Layout({
             className="text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
             onClick={() => void logout()}
           >
+            <LogOut className="size-4" aria-hidden />
             خروج
           </Button>
         </div>
@@ -101,6 +112,7 @@ export function Layout({
               className="w-full shrink-0 justify-start text-start"
               onClick={() => onChange(tab.key)}
             >
+              <tab.icon className="size-4 shrink-0" aria-hidden />
               {tab.label}
             </Button>
           ))}

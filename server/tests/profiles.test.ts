@@ -380,6 +380,29 @@ describe('profile endpoints', () => {
     ).toBe(403);
   });
 
+  it('lists school staff separately from students with server-side paging', async () => {
+    const token = await login(adminEmail);
+
+    const staff = await request(app)
+      .get(`/api/v1/schools/${schoolId}/members?role=STAFF&page=1&pageSize=10`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(staff.status).toBe(200);
+    expect(staff.body.total).toBe(2);
+    expect(staff.body.page).toBe(1);
+    expect(staff.body.pageSize).toBe(10);
+    expect(staff.body.items.map((item: { role: string }) => item.role).sort()).toEqual([
+      'SCHOOL_ADMIN',
+      'SCHOOL_TEACHER',
+    ]);
+
+    const students = await request(app)
+      .get(`/api/v1/schools/${schoolId}/members?role=STUDENT&page=1&pageSize=10`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(students.status).toBe(200);
+    expect(students.body.total).toBe(1);
+    expect(students.body.items[0].user.id).toBe(studentId);
+  });
+
   it('records real attendance when a student requests a live token', async () => {
     const token = await login(studentEmail);
     const join = await request(app)

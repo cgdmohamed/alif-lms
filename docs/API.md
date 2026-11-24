@@ -147,7 +147,7 @@
 | --- | --- | --- |
 | GET | `/schools/:schoolId/classes` | الصفوف |
 | POST | `/schools/:schoolId/classes` | إنشاء صف: `{ "name": "أول متوسط", "grade": "1م" }` |
-| GET | `/schools/:schoolId/members?role=STUDENT` | الأعضاء، مع تصفية اختيارية حسب الدور |
+| GET | `/schools/:schoolId/members?role=STUDENT` | الأعضاء مع ترقيم مستقل (`page`/`pageSize`)؛ التصفية الاختيارية `role` تقبل أدوار العضوية أو `STAFF` التي تجمع `SCHOOL_ADMIN` و`SCHOOL_TEACHER` دون تغيير قيم قاعدة البيانات |
 | POST | `/schools/:schoolId/members` | `{ "email", "name", "role", "password"?, "classGroupId"? }` — للأدمن/المعلمين: إن لم يُعطَ password يُولَّد ويُعاد في `generatedPassword`. للطالب: يُولَّد `studentCode` ويُعرض في جدول الأعضاء، ولا تُستخدم كلمة مرور |
 | POST | `/schools/:schoolId/members/import` | `{ "csv": "اسم,ايميل,صف\n...", "defaultClassId"? }` — يُعيد `{ created, failed, errors, codes: [{ email, code }] }` |
 | POST | `/schools/:schoolId/members/:membershipId/student-code` | توليد رمز دخول جديد للطالب ويُبطل القديم؛ يُعيد `{ "studentCode": "ALF-XXXX-XXXX" }`. يتطلب صلاحية مدير المدرسة أو مدير المنصة |

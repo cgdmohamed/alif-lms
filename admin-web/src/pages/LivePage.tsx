@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { Activity, Eye, Play, Plus, Square } from 'lucide-react';
 import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
@@ -392,8 +393,15 @@ export function LivePage() {
           <Button type="button" size="sm" onClick={() => void changeStatus(session, 'end')}>إنهاء</Button>
         )}
         {(session.status === 'LIVE' || session.status === 'ENDED') && (
-          <Button type="button" variant="ghost" size="sm" onClick={() => void watchSession(session)}>
-            مشاهدة
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            title="مشاهدة"
+            aria-label="مشاهدة"
+            onClick={() => void watchSession(session)}
+          >
+            <Eye className="size-4" aria-hidden />
           </Button>
         )}
       </div>
@@ -412,7 +420,6 @@ export function LivePage() {
         </div>
         <Button
           type="button"
-          
           onClick={() => {
             setForm({
               schoolId: schools[0]?.id ?? '',
@@ -425,6 +432,7 @@ export function LivePage() {
             setShowCreate(true);
           }}
         >
+          <Plus className="size-4" aria-hidden />
           لقاء جديد
         </Button>
       </div>
@@ -516,8 +524,15 @@ export function LivePage() {
                           </>
                         )}
                         {(session.status === 'LIVE' || session.status === 'ENDED') && (
-                          <Button type="button" variant="ghost" size="sm" onClick={() => void watchSession(session)}>
-                            مشاهدة
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon"
+                            title="مشاهدة"
+                            aria-label="مشاهدة"
+                            onClick={() => void watchSession(session)}
+                          >
+                            <Eye className="size-4" aria-hidden />
                           </Button>
                         )}
                         {canManage(session) && (
@@ -525,29 +540,35 @@ export function LivePage() {
                             <Button
                               type="button"
                               variant="ghost"
-                              size="sm"
+                              size="icon"
+                              title="بدء التسجيل"
+                              aria-label="بدء التسجيل"
                               disabled={recordingBusy !== null}
                               onClick={() => void runRecordingAction(session, 'start')}
                             >
-                              بدء التسجيل
+                              <Play className="size-4" aria-hidden />
                             </Button>
                             <Button
                               type="button"
                               variant="ghost"
-                              size="sm"
+                              size="icon"
+                              title="إيقاف التسجيل"
+                              aria-label="إيقاف التسجيل"
                               disabled={recordingBusy !== null}
                               onClick={() => void runRecordingAction(session, 'stop')}
                             >
-                              إيقاف التسجيل
+                              <Square className="size-4" aria-hidden />
                             </Button>
                             <Button
                               type="button"
                               variant="ghost"
-                              size="sm"
+                              size="icon"
+                              title="حالة التسجيل"
+                              aria-label="حالة التسجيل"
                               disabled={recordingBusy !== null}
                               onClick={() => void runRecordingAction(session, 'status')}
                             >
-                              حالة التسجيل
+                              <Activity className="size-4" aria-hidden />
                             </Button>
                           </>
                         )}

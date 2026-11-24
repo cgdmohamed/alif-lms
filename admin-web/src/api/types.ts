@@ -71,6 +71,7 @@ export type Member = {
   role: SchoolRole;
   status: 'ACTIVE' | 'INACTIVE';
   studentCode?: string | null;
+  createdAt: string;
   user: { id: string; name: string; email: string };
   classGroup?: { id: string; name: string } | null;
 };

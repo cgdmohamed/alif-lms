@@ -22,10 +22,15 @@ export const importStudentsSchema = z.object({
 
 export const listClassesQuerySchema = z.object(paginationQuery);
 
+/** `STAFF` is a UI-side grouping of both school admin and teacher roles. */
+export const listMemberRoleSchema = z.union([z.nativeEnum(MembershipRole), z.literal('STAFF')]);
+
 export const listMembersQuerySchema = z.object({
   ...paginationQuery,
-  role: z.nativeEnum(MembershipRole).optional(),
+  role: listMemberRoleSchema.optional(),
 });
+
+export type ListMembersRole = z.infer<typeof listMemberRoleSchema>;
 
 export type CreateMemberInput = z.infer<typeof createMemberSchema>;
 export type CreateClassInput = z.infer<typeof createClassSchema>;

@@ -7,8 +7,8 @@ import {
   type KeyboardEvent,
   type ReactNode,
 } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, Search, UploadCloud, X } from 'lucide-react';
-import { Popover } from 'radix-ui';
+import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, UploadCloud, X } from 'lucide-react';
+import { DropdownMenu, Popover } from 'radix-ui';
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge as ShadcnBadge } from '@/components/ui/badge';
@@ -163,6 +163,7 @@ export function SearchableSelect<T extends string>({
   disabled = false,
   required = false,
   clearable = false,
+  onCreate,
   className,
 }: {
   options: Array<SearchableSelectOption<T>>;
@@ -176,14 +177,20 @@ export function SearchableSelect<T extends string>({
   disabled?: boolean;
   required?: boolean;
   clearable?: boolean;
+  /** Enables a single search field to both choose an option and create a new one. */
+  onCreate?: (label: string) => Promise<T | ''>;
   className?: string;
 }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [activeValue, setActiveValue] = useState<T | null>(null);
+  const [activeIsCreate, setActiveIsCreate] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
-  const normalizedQuery = query.trim().toLowerCase();
+  const trimmedQuery = query.trim();
+  const normalizedQuery = trimmedQuery.toLowerCase();
   const filtered = normalizedQuery
     ? options.filter(
         (option) =>
@@ -192,17 +199,49 @@ export function SearchableSelect<T extends string>({
       )
     : options;
   const selectable = filtered.filter((option) => !option.disabled);
-  const currentActive =
-    activeValue && selectable.some((option) => option.value === activeValue)
-      ? activeValue
-      : (selectable[0]?.value ?? null);
+  const showCreate = Boolean(
+    onCreate && trimmedQuery && !options.some((option) => option.label.trim().toLowerCase() === normalizedQuery),
+  );
+  const itemCount = selectable.length + (showCreate ? 1 : 0);
+  const activeIndex = activeIsCreate
+    ? selectable.length
+    : activeValue
+      ? Math.max(selectable.findIndex((option) => option.value === activeValue), 0)
+      : 0;
   const selected = options.find((option) => option.value === value);
 
   const choose = (option: SearchableSelectOption<T>) => {
     onValueChange(option.value);
     setActiveValue(null);
+    setActiveIsCreate(false);
     setQuery('');
     setOpen(false);
+  };
+
+  const runCreate = async () => {
+    if (!onCreate || !trimmedQuery || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      const created = await onCreate(trimmedQuery);
+      if (created) choose({ value: created, label: trimmedQuery });
+    } catch (error) {
+      setCreateError(errorText(error));
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const moveActive = (step: number) => {
+    if (itemCount === 0) return;
+    const next = (activeIndex + step + itemCount) % itemCount;
+    if (showCreate && next === selectable.length) {
+      setActiveIsCreate(true);
+      setActiveValue(null);
+    } else {
+      setActiveIsCreate(false);
+      setActiveValue(selectable[next].value);
+    }
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -212,16 +251,16 @@ export function SearchableSelect<T extends string>({
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
-      if (selectable.length === 0) return;
-      const currentIndex = selectable.findIndex((option) => option.value === currentActive);
-      const step = event.key === 'ArrowDown' ? 1 : -1;
-      const nextIndex = (Math.max(currentIndex, 0) + step + selectable.length) % selectable.length;
-      setActiveValue(selectable[nextIndex].value);
+      moveActive(event.key === 'ArrowDown' ? 1 : -1);
       return;
     }
     if (event.key === 'Enter') {
       event.preventDefault();
-      const option = selectable.find((item) => item.value === currentActive) ?? selectable[0];
+      if (activeIsCreate || (showCreate && selectable.length === 0)) {
+        void runCreate();
+        return;
+      }
+      const option = selectable.find((item) => item.value === activeValue) ?? selectable[0];
       if (option) choose(option);
     }
   };
@@ -234,6 +273,8 @@ export function SearchableSelect<T extends string>({
         if (nextOpen) {
           setQuery('');
           setActiveValue(null);
+          setActiveIsCreate(false);
+          setCreateError(null);
         }
       }}
     >
@@ -275,16 +316,23 @@ export function SearchableSelect<T extends string>({
               role="combobox"
               aria-expanded
               aria-controls={listId}
-              aria-activedescendant={currentActive ? `${listId}-${currentActive}` : undefined}
+              aria-activedescendant={
+                activeIsCreate
+                  ? `${listId}-create`
+                  : activeValue
+                    ? `${listId}-${activeValue}`
+                    : undefined
+              }
               className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:border-0 focus-visible:ring-0"
             />
           </div>
           <div id={listId} role="listbox" aria-label={label} className="max-h-56 overflow-y-auto">
-            {filtered.length === 0 ? (
+            {filtered.length === 0 && !showCreate ? (
               <p className="px-2 py-4 text-center text-sm text-muted-foreground">{emptyMessage}</p>
             ) : (
               filtered.map((option) => {
-                const active = option.value === currentActive;
+                const active =
+                  !activeIsCreate && (activeValue ?? selectable[0]?.value) === option.value && !option.disabled;
                 return (
                   <button
                     key={option.value}
@@ -293,7 +341,12 @@ export function SearchableSelect<T extends string>({
                     role="option"
                     aria-selected={option.value === value}
                     disabled={option.disabled}
-                    onMouseEnter={() => !option.disabled && setActiveValue(option.value)}
+                    onMouseEnter={() => {
+                      if (!option.disabled) {
+                        setActiveValue(option.value);
+                        setActiveIsCreate(false);
+                      }
+                    }}
                     onClick={() => choose(option)}
                     className={cn(
                       'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none',
@@ -311,6 +364,31 @@ export function SearchableSelect<T extends string>({
                 );
               })
             )}
+            {showCreate && (
+              <button
+                id={`${listId}-create`}
+                type="button"
+                role="option"
+                aria-selected={activeIsCreate}
+                disabled={creating}
+                onMouseEnter={() => {
+                  setActiveIsCreate(true);
+                  setActiveValue(null);
+                }}
+                onClick={() => void runCreate()}
+                className={cn(
+                  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none',
+                  activeIsCreate && 'bg-accent',
+                  creating && 'cursor-not-allowed opacity-50',
+                )}
+              >
+                <Plus className="size-4 shrink-0" aria-hidden />
+                <span className="min-w-0 truncate">
+                  {creating ? 'جارٍ الإضافة...' : `إضافة «${trimmedQuery}»`}
+                </span>
+              </button>
+            )}
+            {createError && <p className="px-2 pb-1 text-xs text-destructive">{createError}</p>}
           </div>
           {clearable && value && !disabled && (
             <div className="mt-1 border-t pt-1">
@@ -331,6 +409,42 @@ export function SearchableSelect<T extends string>({
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
+  );
+}
+
+export function ActionsMenu({
+  items,
+  label = 'خيارات',
+}: {
+  items: Array<{ label: string; onSelect: () => void; disabled?: boolean }>;
+  label?: string;
+}) {
+  return (
+    <DropdownMenu.Root>
+      <DropdownMenu.Trigger asChild>
+        <ShadcnButton type="button" variant="ghost" size="icon" aria-label={label}>
+          <MoreHorizontal className="size-4" aria-hidden />
+        </ShadcnButton>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          className="z-50 min-w-44 rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+        >
+          {items.map((item) => (
+            <DropdownMenu.Item
+              key={item.label}
+              disabled={item.disabled}
+              onSelect={item.onSelect}
+              className="cursor-pointer rounded-md px-2 py-1.5 text-sm outline-none focus:bg-accent data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50"
+            >
+              {item.label}
+            </DropdownMenu.Item>
+          ))}
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
   );
 }
 
@@ -594,7 +708,7 @@ export function CoverUpload({
   );
 }
 
-/** Reusable multi-category picker with search, existing lookup and owner-only creation. */
+/** Reusable multi-category picker: one field to choose an existing category or create a new one. */
 export function CategoryPicker({
   categories,
   value,
@@ -610,33 +724,9 @@ export function CategoryPicker({
   onCreate?: (name: string) => Promise<{ id: string; name: string }>;
   disabled?: boolean;
 }) {
-  const [newName, setNewName] = useState('');
-  const [creating, setCreating] = useState(false);
-  const [createError, setCreateError] = useState<string | null>(null);
   const selected = value
     .map((id) => categories.find((category) => category.id === id))
     .filter((category): category is { id: string; name: string } => Boolean(category));
-  const available = categories.filter((category) => !value.includes(category.id));
-
-  const addCategory = (id: string) => {
-    if (!id || value.includes(id)) return;
-    onChange([...value, id]);
-  };
-
-  const submitNew = async () => {
-    if (!onCreate || !newName.trim()) return;
-    setCreating(true);
-    setCreateError(null);
-    try {
-      const created = await onCreate(newName.trim());
-      setNewName('');
-      if (!value.includes(created.id)) onChange([...value, created.id]);
-    } catch (error) {
-      setCreateError(errorText(error));
-    } finally {
-      setCreating(false);
-    }
-  };
 
   return (
     <div className="space-y-2">
@@ -659,41 +749,30 @@ export function CategoryPicker({
         </div>
       )}
       <SearchableSelect
-        options={available.map((category) => ({ value: category.id, label: category.name }))}
+        options={categories.map((category) => ({
+          value: category.id,
+          label: category.name,
+          disabled: value.includes(category.id),
+          hint: value.includes(category.id) ? 'مضافة' : undefined,
+        }))}
         value=""
-        onValueChange={addCategory}
-        placeholder="اختر تصنيفاً موجوداً"
-        searchPlaceholder="ابحث عن تصنيف..."
-        emptyMessage="لا توجد تصنيفات إضافية"
+        onValueChange={(id) => {
+          if (id && !value.includes(id)) onChange([...value, id]);
+        }}
+        placeholder="اختر أو أضف تصنيفاً"
+        searchPlaceholder="ابحث أو اكتب تصنيفاً جديداً"
+        emptyMessage="لا توجد تصنيفات"
         label="التصنيفات"
-        disabled={disabled || available.length === 0}
+        disabled={disabled}
+        onCreate={
+          canCreate && onCreate
+            ? async (name) => {
+                const created = await onCreate(name);
+                return created.id;
+              }
+            : undefined
+        }
       />
-      {canCreate && onCreate && (
-        <div className="space-y-1">
-          <div className="flex gap-2">
-            <Input
-              value={newName}
-              disabled={disabled || creating}
-              placeholder="أضف تصنيفاً جديداً"
-              onChange={(event) => setNewName(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  void submitNew();
-                }
-              }}
-            />
-            <Button
-              type="button"
-              disabled={disabled || creating || !newName.trim()}
-              onClick={() => void submitNew()}
-            >
-              {creating ? 'جارٍ الإضافة...' : 'إضافة'}
-            </Button>
-          </div>
-          {createError && <p className="text-xs text-destructive">{createError}</p>}
-        </div>
-      )}
     </div>
   );
 }
@@ -840,15 +919,20 @@ export function StatCard({
   label,
   value,
   hint,
+  icon,
 }: {
   label: string;
   value: ReactNode;
   hint?: string;
+  icon?: ReactNode;
 }) {
   return (
     <ShadcnCard size="sm">
       <CardHeader>
-        <CardDescription>{label}</CardDescription>
+        <div className="flex items-center justify-between gap-2">
+          <CardDescription>{label}</CardDescription>
+          {icon && <span className="text-muted-foreground/70">{icon}</span>}
+        </div>
         <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
         {hint && <CardDescription className="text-xs">{hint}</CardDescription>}
       </CardHeader>

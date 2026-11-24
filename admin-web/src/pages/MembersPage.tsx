@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Plus, Upload } from 'lucide-react';
 import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import type { ClassGroup, Member, MembershipRole, Paginated } from '../api/types';
@@ -171,9 +172,18 @@ export function MembersPage({
         </Field>
         {schoolId && (
           <div className="row">
-            <Button type="button"  onClick={() => setModal('class')}>صف جديد</Button>
-            <Button type="button"  onClick={() => setModal('member')}>عضو جديد</Button>
-            <Button type="button"  onClick={() => setModal('import')}>استيراد CSV</Button>
+            <Button type="button" onClick={() => setModal('class')}>
+              <Plus className="size-4" aria-hidden />
+              صف جديد
+            </Button>
+            <Button type="button" onClick={() => setModal('member')}>
+              <Plus className="size-4" aria-hidden />
+              عضو جديد
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setModal('import')}>
+              <Upload className="size-4" aria-hidden />
+              استيراد CSV
+            </Button>
           </div>
         )}
       </div>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Check, ChevronDown, Download, Pencil, Paperclip, Plus, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, ChevronLeft, Download, ImageIcon, Pencil, Paperclip, Plus, Trash2 } from 'lucide-react';
 import { cn } from 'cn';
 import { api, apiDownload, apiUpload, formatDate, resolveLessonVideoUrl, resolveMediaUrl } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
@@ -25,7 +25,7 @@ import { useAuth } from '../auth/AuthProvider';
 import { CourseCover } from '../components/CourseCover';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, CategoryPicker, CoverUpload, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
+import { ActionsMenu, Badge, Button, Card, CategoryPicker, CoverUpload, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
 
 const STATUS_LABELS: Record<CourseStatus, string> = {
   DRAFT: 'مسودة',
@@ -716,7 +716,8 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
           </p>
         </div>
         {isOwner && (
-          <Button type="button"  onClick={() => open('course')}>
+          <Button type="button" onClick={() => open('course')}>
+            <Plus className="size-4" aria-hidden />
             دورة جديدة
           </Button>
         )}
@@ -775,32 +776,51 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
               {courseResult.items.map((course) => (
                 <div
                   key={course.id}
-                  className={`list-item ${detail?.id === course.id ? 'selected' : ''}`}
+                  className={`flex items-start justify-between gap-3 rounded-lg border p-2 transition hover:border-primary/40 hover:bg-primary/5 ${
+                    detail?.id === course.id ? 'border-primary/50 bg-primary/5' : ''
+                  }`}
                 >
-                  <Button
-                    type="button"
-                    variant="link"
-                    className="h-auto flex-col items-start gap-0 p-0 text-start"
-                    onClick={() => loadDetail(course.id)}
-                  >
-                    <strong>{course.title}</strong>
-                    <small className="muted">{course.description ?? 'لا يوجد وصف'}</small>
-                  </Button>
-                  <div className="row">
-                    <Badge tone={course.status === 'PUBLISHED' ? 'success' : 'neutral'}>
-                      {STATUS_LABELS[course.status]}
-                    </Badge>
-                    {isOwner && (
-                      <>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => open('course', course.id)}>
-                          تعديل
-                        </Button>
-                        <Button type="button" variant="ghost" size="sm" onClick={() => void publish(course)}>
-                          {course.status === 'PUBLISHED' ? 'إلغاء النشر' : 'نشر'}
-                        </Button>
-                      </>
-                    )}
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <CourseCover
+                      title={course.title}
+                      coverUrl={course.coverUrl}
+                      coverType={course.coverType}
+                      className="w-24 shrink-0 sm:w-28"
+                    />
+                    <div className="min-w-0 space-y-1">
+                      <Button
+                        type="button"
+                        variant="link"
+                        className="h-auto p-0 text-start"
+                        onClick={() => loadDetail(course.id)}
+                      >
+                        <strong className="line-clamp-1">{course.title}</strong>
+                      </Button>
+                      <p className="muted tiny line-clamp-2">{course.description ?? 'لا يوجد وصف'}</p>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={course.status === 'PUBLISHED' ? 'success' : 'neutral'}>
+                          {STATUS_LABELS[course.status]}
+                        </Badge>
+                        {course.targetAudience && (
+                          <small className="muted">{course.targetAudience}</small>
+                        )}
+                        {course.categories?.slice(0, 3).map((category) => (
+                          <Badge key={category.id} tone="info">{category.name}</Badge>
+                        ))}
+                      </div>
+                    </div>
                   </div>
+                  {isOwner && (
+                    <div className="row shrink-0">
+                      <Button type="button" variant="ghost" size="sm" onClick={() => open('course', course.id)}>
+                        <Pencil className="size-4" aria-hidden />
+                        تعديل البيانات
+                      </Button>
+                      <Button type="button" variant="ghost" size="sm" onClick={() => void publish(course)}>
+                        {course.status === 'PUBLISHED' ? 'إلغاء النشر' : 'نشر'}
+                      </Button>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
@@ -821,10 +841,16 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
           actions={
             isOwner && detail ? (
               <>
+                <Button type="button" size="sm" variant="outline" onClick={() => open('course', detail.id)}>
+                  <Pencil className="size-4" aria-hidden />
+                  تعديل بيانات الدورة
+                </Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => open('cover', detail.id)}>
+                  <ImageIcon className="size-4" aria-hidden />
                   تغيير الغلاف
                 </Button>
                 <Button type="button" size="sm" onClick={() => open('module')}>
+                  <Plus className="size-4" aria-hidden />
                   وحدة جديدة
                 </Button>
               </>
@@ -866,17 +892,14 @@ export function LibraryPage({ onOpenCourse }: { onOpenCourse: (courseId: string)
                       <small className="muted">{module.lessons.length} عناصر</small>
                     </div>
                     {isOwner && (
-                      <div className="row">
-                        <Button type="button" size="sm" onClick={() => open('lesson', module.id, 'LESSON')}>
-                          درس جديد
-                        </Button>
-                        <Button type="button" size="sm" onClick={() => open('lesson', module.id, 'QUIZ')}>
-                          اختبار جديد
-                        </Button>
-                        <Button type="button" size="sm" onClick={() => open('lesson', module.id, 'ASSIGNMENT')}>
-                          تكليف جديد
-                        </Button>
-                      </div>
+                      <ActionsMenu
+                        label={`خيارات الوحدة ${module.title}`}
+                        items={[
+                          { label: 'درس جديد', onSelect: () => open('lesson', module.id, 'LESSON') },
+                          { label: 'اختبار جديد', onSelect: () => open('lesson', module.id, 'QUIZ') },
+                          { label: 'تكليف جديد', onSelect: () => open('lesson', module.id, 'ASSIGNMENT') },
+                        ]}
+                      />
                     )}
                   </div>
                   {collapsed ? null : module.lessons.length === 0 ? (
@@ -1729,28 +1752,35 @@ function CourseCatalogCard({
   onOpen: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      aria-label={`تفاصيل ${course.title}`}
-      className="block w-full rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-    >
-      <Card title={course.title} subtitle={course.targetAudience || 'الجمهور المستهدف غير محدد'}>
-        <div className="space-y-3">
-          <CourseCover
-            title={course.title}
-            coverUrl={course.coverUrl}
-            coverType={course.coverType}
-          />
-          {(course.categories?.length ?? 0) > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {course.categories?.map((category) => (
-                <Badge key={category.id} tone="info">{category.name}</Badge>
-              ))}
-            </div>
-          )}
-        </div>
-      </Card>
-    </button>
+    <div className="h-full transition hover:-translate-y-0.5 hover:drop-shadow-md">
+      <button
+        type="button"
+        onClick={onOpen}
+        aria-label={`تفاصيل ${course.title}`}
+        className="block h-full w-full rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Card title={course.title} subtitle={course.targetAudience || 'الجمهور المستهدف غير محدد'}>
+          <div className="space-y-3">
+            <CourseCover
+              title={course.title}
+              coverUrl={course.coverUrl}
+              coverType={course.coverType}
+              className="border-primary/10"
+            />
+            {(course.categories?.length ?? 0) > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {course.categories?.map((category) => (
+                  <Badge key={category.id} tone="info">{category.name}</Badge>
+                ))}
+              </div>
+            )}
+            <span className="muted tiny flex items-center gap-1">
+              تفاصيل الدورة
+              <ChevronLeft className="size-3" aria-hidden />
+            </span>
+          </div>
+        </Card>
+      </button>
+    </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Clock3, Send } from 'lucide-react';
 import { api, formatDate } from '../api/client';
 import type { Course, CourseAccess, CourseAccessRequest } from '../api/types';
 import { CourseCover } from '../components/CourseCover';
@@ -72,6 +73,7 @@ export function CourseDetailsPage({
       : pending
         ? 'تم إرسال طلب الوصول'
         : 'طلب الوصول';
+  const ActionIcon = hasAccess ? CheckCircle2 : pending ? Clock3 : Send;
 
   const requestAccess = async () => {
     setBusy(true);
@@ -113,6 +115,7 @@ export function CourseDetailsPage({
               disabled={hasAccess || pending || busy || loading}
               onClick={() => void requestAccess()}
             >
+              <ActionIcon className="size-4" aria-hidden />
               {busy ? 'جارٍ الإرسال...' : actionLabel}
             </Button>
           </div>
