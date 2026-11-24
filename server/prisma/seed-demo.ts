@@ -8,7 +8,8 @@
  *   npm run prisma:seed:demo
  *
  * Every row uses a deterministic UUID, so re-running updates the same dataset
- * instead of duplicating it. Course licenses, seats and assignments use stable
+ * instead of duplicating it. Set SEED_CLEAN=1 to delete the demo-owned rows
+ * first, then recreate them. Course licenses, seats and assignments use stable
  * pseudo-random values, giving each school/student a varied but repeatable set
  * of accessible courses. Staff use DEMO_PASSWORD below; students use their
  * generated ALF-XXXX-XXXX code shown in the admin members table.
@@ -31,7 +32,7 @@ import {
   SubmissionType,
 } from '@prisma/client';
 import { env } from '../src/env.js';
-import { prisma, withSystem } from '../src/db.js';
+import { prisma, withSystem, type Tx } from '../src/db.js';
 import { mediaDirPath } from '../src/modules/library/video-upload.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -55,6 +56,56 @@ const SCHOOL_NAMES = [
   'مدرسة الرواد', 'مدرسة الرفد', 'مدرسة البناء', 'مدرسة المستقبل',
 ];
 
+const SCHOOL_ADDRESSES = [
+  'الرياض - حي النرجس - شارع المسار',
+  'الرياض - حي الياسمين - شارع الأمير سلطان',
+  'الرياض - حي الملقا - شارع العروبة',
+  'الرياض - حي الصحافة - شارع العليا',
+  'الرياض - حي العليا - شارع الملك فهد',
+  'الرياض - حي السليمانية - شارع العروبة',
+  'الرياض - حي الروضة - شارع الإمام سعود',
+  'الرياض - حي النزهة - شارع أحمد بن سنا',
+  'الرياض - حي القرطبية - شارع التخصصي',
+  'الرياض - حي حطين - شارع العروبة',
+  'الرياض - حي المروج - شارع الملك عبدالله',
+  'الرياض - حي الطائف - شارع أبي بكر الصديق',
+  'الرياض - حي الشفا - شارع العليا',
+  'الرياض - حي الوادي - شارع العروبة',
+  'الرياض - حي الحمراء - شارع العليا',
+  'الرياض - حي السويدي - شارع الإمام سعود',
+  'الرياض - حي اليرموك - شارع التخصصي',
+  'الرياض - حي الجنادرية - شارع الملك فهد',
+  'الرياض - حي الروابي - شارع العروبة',
+  'الرياض - حي المرسلات - شارع الإمام سعود',
+];
+
+const CLASS_NAMES = [
+  'صف النخبة', 'صف الرقي', 'صف التميز', 'صف الابتكار',
+  'صف التفوق', 'صف الإتقان', 'صف الريادة', 'صف الوفاء',
+  'صف الأفق', 'صف المجد', 'صف السلام', 'صف الإبداع',
+  'صف المعرفة', 'صف القيادة', 'صف الأمل', 'صف التعاون',
+  'صف الرواد', 'صف العزيمة', 'صف البناء', 'صف المستقبل',
+];
+
+const MALE_FIRST_NAMES = [
+  'أحمد', 'محمد', 'عمر', 'علي', 'خالد', 'يوسف', 'إبراهيم', 'عبدالله',
+  'فهد', 'سلطان', 'راشد', 'فيصل', 'ماجد', 'وليد', 'طلال', 'ناصر',
+  'بدر', 'سعود', 'تركي', 'ياسر',
+];
+
+const FEMALE_FIRST_NAMES = [
+  'فاطمة', 'عائشة', 'مريم', 'زهراء', 'خديجة', 'أمينة', 'نورة', 'سارة',
+  'لمى', 'دانة', 'هند', 'ريم', 'غادة', 'نجلاء', 'أمل', 'هدى',
+  'سلمى', 'رنا', 'جواهر', 'عبير',
+];
+
+const FAMILY_NAMES = [
+  'العتيبي', 'الحربي', 'القحطاني', 'الشمري', 'الدوسري', 'الغامدي',
+  'البلوي', 'الزهراني', 'المطيري', 'التميمي', 'السبيعي', 'الراشد',
+  'الخالد', 'العيسى', 'السالم', 'الحمادي', 'الكناني', 'الجهني',
+  'العبيدي', 'الجراش',
+];
+
 const COURSE_TITLES = [
   'أساسيات البرمجة',
   'تطوير الويب الحديث',
@@ -64,7 +115,23 @@ const COURSE_TITLES = [
   'مهارات التواصل',
 ];
 
-const LESSON_TOPICS = ['المفاهيم الأساسية', 'تطبيق عملي', 'أمثلة متقدمة', 'مراجعة وتلخيص'];
+const MODULE_TITLES_BY_COURSE = [
+  ['مقدمة في البرمجة', 'المتغيرات والأنواع', 'التحكم في التدفق', 'الدوال', 'الهياكل الأساسية', 'مشروع ختامي'],
+  ['أساسيات HTML وCSS', 'تخطيط الصفحات', 'JavaScript الحديث', 'المكوّنات', 'البيانات والواجهات', 'نشر التطبيق'],
+  ['مقدمة تحليل البيانات', 'تنظيف البيانات', 'الاستكشاف البصري', 'الإحصاء الوصفي', 'لوحات المعلومات', 'دراسة حالة'],
+  ['أساسيات التصميم', 'الألوان والخطوط', 'التخطيط', 'تجربة المستخدم', 'النماذج الأولية', 'تقديم المشاريع'],
+  ['مقدمة إدارة المشاريع', 'تحديد الأهداف', 'تخطيط المهام', 'إدارة المخاطر', 'متابعة التنفيذ', 'إغلاق المشروع'],
+  ['التواصل الفعّال', 'الاستماع', 'التعبير عن الأفكار', 'العمل الجماعي', 'العروض التقديمية', 'التفاوض'],
+];
+
+const LESSON_TOPICS_BY_COURSE = [
+  ['قراءة الكود وفهمه', 'كتابة أول برنامج', 'تتبّع القيم', 'حل تمرين تطبيقي'],
+  ['بناء الهيكل الأساسي', 'تنسيق العناصر', 'إضافة التفاعل', 'اختبار الصفحة'],
+  ['استيراد مجموعة بيانات', 'تنظيف القيم', 'رسم مخطط', 'استخراج ملخص'],
+  ['اختيار لوحة الألوان', 'بناء الشبكة', 'تصميم العناصر', 'مراجعة النموذج'],
+  ['صياغة نطاق العمل', 'تقسيم المهام', 'متابعة التقدم', 'تقرير الختام'],
+  ['إرسال رسالة واضحة', 'الاستماع النشط', 'عرض فكرة', 'تلقي الملاحظات'],
+];
 
 const CATEGORY_NAMES = [
   'البرمجة', 'تطوير الويب', 'تحليل البيانات', 'التصميم',
@@ -90,6 +157,29 @@ const COURSE_AUDIENCES = [
 ];
 
 const COURSE_LENGTHS = ['12 ساعة', '16 ساعة', '10 ساعات', '8 ساعات', '14 ساعة', '6 ساعات'];
+
+const QUESTION_SETS = [
+  {
+    prompt: (course: string, moduleTitle: string, topic: string) =>
+      `ما الخطوة الأولى لدراسة ${topic} ضمن ${moduleTitle} في ${course}؟`,
+    options: ['تحديد الهدف وتجربة تطبيقية', 'حفظ النص دون فهم', 'تخطي الأمثلة', 'تأجيل المراجعة'],
+  },
+  {
+    prompt: (course: string, moduleTitle: string, topic: string) =>
+      `كيف توظّف ${topic} داخل ${moduleTitle} في ${course}؟`,
+    options: ['بمعزل عن السياق', 'بربطه بمثال عملي', 'بإهمال التفاصيل', 'باستخدام مصطلحات عشوائية'],
+  },
+  {
+    prompt: (course: string, moduleTitle: string, topic: string) =>
+      `ما نتيجة تطبيق ${topic} بصورة صحيحة أثناء دراسة ${moduleTitle}؟`,
+    options: ['زيادة الالتباس', 'تكرار الخطأ', 'تحسين الفهم والتطبيق', 'إلغاء التمرين'],
+  },
+  {
+    prompt: (_course: string, moduleTitle: string, _topic: string) =>
+      `ما الأفضل عند مراجعة ${moduleTitle}؟`,
+    options: ['الاكتفاء بالقراءة السريعة', 'تجاهل الملاحظات', 'عدم قياس التقدم', 'تلخيص الأفكار وتجربتها عملياً'],
+  },
+];
 
 const COVER_COLORS: Array<[number, number, number]> = [
   [30, 64, 175], [16, 185, 129], [180, 83, 9],
@@ -119,6 +209,18 @@ function stableId(kind: string, ...parts: Array<string | number>): string {
 }
 
 const pad = (value: number): string => String(value).padStart(2, '0');
+const schoolPrefix = (schoolIndex: number): string => `demo.s${pad(schoolIndex + 1)}`;
+
+/** Real-looking Arabic full name, deterministic per school and person index. */
+function personName(schoolIndex: number, personIndex: number, kind: 'staff' | 'student'): string {
+  const offset = kind === 'staff' ? 0 : 9;
+  const female = (schoolIndex + personIndex + offset) % 4 === 0;
+  const firstPool = female ? FEMALE_FIRST_NAMES : MALE_FIRST_NAMES;
+  const first = firstPool[(schoolIndex * 3 + personIndex + offset) % firstPool.length];
+  const father = MALE_FIRST_NAMES[(schoolIndex + personIndex * 2 + offset + 5) % MALE_FIRST_NAMES.length];
+  const family = FAMILY_NAMES[(schoolIndex * 7 + personIndex * 3 + offset) % FAMILY_NAMES.length];
+  return `${first} ${father} ${family}`;
+}
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
@@ -202,12 +304,92 @@ function demoCoverPng(index: number): Buffer {
   ]);
 }
 
-function lessonContent(course: string, unit: number, topic: string): string {
+function lessonContent(course: string, moduleTitle: string, topic: string): string {
   return [
-    `<h3>${course} - الوحدة ${unit}</h3>`,
+    `<h3>${course} - ${moduleTitle}</h3>`,
     `<p>في هذا الدرس نتعرف على ${topic} من خلال أمثلة عملية واضحة.</p>`,
     '<ul><li>شرح المفاهيم الأساسية.</li><li>تطبيق عملي خطوة بخطوة.</li><li>تمارين للمراجعة.</li></ul>',
   ].join('');
+}
+
+/** Removes only deterministic demo-owned rows before a clean reseed. */
+async function cleanDemoRows(tx: Tx): Promise<void> {
+  const demoCourseIds = Array.from({ length: COURSE_COUNT }, (_, c) => stableId('course', c));
+  const demoSchoolIds = Array.from({ length: SCHOOL_COUNT }, (_, s) => stableId('school', s));
+  const demoUserIds: string[] = [];
+  for (let s = 0; s < SCHOOL_COUNT; s += 1) {
+    const prefix = schoolPrefix(s);
+    demoUserIds.push(stableId('user', prefix, 'admin'));
+    for (let t = 1; t <= TEACHERS_PER_SCHOOL; t += 1) {
+      demoUserIds.push(stableId('user', prefix, `t${t}`));
+    }
+    for (let st = 1; st <= MAX_DEMO_STUDENTS; st += 1) {
+      demoUserIds.push(stableId('user', prefix, `st${pad(st)}`));
+    }
+  }
+
+  const liveSessions = await tx.liveSession.findMany({
+    where: {
+      OR: [
+        { schoolId: { in: demoSchoolIds } },
+        { courseId: { in: demoCourseIds } },
+        { instructorId: { in: demoUserIds } },
+      ],
+    },
+    select: { id: true, agoraChannel: true },
+  });
+  const channels = liveSessions.map((row) => row.agoraChannel).filter(Boolean);
+  if (channels.length > 0) {
+    await tx.liveRecordingEvent.deleteMany({ where: { channel: { in: channels } } });
+  }
+  await tx.liveSession.deleteMany({
+    where: { id: { in: liveSessions.map((row) => row.id) } },
+  });
+
+  await tx.auditLog.deleteMany({
+    where: {
+      OR: [
+        { actorId: { in: demoUserIds } },
+        { schoolId: { in: demoSchoolIds } },
+      ],
+    },
+  });
+  await tx.offerItem.deleteMany({
+    where: {
+      OR: [
+        { schoolId: { in: demoSchoolIds } },
+        { courseId: { in: demoCourseIds } },
+      ],
+    },
+  });
+  await tx.license.deleteMany({
+    where: {
+      OR: [
+        { schoolId: { in: demoSchoolIds } },
+        { courseId: { in: demoCourseIds } },
+      ],
+    },
+  });
+  await tx.assignment.deleteMany({
+    where: {
+      OR: [
+        { schoolId: { in: demoSchoolIds } },
+        { courseId: { in: demoCourseIds } },
+      ],
+    },
+  });
+  await tx.courseAccessRequest.deleteMany({
+    where: {
+      OR: [
+        { schoolId: { in: demoSchoolIds } },
+        { courseId: { in: demoCourseIds } },
+      ],
+    },
+  });
+
+  await tx.user.deleteMany({ where: { id: { in: demoUserIds } } });
+  await tx.school.deleteMany({ where: { id: { in: demoSchoolIds } } });
+  await tx.course.deleteMany({ where: { id: { in: demoCourseIds } } });
 }
 
 async function main(): Promise<void> {
@@ -216,6 +398,8 @@ async function main(): Promise<void> {
       'Refusing to seed the shared instance on port 5432. Use the isolated 5433 database or set ALLOW_SEED_ON_5432=1 explicitly.',
     );
   }
+
+  const clean = process.env.SEED_CLEAN === '1';
 
   const passwordHash = await hashPassword(DEMO_PASSWORD);
   // Students authenticate by code, so a single unusable placeholder hash is
@@ -227,6 +411,11 @@ async function main(): Promise<void> {
   let randomizedCourseCount = 0;
 
   await withSystem(async (tx) => {
+    if (clean) {
+      await cleanDemoRows(tx);
+      console.log('Cleaned deterministic demo rows.');
+    }
+
     // -------------------------- Global categories ---------------------------
     const categoryIdsByName = new Map<string, string>();
     for (const name of CATEGORY_NAMES) {
@@ -284,7 +473,7 @@ async function main(): Promise<void> {
 
       for (let m = 0; m < MODULES_PER_COURSE; m += 1) {
         const moduleId = stableId('module', courseId, m);
-        const moduleTitle = `الوحدة ${m + 1}`;
+        const moduleTitle = MODULE_TITLES_BY_COURSE[c][m];
 
         await tx.module.upsert({
           where: { id: moduleId },
@@ -294,12 +483,12 @@ async function main(): Promise<void> {
 
         for (let l = 0; l < LESSONS_PER_MODULE; l += 1) {
           const lessonId = stableId('lesson', moduleId, l);
-          const topic = LESSON_TOPICS[l];
+          const topic = LESSON_TOPICS_BY_COURSE[c][l];
           const type = l % 2 === 0 ? LessonType.VIDEO : LessonType.TEXT;
           const videoKey =
             type === LessonType.VIDEO ? SAMPLE_VIDEOS[(c + m + l) % SAMPLE_VIDEOS.length] : null;
-          const content = lessonContent(title, m + 1, topic);
-          const lessonTitle = `الدرس ${l + 1}: ${topic}`;
+          const content = lessonContent(title, moduleTitle, topic);
+          const lessonTitle = `${moduleTitle} - ${topic}`;
           const durationSeconds = 300 + l * 60;
 
           await tx.lesson.upsert({
@@ -329,8 +518,8 @@ async function main(): Promise<void> {
 
         // ------------------------------ Quiz --------------------------------
         const quizId = stableId('quiz', moduleId);
-        const quizTitle = `اختبار الوحدة ${m + 1}`;
-        const quizContent = `<p>أجب عن ${4} أسئلة حول ${title} - ${moduleTitle}.</p>`;
+        const quizTitle = `تقييم: ${moduleTitle}`;
+        const quizContent = `<p>أجب عن أسئلة قصيرة حول ${moduleTitle} في ${title}.</p>`;
 
         await tx.lesson.upsert({
           where: { id: quizId },
@@ -353,13 +542,10 @@ async function main(): Promise<void> {
 
         for (let q = 0; q < 4; q += 1) {
           const questionId = stableId('question', quizId, q);
-          const prompt = `س${q + 1}: ما المقصود بـ ${LESSON_TOPICS[q]} في ${title}؟`;
-          const options = [
-            `مفهوم أساسي في ${title}`,
-            'خطوة اختيارية لا تأثير لها',
-            'مصطلح يخص وحدة أخرى',
-            'لا توجد إجابة صحيحة',
-          ];
+          const questionSet = QUESTION_SETS[q];
+          const topic = LESSON_TOPICS_BY_COURSE[c][q];
+          const prompt = questionSet.prompt(title, moduleTitle, topic);
+          const options = questionSet.options;
           await tx.question.upsert({
             where: { id: questionId },
             create: {
@@ -383,7 +569,7 @@ async function main(): Promise<void> {
 
         // --------------------------- Assignment -----------------------------
         const assignmentLessonId = stableId('assignment', moduleId);
-        const assignmentTitle = `تكليف الوحدة ${m + 1}`;
+        const assignmentTitle = `${moduleTitle} - تطبيق عملي`;
         const instructions = [
           `<p>طبّق ما تعلمته في ${title} - ${moduleTitle}.</p>`,
           '<p>اكتب إجابتك أو أرفق ملفاً يوضح عملك.</p>',
@@ -426,7 +612,7 @@ async function main(): Promise<void> {
     // ------------------------------- Schools --------------------------------
     for (let s = 0; s < SCHOOL_COUNT; s += 1) {
       const schoolId = stableId('school', s);
-      const prefix = `demo.s${pad(s + 1)}`;
+      const prefix = schoolPrefix(s);
       const studentCount = STUDENT_BASE_COUNT + (s % STUDENT_VARIANCE); // 20 - 28
 
       await tx.school.upsert({
@@ -436,30 +622,30 @@ async function main(): Promise<void> {
           name: SCHOOL_NAMES[s],
           code: `DEMO-S${pad(s + 1)}`,
           status: SchoolStatus.ACTIVE,
-          address: `الرياض - ${SCHOOL_NAMES[s]}`,
+          address: SCHOOL_ADDRESSES[s],
         },
         update: {
           name: SCHOOL_NAMES[s],
           code: `DEMO-S${pad(s + 1)}`,
           status: SchoolStatus.ACTIVE,
-          address: `الرياض - ${SCHOOL_NAMES[s]}`,
+          address: SCHOOL_ADDRESSES[s],
         },
       });
 
       const classGroupId = stableId('class', schoolId);
       await tx.classGroup.upsert({
         where: { id: classGroupId },
-        create: { id: classGroupId, schoolId, name: 'الصف الأول', grade: '1' },
-        update: { name: 'الصف الأول', grade: '1' },
+        create: { id: classGroupId, schoolId, name: CLASS_NAMES[s], grade: '1' },
+        update: { name: CLASS_NAMES[s], grade: '1' },
       });
 
-      const staff: Array<{ key: string; name: string; role: MembershipRole }> = [
-        { key: 'admin', name: 'مدير المدرسة', role: MembershipRole.SCHOOL_ADMIN },
+      const staff: Array<{ key: string; nameIndex: number; role: MembershipRole }> = [
+        { key: 'admin', nameIndex: 0, role: MembershipRole.SCHOOL_ADMIN },
       ];
       for (let t = 1; t <= TEACHERS_PER_SCHOOL; t += 1) {
         staff.push({
           key: `t${t}`,
-          name: `المعلم ${t}`,
+          nameIndex: t,
           role: MembershipRole.SCHOOL_TEACHER,
         });
       }
@@ -467,19 +653,20 @@ async function main(): Promise<void> {
       for (const member of staff) {
         const userId = stableId('user', prefix, member.key);
         const email = `${prefix}.${member.key}@alif.test`;
+        const name = personName(s, member.nameIndex, 'staff');
 
         await tx.user.upsert({
           where: { id: userId },
           create: {
             id: userId,
             email,
-            name: `${SCHOOL_NAMES[s]} - ${member.name}`,
+            name,
             passwordHash,
             globalRole: 'NONE',
           },
           update: {
             email,
-            name: `${SCHOOL_NAMES[s]} - ${member.name}`,
+            name,
             passwordHash,
             globalRole: 'NONE',
           },
@@ -502,19 +689,20 @@ async function main(): Promise<void> {
         const userId = stableId('user', prefix, `st${pad(st)}`);
         const email = `${prefix}.st${pad(st)}@alif.test`;
         const studentCode = demoStudentCode(prefix, st);
+        const name = personName(s, st, 'student');
 
         await tx.user.upsert({
           where: { id: userId },
           create: {
             id: userId,
             email,
-            name: `${SCHOOL_NAMES[s]} - الطالب ${st}`,
+            name,
             passwordHash: studentPasswordHash,
             globalRole: 'NONE',
           },
           update: {
             email,
-            name: `${SCHOOL_NAMES[s]} - الطالب ${st}`,
+            name,
             passwordHash: studentPasswordHash,
             globalRole: 'NONE',
           },
@@ -662,7 +850,7 @@ async function main(): Promise<void> {
   });
 
   console.log(
-    `Seed ready: ${SCHOOL_COUNT} schools, ${COURSE_COUNT} seed courses x ${MODULES_PER_COURSE} units ` +
+    `${clean ? 'Clean reseed' : 'Seed'} ready: ${SCHOOL_COUNT} schools, ${COURSE_COUNT} seed courses x ${MODULES_PER_COURSE} units ` +
       `x (${LESSONS_PER_MODULE} lessons + 1 quiz + 1 assignment). Randomized licenses, seats and ` +
       `class/student assignments across ${randomizedCourseCount} courses. ` +
       `Staff password: ${DEMO_PASSWORD}; students use generated codes.`,
