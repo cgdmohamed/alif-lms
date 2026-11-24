@@ -148,6 +148,7 @@ export function LivePage() {
   const [token, setToken] = useState<RtcToken | null>(null);
   const [playback, setPlayback] = useState<{ title: string; source: LivePlaybackSource } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [createError, setCreateError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [recordingBusy, setRecordingBusy] = useState<string | null>(null);
@@ -223,6 +224,7 @@ export function LivePage() {
     event.preventDefault();
     setBusy(true);
     setError(null);
+    setCreateError(null);
     try {
       await api<LiveSession>('/live/sessions', {
         method: 'POST',
@@ -242,7 +244,7 @@ export function LivePage() {
       load(1);
       loadCalendar();
     } catch (err) {
-      setError(errorText(err));
+      setCreateError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -430,6 +432,7 @@ export function LivePage() {
               deliverySource: 'PLATFORM',
               deliveryException: false,
             });
+            setCreateError(null);
             setShowCreate(true);
           }}
         >
@@ -738,7 +741,10 @@ export function LivePage() {
                 )}
               </Field>
             )}
-            <Field label="الموعد">
+            <Field
+              label="الموعد"
+              hint="يحجز اللقاء ساعة كاملة؛ لا يمكن تعارض موعده مع لقاء آخر للمحاضر أو للمدرسة."
+            >
               <Input
                 required
                 type="datetime-local"
@@ -746,6 +752,7 @@ export function LivePage() {
                 onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })}
               />
             </Field>
+            <ErrorBanner error={createError} />
             <Field label="استثناء لنمط المدرسة" hint="لأدمن المدرسة أو مدير المنصة فقط">
               <Input
                 type="checkbox"

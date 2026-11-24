@@ -37,6 +37,8 @@ import { paginate, pageSkipTake } from '../../utils/pagination.js';
 
 const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
 const PLACEHOLDER_AGORA_ID = '00000000000000000000000000000000';
+/** LiveSession has no duration field; every meeting reserves a one-hour slot. */
+const LIVE_SLOT_MS = 60 * 60 * 1000;
 
 function defaultSource(mode: LiveDeliveryMode): LiveDeliverySource {
   switch (mode) {
@@ -91,6 +93,56 @@ function assertCanManage(auth: AuthContext, session: LiveSession): void {
   if (auth.globalRole === 'PLATFORM_OWNER' || auth.userId === session.instructorId) return;
   if (auth.schoolId === session.schoolId && auth.schoolRole === 'SCHOOL_ADMIN') return;
   throw forbidden('فقط المحاضر المُسند أو أدمن المدرسة يمكنه إدارة الجلسة');
+}
+
+/** Stable Postgres advisory-lock pair, scoped so schools and instructors cannot collide. */
+function scheduleLockPair(scope: 'school' | 'instructor', id: string): [number, number] {
+  const digest = createHash('sha256').update(`${scope}:${id}`).digest();
+  return [digest.readInt32BE(0), digest.readInt32BE(4)];
+}
+
+/**
+ * Serialize concurrent creates for the same school or instructor. Locks are
+ * always taken in the same order so two cross-booked requests cannot deadlock.
+ */
+async function lockScheduleSlots(tx: Tx, schoolId: string, instructorId: string): Promise<void> {
+  const pairs = [
+    scheduleLockPair('school', schoolId),
+    scheduleLockPair('instructor', instructorId),
+  ].sort(([a1, a2], [b1, b2]) => a1 - b1 || a2 - b2);
+  for (const [first, second] of pairs) {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${first}::int, ${second}::int)`;
+  }
+}
+
+/** Rejects overlapping scheduled/live meetings for the same school or presenter. */
+async function assertNoScheduleConflict(
+  tx: Tx,
+  schoolId: string,
+  input: CreateLiveSessionInput,
+): Promise<void> {
+  const startsAt = input.scheduledAt.getTime();
+  const endsAt = startsAt + LIVE_SLOT_MS;
+  const candidates = await tx.liveSession.findMany({
+    where: {
+      status: { in: ['SCHEDULED', 'LIVE'] },
+      scheduledAt: {
+        gte: new Date(startsAt - LIVE_SLOT_MS),
+        lt: new Date(endsAt),
+      },
+      OR: [{ schoolId }, { instructorId: input.instructorId }],
+    },
+    select: { scheduledAt: true },
+  });
+  const overlaps = candidates.some(({ scheduledAt }) => {
+    const existingStart = scheduledAt.getTime();
+    return existingStart < endsAt && existingStart + LIVE_SLOT_MS > startsAt;
+  });
+  if (overlaps) {
+    throw conflict(
+      'يوجد تعارض في الموعد: للمحاضر أو للمدرسة لقاء آخر متداخل مع هذا الوقت. اختر موعداً مختلفاً.',
+    );
+  }
 }
 
 /** Creates a session inside an existing transaction so lesson creation stays atomic. */
@@ -169,6 +221,9 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
   ) {
     throw forbidden('المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة');
   }
+
+  await lockScheduleSlots(tx, schoolId, input.instructorId);
+  await assertNoScheduleConflict(tx, schoolId, input);
 
   const session = await tx.liveSession.create({
     data: {

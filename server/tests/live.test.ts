@@ -10,6 +10,7 @@ import type { AuthContext } from '../src/types/auth.js';
 import { hashPassword } from '../src/utils/password.js';
 
 const unique = randomUUID().slice(0, 8);
+const futureAt = (days: number) => new Date(Date.now() + days * 86_400_000);
 
 let owner: User;
 let platformInstructor: User;
@@ -36,6 +37,7 @@ async function makeSession(input: {
   course: Course;
   instructor: User;
   source: 'PLATFORM' | 'SCHOOL';
+  scheduledAt?: Date;
   exception?: boolean;
   actor?: AuthContext;
 }) {
@@ -44,7 +46,9 @@ async function makeSession(input: {
       schoolId: input.school.id,
       courseId: input.course.id,
       instructorId: input.instructor.id,
-      scheduledAt: new Date(Date.now() + 3_600_000),
+      // Keep ordinary fixtures two hours apart so conflict-specific tests can
+      // control overlap explicitly.
+      scheduledAt: input.scheduledAt ?? new Date(Date.now() + 3_600_000 + sessionIds.length * 7_200_000),
       deliverySource: input.source,
       deliveryException: input.exception ?? false,
       visibleSchoolIds: [],
@@ -315,6 +319,125 @@ describe('live sessions', () => {
     await expect(
       issueRtcToken(session.id, authOf(student, { schoolId: schoolA.id, schoolRole: 'STUDENT' })),
     ).rejects.toThrow();
+  });
+});
+
+describe('live session schedule conflicts', () => {
+  it('rejects an overlapping meeting for the same instructor at another school', async () => {
+    const at = futureAt(10);
+    const first = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: teacher,
+      source: 'SCHOOL',
+      scheduledAt: at,
+    });
+    await withSystem((tx) =>
+      tx.liveSession.update({ where: { id: first.id }, data: { status: 'LIVE' } }),
+    );
+
+    await expect(
+      makeSession({
+        school: schoolB,
+        course: courseB,
+        instructor: teacher,
+        source: 'SCHOOL',
+        scheduledAt: at,
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+  });
+
+  it('rejects an overlapping meeting for the same school with another instructor', async () => {
+    const at = futureAt(11);
+    await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+      scheduledAt: at,
+    });
+
+    await expect(
+      makeSession({
+        school: schoolA,
+        course: courseA,
+        instructor: teacher,
+        source: 'SCHOOL',
+        scheduledAt: new Date(at.getTime() + 30 * 60_000),
+      }),
+    ).rejects.toMatchObject({ status: 409, code: 'CONFLICT' });
+  });
+
+  it('allows the same time when both the school and instructor differ', async () => {
+    const at = futureAt(12);
+    await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+      scheduledAt: at,
+    });
+    const other = await makeSession({
+      school: schoolB,
+      course: courseB,
+      instructor: teacher,
+      source: 'SCHOOL',
+      scheduledAt: at,
+    });
+    expect(other.status).toBe('SCHEDULED');
+  });
+
+  it('ignores cancelled and ended sessions', async () => {
+    const at = futureAt(13);
+    const cancelled = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+      scheduledAt: at,
+    });
+    await withSystem((tx) =>
+      tx.liveSession.update({ where: { id: cancelled.id }, data: { status: 'CANCELLED' } }),
+    );
+
+    const ended = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+      scheduledAt: at,
+    });
+    await withSystem((tx) =>
+      tx.liveSession.update({ where: { id: ended.id }, data: { status: 'ENDED' } }),
+    );
+
+    const active = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+      scheduledAt: at,
+    });
+    expect(active.status).toBe('SCHEDULED');
+  });
+
+  it('allows back-to-back one-hour meetings', async () => {
+    const at = futureAt(14);
+    await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: teacher,
+      source: 'SCHOOL',
+      scheduledAt: at,
+    });
+    const next = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: teacher,
+      source: 'SCHOOL',
+      scheduledAt: new Date(at.getTime() + 60 * 60_000),
+    });
+    expect(next.status).toBe('SCHEDULED');
   });
 });
 
