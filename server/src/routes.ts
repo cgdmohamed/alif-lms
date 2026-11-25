@@ -7,6 +7,7 @@ import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
 import { recordingControlRouter } from './modules/live/recording-control.routes.js';
 import { membersRouter } from './modules/members/members.routes.js';
+import { notificationsRouter } from './modules/notifications/notification.routes.js';
 import { profilesRouter, schoolProfilesRouter } from './modules/profiles/profiles.routes.js';
 import { searchRouter } from './modules/search/search.routes.js';
 import { schoolsRouter } from './modules/schools/schools.routes.js';
@@ -26,5 +27,6 @@ apiRouter.use('/schools', assignmentsRouter);
 apiRouter.use('/assignments', myAssignmentsRouter);
 apiRouter.use('/live', liveRouter);
 apiRouter.use('/search', searchRouter);
+apiRouter.use('/notifications', notificationsRouter);
 // Mounted after liveRouter so the unauthenticated Agora webhook keeps matching first.
 apiRouter.use('/live', recordingControlRouter);

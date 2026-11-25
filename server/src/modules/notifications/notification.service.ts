@@ -1,0 +1,342 @@
+import {
+  NotificationCategory,
+  NotificationType,
+  Prisma,
+  PushPlatform,
+  type MembershipRole,
+  type Notification,
+} from '@prisma/client';
+import Expo from 'expo-server-sdk';
+import { sendNotification, setVapidDetails } from 'web-push';
+import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
+import { env } from '../../env.js';
+import { logger } from '../../middleware/logger.js';
+import { realtime } from '../realtime/realtime.js';
+import type { NotificationListQuery, PushSubscribeInput } from './notification.schemas.js';
+
+export type NotificationInput = {
+  type: NotificationType;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  payload?: Record<string, unknown>;
+  schoolId?: string;
+  dedupeKey?: string;
+  expiresAt?: Date;
+};
+
+type NotificationRow = Notification;
+
+const expo = new Expo({ accessToken: env.EXPO_PUSH_ACCESS_TOKEN });
+const webPushEnabled = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+if (webPushEnabled) {
+  setVapidDetails(
+    env.VAPID_SUBJECT,
+    env.VAPID_PUBLIC_KEY as string,
+    env.VAPID_PRIVATE_KEY as string,
+  );
+}
+
+function clientPayload(row: NotificationRow) {
+  return {
+    id: row.id,
+    type: row.type,
+    category: row.category,
+    title: row.title,
+    body: row.body,
+    payload: row.payload ?? null,
+    readAt: row.readAt?.toISOString() ?? null,
+    createdAt: row.createdAt.toISOString(),
+    schoolId: row.schoolId ?? null,
+  };
+}
+
+/** Create rows and fan them out to in-app sockets and push subscriptions. */
+export async function notifyUsers(userIds: string[], input: NotificationInput) {
+  const recipients = [...new Set(userIds.filter(Boolean))];
+  if (recipients.length === 0) return [];
+
+  const rows = await withSystem((tx) =>
+    tx.notification.createManyAndReturn({
+      data: recipients.map((userId) => ({
+        userId,
+        schoolId: input.schoolId,
+        type: input.type,
+        category: input.category,
+        title: input.title,
+        body: input.body,
+        payload: (input.payload ?? {}) as Prisma.InputJsonValue,
+        dedupeKey: input.dedupeKey,
+        expiresAt: input.expiresAt,
+      })),
+      skipDuplicates: true,
+    }),
+  );
+
+  for (const row of rows) {
+    realtime.publish(row.userId, {
+      type: 'notification:new',
+      data: clientPayload(row),
+    });
+    void deliverPush(row.id).catch((error) =>
+      logger.warn({ err: error, notificationId: row.id }, 'Push fanout failed'),
+    );
+  }
+  return rows;
+}
+
+export async function notifySchoolRoles(
+  schoolId: string,
+  roles: MembershipRole[],
+  input: NotificationInput,
+  includeOwners = false,
+) {
+  const userIds = await withSystem(async (tx) => {
+    const members = await tx.schoolMembership.findMany({
+      where: { schoolId, status: 'ACTIVE', role: { in: roles } },
+      select: { userId: true },
+    });
+    const ids = members.map((member) => member.userId);
+    if (includeOwners) {
+      const owners = await tx.user.findMany({
+        where: { globalRole: 'PLATFORM_OWNER' },
+        select: { id: true },
+      });
+      ids.push(...owners.map((owner) => owner.id));
+    }
+    return ids;
+  });
+  return notifyUsers(userIds, { ...input, schoolId });
+}
+
+export async function notifyPlatformOwners(input: NotificationInput) {
+  const userIds = await withSystem(async (tx) => {
+    const owners = await tx.user.findMany({
+      where: { globalRole: 'PLATFORM_OWNER' },
+      select: { id: true },
+    });
+    return owners.map((owner) => owner.id);
+  });
+  return notifyUsers(userIds, input);
+}
+
+export async function listNotifications(ctx: DbContext, query: NotificationListQuery) {
+  return withDb(ctx, async (tx) => {
+    const rows = await tx.notification.findMany({
+      where: {
+        readAt: query.unreadOnly ? null : undefined,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
+      ...(query.cursor ? { cursor: { id: query.cursor }, skip: 1 } : {}),
+    });
+    const hasMore = rows.length > query.limit;
+    const items = rows.slice(0, query.limit);
+    return {
+      items: items.map(clientPayload),
+      nextCursor: hasMore ? items[items.length - 1]?.id ?? null : null,
+    };
+  });
+}
+
+export async function listNotificationsSince(ctx: DbContext, after: string) {
+  const since = new Date(after);
+  if (Number.isNaN(since.getTime())) return [];
+  const rows = await withDb(ctx, (tx) =>
+    tx.notification.findMany({
+      where: {
+        createdAt: { gt: since },
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 100,
+    }),
+  );
+  return rows.map(clientPayload);
+}
+
+export async function unreadCount(ctx: DbContext) {
+  return withDb(ctx, (tx) =>
+    tx.notification.count({
+      where: {
+        readAt: null,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
+      },
+    }),
+  );
+}
+
+export async function markNotificationRead(ctx: DbContext, id: string) {
+  const row = await withDb(ctx, async (tx: Tx) => {
+    const existing = await tx.notification.findFirst({ where: { id } });
+    if (!existing) return null;
+    return tx.notification.update({
+      where: { id: existing.id },
+      data: { readAt: existing.readAt ?? new Date() },
+    });
+  });
+  if (row) {
+    realtime.publish(ctx.userId ?? '', {
+      type: 'notification:read',
+      data: { id: row.id, readAt: row.readAt?.toISOString() ?? null },
+    });
+    await publishUnreadCount(ctx);
+  }
+  return row ? clientPayload(row) : null;
+}
+
+export async function markAllNotificationsRead(ctx: DbContext) {
+  const result = await withDb(ctx, (tx) =>
+    tx.notification.updateMany({ where: { readAt: null }, data: { readAt: new Date() } }),
+  );
+  await publishUnreadCount(ctx);
+  return result.count;
+}
+
+export async function deleteNotification(ctx: DbContext, id: string) {
+  const result = await withDb(ctx, (tx) => tx.notification.deleteMany({ where: { id } }));
+  if (result.count > 0) await publishUnreadCount(ctx);
+  return result.count > 0;
+}
+
+async function publishUnreadCount(ctx: DbContext) {
+  if (!ctx.userId) return;
+  const count = await unreadCount(ctx);
+  realtime.publish(ctx.userId, { type: 'notification:unread-count', data: { count } });
+}
+
+export function webPushConfig() {
+  return {
+    enabled: webPushEnabled,
+    publicKey: env.VAPID_PUBLIC_KEY ?? null,
+  };
+}
+
+export async function registerPushSubscription(ctx: DbContext, input: PushSubscribeInput) {
+  if (!ctx.userId) throw new Error('Missing user context');
+  const subscription = await withSystem((tx) =>
+    tx.pushSubscription.upsert({
+      where: { token: input.token },
+      create: {
+        userId: ctx.userId as string,
+        platform: input.platform,
+        token: input.token,
+        endpoint: input.endpoint,
+        keys: input.keys as Prisma.InputJsonValue | undefined,
+      },
+      update: {
+        userId: ctx.userId as string,
+        platform: input.platform,
+        endpoint: input.endpoint,
+        keys: input.keys as Prisma.InputJsonValue | undefined,
+        revokedAt: null,
+        lastUsedAt: new Date(),
+      },
+    }),
+  );
+  return {
+    id: subscription.id,
+    platform: subscription.platform,
+    createdAt: subscription.createdAt.toISOString(),
+  };
+}
+
+export async function revokePushSubscription(ctx: DbContext, token: string) {
+  const result = await withDb(ctx, (tx) =>
+    tx.pushSubscription.updateMany({
+      where: { token, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }),
+  );
+  return result.count > 0;
+}
+
+export async function cleanupExpiredNotifications() {
+  const cutoff = new Date(Date.now() - env.NOTIFICATION_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+  const result = await withSystem((tx) =>
+    tx.notification.deleteMany({
+      where: {
+        OR: [{ expiresAt: { lte: new Date() } }, { createdAt: { lt: cutoff } }],
+      },
+    }),
+  );
+  return result.count;
+}
+
+async function deliverPush(notificationId: string) {
+  const notification = await withSystem((tx) =>
+    tx.notification.findUnique({
+      where: { id: notificationId },
+      include: {
+        user: {
+          select: {
+            pushSubscriptions: {
+              where: { revokedAt: null },
+            },
+          },
+        },
+      },
+    }),
+  );
+  if (!notification) return;
+
+  const data = {
+    notificationId: notification.id,
+    type: notification.type,
+    category: notification.category,
+    route: (notification.payload as { route?: unknown } | null)?.route ?? null,
+  };
+  const title = notification.title;
+  const body = notification.body;
+
+  for (const subscription of notification.user.pushSubscriptions) {
+    if (subscription.platform === 'WEB') {
+      if (!webPushEnabled || !subscription.endpoint || !subscription.keys) continue;
+      const keys = subscription.keys as { p256dh: string; auth: string };
+      try {
+        await sendNotification(
+          { endpoint: subscription.endpoint, keys },
+          JSON.stringify({ title, body, data }),
+        );
+        await touchSubscription(subscription.id);
+      } catch (error) {
+        const status = (error as { statusCode?: number }).statusCode;
+        if (status === 404 || status === 410) await revokeSubscriptionById(subscription.id);
+        logger.warn({ err: error, subscriptionId: subscription.id }, 'Web push delivery failed');
+      }
+      continue;
+    }
+
+    if (!Expo.isExpoPushToken(subscription.token)) continue;
+    try {
+      const tickets = await expo.sendPushNotificationsAsync([
+        {
+          to: subscription.token,
+          title,
+          body,
+          data,
+          sound: 'default',
+        },
+      ]);
+      if (tickets.some((ticket) => ticket.status === 'ok')) await touchSubscription(subscription.id);
+      if (tickets.some((ticket) => ticket.status === 'error')) {
+        logger.warn({ tickets, subscriptionId: subscription.id }, 'Expo push ticket failed');
+      }
+    } catch (error) {
+      logger.warn({ err: error, subscriptionId: subscription.id }, 'Expo push delivery failed');
+    }
+  }
+}
+
+async function touchSubscription(id: string) {
+  await withSystem((tx) =>
+    tx.pushSubscription.update({ where: { id }, data: { lastUsedAt: new Date() } }),
+  );
+}
+
+async function revokeSubscriptionById(id: string) {
+  await withSystem((tx) =>
+    tx.pushSubscription.update({ where: { id }, data: { revokedAt: new Date() } }),
+  );
+}

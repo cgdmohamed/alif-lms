@@ -621,6 +621,66 @@
 
 ---
 
+## الإشعارات — `/notifications` و`/ws`
+
+كل الإشعارات مملوكة للمستخدم (`userId`) ومحمية بـ RLS؛ لا يمكن للمستخدم قراءة إشعارات غيره أو حذفها. الحمولة تحتوي على معرّفات وتلميح توجيه فقط، ولا تحمل كلمات مرور أو رموز طلاب أو توكنات أو مفاتيح وسائط أو قنوات Agora.
+
+### نقاط REST (تتطلب المصادقة)
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| `GET` | `/notifications?cursor=<uuid>&limit=20&unreadOnly=true` | صفحة إشعارات الأحدث أولاً؛ `limit` من 1 إلى 100، و`nextCursor` للصفحة التالية |
+| `GET` | `/notifications/unread-count` | عدد غير المقروءة `{ "count": n }` |
+| `GET` | `/notifications/since?after=<ISO>` | إشعارات بعد وقت معروف (لتعويض انقطاع WebSocket) |
+| `PATCH` | `/notifications/:id/read` | تعليم إشعار كمقروء |
+| `POST` | `/notifications/read-all` | تعليم كل الإشعارات كمقروءة `{ "updated": n }` |
+| `DELETE` | `/notifications/:id` | حذف إشعار واحد `{ "deleted": true }` |
+| `GET` | `/notifications/push/web-config` | `{ "enabled": bool, "publicKey": string\|null }`؛ `enabled=false` إن لم يُضبط مفتاحا VAPID |
+| `POST` | `/notifications/push/subscribe` | تسجيل اشتراك دفع: `{ "platform":"WEB", "token":"<endpoint>", "endpoint":"...", "keys":{"p256dh":"...","auth":"..."} }` أو `{ "platform":"EXPO", "token":"ExpoPushToken[...]" }` |
+| `DELETE` | `/notifications/push/subscribe` | إلغاء الاشتراك `{ "token": "..." }` |
+
+شكل الإشعار:
+
+```json
+{
+  "id": "uuid",
+  "type": "LIVE_STARTING",
+  "category": "LIVE",
+  "title": "اللقاء يبدأ قريباً",
+  "body": "لقاء «أساسيات البرمجة» يبدأ خلال دقائق.",
+  "payload": { "route": { "tab": "live", "sessionId": "uuid", "schoolId": "uuid" }, "sessionId": "uuid" },
+  "readAt": null,
+  "createdAt": "2026-11-26T10:00:00.000Z",
+  "schoolId": "uuid"
+}
+```
+
+### WebSocket مشترك
+
+الاتصال على `ws(s)://<API_HOST>/ws` (في نفس أصل API، وليس تحت `/api/v1`). أول رسالة من العميل يجب أن تكون:
+
+```json
+{ "type": "auth", "token": "<accessToken>" }
+```
+
+ثم تُرسل الأحداث بالشكل `{ "id": "uuid", "type": "...", "data": {...}, "createdAt": "ISO" }`. لا تُرسل أي بيانات حساسة في القناة. أحداث الإشعارات:
+
+- `notification:new` — بيانات `NotificationDto` كاملة؛ الواجهة تضيفها للقائمة وتزيد العدّاد.
+- `notification:read` — `{ "id", "readAt" }`.
+- `notification:unread-count` — `{ "count" }`.
+
+القناة عامة ومصمَّمة لإعادة استخدامها في المراسلة لاحقاً: غرف `user:<userId>` و`session:<refreshSessionId>`، ونبض `ping/pong` كل `WS_HEARTBEAT_MS`. عند إلغاء جلسة (خروج، تغيير إيميل/كلمة مرور، إنهاء جلسة) تُغلق كل مقابس تلك الجلسة برمز `4001`.
+
+### الأحداث والمجدول
+
+تُنشأ إشعارات فورية بعد نجاح العمليات المؤثرة: جدولة لقاء وبدءه وتوفر تسجيله، إنشاء/حذف تكليف، تسليم/تقييم واجب، طلب وصول وقراره، إصدار فاتورة وتسجيل دفعة وتفعيل ترخيص، إنشاء/تعديل موظف، إعادة توليد رمز طالب، استيراد طلاب، تحديث ملف المدرسة، والتغييرات الأمنية للحساب. أنواع `LIVE_UPDATED` و`LIVE_CANCELLED` محجوزة في المخطط للاستخدام المستقبلي عند توفر عمليات تعديل/إلغاء اللقاءات.
+
+فاصل [`NOTIFICATION_SCAN_MS`] افتراضي 60 ثانية يرسل تنبيهات مبنية على الوقت: لقاء يبدأ خلال 10 دقائق، تكليف مستحق خلال يوم أو متأخر خلال يوم، فاتورة مستحقة خلال يوم، ترخيص ينتهي خلال 7 أيام أو انتهى فعلاً، مع تنظيف الإشعارات المنتهية والأقدم من `NOTIFICATION_RETENTION_DAYS`. كل إشعار لديه `dedupeKey` ثابت لمنع التكرار عند إعادة التشغيل أو تداخل الفحوصات.
+
+Web Push يحتاج `VAPID_PUBLIC_KEY` و`VAPID_PRIVATE_KEY` معاً، وإلا يبقى معطلاً. إشعارات Expo تُرسل عند تسجيل توكن صالح من التطبيق؛ بيانات الدفع تحتوي `notificationId` و`type` و`category` و`route` فقط.
+
+---
+
 ## أمثلة سريعة
 
 ```bash

@@ -8,6 +8,95 @@ export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
 
+/** Mirrors the server's notification enums; the catch-all keeps new server types safe. */
+export type NotificationType =
+  | 'LIVE_SCHEDULED'
+  | 'LIVE_UPDATED'
+  | 'LIVE_CANCELLED'
+  | 'LIVE_STARTING'
+  | 'RECORDING_READY'
+  | 'ASSIGNMENT_CREATED'
+  | 'ASSIGNMENT_DUE_SOON'
+  | 'ASSIGNMENT_OVERDUE'
+  | 'SUBMISSION_SUBMITTED'
+  | 'SUBMISSION_GRADED'
+  | 'ACCESS_REQUEST_SUBMITTED'
+  | 'ACCESS_REQUEST_RESOLVED'
+  | 'INVOICE_ISSUED'
+  | 'PAYMENT_RECORDED'
+  | 'INSTALLMENT_DUE'
+  | 'LICENSE_STATUS_CHANGED'
+  | 'MEMBER_CREATED'
+  | 'MEMBER_UPDATED'
+  | 'STUDENT_CODE_REGENERATED'
+  | 'SECURITY_CHANGED'
+  | 'SCHOOL_UPDATED'
+  | 'MESSAGE_NEW'
+  | (string & {});
+
+export type NotificationCategory =
+  | 'LIVE'
+  | 'LEARNING'
+  | 'BILLING'
+  | 'ACCESS'
+  | 'ACCOUNT'
+  | 'SCHOOL'
+  | 'MESSAGE'
+  | (string & {});
+
+/** Route hints contain ids only — never credentials or storage keys. */
+export type NotificationRouteHint = {
+  tab?: string;
+  key?: string;
+  tabKey?: string;
+  sessionId?: string;
+  schoolId?: string;
+  courseId?: string;
+  lessonId?: string;
+  assignmentId?: string;
+  studentId?: string;
+  accessRequestId?: string;
+  invoiceId?: string;
+  licenseId?: string;
+  membershipId?: string;
+  [key: string]: unknown;
+};
+
+export type NotificationPayload = {
+  route?: NotificationRouteHint;
+  [key: string]: unknown;
+} | null;
+
+export type NotificationDto = {
+  id: string;
+  type: NotificationType;
+  category: NotificationCategory;
+  title: string;
+  body: string;
+  payload: NotificationPayload;
+  readAt: string | null;
+  createdAt: string;
+  schoolId: string | null;
+};
+
+/** Cursor page returned by GET /notifications. */
+export type NotificationPage = { items: NotificationDto[]; nextCursor: string | null };
+
+export type PushPlatform = 'WEB' | 'EXPO' | 'IOS' | 'ANDROID';
+export type PushSubscriptionSummary = {
+  id: string;
+  platform: PushPlatform;
+  createdAt: string;
+};
+
+/** Envelope emitted on /ws (notification:new/read/unread-count). */
+export type RealtimeEvent<T = unknown> = {
+  id: string;
+  type: string;
+  data: T;
+  createdAt: string;
+};
+
 /** Envelope returned by the server's paginated list endpoints. */
 export type Paginated<T> = {
   items: T[];

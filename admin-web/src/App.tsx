@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { SearchSelection, TrainerSearchHit } from './api/types';
 import { useAuth } from './auth/AuthProvider';
+import { notificationDeepLink } from './notifications/deepLink';
 import {
   Layout,
   TAB_LABELS,
@@ -35,6 +36,19 @@ type ProfileView =
     }
   | { kind: 'course'; courseId: string; origin: TabKey };
 
+/** Routes coming from a service-worker notification click are base64url-encoded. */
+function decodeNotificationParam(encoded: string): unknown {
+  try {
+    const base64 = encoded.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = base64 + '='.repeat((4 - (base64.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch {
+    return null;
+  }
+}
+
 export default function App() {
   const { session, me, checking } = useAuth();
   const [tab, setTab] = useState<TabKey>('overview');
@@ -44,6 +58,45 @@ export default function App() {
   const sessionUserId = session?.user.id ?? '';
   const clearAction = useCallback(() => setPendingAction(null), []);
   const clearInvoice = useCallback(() => setPendingInvoiceId(null), []);
+  const deepLinkRef = useRef<(route: unknown) => void>(() => {});
+
+  // Service-worker clicks focus an existing tab and post the route here.
+  useEffect(() => {
+    const onMessage = (event: MessageEvent<unknown>) => {
+      const data = event.data;
+      if (typeof data !== 'object' || data === null) return;
+      if ((data as { type?: unknown }).type !== 'alif:notification') return;
+      const route = (data as { route?: unknown }).route;
+      if (checking || !session?.accessToken) {
+        sessionStorage.setItem('alif.admin.pendingNotificationRoute', JSON.stringify(route ?? null));
+        return;
+      }
+      deepLinkRef.current(route);
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [checking, session?.accessToken]);
+
+  // Cold start from a notification: the worker opens `/?notification=<route>`.
+  useEffect(() => {
+    if (checking || !session?.accessToken) return;
+    const encoded = new URLSearchParams(window.location.search).get('notification');
+    const route = encoded ? decodeNotificationParam(encoded) : null;
+    if (route) deepLinkRef.current(route);
+    const pending = sessionStorage.getItem('alif.admin.pendingNotificationRoute');
+    if (!route && pending) {
+      try {
+        deepLinkRef.current(JSON.parse(pending));
+      } catch {
+        // Ignore malformed queued routes.
+      }
+    }
+    sessionStorage.removeItem('alif.admin.pendingNotificationRoute');
+    if (!encoded) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('notification');
+    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+  }, [checking, session?.accessToken]);
 
   // A different login must not inherit the previous user's detail stack or school context.
   useEffect(() => {
@@ -189,6 +242,45 @@ export default function App() {
     }
   };
 
+  const handleNotificationDeepLink = (input: unknown) => {
+    const route = notificationDeepLink(input);
+    setProfiles([]);
+    setPendingAction(null);
+    setPendingInvoiceId(null);
+    const target: TabKey = allowed.includes(route.tab) ? route.tab : 'overview';
+
+    if (route.openProfile) {
+      setProfiles([{ kind: 'account', origin: current }]);
+      return;
+    }
+    if (route.tab === 'schools' && route.schoolId) {
+      setTab('schools');
+      setProfiles([
+        {
+          kind: 'school',
+          schoolId: route.schoolId,
+          schoolName: route.schoolName ?? 'المدرسة',
+          initialTab: route.tabKey ?? 'overview',
+          origin: 'schools',
+        },
+      ]);
+      return;
+    }
+    if (route.tab === 'billing' && route.invoiceId) {
+      setTab('billing');
+      setPendingInvoiceId(route.invoiceId);
+      return;
+    }
+    if (route.tab === 'library' && route.courseId) {
+      setTab('library');
+      setProfiles([{ kind: 'course', courseId: route.courseId, origin: 'library' }]);
+      return;
+    }
+    // Unknown hints (or ids without a dedicated view) just open the tab.
+    setTab(target);
+  };
+  deepLinkRef.current = handleNotificationDeepLink;
+
   const backLabel = (index: number): string => {
     const parent = profiles[index - 1];
     if (parent?.kind === 'school') return parent.schoolName;
@@ -204,6 +296,7 @@ export default function App() {
       onAction={runAction}
       onOpenProfile={openAccount}
       onSearchResult={handleSearchResult}
+      onNotificationDeepLink={handleNotificationDeepLink}
     >
       {profile?.kind === 'account' ? (
         <AccountPage

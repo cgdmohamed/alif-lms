@@ -11,6 +11,7 @@ import { assertCourseContentAccess } from '../billing/license-access.service.js'
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { createSessionInTx } from '../live/live.service.js';
+import { notifyLiveSessionCreated } from '../notifications/notification.events.js';
 import type { AuthContext } from '../../types/auth.js';
 import { publicMediaUrl } from './video-upload.js';
 import { removeStoredCover } from './cover-upload.js';
@@ -389,12 +390,12 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
 }
 
 /** Creates a scheduled live session and its course lesson in one atomic transaction. */
-export function createLiveLesson(
+export async function createLiveLesson(
   moduleId: string,
   input: CreateLessonInput,
   auth: AuthContext,
 ) {
-  return withSystem(async (tx: Tx) => {
+  const { lesson, session } = await withSystem(async (tx: Tx) => {
     const module = await tx.module.findUnique({
       where: { id: moduleId },
       select: { courseId: true },
@@ -420,8 +421,10 @@ export function createLiveLesson(
         instructions: sanitizeLessonContent(input.instructions),
       },
     });
-    return toPublicLesson(lesson);
+    return { lesson: toPublicLesson(lesson), session };
   });
+  await notifyLiveSessionCreated(session).catch(() => undefined);
+  return lesson;
 }
 
 export function updateLesson(lessonId: string, input: UpdateLessonInput) {

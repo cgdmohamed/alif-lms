@@ -34,6 +34,11 @@ import type {
   RecordingCallbackPayload,
 } from './live.schemas.js';
 import { paginate, pageSkipTake } from '../../utils/pagination.js';
+import {
+  notifyLiveSessionCreated,
+  notifyLiveSessionStarting,
+  notifyRecordingReady,
+} from '../notifications/notification.events.js';
 
 const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
 const PLACEHOLDER_AGORA_ID = '00000000000000000000000000000000';
@@ -251,8 +256,11 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
   return session;
 }
 
-export function createSession(input: CreateLiveSessionInput, auth: AuthContext) {
-  return withSystem((tx) => createSessionInTx(tx, input, auth));
+export async function createSession(input: CreateLiveSessionInput, auth: AuthContext) {
+  const session = await withSystem((tx) => createSessionInTx(tx, input, auth));
+  // Emit only after the transaction commits so sockets never see a rolled-back session.
+  await notifyLiveSessionCreated(session).catch(() => undefined);
+  return session;
 }
 
 /**
@@ -361,8 +369,8 @@ export async function getPlaybackSource(
   return { url, kind: 'RECORDING', mimeType: playbackMimeType(url) };
 }
 
-export function setSessionStatus(id: string, status: LiveSessionStatus, auth: AuthContext) {
-  return withSystem(async (tx) => {
+export async function setSessionStatus(id: string, status: LiveSessionStatus, auth: AuthContext) {
+  const updated = await withSystem(async (tx) => {
     const session = await tx.liveSession.findUnique({ where: { id } });
     if (!session) throw notFound('الجلسة غير موجودة');
     assertCanManage(auth, session);
@@ -397,6 +405,10 @@ export function setSessionStatus(id: string, status: LiveSessionStatus, auth: Au
 
     return updated;
   });
+  if (status === 'LIVE') {
+    await notifyLiveSessionStarting(updated).catch(() => undefined);
+  }
+  return updated;
 }
 
 /**
@@ -522,7 +534,7 @@ function verifyAgoraSignature(ctx: CallbackContext): void {
 }
 
 /** Verified Agora callback → idempotent LiveRecordingEvent → Lesson(LIVE_RECORDING). */
-export function handleRecordingCallback(ctx: CallbackContext) {
+export async function handleRecordingCallback(ctx: CallbackContext) {
   verifyAgoraSignature(ctx);
 
   const body = ctx.body;
@@ -540,7 +552,7 @@ export function handleRecordingCallback(ctx: CallbackContext) {
     )
     .digest('hex');
 
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
     const seen = await tx.liveRecordingEvent.findUnique({ where: { eventKey } });
     if (seen) return { status: 'duplicate' as const, eventId: seen.id };
 
@@ -605,6 +617,15 @@ export function handleRecordingCallback(ctx: CallbackContext) {
       metadata: { videoKey: filename },
     });
 
-    return { status: 'lesson_created' as const, eventId: event.id, lessonId: lesson.id };
+    return {
+      status: 'lesson_created' as const,
+      eventId: event.id,
+      lessonId: lesson.id,
+      sessionId: session.id,
+    };
   });
+  if (result.status === 'lesson_created') {
+    await notifyRecordingReady(result.sessionId).catch(() => undefined);
+  }
+  return result;
 }

@@ -14,6 +14,13 @@ import type {
   UpdateMemberInput,
 } from './members.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
+import { realtime } from '../realtime/realtime.js';
+import {
+  notifyMemberCreated,
+  notifyMemberUpdated,
+  notifyStudentCodeRegenerated,
+  notifyStudentsImported,
+} from '../notifications/notification.events.js';
 
 function generatedPassword(): string {
   return randomBytes(9).toString('base64url');
@@ -23,17 +30,22 @@ async function revokeUserSessions(
   tx: Tx,
   userId: string,
   keepSessionId?: string,
-): Promise<number> {
-  const { count } = await tx.refreshToken.updateMany({
+): Promise<string[]> {
+  const sessions = await tx.refreshToken.findMany({
     where: {
       userId,
       revokedAt: null,
       expiresAt: { gt: new Date() },
       ...(keepSessionId ? { id: { not: keepSessionId } } : {}),
     },
+    select: { id: true },
+  });
+  if (sessions.length === 0) return [];
+  await tx.refreshToken.updateMany({
+    where: { id: { in: sessions.map((session) => session.id) } },
     data: { revokedAt: new Date() },
   });
-  return count;
+  return sessions.map((session) => session.id);
 }
 
 /** Student codes are stored in plain text so staff can read and share them. */
@@ -51,7 +63,7 @@ export async function createMember(
   input: CreateMemberInput,
   actorId: string,
 ) {
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
     const email = input.email.toLowerCase();
     const existingUser = await tx.user.findUnique({ where: { email } });
     if (existingUser) {
@@ -113,6 +125,8 @@ export async function createMember(
       generatedPassword: !isStudent && !input.password ? password : undefined,
     };
   });
+  await notifyMemberCreated(result, actorId).catch(() => undefined);
+  return result;
 }
 
 /** School admins edit the person behind a staff membership, never its role or status. */
@@ -123,10 +137,10 @@ export async function updateMember(
   actorId: string,
   actorSessionId?: string,
 ) {
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
     const membership = await tx.schoolMembership.findFirst({
       where: { id: membershipId, schoolId },
-      select: { id: true, userId: true, role: true },
+      select: { id: true, userId: true, role: true, schoolId: true },
     });
     if (!membership) throw notFound('عضو المدرسة غير موجود');
     if (membership.role === MembershipRole.STUDENT) {
@@ -161,14 +175,14 @@ export async function updateMember(
       });
 
       // Changing a login identifier or password invalidates the target's other sessions.
-      const sessionsEnded =
+      const revokedSessions =
         email !== undefined || input.password !== undefined
           ? await revokeUserSessions(
               tx,
               membership.userId,
               membership.userId === actorId ? actorSessionId : undefined,
             )
-          : 0;
+          : [];
 
       await writeAudit(tx, {
         actorId,
@@ -176,10 +190,10 @@ export async function updateMember(
         targetType: 'SchoolMembership',
         targetId: membership.id,
         schoolId,
-        metadata: { fields, sessionsEnded },
+        metadata: { fields, sessionsEnded: revokedSessions.length },
       });
 
-      return { ...user, sessionsEnded };
+      return { ...user, sessionsEnded: revokedSessions.length, revokedSessions, membership, fields };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw conflict('الإيميل مستخدم بالفعل');
@@ -187,6 +201,14 @@ export async function updateMember(
       throw error;
     }
   });
+  for (const sessionId of result.revokedSessions) realtime.closeSession(sessionId);
+  await notifyMemberUpdated(result.membership, result.fields, actorId).catch(() => undefined);
+  return {
+    id: result.id,
+    name: result.name,
+    email: result.email,
+    sessionsEnded: result.sessionsEnded,
+  };
 }
 
 export function listMembers(
@@ -246,10 +268,10 @@ export async function regenerateStudentCode(
   membershipId: string,
   actorId: string,
 ) {
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
     const membership = await tx.schoolMembership.findFirst({
       where: { id: membershipId, schoolId, role: MembershipRole.STUDENT },
-      select: { id: true },
+      select: { id: true, userId: true, schoolId: true },
     });
     if (!membership) throw notFound('الطالب غير موجود في هذه المدرسة');
 
@@ -268,8 +290,10 @@ export async function regenerateStudentCode(
       metadata: {},
     });
 
-    return { studentCode };
+    return { studentCode, membershipId: membership.id };
   });
+  await notifyStudentCodeRegenerated(result.membershipId, actorId).catch(() => undefined);
+  return { studentCode: result.studentCode };
 }
 
 export async function importStudents(
@@ -346,6 +370,9 @@ export async function importStudents(
       metadata: { created: created.length, failed: errors.length },
     }),
   );
+  if (created.length > 0) {
+    await notifyStudentsImported(schoolId, created.length, actorId).catch(() => undefined);
+  }
 
   return { created: created.length, failed: errors.length, errors, codes };
 }

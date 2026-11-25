@@ -9,6 +9,10 @@ import { evaluateCourseAccess } from '../billing/license-access.service.js';
 import { conflict, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
+import {
+  notifyAccessRequestCreated,
+  notifyAccessRequestResolved,
+} from '../notifications/notification.events.js';
 import type {
   CourseAccessRequestInput,
   ResolveAccessRequestInput,
@@ -51,13 +55,13 @@ function requireSchool(ctx: DbContext): { schoolId: string; userId: string } {
 }
 
 /** School admins request a license; the owner reviews it later in Billing. */
-export function createCourseAccessRequest(
+export async function createCourseAccessRequest(
   courseId: string,
   input: CourseAccessRequestInput,
   ctx: DbContext,
 ) {
   const { schoolId, userId } = requireSchool(ctx);
-  return withDb(ctx, async (tx) => {
+  const created = await withDb(ctx, async (tx) => {
     const course = await tx.course.findUnique({ where: { id: courseId } });
     if (!course || course.status !== CourseStatus.PUBLISHED) {
       throw notFound('الدورة غير موجودة');
@@ -107,8 +111,10 @@ export function createCourseAccessRequest(
       metadata: { courseId, requestedSeats: request.requestedSeats },
     });
 
-    return toPublicRequest(request);
+    return request;
   });
+  await notifyAccessRequestCreated(created).catch(() => undefined);
+  return toPublicRequest(created);
 }
 
 /** Requests belonging to the caller's school, used to show the pending state on catalog cards. */
@@ -153,12 +159,12 @@ export function listCourseAccessRequests(
 }
 
 /** Resolving a request records the owner decision; it does not itself grant a license. */
-export function resolveCourseAccessRequest(
+export async function resolveCourseAccessRequest(
   requestId: string,
   input: ResolveAccessRequestInput,
   actorId: string,
 ) {
-  return withSystem(async (tx) => {
+  const resolved = await withSystem(async (tx) => {
     const existing = await tx.courseAccessRequest.findUnique({ where: { id: requestId } });
     if (!existing) throw notFound('طلب الوصول غير موجود');
     if (existing.status !== CourseAccessRequestStatus.PENDING) {
@@ -187,6 +193,8 @@ export function resolveCourseAccessRequest(
       metadata: { courseId: request.courseId },
     });
 
-    return toPublicRequest(request);
+    return request;
   });
+  await notifyAccessRequestResolved(resolved).catch(() => undefined);
+  return toPublicRequest(resolved);
 }

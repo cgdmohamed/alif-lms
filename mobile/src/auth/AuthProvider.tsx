@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { api, getSession, initSession, saveSession, subscribeSession } from '../api/client';
 import type { Me, Session } from '../api/types';
+import { revokeExpoPushToken } from '../notifications/useExpoPush';
 
 type AuthValue = {
   session: Session | null;
@@ -51,6 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    // Revoke while the access token is still valid; failures are non-fatal.
+    await revokeExpoPushToken();
     const current = getSession();
     if (current) {
       try {

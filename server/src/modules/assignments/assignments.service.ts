@@ -9,6 +9,10 @@ import {
 } from '../billing/license-access.service.js';
 import type { CreateAssignmentInput } from './assignments.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
+import {
+  notifyAssignmentCreated,
+  notifyAssignmentDeleted,
+} from '../notifications/notification.events.js';
 
 const include = {
   classGroup: { select: { id: true, name: true } },
@@ -88,7 +92,7 @@ export async function createAssignment(
   input: CreateAssignmentInput,
   actorId: string,
 ) {
-  return withSystem(async (tx) => {
+  const assignment = await withSystem(async (tx) => {
     const course = await tx.course.findUnique({
       where: { id: input.courseId },
       select: { id: true },
@@ -131,6 +135,8 @@ export async function createAssignment(
     });
     return assignment;
   });
+  await notifyAssignmentCreated(assignment).catch(() => undefined);
+  return assignment;
 }
 
 export async function deleteAssignment(
@@ -138,7 +144,7 @@ export async function deleteAssignment(
   assignmentId: string,
   actorId: string,
 ) {
-  return withSystem(async (tx) => {
+  const deleted = await withSystem(async (tx) => {
     const assignment = await tx.assignment.findFirst({
       where: { id: assignmentId, schoolId },
       select: { id: true },
@@ -156,4 +162,6 @@ export async function deleteAssignment(
     });
     return deleted;
   });
+  await notifyAssignmentDeleted(deleted).catch(() => undefined);
+  return deleted;
 }

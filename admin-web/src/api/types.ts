@@ -13,6 +13,97 @@ export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
 export type AssignmentTarget = 'CLASS' | 'STUDENT';
 
+// ------------------------- notifications ------------------------------------
+
+export type NotificationType =
+  | 'LIVE_SCHEDULED'
+  | 'LIVE_UPDATED'
+  | 'LIVE_CANCELLED'
+  | 'LIVE_STARTING'
+  | 'RECORDING_READY'
+  | 'ASSIGNMENT_CREATED'
+  | 'ASSIGNMENT_DUE_SOON'
+  | 'ASSIGNMENT_OVERDUE'
+  | 'SUBMISSION_SUBMITTED'
+  | 'SUBMISSION_GRADED'
+  | 'ACCESS_REQUEST_SUBMITTED'
+  | 'ACCESS_REQUEST_RESOLVED'
+  | 'INVOICE_ISSUED'
+  | 'PAYMENT_RECORDED'
+  | 'INSTALLMENT_DUE'
+  | 'LICENSE_STATUS_CHANGED'
+  | 'MEMBER_CREATED'
+  | 'MEMBER_UPDATED'
+  | 'STUDENT_CODE_REGENERATED'
+  | 'SECURITY_CHANGED'
+  | 'SCHOOL_UPDATED'
+  | 'MESSAGE_NEW';
+
+export type NotificationCategory =
+  | 'LIVE'
+  | 'LEARNING'
+  | 'BILLING'
+  | 'ACCESS'
+  | 'ACCOUNT'
+  | 'SCHOOL'
+  | 'MESSAGE';
+
+/** Route hints are untrusted metadata from the server; never assume secrets live here. */
+export type NotificationRouteHint = {
+  tab?: string;
+  tabKey?: string;
+  sessionId?: string;
+  schoolId?: string;
+  schoolName?: string;
+  courseId?: string;
+  assignmentId?: string;
+  lessonId?: string;
+  studentId?: string;
+  membershipId?: string;
+  accessRequestId?: string;
+  invoiceId?: string;
+  [key: string]: unknown;
+};
+
+export type NotificationPayload = {
+  route?: NotificationRouteHint;
+  [key: string]: unknown;
+} | null;
+
+export type NotificationDto = {
+  id: string;
+  type: NotificationType | string;
+  category: NotificationCategory | string;
+  title: string;
+  body: string;
+  payload: NotificationPayload;
+  readAt: string | null;
+  createdAt: string;
+  schoolId: string | null;
+};
+
+export type NotificationList = { items: NotificationDto[]; nextCursor: string | null };
+export type NotificationSince = { items: NotificationDto[] };
+export type UnreadCount = { count: number };
+export type PushWebConfig = { enabled: boolean; publicKey: string | null };
+export type PushSubscribeInput = {
+  platform: 'WEB';
+  token: string;
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+};
+export type PushSubscriptionSummary = {
+  id: string;
+  platform: string;
+  createdAt: string;
+};
+export type RealtimeEvent<T = unknown> = {
+  id: string;
+  type: string;
+  data: T;
+  createdAt: string;
+};
+
 /** Server-side pagination envelope shared by all list endpoints. */
 export type Paginated<T> = {
   items: T[];

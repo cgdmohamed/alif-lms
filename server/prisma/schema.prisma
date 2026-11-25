@@ -114,6 +114,49 @@ enum LiveDeliverySource {
   SCHOOL
 }
 
+enum NotificationType {
+  LIVE_SCHEDULED
+  LIVE_UPDATED
+  LIVE_CANCELLED
+  LIVE_STARTING
+  RECORDING_READY
+  ASSIGNMENT_CREATED
+  ASSIGNMENT_DELETED
+  ASSIGNMENT_DUE_SOON
+  ASSIGNMENT_OVERDUE
+  SUBMISSION_SUBMITTED
+  SUBMISSION_GRADED
+  ACCESS_REQUEST_SUBMITTED
+  ACCESS_REQUEST_RESOLVED
+  INVOICE_ISSUED
+  PAYMENT_RECORDED
+  INSTALLMENT_DUE
+  LICENSE_STATUS_CHANGED
+  MEMBER_CREATED
+  MEMBER_UPDATED
+  STUDENT_CODE_REGENERATED
+  SECURITY_CHANGED
+  SCHOOL_UPDATED
+  MESSAGE_NEW
+}
+
+enum NotificationCategory {
+  LIVE
+  LEARNING
+  BILLING
+  ACCESS
+  ACCOUNT
+  SCHOOL
+  MESSAGE
+}
+
+enum PushPlatform {
+  WEB
+  EXPO
+  IOS
+  ANDROID
+}
+
 // ---------------------------- Platform -------------------------------------
 
 model User {
@@ -141,6 +184,8 @@ model User {
   assignmentCreators   Assignment[]          @relation("AssignmentCreator")
   submissions          Submission[]          @relation("SubmissionStudent")
   gradedSubmissions    Submission[]          @relation("SubmissionGrader")
+  notifications        Notification[]        @relation("UserNotifications")
+  pushSubscriptions    PushSubscription[]    @relation("UserPushSubscriptions")
 
   @@index([globalRole, name])
 }
@@ -185,6 +230,7 @@ model School {
   auditLogs      AuditLog[]
   submissions    Submission[]
   accessRequests CourseAccessRequest[]
+  notifications  Notification[]
 
   @@index([createdAt])
 }
@@ -644,4 +690,49 @@ model AuditLog {
 
   @@index([schoolId, createdAt])
   @@index([actorId, createdAt])
+}
+
+// ------------------------- Notifications ------------------------------------
+
+/**
+ * User-owned in-app notification. Payloads contain ids and route hints only;
+ * secrets (passwords, student codes, tokens, media keys) never go here.
+ */
+model Notification {
+  id         String               @id @default(uuid()) @db.Uuid
+  userId     String               @db.Uuid
+  schoolId   String?              @db.Uuid
+  type       NotificationType
+  category   NotificationCategory
+  title      String
+  body       String
+  payload    Json?
+  readAt     DateTime?
+  dedupeKey  String?
+  createdAt  DateTime             @default(now())
+  expiresAt  DateTime?
+
+  user   User    @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  school School? @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+
+  @@unique([userId, dedupeKey])
+  @@index([userId, createdAt])
+  @@index([userId, readAt, createdAt])
+  @@index([userId, category, createdAt])
+}
+
+model PushSubscription {
+  id         String       @id @default(uuid()) @db.Uuid
+  userId     String       @db.Uuid
+  platform   PushPlatform
+  token      String       @unique
+  endpoint   String?
+  keys       Json?
+  createdAt  DateTime     @default(now())
+  lastUsedAt DateTime     @default(now())
+  revokedAt  DateTime?
+
+  user User @relation("UserPushSubscriptions", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, platform])
 }

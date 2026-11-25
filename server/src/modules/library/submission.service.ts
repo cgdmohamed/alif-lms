@@ -5,6 +5,10 @@ import { assertCourseContentAccess } from '../billing/license-access.service.js'
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import type { CreateSubmissionInput, GradeSubmissionInput } from './library.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
+import {
+  notifySubmissionGraded,
+  notifySubmissionSubmitted,
+} from '../notifications/notification.events.js';
 
 function requireStudentContext(ctx: DbContext): { userId: string; schoolId: string } {
   if (!ctx.userId || !ctx.schoolId) {
@@ -106,7 +110,7 @@ export async function createSubmission(
   ctx: DbContext,
 ) {
   const { userId, schoolId } = requireStudentContext(ctx);
-  return withDb(ctx, async (tx) => {
+  const result = await withDb(ctx, async (tx) => {
     const lesson = await assertOpenAssignment(tx, lessonId, ctx);
     const text = input.text?.trim() || null;
     if (lesson.submissionType === SubmissionType.TEXT && file) {
@@ -162,11 +166,13 @@ export async function createSubmission(
       previousFileKey: existing?.fileKey !== file?.key ? existing?.fileKey : undefined,
     };
   });
+  await notifySubmissionSubmitted({ ...result.submission, schoolId }).catch(() => undefined);
+  return result;
 }
 
 /** Teachers and platform staff grade submissions from their own tenant scope. */
-export function gradeSubmission(submissionId: string, input: GradeSubmissionInput, ctx: DbContext) {
-  return withDb(ctx, async (tx) => {
+export async function gradeSubmission(submissionId: string, input: GradeSubmissionInput, ctx: DbContext) {
+  const updated = await withDb(ctx, async (tx) => {
     if (!isTeacher(ctx)) throw forbidden('هذا الإجراء للمعلم أو مدير المدرسة فقط');
     const submission = await tx.submission.findUnique({
       where: { id: submissionId },
@@ -176,7 +182,7 @@ export function gradeSubmission(submissionId: string, input: GradeSubmissionInpu
     if (submission.lesson.maxPoints !== null && input.points > submission.lesson.maxPoints) {
       throw badRequest('الدرجة تتجاوز الحد الأعلى للتكليف');
     }
-    return tx.submission.update({
+    const graded = await tx.submission.update({
       where: { id: submissionId },
       data: {
         points: input.points,
@@ -199,7 +205,12 @@ export function gradeSubmission(submissionId: string, input: GradeSubmissionInpu
         gradedAt: true,
       },
     });
+    return { graded, schoolId: submission.schoolId };
   });
+  await notifySubmissionGraded({ ...updated.graded, schoolId: updated.schoolId }).catch(
+    () => undefined,
+  );
+  return updated.graded;
 }
 
 /** Returns the file key after verifying that the caller may read this submission. */

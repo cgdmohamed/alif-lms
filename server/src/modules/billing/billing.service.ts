@@ -8,6 +8,11 @@ import { writeAudit } from '../../utils/audit.js';
 import type { CreateOfferInput, RecordInstallmentInput } from './billing.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 import { evaluateCourseAccess } from './license-access.service.js';
+import {
+  notifyInvoiceIssued,
+  notifyLicenseStatusChanged,
+  notifyPaymentRecorded,
+} from '../notifications/notification.events.js';
 
 function addMonths(date: Date, months: number): Date {
   const result = new Date(date);
@@ -57,7 +62,7 @@ export function createOffer(input: CreateOfferInput, actorId: string) {
 }
 
 export async function issueInvoice(offerId: string, actorId: string) {
-  return withSystem(async (tx) => {
+  const invoice = await withSystem(async (tx) => {
     const offer = await tx.subscriptionOffer.findUnique({
       where: { id: offerId },
       include: { items: true },
@@ -118,6 +123,8 @@ export async function issueInvoice(offerId: string, actorId: string) {
 
     return { ...invoice, licenses: await tx.license.findMany({ where: { invoiceId: invoice.id } }) };
   });
+  await notifyInvoiceIssued(invoice).catch(() => undefined);
+  return invoice;
 }
 
 export async function recordInstallment(
@@ -125,7 +132,7 @@ export async function recordInstallment(
   input: RecordInstallmentInput,
   actorId: string,
 ) {
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
     const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) throw notFound('الفاتورة غير موجودة');
     if (invoice.status === InvoiceStatus.PAID || invoice.status === InvoiceStatus.VOID) {
@@ -196,6 +203,15 @@ export async function recordInstallment(
       include: { installments: true, licenses: true },
     });
   });
+  if (result) {
+    await notifyPaymentRecorded(result, input.amountHalalas).catch(() => undefined);
+    if (result.status === InvoiceStatus.PAID) {
+      for (const license of result.licenses) {
+        await notifyLicenseStatusChanged(license, LicenseStatus.ACTIVE).catch(() => undefined);
+      }
+    }
+  }
+  return result;
 }
 
 export function listInvoices(ctx: DbContext, schoolId: string | undefined, paging: Pagination) {

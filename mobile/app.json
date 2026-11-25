@@ -29,6 +29,7 @@
         "MODIFY_AUDIO_SETTINGS",
         "INTERNET",
         "ACCESS_NETWORK_STATE",
+        "POST_NOTIFICATIONS",
         "WAKE_LOCK"
       ]
     },
@@ -44,6 +45,7 @@
     "plugins": [
       "expo-status-bar",
       "expo-dev-client",
+      "expo-notifications",
       [
         "expo-build-properties",
         {

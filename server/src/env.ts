@@ -84,6 +84,15 @@ export const envSchema = z.object({
   PLATFORM_OWNER_EMAIL: z.string().email().optional(),
   PLATFORM_OWNER_PASSWORD: z.string().min(8).optional(),
   PLATFORM_OWNER_NAME: z.string().optional(),
+  /** VAPID keys for browser push. Web push is disabled until both are set. */
+  VAPID_PUBLIC_KEY: z.string().optional(),
+  VAPID_PRIVATE_KEY: z.string().optional(),
+  VAPID_SUBJECT: z.string().default('mailto:admin@alif.local'),
+  /** Optional Expo push access token; used for production push receipts. */
+  EXPO_PUSH_ACCESS_TOKEN: z.string().optional(),
+  NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
+  NOTIFICATION_SCAN_MS: z.coerce.number().int().positive().default(60000),
+  WS_HEARTBEAT_MS: z.coerce.number().int().positive().default(30000),
 }).superRefine((value, ctx) => {
   const callbackUrl = value.AGORA_RECORDING_CALLBACK_URL;
   if (value.NODE_ENV === 'production' && callbackUrl && !/^https:\/\//i.test(callbackUrl)) {
@@ -91,6 +100,13 @@ export const envSchema = z.object({
       code: z.ZodIssueCode.custom,
       path: ['AGORA_RECORDING_CALLBACK_URL'],
       message: 'AGORA_RECORDING_CALLBACK_URL must use https in production',
+    });
+  }
+  if (Boolean(value.VAPID_PUBLIC_KEY) !== Boolean(value.VAPID_PRIVATE_KEY)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['VAPID_PUBLIC_KEY'],
+      message: 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY must be set together',
     });
   }
 });

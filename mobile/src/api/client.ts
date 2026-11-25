@@ -1,6 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
-import type { Session } from './types';
+import type {
+  NotificationDto,
+  NotificationPage,
+  PushSubscriptionSummary,
+  Session,
+} from './types';
 
 const env = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } })
   .process?.env;
@@ -69,7 +74,7 @@ export class ApiError extends Error {
 }
 
 type ApiOptions = {
-  method?: 'GET' | 'POST' | 'PATCH';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
   body?: unknown;
   auth?: boolean;
 };
@@ -155,6 +160,61 @@ export async function apiForm<T>(path: string, form: FormData, retry = true): Pr
   }
   if (!response.ok) throw await parseError(response);
   return (await response.json()) as T;
+}
+
+// ---------------------------------------------------------------------------
+// Notifications
+// ---------------------------------------------------------------------------
+
+export type NotificationListParams = {
+  cursor?: string | null;
+  limit?: number;
+  unreadOnly?: boolean;
+};
+
+/** GET /notifications — newest first, cursor is the last notification id. */
+export function listNotifications(params: NotificationListParams = {}): Promise<NotificationPage> {
+  const query = new URLSearchParams({
+    limit: String(params.limit ?? 20),
+    unreadOnly: params.unreadOnly ? 'true' : 'false',
+  });
+  if (params.cursor) query.set('cursor', params.cursor);
+  return api<NotificationPage>(`/notifications?${query.toString()}`);
+}
+
+export function getUnreadCount(): Promise<{ count: number }> {
+  return api<{ count: number }>('/notifications/unread-count');
+}
+
+export function markNotificationRead(id: string): Promise<NotificationDto> {
+  return api<NotificationDto>(`/notifications/${encodeURIComponent(id)}/read`, {
+    method: 'PATCH',
+  });
+}
+
+export function markAllNotificationsRead(): Promise<{ updated: number }> {
+  return api<{ updated: number }>('/notifications/read-all', { method: 'POST' });
+}
+
+export function deleteNotification(id: string): Promise<{ deleted: boolean }> {
+  return api<{ deleted: boolean }>(`/notifications/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
+  });
+}
+
+/** Register the current Expo push token for the signed-in user. */
+export function subscribeExpoPush(token: string): Promise<PushSubscriptionSummary> {
+  return api<PushSubscriptionSummary>('/notifications/push/subscribe', {
+    method: 'POST',
+    body: { platform: 'EXPO', token },
+  });
+}
+
+export function unsubscribeExpoPush(token: string): Promise<{ revoked: boolean }> {
+  return api<{ revoked: boolean }>('/notifications/push/subscribe', {
+    method: 'DELETE',
+    body: { token },
+  });
 }
 
 /** Gregorian date/time with ASCII digits (0123456789), independent of device locale. */

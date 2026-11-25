@@ -12,6 +12,8 @@ import {
 } from '../../utils/jwt.js';
 import type { AuthContext } from '../../types/auth.js';
 import { normalizeStudentCode } from '../../utils/student-code.js';
+import { realtime } from '../realtime/realtime.js';
+import { notifySecurityChanged } from '../notifications/notification.events.js';
 import type {
   ChangeEmailInput,
   ChangeNameInput,
@@ -219,12 +221,18 @@ export async function refresh(refreshToken: string): Promise<SessionDto> {
 
 export async function logout(refreshToken: string): Promise<void> {
   const tokenHash = hashToken(refreshToken);
-  await withSystem(async (tx) => {
+  const sessionIds = await withSystem(async (tx) => {
+    const tokens = await tx.refreshToken.findMany({
+      where: { tokenHash, revokedAt: null },
+      select: { id: true },
+    });
     await tx.refreshToken.updateMany({
       where: { tokenHash, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    return tokens.map((token) => token.id);
   });
+  for (const sessionId of sessionIds) realtime.closeSession(sessionId);
 }
 
 export async function getMe(userId: string) {
@@ -339,21 +347,26 @@ async function revokeOtherTokens(
   tx: Tx,
   userId: string,
   currentSessionId?: string,
-): Promise<number> {
-  const { count } = await tx.refreshToken.updateMany({
+): Promise<string[]> {
+  const sessions = await tx.refreshToken.findMany({
     where: {
       userId,
       revokedAt: null,
       expiresAt: { gt: new Date() },
       ...(currentSessionId ? { id: { not: currentSessionId } } : {}),
     },
+    select: { id: true },
+  });
+  if (sessions.length === 0) return [];
+  await tx.refreshToken.updateMany({
+    where: { id: { in: sessions.map((session) => session.id) } },
     data: { revokedAt: new Date() },
   });
-  return count;
+  return sessions.map((session) => session.id);
 }
 
 export async function changeName(userId: string, input: ChangeNameInput): Promise<{ name: string }> {
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) throw unauthorized();
     if (!(await comparePassword(input.currentPassword, user.passwordHash))) {
@@ -377,6 +390,8 @@ export async function changeName(userId: string, input: ChangeNameInput): Promis
     });
     return updated;
   });
+  await notifySecurityChanged(userId, 'تم تحديث اسم الحساب.').catch(() => undefined);
+  return result;
 }
 
 export async function changeEmail(
@@ -386,7 +401,7 @@ export async function changeEmail(
 ): Promise<{ email: string }> {
   const email = input.email.trim().toLowerCase();
 
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) throw unauthorized();
     if (!(await comparePassword(input.currentPassword, user.passwordHash))) {
@@ -406,15 +421,15 @@ export async function changeEmail(
         data: { email },
         select: { email: true },
       });
-      const ended = await revokeOtherTokens(tx, userId, currentSessionId);
+      const revokedSessions = await revokeOtherTokens(tx, userId, currentSessionId);
       await writeAudit(tx, {
         actorId: userId,
         action: 'USER_EMAIL_CHANGED',
         targetType: 'USER',
         targetId: userId,
-        metadata: { from: user.email, to: email, sessionsEnded: ended },
+        metadata: { from: user.email, to: email, sessionsEnded: revokedSessions.length },
       });
-      return updated;
+      return { ...updated, revokedSessions };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw conflict('الإيميل مستخدم بالفعل');
@@ -422,6 +437,11 @@ export async function changeEmail(
       throw error;
     }
   });
+  if ('revokedSessions' in result) {
+    for (const sessionId of result.revokedSessions) realtime.closeSession(sessionId);
+  }
+  await notifySecurityChanged(userId, 'تم تحديث الإيميل الخاص بحسابك.').catch(() => undefined);
+  return { email: result.email };
 }
 
 export async function changePassword(
@@ -429,7 +449,7 @@ export async function changePassword(
   input: ChangePasswordInput,
   currentSessionId?: string,
 ): Promise<void> {
-  await withSystem(async (tx) => {
+  const revokedSessions = await withSystem(async (tx) => {
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) throw unauthorized();
     if (!(await comparePassword(input.currentPassword, user.passwordHash))) {
@@ -443,15 +463,18 @@ export async function changePassword(
       where: { id: userId },
       data: { passwordHash: await hashPassword(input.newPassword) },
     });
-    const ended = await revokeOtherTokens(tx, userId, currentSessionId);
+    const revoked = await revokeOtherTokens(tx, userId, currentSessionId);
     await writeAudit(tx, {
       actorId: userId,
       action: 'USER_PASSWORD_CHANGED',
       targetType: 'USER',
       targetId: userId,
-      metadata: { sessionsEnded: ended },
+      metadata: { sessionsEnded: revoked.length },
     });
+    return revoked;
   });
+  for (const sessionId of revokedSessions) realtime.closeSession(sessionId);
+  await notifySecurityChanged(userId, 'تم تغيير كلمة مرور حسابك.').catch(() => undefined);
 }
 
 export async function revokeSession(
@@ -484,23 +507,26 @@ export async function revokeSession(
       metadata: { sessionId },
     });
   });
+  realtime.closeSession(sessionId);
 }
 
 export async function revokeOtherSessions(
   userId: string,
   currentSessionId?: string,
 ): Promise<{ revoked: number }> {
-  return withSystem(async (tx) => {
+  const revokedSessions = await withSystem(async (tx) => {
     const revoked = await revokeOtherTokens(tx, userId, currentSessionId);
-    if (revoked > 0) {
+    if (revoked.length > 0) {
       await writeAudit(tx, {
         actorId: userId,
         action: 'USER_SESSIONS_REVOKED',
         targetType: 'USER',
         targetId: userId,
-        metadata: { sessionsEnded: revoked },
+        metadata: { sessionsEnded: revoked.length },
       });
     }
-    return { revoked };
+    return revoked;
   });
+  for (const sessionId of revokedSessions) realtime.closeSession(sessionId);
+  return { revoked: revokedSessions.length };
 }

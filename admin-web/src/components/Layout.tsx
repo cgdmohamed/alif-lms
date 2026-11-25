@@ -1,19 +1,25 @@
 import type { ReactNode } from 'react';
 import {
+  BookPlus,
+  Building2,
+  FileUp,
   LayoutDashboard,
   LibraryBig,
   LogOut,
-  Plus,
   Radio,
   ReceiptText,
   School,
+  UserPlus,
   UserRound,
+  UsersRound,
+  Video,
   type LucideIcon,
 } from 'lucide-react';
 import type { Me, SearchSelection, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { GlobalSearch, type SearchIntent } from './GlobalSearch';
-import { ActionsMenuButton, Badge, Button } from './ui';
+import { NotificationBell } from './NotificationPanel';
+import { Badge, Button } from './ui';
 
 export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live';
 
@@ -57,6 +63,17 @@ const ACTION_ITEMS: Record<NavAction, string> = {
   'create-student': 'طالب جديد',
   'create-class': 'صف جديد',
   'import-students': 'استيراد طلاب من CSV',
+};
+
+const ACTION_ICONS: Record<NavAction, LucideIcon> = {
+  'manage-school': School,
+  'create-school': Building2,
+  'create-course': BookPlus,
+  'create-invoice': ReceiptText,
+  'create-live': Video,
+  'create-student': UserPlus,
+  'create-class': UsersRound,
+  'import-students': FileUp,
 };
 
 export const TAB_LABELS: Record<TabKey, string> = Object.fromEntries(
@@ -130,6 +147,7 @@ export function Layout({
   onAction,
   onOpenProfile,
   onSearchResult,
+  onNotificationDeepLink,
   children,
 }: {
   active: TabKey;
@@ -137,6 +155,7 @@ export function Layout({
   onAction: (action: NavAction) => void;
   onOpenProfile: () => void;
   onSearchResult: (selection: SearchSelection, intent?: SearchIntent) => void;
+  onNotificationDeepLink: (route: unknown) => void;
   children: ReactNode;
 }) {
   const { me, session, logout } = useAuth();
@@ -149,7 +168,7 @@ export function Layout({
 
   return (
     <div className="min-h-screen bg-background">
-      <header className="flex h-16 items-center justify-between gap-4 bg-primary px-4 text-primary-foreground md:px-6">
+      <header className="flex min-h-[4rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-primary px-4 py-2 text-primary-foreground md:h-16 md:flex-nowrap md:px-6 md:py-0">
         <div className="flex items-center gap-3">
           <span className="grid size-9 place-items-center rounded-lg bg-primary-foreground text-lg font-bold text-primary">
             أ
@@ -159,10 +178,40 @@ export function Layout({
             <small className="block text-xs text-primary-foreground/70">لوحة الإدارة</small>
           </div>
         </div>
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-2 sm:gap-4">
-          <div className="w-full max-w-xs md:max-w-sm">
+
+        <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-auto md:flex-1 md:justify-start">
+          <div className="min-w-0 flex-1 md:max-w-[240px] lg:max-w-sm">
             <GlobalSearch onResult={onSearchResult} />
           </div>
+        </div>
+
+        <div className="order-2 flex shrink-0 items-center gap-2 md:order-none">
+          {actions.length > 0 && (
+            <div
+              role="group"
+              aria-label="إجراءات سريعة"
+              className="flex shrink-0 items-center gap-0.5"
+            >
+              {actions.map((action) => {
+                const Icon = ACTION_ICONS[action];
+                return (
+                  <Button
+                    key={action}
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    title={ACTION_ITEMS[action]}
+                    aria-label={ACTION_ITEMS[action]}
+                    onClick={() => onAction(action)}
+                    className="text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground"
+                  >
+                    <Icon className="size-4" aria-hidden />
+                  </Button>
+                );
+              })}
+            </div>
+          )}
+          <NotificationBell onDeepLink={onNotificationDeepLink} />
           <Button
             type="button"
             variant="ghost"
@@ -184,6 +233,7 @@ export function Layout({
             size="sm"
             className="text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
             onClick={() => void logout()}
+            aria-label="تسجيل الخروج"
           >
             <LogOut className="size-4" aria-hidden />
             خروج
@@ -191,7 +241,7 @@ export function Layout({
         </div>
       </header>
 
-      <div className="grid min-h-[calc(100vh-4rem)] grid-cols-1 md:grid-cols-[220px_minmax(0,1fr)]">
+      <div className="grid min-h-[calc(100vh-7rem)] grid-cols-1 md:min-h-[calc(100vh-4rem)] md:grid-cols-[220px_minmax(0,1fr)]">
         <nav
           aria-label="القائمة الرئيسية"
           className="flex gap-1 overflow-x-auto border-b bg-card p-3 md:flex-col md:overflow-visible md:border-b-0 md:border-e"
@@ -229,24 +279,6 @@ export function Layout({
               </div>
             );
           })}
-
-          {actions.length > 0 && (
-            <div className="shrink-0 md:pt-3">
-              <p className="hidden px-2 pb-1 text-[11px] font-semibold text-muted-foreground md:block">
-                إجراءات سريعة
-              </p>
-              <ActionsMenuButton
-                label="إجراء سريع"
-                items={actions.map((action) => ({
-                  label: ACTION_ITEMS[action],
-                  onSelect: () => onAction(action),
-                }))}
-                className="w-full justify-start"
-              >
-                <Plus className="size-4" aria-hidden />
-              </ActionsMenuButton>
-            </div>
-          )}
         </nav>
         <main className="min-w-0 p-4 md:p-6">{children}</main>
       </div>

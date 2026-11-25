@@ -3,6 +3,7 @@ import { withSystem } from '../../db.js';
 import { conflict, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
+import { notifySchoolUpdated } from '../notifications/notification.events.js';
 import type { CreateSchoolInput, UpdateSchoolInput } from './schools.schemas.js';
 
 export async function createSchool(input: CreateSchoolInput, actorId: string) {
@@ -32,12 +33,12 @@ export async function createSchool(input: CreateSchoolInput, actorId: string) {
 
 /** School admins may edit their own tenant's profile; owners may edit any school. */
 export async function updateSchool(schoolId: string, input: UpdateSchoolInput, actorId: string) {
-  return withSystem(async (tx) => {
+  const changedFields: string[] = [];
+  const school = await withSystem(async (tx) => {
     const existing = await tx.school.findUnique({ where: { id: schoolId } });
     if (!existing) throw notFound('المدرسة غير موجودة');
 
     const data: Prisma.SchoolUpdateInput = {};
-    const changedFields: string[] = [];
     if (input.name !== undefined) {
       data.name = input.name;
       changedFields.push('name');
@@ -66,6 +67,10 @@ export async function updateSchool(schoolId: string, input: UpdateSchoolInput, a
     });
     return school;
   });
+  if (changedFields.length > 0) {
+    await notifySchoolUpdated(schoolId, changedFields, actorId).catch(() => undefined);
+  }
+  return school;
 }
 
 export function listSchools(paging: Pagination) {

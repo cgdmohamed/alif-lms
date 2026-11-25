@@ -1,7 +1,26 @@
-import type { Session } from './types';
+import type {
+  NotificationDto,
+  NotificationList,
+  NotificationSince,
+  PushSubscribeInput,
+  PushSubscriptionSummary,
+  PushWebConfig,
+  Session,
+  UnreadCount,
+} from './types';
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
 const STORAGE_KEY = 'alif.admin.session';
+
+/** WebSocket lives at the API origin root (`/ws`), not under `/api/v1`. */
+export function wsUrl(path = '/ws'): string {
+  const url = new URL(API_URL, window.location.href);
+  url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+  url.pathname = path;
+  url.search = '';
+  url.hash = '';
+  return url.toString();
+}
 /** Turns a server-owned `/media/...` URL into a playable absolute URL. */
 export function resolveMediaUrl(mediaUrl?: string | null): string | null {
   if (!mediaUrl) return null;
@@ -164,6 +183,52 @@ export async function apiDownload(path: string, filename: string, retry = true):
   link.remove();
   URL.revokeObjectURL(url);
 }
+
+/** Notification inbox + web push endpoints (all authenticated). */
+export const notificationsApi = {
+  list(params: { cursor?: string; limit?: number; unreadOnly?: boolean } = {}): Promise<NotificationList> {
+    const query = new URLSearchParams();
+    if (params.cursor) query.set('cursor', params.cursor);
+    if (params.limit) query.set('limit', String(params.limit));
+    if (params.unreadOnly !== undefined) query.set('unreadOnly', String(params.unreadOnly));
+    const suffix = query.toString();
+    return api<NotificationList>(`/notifications${suffix ? `?${suffix}` : ''}`);
+  },
+  unreadCount(): Promise<UnreadCount> {
+    return api<UnreadCount>('/notifications/unread-count');
+  },
+  since(after: string): Promise<NotificationSince> {
+    return api<NotificationSince>(`/notifications/since?after=${encodeURIComponent(after)}`);
+  },
+  webConfig(): Promise<PushWebConfig> {
+    return api<PushWebConfig>('/notifications/push/web-config');
+  },
+  markRead(id: string): Promise<NotificationDto> {
+    return api<NotificationDto>(`/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+    });
+  },
+  markAllRead(): Promise<{ updated: number }> {
+    return api<{ updated: number }>('/notifications/read-all', { method: 'POST' });
+  },
+  remove(id: string): Promise<{ deleted: boolean }> {
+    return api<{ deleted: boolean }>(`/notifications/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+  },
+  subscribePush(input: PushSubscribeInput): Promise<PushSubscriptionSummary> {
+    return api<PushSubscriptionSummary>('/notifications/push/subscribe', {
+      method: 'POST',
+      body: input,
+    });
+  },
+  unsubscribePush(token: string): Promise<{ revoked: boolean }> {
+    return api<{ revoked: boolean }>('/notifications/push/subscribe', {
+      method: 'DELETE',
+      body: { token },
+    });
+  },
+};
 
 export const sarToHalalas = (sar: string | number): number => Math.round(Number(sar) * 100);
 export const formatSar = (halalas: number): string => `${(halalas / 100).toFixed(2)} ر.س`;
