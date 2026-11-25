@@ -245,7 +245,7 @@ export type LiveSession = {
   deliveryException: boolean;
   scheduledAt: string;
   status: LiveSessionStatus;
-  /** State only: Agora channels and recording keys stay server-side. */
+  /** State only: room names and recording keys stay server-side. */
   hasRecording: boolean;
   course?: { id: string; title: string };
   instructor?: { id: string; name: string };
@@ -258,15 +258,16 @@ export type LivePlaybackSource = {
   mimeType: string | null;
 };
 
+/** Room credentials issued by the server; no room name or participant identity is exposed. */
 export type RtcToken = {
+  serverUrl: string;
   token: string;
-  uid: number;
-  channel: string;
-  appId: string;
+  expiresAt: string;
   role: 'publisher' | 'subscriber';
   /** Server-derived room role; the client never chooses it. */
   participantRole: 'HOST' | 'COHOST' | 'LEARNER';
-  expiresAt: string;
+  canPublish: boolean;
+  canSubscribe: boolean;
   credentialsConfigured: boolean;
 };
 

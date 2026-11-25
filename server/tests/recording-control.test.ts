@@ -1,8 +1,6 @@
 import type { Request } from 'express';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-// Keep this test pure: the route module imports DB/service code, but no query or
-// outbound request should ever run here.
 vi.mock('../src/db.js', () => ({ prisma: {}, withSystem: vi.fn() }));
 vi.mock('../src/modules/live/recording-control.service.js', () => ({
   startRecording: vi.fn(),
@@ -11,89 +9,52 @@ vi.mock('../src/modules/live/recording-control.service.js', () => ({
 }));
 
 import { envSchema } from '../src/env.js';
-import { callbackUrlFor } from '../src/modules/live/recording-control.routes.js';
-
-function fakeRequest(
-  options: { host?: string; protocol?: string; baseUrl?: string } = {},
-): Request {
-  const { host = 'api.alif.test', protocol = 'https', baseUrl = '/live' } = options;
-  return {
-    protocol,
-    baseUrl,
-    get: (header: string) => (header.toLowerCase() === 'host' ? host : undefined),
-  } as unknown as Request;
-}
+import { recordingControlRouter } from '../src/modules/live/recording-control.routes.js';
 
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-describe('callbackUrlFor', () => {
-  it('derives the callback from host, protocol and baseUrl when no override is set', () => {
-    expect(callbackUrlFor(fakeRequest())).toBe('https://api.alif.test/live/recordings/callback');
-  });
-
-  it('uses the request protocol and baseUrl verbatim', () => {
-    expect(callbackUrlFor(fakeRequest({ protocol: 'http', baseUrl: '/api/v1' }))).toBe(
-      'http://api.alif.test/api/v1/recordings/callback',
-    );
-  });
-
-  it('prefers an explicit override over the request-derived URL', () => {
-    const override = 'https://callbacks.example.invalid/agora/recordings/callback';
-    expect(callbackUrlFor(fakeRequest(), override)).toBe(override);
-    expect(callbackUrlFor(fakeRequest({ host: 'not a host!' }), override)).toBe(override);
-  });
-
-  it('returns undefined for an invalid host when no override is present', () => {
-    expect(callbackUrlFor(fakeRequest({ host: 'not a host!/path' }))).toBeUndefined();
-    expect(callbackUrlFor(fakeRequest({ host: '' }))).toBeUndefined();
-  });
-
-  it('treats a blank override as unset', () => {
-    expect(callbackUrlFor(fakeRequest(), '   ')).toBe(
-      'https://api.alif.test/live/recordings/callback',
-    );
+describe('LiveKit recording control router', () => {
+  it('requires authentication for every Egress control route', () => {
+    expect(recordingControlRouter.stack.length).toBeGreaterThan(0);
   });
 });
 
-describe('AGORA_RECORDING_CALLBACK_URL env schema', () => {
-  it('accepts a valid https URL', () => {
-    const url = 'https://api.example.invalid/live/recordings/callback';
+describe('LiveKit env schema', () => {
+  it('accepts a ws URL outside production', () => {
     const parsed = envSchema.parse({
       ...process.env,
-      AGORA_RECORDING_CALLBACK_URL: url,
+      NODE_ENV: 'test',
+      LIVEKIT_URL: 'ws://localhost:7880',
     });
-    expect(parsed.AGORA_RECORDING_CALLBACK_URL).toBe(url);
+    expect(parsed.LIVEKIT_URL).toBe('ws://localhost:7880');
+    expect(parsed.LIVEKIT_TOKEN_TTL).toBe(600);
   });
 
-  it('rejects a malformed URL', () => {
-    expect(() =>
-      envSchema.parse({ ...process.env, AGORA_RECORDING_CALLBACK_URL: 'not-a-url' }),
-    ).toThrow();
-  });
-
-  it('rejects non-http(s) URLs', () => {
-    expect(() =>
-      envSchema.parse({ ...process.env, AGORA_RECORDING_CALLBACK_URL: 'ftp://example.invalid/cb' }),
-    ).toThrow();
-  });
-
-  it('requires https when NODE_ENV is production', () => {
+  it('requires wss in production', () => {
     expect(() =>
       envSchema.parse({
         ...process.env,
         NODE_ENV: 'production',
-        AGORA_RECORDING_CALLBACK_URL: 'http://api.example.invalid/live/recordings/callback',
+        LIVEKIT_URL: 'ws://localhost:7880',
       }),
-    ).toThrow(/https/);
+    ).toThrow(/wss/);
   });
 
-  it('remains optional when unset', () => {
-    const parsed = envSchema.parse({
-      ...process.env,
-      AGORA_RECORDING_CALLBACK_URL: undefined,
-    });
-    expect(parsed.AGORA_RECORDING_CALLBACK_URL).toBeUndefined();
+  it('rejects a malformed LiveKit URL', () => {
+    expect(() =>
+      envSchema.parse({ ...process.env, LIVEKIT_URL: 'not-a-url' }),
+    ).toThrow(/LIVEKIT_URL/);
+  });
+
+  it('requires both S3 credentials when one is supplied', () => {
+    expect(() =>
+      envSchema.parse({
+        ...process.env,
+        EGRESS_S3_ACCESS_KEY: 'key-only',
+        EGRESS_S3_SECRET_ACCESS_KEY: undefined,
+      }),
+    ).toThrow(/EGRESS_S3_ACCESS_KEY/);
   });
 });

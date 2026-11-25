@@ -162,7 +162,7 @@ beforeAll(async () => {
         scheduledAt: new Date(),
         status: LiveSessionStatus.ENDED,
         endedAt: new Date(),
-        agoraChannel: `profile-${unique}`,
+        roomName: `profile-${unique}`,
         recordingKey: `secret-recording-${unique}`,
       },
     });
@@ -218,7 +218,7 @@ afterAll(async () => {
 
 function expectNoRawKeys(payload: unknown): void {
   const text = JSON.stringify(payload);
-  for (const key of ['recordingKey', 'agoraChannel', 'videoKey', 'fileKey', 'token', 'credentials']) {
+  for (const key of ['recordingKey', 'roomName', 'videoKey', 'fileKey', 'token', 'credentials']) {
     expect(text).not.toContain(`"${key}"`);
   }
   expect(text).not.toContain(`secret-recording-${unique}`);
@@ -423,7 +423,7 @@ describe('profile endpoints', () => {
           deliverySource: LiveDeliverySource.PLATFORM,
           scheduledAt: new Date(),
           status: LiveSessionStatus.LIVE,
-          agoraChannel: `profile-active-${unique}`,
+          roomName: `profile-active-${unique}`,
         },
       });
       activeId = active.id;

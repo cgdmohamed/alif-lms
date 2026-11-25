@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, Text, View } from 'react-native';
-import { api } from '../api/client';
+import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { dateKey, dayLabel, MONTHS, WEEKDAYS, weekDays } from '../api/schedule';
 import { useAuth } from '../auth/AuthProvider';
@@ -72,7 +72,7 @@ export function ScheduleScreen({
   const join = async (session: LiveSession) => {
     setError(null);
     try {
-      const token = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
+      const token = await getLiveSessionToken(session.id);
       onJoin(session, token);
     } catch (err) {
       setError(err);

@@ -1,9 +1,11 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
+import { getDeviceId } from './deviceId';
 import type {
   NotificationDto,
   NotificationPage,
   PushSubscriptionSummary,
+  RtcToken,
   Session,
 } from './types';
 
@@ -160,6 +162,19 @@ export async function apiForm<T>(path: string, form: FormData, retry = true): Pr
   }
   if (!response.ok) throw await parseError(response);
   return (await response.json()) as T;
+}
+
+// ---------------------------------------------------------------------------
+// Live rooms
+// ---------------------------------------------------------------------------
+
+/** POST /live/sessions/:id/token with the device-scoped participant identity. */
+export async function getLiveSessionToken(sessionId: string): Promise<RtcToken> {
+  const deviceId = await getDeviceId();
+  return api<RtcToken>(`/live/sessions/${encodeURIComponent(sessionId)}/token`, {
+    method: 'POST',
+    body: { deviceId },
+  });
 }
 
 // ---------------------------------------------------------------------------

@@ -4,11 +4,11 @@ import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LivePlaybackSource, LiveSession, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import type { LiveDeliverySource, LiveKitToken, LivePlaybackSource, LiveSession, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingStartResult, RecordingStatusResult, RecordingStopResult } from '../api/types';
 import { statusInfo } from '../i18n/status';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { AgoraHostRoom } from '../components/AgoraHostRoom';
+import { LiveKitHostRoom } from '../components/LiveKitHostRoom';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -24,10 +24,10 @@ const RECORDING_TITLES = {
 type RecordingAction = keyof typeof RECORDING_TITLES;
 
 const AUTOMATION_REASON_LABELS: Record<string, string> = {
-  AGORA_CREDENTIALS_NOT_CONFIGURED: 'إعدادات التسجيل غير مكتملة على الخادم',
-  AGORA_RECORDING_CALLBACK_URL_MISSING: 'إعدادات التسجيل غير مكتملة على الخادم',
-  AGORA_RECORDING_ERROR: 'تعذر الاتصال بخدمة التسجيل حالياً',
-  AGORA_RECORDING_UNAVAILABLE: 'خدمة التسجيل غير متاحة حالياً',
+  LIVEKIT_CREDENTIALS_NOT_CONFIGURED: 'إعدادات التسجيل غير مكتملة على الخادم',
+  EGRESS_UNAVAILABLE: 'خدمة التسجيل غير متاحة حالياً',
+  EGRESS_LIMIT_REACHED: 'سعة التسجيل غير متاحة؛ أعد المحاولة لاحقاً',
+  EGRESS_REQUEST_TIMEOUT: 'انتهت مهلة طلب التسجيل',
   SESSION_NOT_FOUND: 'اللقاء غير موجود',
   UNEXPECTED_ERROR: 'حدث خطأ غير متوقع',
 };
@@ -58,6 +58,38 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const DEVICE_ID_KEY = 'alif.admin.device-id';
+let cachedDeviceId: string | null = null;
+
+/** Stable per-browser id so repeated joins/renewals resolve to the same participant. */
+function browserDeviceId(): string {
+  if (cachedDeviceId) return cachedDeviceId;
+  try {
+    const stored = localStorage.getItem(DEVICE_ID_KEY);
+    if (stored) {
+      cachedDeviceId = stored;
+      return stored;
+    }
+  } catch {
+    // Storage may be unavailable; keep the id stable for this page session.
+  }
+  const generated = globalThis.crypto?.randomUUID?.() ?? `browser-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  cachedDeviceId = generated;
+  try {
+    localStorage.setItem(DEVICE_ID_KEY, generated);
+  } catch {
+    // Storage may be unavailable; the in-memory id still covers this page session.
+  }
+  return generated;
+}
+
+function requestJoinToken(sessionId: string): Promise<LiveKitToken> {
+  return api<LiveKitToken>(`/live/sessions/${sessionId}/token`, {
+    method: 'POST',
+    body: { deviceId: browserDeviceId() },
+  });
+}
+
 function readErrorPayload(err: unknown): Record<string, unknown> {
   if (err instanceof ApiError) {
     return {
@@ -69,7 +101,7 @@ function readErrorPayload(err: unknown): Record<string, unknown> {
   return { message: errorText(err) };
 }
 
-/** Looks only at error-ish fields so arbitrary Agora payloads do not trigger a false note. */
+/** Looks only at error-ish fields so arbitrary provider payloads do not trigger a false note. */
 function configErrorText(value: unknown): string | null {
   if (typeof value === 'string') return value;
   if (Array.isArray(value)) {
@@ -90,7 +122,7 @@ function configErrorText(value: unknown): string | null {
 
 function isConfigError(value: unknown): boolean {
   const text = configErrorText(value);
-  return text !== null && /AGORA_RECORDING|STORAGE_CONFIG|CONFIGURATION|configur|إعدادات|تكوين/i.test(text);
+  return text !== null && /RECORDING|STORAGE_CONFIG|CONFIGURATION|configur|إعدادات|تكوين/i.test(text);
 }
 
 type FormState = {
@@ -126,8 +158,8 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
   const [platformInstructors, setPlatformInstructors] = useState<PlatformInstructor[]>([]);
   const [instructorsError, setInstructorsError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [token, setToken] = useState<RtcToken | null>(null);
-  const [hostRoom, setHostRoom] = useState<{ session: LiveSession; token: RtcToken } | null>(null);
+  const [token, setToken] = useState<LiveKitToken | null>(null);
+  const [hostRoom, setHostRoom] = useState<{ session: LiveSession; token: LiveKitToken } | null>(null);
   const [playback, setPlayback] = useState<{ title: string; source: LivePlaybackSource } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -284,7 +316,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
 
   const getToken = async (session: LiveSession) => {
     try {
-      setToken(await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' }));
+      setToken(await requestJoinToken(session.id));
       setError(null);
     } catch (err) {
       setError(errorText(err));
@@ -294,12 +326,12 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
   const startHost = async (session: LiveSession) => {
     setError(null);
     try {
-      const next = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
-      if (next.role !== 'publisher') {
+      const next = await requestJoinToken(session.id);
+      if (next.role !== 'publisher' || !next.canPublish) {
         setNotice('البث مقتصر على المحاضر المُسند لهذا اللقاء.');
         return;
       }
-      if (!next.credentialsConfigured) {
+      if (!next.credentialsConfigured || !next.serverUrl || !next.token) {
         setError('بيانات الانضمام غير مكتملة حالياً. تواصل مع مسؤول المنصة.');
         return;
       }
@@ -853,7 +885,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
             <ErrorBanner error="بيانات الانضمام غير مكتملة حالياً. تواصل مع مسؤول المنصة." />
           )}
           <div className="kv-list">
-            <div><span className="muted">الدور</span><strong>{token.role === 'publisher' ? 'محاضر' : 'مشاهد'}</strong></div>
+            <div><span className="muted">الدور</span><strong>{token.canPublish ? 'محاضر' : 'مشاهد'}</strong></div>
             <div><span className="muted">ينتهي في</span><strong>{formatDate(token.expiresAt)}</strong></div>
           </div>
           <p className="muted">
@@ -873,9 +905,9 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
           onClose={() => setHostRoom(null)}
           wide
         >
-          <AgoraHostRoom
-            sessionId={hostRoom.session.id}
+          <LiveKitHostRoom
             token={hostRoom.token}
+            refreshToken={() => requestJoinToken(hostRoom.session.id)}
             onClose={() => setHostRoom(null)}
           />
         </Modal>

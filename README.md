@@ -7,7 +7,7 @@
 - تطبيق موبايل (React Native / Expo) للطلاب والمدرسين + لوحة ويب خفيفة لمدير المنصة وأدمن المدرسة.
 - Backend: Node + Express + TypeScript + PostgreSQL + Prisma + Row-Level Security.
 - ترخيص لكل دورة على حدة (مدرسة + مقاعد + مدة).
-- اللقاءات: Agora RTC + Cloud Recording، مع نمط تسليم محدد عند إنشاء المدرسة (`PLATFORM_ONLY` / `SCHOOL_ONLY` / `BOTH`) + استثناء لكل لقاء. التوكن والمعرّفات تُصدرها وتستخدمها الواجهات تلقائياً؛ لا إدخال أو لصق يدوي لأي توكن أو معرّف. ينضم الموبايل الأصلي عبر `react-native-agora` وExpo web عبر `agora-rtc-sdk-ng`، مع Video.js كبديل للمشاهدة عند غياب بيانات Agora أو تعذر الانضمام، ولا تُكشف قيم القناة أو التوكن.
+- اللقاءات: LiveKit مستضاف ذاتياً مع تسجيل Egress إلى S3، ونمط تسليم محدد عند إنشاء المدرسة (`PLATFORM_ONLY` / `SCHOOL_ONLY` / `BOTH`) + استثناء لكل لقاء. الغرفة `roomName` وهوية المشارك `alif:<sessionId>:<userId>:<deviceId>` تُنشأ على السيرفر؛ توكن قصير (افتراضي 600 ثانية) يُجدَّد قبل `expiresAt`، ولا إدخال أو لصق يدوي لأي توكن أو معرّف. المضيف/المحاضر ينشر، وطاقم المدرسة والطلاب يشتركون فقط؛ الأسئلة через REST/قاعدة البيانات لا عبر قنوات LiveKit. الويب يستخدم عميل LiveKit web، والموبايل يحتاج EAS development build (لا Expo Go)، مع مشغّل Video.js كبديل للمشاهدة عبر قوالب CDN. المفاتيح وسر الـ webhook تبقى على السيرفر.
 - فيديو الدروس: رفع بالسحب والإفلات أو رابط خارجي، بلا حقول يدوية للمفاتيح. التخزين محلي تحت `MEDIA_DIR` ويُقدَّم عبر `/media/:key` بمفاتيح UUID غير قابلة للتخمين.
 - محتوى الدرس: محرّر نصوص منسَّقة عربي في لوحة الإدارة، يُنظَّف HTML على السيرفر ويُخزَّن في `Lesson.content` ويُعرض أصلياً في الموبايل.
 - عناصر المحتوى: الدروس والاختبارات والتكليفات عناصر من نفس المستوى داخل الوحدة (`Lesson.kind`) وتُرتَّب معاً بالسحب. الاختبار مجموعة أسئلة تُصحَّح على السيرفر، والتكليف تعليمات ونوع تسليم (نص/ملف/كلاهما) ودرجة قصوى مع تسليم الطالب وتقييم المعلم. ملفات التسليم خاصة ولا تُكشف مفاتيح تخزينها.
@@ -77,4 +77,6 @@ cd admin-web && npm run typecheck && npm run build
 cd mobile && npm run typecheck && npx expo export --platform web
 ```
 
-راجع `docs/ARCHITECTURE.md` و`docs/API.md` للتفاصيل، وملفات `README.md` داخل `admin-web/` و`mobile/` لتعليمات كل واجهة.
+> الاختبار الفعلي مع LiveKit وEgress اختياري ولا يدخل `npm test`: من `server/` شغّل `npm run test:livekit:preflight` ثم `$env:ALIF_LIVEKIT_E2E='1'; npm run test:livekit`. لا network mocks فيه، ولا أسرار في الواجهة أو السجلات؛ التفاصيل في `docs/LIVEKIT_TESTING.md`.
+
+راجع `docs/ARCHITECTURE.md` و`docs/API.md` للتفاصيل، وملفات `README.md` داخل `admin-web/` و`mobile/` لتعليمات كل واجهة، و`deploy/livekit/README.md` لنشر خادم LiveKit وRedis وعامل Egress وربطها بـ S3.

@@ -1,5 +1,6 @@
-import { createHmac, randomUUID } from 'node:crypto';
-import type { Course, License, LiveSession, School, User } from '@prisma/client';
+import { createHash, randomUUID } from 'node:crypto';
+import type { Course, License, School, User } from '@prisma/client';
+import { AccessToken } from 'livekit-server-sdk';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
@@ -24,13 +25,19 @@ let courseExpired: Course;
 let licenseExpired: License;
 
 const sessionIds: string[] = [];
-const channels: string[] = [];
+const roomNames: string[] = [];
 
 const authOf = (user: User, overrides: Partial<AuthContext> = {}): AuthContext => ({
   userId: user.id,
   globalRole: user.globalRole,
   ...overrides,
 });
+
+function decodeJwt(token: string): Record<string, any> {
+  const payload = token.split('.')[1];
+  if (!payload) throw new Error('token payload missing');
+  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+}
 
 async function makeSession(input: {
   school: School;
@@ -56,7 +63,7 @@ async function makeSession(input: {
     input.actor ?? authOf(owner),
   );
   sessionIds.push(session.id);
-  channels.push(session.agoraChannel);
+  roomNames.push(session.roomName);
   return session;
 }
 
@@ -153,7 +160,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await withSystem(async (tx) => {
-    await tx.liveRecordingEvent.deleteMany({ where: { channel: { in: channels } } });
+    await tx.liveRecordingEvent.deleteMany({ where: { roomName: { in: roomNames } } });
     await tx.liveSession.deleteMany({ where: { id: { in: sessionIds } } });
     await tx.assignment.deleteMany({ where: { schoolId: { in: [schoolA.id, schoolB.id] } } });
     await tx.license.deleteMany({ where: { schoolId: { in: [schoolA.id, schoolB.id] } } });
@@ -181,23 +188,43 @@ describe('live sessions', () => {
     });
     expect(session.deliverySource).toBe('PLATFORM');
     expect(session.status).toBe('SCHEDULED');
-    expect(session.agoraChannel).toMatch(/^alif-/);
+    expect(session.roomName).toMatch(/^alif-/);
 
     const lecturer = await issueRtcToken(
       session.id,
       authOf(platformInstructor, { schoolId: undefined }),
+      'host-device',
     );
     expect(lecturer.role).toBe('publisher');
-    expect(lecturer.uid).toBeGreaterThan(0);
-    expect(lecturer.channel).toBe(session.agoraChannel);
-    expect(lecturer.token.startsWith('007')).toBe(true);
+    expect(lecturer.canPublish).toBe(true);
+    expect(lecturer.canSubscribe).toBe(true);
+    expect(lecturer.credentialsConfigured).toBe(true);
+    expect(lecturer.serverUrl).toBe(env.LIVEKIT_URL);
+    expect(lecturer).not.toHaveProperty('roomName');
+    expect(lecturer).not.toHaveProperty('identity');
+
+    const grants = decodeJwt(lecturer.token);
+    expect(grants.video.room).toBe(session.roomName);
+    expect(grants.video.canPublish).toBe(true);
+    expect(grants.video.canPublishData).toBe(false);
+    expect(grants.video.canSubscribe).toBe(true);
+    expect(grants.video.roomJoin).toBe(true);
+    expect(grants.video.roomAdmin).toBeUndefined();
 
     const viewer = await issueRtcToken(
       session.id,
       authOf(student, { schoolId: schoolA.id, schoolRole: 'STUDENT' }),
+      'student-device',
     );
     expect(viewer.role).toBe('subscriber');
-    expect(viewer.uid).not.toBe(lecturer.uid);
+    expect(viewer.canPublish).toBe(false);
+    const viewerGrants = decodeJwt(viewer.token);
+    expect(viewerGrants.video.canPublish).toBe(false);
+    expect(viewerGrants.video.canPublishData).toBe(false);
+    expect(viewerGrants.video.canSubscribe).toBe(true);
+    expect(viewerGrants.sub).toContain(student.id);
+    expect(viewerGrants.sub).toContain('student-device');
+    expect(viewerGrants.attributes.userId).toBe(student.id);
   });
 
   it('requires a student assignment for a live token', async () => {
@@ -462,7 +489,7 @@ describe('instructor picker options', () => {
 });
 
 describe('live session responses', () => {
-  it('hides Agora channels and recording keys from the API', async () => {
+  it('hides LiveKit room names and recording keys from the API', async () => {
     const session = await makeSession({
       school: schoolA,
       course: courseA,
@@ -482,7 +509,7 @@ describe('live session responses', () => {
     expect(list.status).toBe(200);
     const row = list.body.items.find((item: { id: string }) => item.id === session.id);
     expect(row).toBeDefined();
-    expect(row).not.toHaveProperty('agoraChannel');
+    expect(row).not.toHaveProperty('roomName');
     expect(row).not.toHaveProperty('recordingKey');
     expect(row.hasRecording).toBe(false);
 
@@ -490,89 +517,88 @@ describe('live session responses', () => {
       .get(`/api/v1/live/sessions/${session.id}`)
       .set('Authorization', `Bearer ${token}`);
     expect(detail.status).toBe(200);
-    expect(detail.body).not.toHaveProperty('agoraChannel');
+    expect(detail.body).not.toHaveProperty('roomName');
     expect(detail.body).not.toHaveProperty('recordingKey');
     expect(detail.body.hasRecording).toBe(false);
   });
 });
 
-describe('Agora cloud recording callback', () => {
-  it('answers a console URL validation GET without auth or event processing', async () => {
-    const res = await request(createApp()).get('/api/v1/live/recordings/callback');
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ status: 'ok' });
-  });
+async function loginToken(): Promise<string> {
+  const res = await request(createApp())
+    .post('/api/v1/auth/login')
+    .send({ email: owner.email, password: 'Password123!' });
+  expect(res.status).toBe(200);
+  return res.body.accessToken as string;
+}
 
-  it('rejects an unsigned or wrongly signed callback', async () => {
+function signedWebhookToken(rawBody: string): Promise<string> {
+  const sha256 = createHash('sha256').update(rawBody).digest('base64');
+  const token = new AccessToken(
+    env.LIVEKIT_API_KEY,
+    env.LIVEKIT_WEBHOOK_SECRET ?? env.LIVEKIT_API_SECRET,
+    { ttl: '1m' },
+  );
+  token.sha256 = sha256;
+  return token.toJwt();
+}
+
+function egressWebhookBody(sessionId: string, roomName: string, filename: string, id: string) {
+  return JSON.stringify({
+    event: 'egress_ended',
+    egressInfo: {
+      egressId: id,
+      roomName,
+      status: 3,
+      startedAt: '1700000000000000000',
+      endedAt: '1700000060000000000',
+      fileResults: [{ filename, location: `s3://bucket/${filename}` }],
+    },
+    sessionId,
+  });
+}
+
+describe('LiveKit recording webhook', () => {
+  it('rejects an unsigned webhook', async () => {
+    const raw = JSON.stringify({ event: 'egress_ended', egressInfo: { egressId: 'unsigned' } });
     const res = await request(createApp())
-      .post('/api/v1/live/recordings/callback')
-      .set('Content-Type', 'application/json')
-      .send(JSON.stringify({ eventType: 'file_list', channelName: 'alif-test' }));
+      .post('/api/v1/live/recordings/webhook')
+      .set('Content-Type', 'application/webhook+json')
+      .send(raw);
     expect(res.status).toBe(401);
   });
 
-  it.skipIf(!env.AGORA_RTC_CALLBACK_SECRET)(
-    'accepts an RTC-product health event signed with the RTC secret and ignores it',
-    async () => {
-      const rawPayload = JSON.stringify({
-        noticeId: `rtc-health-${unique}`,
-        productId: 1,
-        eventType: 101,
-        notifyMs: Date.now(),
-        payload: { channelName: 'test_webhook', ts: Math.floor(Date.now() / 1000) },
-      });
-      const signature = createHmac('sha256', env.AGORA_RTC_CALLBACK_SECRET!)
-        .update(rawPayload)
-        .digest('hex');
+  it('rejects a body that does not match the signed checksum', async () => {
+    const signed = JSON.stringify({ event: 'egress_ended', egressInfo: { egressId: 'one' } });
+    const token = await signedWebhookToken(signed);
+    const tampered = JSON.stringify({ event: 'egress_ended', egressInfo: { egressId: 'two' } });
+    const res = await request(createApp())
+      .post('/api/v1/live/recordings/webhook')
+      .set('Content-Type', 'application/webhook+json')
+      .set('Authorization', token)
+      .send(tampered);
+    expect(res.status).toBe(401);
+  });
 
-      const res = await request(createApp())
-        .post('/api/v1/live/recordings/callback')
-        .set('Content-Type', 'application/json')
-        .set('Agora-Signature-V2', signature)
-        .send(rawPayload);
-      expect(res.status).toBe(200);
-      expect(res.body.status).toBe('ignored');
-    },
-  );
-
-  it('verifies the signature and turns the recording into one LIVE_RECORDING lesson', async () => {
+  it('verifies the signature and attaches one LIVE_RECORDING lesson exactly once', async () => {
     const session = await makeSession({
       school: schoolA,
       course: courseA,
       instructor: platformInstructor,
       source: 'PLATFORM',
     });
-    const filename = `recordings/${session.id}.mp4`;
-    const rawPayload = JSON.stringify({
-      noticeId: `notice-${unique}`,
-      productId: 3,
-      eventType: 31,
-      notifyMs: Date.now(),
-      payload: {
-        cname: session.agoraChannel,
-        uid: '1',
-        sid: `sid-${unique}`,
-        serviceType: 2,
-        details: {
-          msgName: 'uploaded',
-          status: 0,
-          fileList: [
-            { fileName: filename, trackType: 'audio_and_video', uid: '0', isPlayable: true },
-          ],
-        },
-      },
-    });
-    const signature = createHmac('sha256', env.AGORA_RECORDING_CALLBACK_SECRET)
-      .update(rawPayload)
-      .digest('hex');
+    const filename = `live-recordings/${session.id}/${unique}.mp4`;
+    const egressId = `eg-${unique}`;
+    const raw = egressWebhookBody(session.id, session.roomName, filename, egressId);
+    const token = await signedWebhookToken(raw);
 
     const first = await request(createApp())
-      .post('/api/v1/live/recordings/callback')
-      .set('Content-Type', 'application/json')
-      .set('Agora-Signature-V2', signature)
-      .send(rawPayload);
+      .post('/api/v1/live/recordings/webhook')
+      .set('Content-Type', 'application/webhook+json')
+      .set('Authorization', token)
+      .send(raw);
     expect(first.status).toBe(200);
-    expect(first.body.status).toBe('lesson_created');
+    expect(first.body.status).toBe('processed');
+    expect(first.body.egressId).toBe(egressId);
 
     const lessons = await withSystem((tx) =>
       tx.lesson.findMany({ where: { type: 'LIVE_RECORDING', videoKey: filename } }),
@@ -581,10 +607,10 @@ describe('Agora cloud recording callback', () => {
     expect(lessons[0]?.liveSessionId).toBe(session.id);
 
     const repeated = await request(createApp())
-      .post('/api/v1/live/recordings/callback')
-      .set('Content-Type', 'application/json')
-      .set('Agora-Signature-V2', signature)
-      .send(rawPayload);
+      .post('/api/v1/live/recordings/webhook')
+      .set('Content-Type', 'application/webhook+json')
+      .set('Authorization', token)
+      .send(raw);
     expect(repeated.status).toBe(200);
     expect(repeated.body.status).toBe('duplicate');
 
@@ -592,33 +618,52 @@ describe('Agora cloud recording callback', () => {
       tx.lesson.count({ where: { type: 'LIVE_RECORDING', videoKey: filename } }),
     );
     expect(stillOne).toBe(1);
+
+    const detail = await request(createApp())
+      .get(`/api/v1/live/sessions/${session.id}`)
+      .set('Authorization', `Bearer ${await loginToken()}`);
+    expect(detail.status).toBe(200);
+    expect(detail.body.hasRecording).toBe(true);
+    expect(detail.body).not.toHaveProperty('recordingKey');
   });
 
-  it('still accepts a legacy flat callback signature', async () => {
+  it('records participant attendance from signed join/leave events', async () => {
     const session = await makeSession({
       school: schoolA,
       course: courseA,
       instructor: platformInstructor,
       source: 'PLATFORM',
     });
-    const filename = `legacy/${session.id}.mp4`;
-    const rawPayload = JSON.stringify({
-      eventType: 'file_list',
-      channelName: session.agoraChannel,
-      sid: `legacy-${unique}`,
-      uid: '1',
-      fileList: [{ filename }],
+    const identity = `alif:${session.id}:${student.id}:phone-1`;
+    const join = JSON.stringify({
+      event: 'participant_joined',
+      room: { name: session.roomName },
+      participant: {
+        identity,
+        attributes: {
+          userId: student.id,
+          sessionId: session.id,
+          deviceId: 'phone-1',
+          participantRole: 'LEARNER',
+        },
+      },
     });
-    const signature = createHmac('sha256', env.AGORA_RECORDING_CALLBACK_SECRET)
-      .update(rawPayload)
-      .digest('base64');
+    const joinToken = await signedWebhookToken(join);
+    const joined = await request(createApp())
+      .post('/api/v1/live/recordings/webhook')
+      .set('Content-Type', 'application/webhook+json')
+      .set('Authorization', joinToken)
+      .send(join);
+    expect(joined.status).toBe(200);
+    expect(joined.body.status).toBe('processed');
 
-    const res = await request(createApp())
-      .post('/api/v1/live/recordings/callback')
-      .set('Content-Type', 'application/json')
-      .set('X-Agora-Callback-Signature', signature)
-      .send(rawPayload);
-    expect(res.status).toBe(200);
-    expect(res.body.status).toBe('lesson_created');
+    const attendance = await withSystem((tx) =>
+      tx.liveAttendance.findUnique({
+        where: { sessionId_userId: { sessionId: session.id, userId: student.id } },
+      }),
+    );
+    expect(attendance?.identity).toBe(identity);
+    expect(attendance?.deviceId).toBe('phone-1');
+    expect(attendance?.leftAt).toBeNull();
   });
 });

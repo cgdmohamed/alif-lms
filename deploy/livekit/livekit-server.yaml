@@ -1,0 +1,34 @@
+# LiveKit server config: non-secret settings only.
+# LiveKit does NOT expand ${VAR} inside this file. API keys are supplied by
+# docker-compose.yml via LIVEKIT_KEYS (or by the optional key_file below).
+
+port: 7880
+
+logging:
+  level: info
+
+rtc:
+  tcp_port: 7881
+  port_range_start: 50000
+  port_range_end: 60000
+  # Set LIVEKIT_USE_EXTERNAL_IP=false in .env for a purely local/LAN test.
+  use_external_ip: true
+
+redis:
+  address: redis:6379
+  # db: 0
+  # username: change-me-redis-user
+  # password: change-me-redis-password
+
+# Option A (compose default, local/dev): LIVEKIT_KEYS env var.
+# Option B (production secret file): copy livekit-keys.example.yaml to
+# livekit-keys.yaml, chmod 600, uncomment this line, mount it in compose, and
+# remove LIVEKIT_KEYS from docker-compose.yml.
+# key_file: /run/secrets/livekit-keys.yaml
+
+webhook:
+  # Injected from LIVEKIT_API_KEY by docker-compose. Must match a configured key.
+  # api_key: change-me-livekit-api-key
+  # Public HTTPS endpoint of the app server; LiveKit must be able to reach it.
+  urls:
+    - https://api.example.invalid/api/v1/live/recordings/webhook

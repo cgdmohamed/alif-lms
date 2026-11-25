@@ -336,11 +336,11 @@ async function cleanDemoRows(tx: Tx): Promise<void> {
         { instructorId: { in: demoUserIds } },
       ],
     },
-    select: { id: true, agoraChannel: true },
+    select: { id: true, roomName: true },
   });
-  const channels = liveSessions.map((row) => row.agoraChannel).filter(Boolean);
-  if (channels.length > 0) {
-    await tx.liveRecordingEvent.deleteMany({ where: { channel: { in: channels } } });
+  const roomNames = liveSessions.map((row) => row.roomName).filter(Boolean);
+  if (roomNames.length > 0) {
+    await tx.liveRecordingEvent.deleteMany({ where: { roomName: { in: roomNames } } });
   }
   await tx.liveSession.deleteMany({
     where: { id: { in: liveSessions.map((row) => row.id) } },

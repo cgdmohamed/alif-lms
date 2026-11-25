@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, Text } from 'react-native';
-import { api } from '../api/client';
+import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
@@ -79,7 +79,7 @@ export function LiveScreen({
   const join = async (session: LiveSession) => {
     setError(null);
     try {
-      const token = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
+      const token = await getLiveSessionToken(session.id);
       onJoin(session, token);
     } catch (err) {
       setError(err);

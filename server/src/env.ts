@@ -3,7 +3,7 @@ import { z } from 'zod';
 
 dotenv.config();
 
-/** Server-side template for player URLs; the client never receives tokens or channel IDs directly. */
+/** Server-side template for player URLs; the client never receives tokens or room names directly. */
 function playbackUrlTemplate(placeholder: string) {
   return z
     .string()
@@ -38,54 +38,31 @@ export const envSchema = z.object({
   /** Local directory for uploaded lesson videos. Use a mounted volume in production. */
   MEDIA_DIR: z.string().default('uploads'),
   MEDIA_MAX_UPLOAD_MB: z.coerce.number().int().positive().default(500),
-  AGORA_APP_ID: z.string().min(1).default('00000000000000000000000000000000'),
-  AGORA_APP_CERTIFICATE: z.string().min(1).default('00000000000000000000000000000000'),
-  AGORA_TOKEN_TTL: z.coerce.number().int().positive().default(3600),
-  AGORA_RECORDING_CALLBACK_SECRET: z.string().min(1).default('change-me-recording-secret'),
-  /** Optional second webhook secret for Agora Console's RTC product; events are acknowledged but ignored. */
-  AGORA_RTC_CALLBACK_SECRET: z.string().min(1).optional(),
-  /**
-   * Public callback URL that Agora can actually reach. Optional: when unset the
-   * recording routes keep deriving the URL from the incoming request, which is
-   * only suitable for local development behind a trusted proxy.
-   */
-  AGORA_RECORDING_CALLBACK_URL: z
-    .string()
-    .url('AGORA_RECORDING_CALLBACK_URL must be an absolute http(s) URL')
-    .refine((value) => /^https?:\/\//i.test(value), {
-      message: 'AGORA_RECORDING_CALLBACK_URL must use http or https',
-    })
-    .optional(),
-  // Cloud Recording REST credentials. Defaults are deliberately non-functional placeholders.
-  AGORA_RECORDING_CUSTOMER_ID: z
+  /** Public LiveKit server URL. Clients connect to this; API keys never leave the server. */
+  LIVEKIT_URL: z
     .string()
     .min(1)
-    .default('change-me-recording-customer-id'),
-  AGORA_RECORDING_CUSTOMER_SECRET: z
-    .string()
-    .min(1)
-    .default('change-me-recording-customer-secret'),
-  /** JSON object passed verbatim as Agora's `storageConfig` on recording start. */
-  AGORA_RECORDING_STORAGE_CONFIG: z
-    .string()
-    .default('{}')
-    .refine((value) => {
-      try {
-        const parsed: unknown = JSON.parse(value);
-        return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed);
-      } catch {
-        return false;
-      }
-    }, 'AGORA_RECORDING_STORAGE_CONFIG must be a JSON object'),
-  /** Optional REST host override, e.g. api-eu-west-1.agora.io (defaults to api.agora.io). */
-  AGORA_RECORDING_REGION: z.string().optional(),
-  /** Optional Agora service region for recording; must match the storage region. */
-  AGORA_RECORDING_SERVICE_REGION: z.preprocess(
-    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-    z.enum(['CN', 'AP', 'EU', 'NA']).optional(),
-  ),
-  /** Optional CDN template for live HLS playback, e.g. https://cdn.example.com/live/{channel}/index.m3u8 */
-  LIVE_PLAYBACK_URL_TEMPLATE: playbackUrlTemplate('channel'),
+    .default('wss://livekit.example.invalid'),
+  LIVEKIT_API_KEY: z.string().min(1).default('change-me-livekit-key'),
+  LIVEKIT_API_SECRET: z.string().min(1).default('change-me-livekit-secret'),
+  /** Optional override for webhook JWT verification; defaults to LIVEKIT_API_SECRET. */
+  LIVEKIT_WEBHOOK_SECRET: z.string().min(1).optional(),
+  LIVEKIT_TOKEN_TTL: z.coerce.number().int().positive().default(600),
+  /** Bounded wait for an Egress worker to accept a recording request. */
+  LIVEKIT_EGRESS_STATUS_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  LIVEKIT_EGRESS_RETRY_AFTER_SECONDS: z.coerce.number().int().positive().default(15),
+  /** S3 bucket where the self-hosted Egress worker writes recordings. */
+  EGRESS_S3_BUCKET: z.string().min(1).default('change-me-recordings-bucket'),
+  EGRESS_S3_REGION: z.string().min(1).default('us-east-1'),
+  /** Optional S3-compatible endpoint; omit for AWS S3. */
+  EGRESS_S3_ENDPOINT: z.string().optional(),
+  /** Leave empty when the Egress worker config already owns the storage prefix. */
+  EGRESS_S3_KEY_PREFIX: z.string().default(''),
+  /** Prefer an IAM role; these are accepted for local/dev S3-compatible setups only. */
+  EGRESS_S3_ACCESS_KEY: z.string().optional(),
+  EGRESS_S3_SECRET_ACCESS_KEY: z.string().optional(),
+  /** Optional CDN template for live HLS playback, e.g. https://cdn.example.com/live/{roomName}/index.m3u8 */
+  LIVE_PLAYBACK_URL_TEMPLATE: playbackUrlTemplate('roomName'),
   /** Optional CDN template for recorded playback, e.g. https://cdn.example.com/recordings/{recordingKey}.m3u8 */
   LIVE_RECORDING_PLAYBACK_URL_TEMPLATE: playbackUrlTemplate('recordingKey'),
   PLATFORM_OWNER_EMAIL: z.string().email().optional(),
@@ -101,12 +78,36 @@ export const envSchema = z.object({
   NOTIFICATION_SCAN_MS: z.coerce.number().int().positive().default(60000),
   WS_HEARTBEAT_MS: z.coerce.number().int().positive().default(30000),
 }).superRefine((value, ctx) => {
-  const callbackUrl = value.AGORA_RECORDING_CALLBACK_URL;
-  if (value.NODE_ENV === 'production' && callbackUrl && !/^https:\/\//i.test(callbackUrl)) {
+  let livekitUrl: URL | undefined;
+  try {
+    livekitUrl = new URL(value.LIVEKIT_URL);
+  } catch {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
-      path: ['AGORA_RECORDING_CALLBACK_URL'],
-      message: 'AGORA_RECORDING_CALLBACK_URL must use https in production',
+      path: ['LIVEKIT_URL'],
+      message: 'LIVEKIT_URL must be an absolute ws(s) or http(s) URL',
+    });
+  }
+  if (livekitUrl) {
+    const production = value.NODE_ENV === 'production';
+    const allowed = production
+      ? livekitUrl.protocol === 'wss:'
+      : ['ws:', 'wss:', 'http:', 'https:'].includes(livekitUrl.protocol);
+    if (!allowed) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['LIVEKIT_URL'],
+        message: production ? 'LIVEKIT_URL must use wss in production' : 'LIVEKIT_URL must use ws(s) or http(s)',
+      });
+    }
+  }
+  if (
+    Boolean(value.EGRESS_S3_ACCESS_KEY) !== Boolean(value.EGRESS_S3_SECRET_ACCESS_KEY)
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['EGRESS_S3_ACCESS_KEY'],
+      message: 'EGRESS_S3_ACCESS_KEY and EGRESS_S3_SECRET_ACCESS_KEY must be set together',
     });
   }
   if (Boolean(value.VAPID_PUBLIC_KEY) !== Boolean(value.VAPID_PRIVATE_KEY)) {

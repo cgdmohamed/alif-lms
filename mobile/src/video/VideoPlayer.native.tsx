@@ -9,7 +9,7 @@ export type VideoPlayerProps = {
   title?: string;
 };
 
-/** Native builds keep Agora RTC for live sessions and hand recordings to the device player. */
+/** Native builds keep LiveKit RTC for live sessions and hand recordings to the device player. */
 export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): ReactElement {
   const [failed, setFailed] = useState(false);
 
@@ -26,7 +26,7 @@ export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): Rea
     return (
       <View style={styles.card}>
         <Text style={styles.text}>
-          تابع اللقاء المباشر من داخل غرفة Agora في التطبيق، ولا حاجة إلى مشغّل خارجي.
+          تابع البث المتاح لهذا اللقاء من هنا، ولا حاجة إلى مشغّل خارجي.
         </Text>
       </View>
     );

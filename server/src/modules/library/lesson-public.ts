@@ -10,7 +10,7 @@ type AttachmentRow = PublicLessonAttachment;
 
 /**
  * Only external http(s) URLs and locally uploaded video keys are playable.
- * Agora recording filenames stay internal and are resolved through /live/playback.
+ * Recording storage keys stay internal and are resolved through /live/playback.
  */
 export function resolvePublicLessonVideoUrl(videoKey?: string | null): string | null {
   if (!videoKey) return null;

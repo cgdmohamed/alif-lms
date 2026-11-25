@@ -2,18 +2,17 @@ import { Router } from 'express';
 import { requireAuth } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
-import { env } from '../../env.js';
-import { unauthorized } from '../../utils/http-error.js';
-import { callbackUrlFor } from './recording-control.routes.js';
+import { badRequest, unauthorized } from '../../utils/http-error.js';
 import { autoStartRecording, autoStopRecording } from './recording-control.service.js';
+import { handleLiveKitWebhook } from './livekit-webhook.service.js';
 import {
   askQuestionSchema,
   createLiveSessionSchema,
   listLiveSessionsSchema,
   listQuestionsSchema,
   moderateQuestionSchema,
-  recordingCallbackSchema,
   removeParticipantSchema,
+  tokenRequestSchema,
 } from './live.schemas.js';
 import {
   askQuestion,
@@ -29,7 +28,6 @@ import {
   createSession,
   getPlaybackSource,
   getSession,
-  handleRecordingCallback,
   issueRtcToken,
   leaveLiveParticipant,
   listPlatformInstructors,
@@ -40,23 +38,18 @@ import {
 
 export const liveRouter = Router();
 
-// Agora Console may GET the callback URL during webhook validation before it sends
-// signed test events. Answer without auth or event processing; real callbacks are POSTs.
-liveRouter.get('/recordings/callback', (_req, res) => {
-  res.json({ status: 'ok' });
-});
-
-// Agora calls this endpoint without a JWT; authenticity comes from the HMAC signature.
+/**
+ * LiveKit posts signed webhooks with the raw `application/webhook+json` body.
+ * The signature covers the exact bytes, so re-serializing req.body is not safe.
+ */
 liveRouter.post(
-  '/recordings/callback',
-  validate(recordingCallbackSchema),
+  '/recordings/webhook',
   asyncHandler(async (req, res) => {
+    if (!req.rawBody) throw badRequest('Raw webhook body is required');
+    const authorization =
+      req.get('authorization') ?? req.get('authorize') ?? req.header('authorization');
     res.json(
-      await handleRecordingCallback({
-        body: req.body,
-        headers: req.headers,
-        rawBody: req.rawBody,
-      }),
+      await handleLiveKitWebhook(req.rawBody.toString('utf8'), authorization),
     );
   }),
 );
@@ -104,7 +97,7 @@ liveRouter.get(
   }),
 );
 
-/** Authorized playback URL for the web player; never exposes Agora credentials. */
+/** Authorized playback URL for the web player; never exposes tokens or internal keys. */
 liveRouter.get(
   '/sessions/:id/playback',
   asyncHandler(async (req, res) => {
@@ -118,12 +111,9 @@ liveRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     const session = await setSessionStatus(req.params.id, 'LIVE', req.auth);
-    // Recording starts only after the status change is committed. Agora failures
+    // Recording starts only after the status change is committed. Egress failures
     // are reported in the response but never fail the session start.
-    const recording = await autoStartRecording(
-      session.id,
-      callbackUrlFor(req, env.AGORA_RECORDING_CALLBACK_URL),
-    );
+    const recording = await autoStartRecording(session.id);
     res.json(toPublicLiveSession({ ...session, recording }));
   }),
 );
@@ -133,8 +123,8 @@ liveRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     const session = await setSessionStatus(req.params.id, 'ENDED', req.auth);
-    // Stop the active recording so Agora emits file_list and the existing webhook
-    // attaches the LIVE_RECORDING lesson. Ending a session never fails because of Agora.
+    // Stop the active Egress so its completion webhook attaches the recording
+    // lesson. Ending a session never fails because of Egress.
     const recording = await autoStopRecording(session.id);
     res.json(toPublicLiveSession({ ...session, recording }));
   }),
@@ -142,9 +132,10 @@ liveRouter.post(
 
 liveRouter.post(
   '/sessions/:id/token',
+  validate(tokenRequestSchema),
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    res.json(await issueRtcToken(req.params.id, req.auth));
+    res.json(await issueRtcToken(req.params.id, req.auth, req.body.deviceId));
   }),
 );
 
@@ -157,7 +148,7 @@ liveRouter.post(
   }),
 );
 
-/** Alias matching the Agora join/leave naming; the original path stays for existing clients. */
+/** Backward-compatible alias for older clients; the original path stays too. */
 liveRouter.post(
   '/sessions/:id/leave',
   asyncHandler(async (req, res) => {

@@ -89,7 +89,7 @@ Severity key: **P0** = fix next; **P1** = fix this quarter; **P2** = polish/stra
 
 #### P0-8. Internal configuration details are shown to end users
 - **Evidence:** `admin-web/src/pages/LivePage.tsx:59-62`, `:786`, `:836-845`; `mobile/src/screens/LiveRoomScreen.tsx:94-100`.
-- **Observed:** User-facing notices mention `.env`, `AGORA_APP_ID`, `AGORA_RECORDING_*`, and a modal presents raw server JSON. The mobile app tells students to update `server/.env`.
+- **Observed:** User-facing notices mention `.env` and RTC credential names, and a modal presents raw server JSON. The mobile app tells students to update `server/.env`.
 - **Why it matters:** It is not actionable for end users, reduces polish, and makes failures look like developer diagnostics.
 - **Refinement:** Use plain-language outcomes («التسجيل غير متاح حالياً. تواصل مع مسؤول المنصة»). Put sanitized technical details behind a collapsed «تفاصيل تقنية» section; keep config warnings behind a dev flag.
 

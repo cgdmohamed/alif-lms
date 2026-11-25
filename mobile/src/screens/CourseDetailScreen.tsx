@@ -14,7 +14,7 @@ import {
 import * as DocumentPicker from 'expo-document-picker';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 import { downloadAttachment } from '../api/attachments';
-import { api, apiForm, formatDate, resolveVideoUrl } from '../api/client';
+import { api, apiForm, formatDate, getLiveSessionToken, resolveVideoUrl } from '../api/client';
 import type {
   CourseAccess,
   CourseDetail,
@@ -232,7 +232,7 @@ export function CourseDetailScreen({
   const joinLive = async (session: LiveSession) => {
     if (!onJoinLive) return;
     try {
-      const token = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
+      const token = await getLiveSessionToken(session.id);
       onJoinLive(session, token);
       setError(null);
     } catch (err) {

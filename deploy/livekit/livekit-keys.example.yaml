@@ -1,0 +1,10 @@
+# Example for LiveKit's `key_file` option (production secret-file variant).
+# Copy to livekit-keys.yaml, replace placeholders, chmod 600, mount at
+# /run/secrets/livekit-keys.yaml, uncomment `key_file` in livekit-server.yaml,
+# and remove LIVEKIT_KEYS from docker-compose.yml.
+#
+# The key name must equal the app server's LIVEKIT_API_KEY and the value must
+# equal LIVEKIT_API_SECRET / LIVEKIT_WEBHOOK_SECRET in this deployment.
+# This file contains placeholders only — no real secrets.
+
+"change-me-livekit-api-key": "change-me-livekit-api-secret-at-least-32-chars"

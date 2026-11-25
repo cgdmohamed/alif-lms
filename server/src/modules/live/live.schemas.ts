@@ -47,22 +47,16 @@ export const removeParticipantSchema = z.object({
   reason: z.string().trim().max(500).optional(),
 });
 
-export const recordingCallbackSchema = z
-  .object({
-    noticeId: z.string().optional(),
-    productId: z.number().optional(),
-    notifyMs: z.number().optional(),
-    eventType: z.union([z.string(), z.number()]).optional(),
-    channelName: z.string().optional(),
-    sid: z.string().optional(),
-    uid: z.union([z.string(), z.number()]).optional(),
-    code: z.number().optional(),
-    // Agora Notifications wraps Cloud Recording data in `payload.details`.
-    payload: z.record(z.string(), z.unknown()).optional(),
-    fileList: z.array(z.record(z.string(), z.unknown())).optional(),
-    serverResponse: z.number().optional(),
-  })
-  .passthrough();
+/** A stable per-device value; the server combines it with session/user IDs. */
+export const tokenRequestSchema = z.object({
+  deviceId: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/, 'deviceId may only contain letters, numbers, _ and -')
+    .optional(),
+});
 
 export type CreateLiveSessionInput = z.infer<typeof createLiveSessionSchema>;
 export type ListLiveSessionsInput = z.infer<typeof listLiveSessionsSchema>;
@@ -70,4 +64,4 @@ export type AskQuestionInput = z.infer<typeof askQuestionSchema>;
 export type ListQuestionsInput = z.infer<typeof listQuestionsSchema>;
 export type ModerateQuestionInput = z.infer<typeof moderateQuestionSchema>;
 export type RemoveParticipantInput = z.infer<typeof removeParticipantSchema>;
-export type RecordingCallbackPayload = z.infer<typeof recordingCallbackSchema>;
+export type TokenRequestInput = z.infer<typeof tokenRequestSchema>;

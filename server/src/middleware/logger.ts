@@ -15,7 +15,8 @@ export const httpLogger = pinoHttp({
     paths: [
       'req.headers.authorization',
       'req.headers.cookie',
-      'req.headers["x-agora-callback-signature"]',
+      'req.headers.authorize',
+      'req.headers["x-livekit-webhook-token"]',
     ],
     censor: '[redacted]',
   },

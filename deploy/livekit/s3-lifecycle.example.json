@@ -1,0 +1,23 @@
+{
+  "Rules": [
+    {
+      "ID": "alif-live-recordings-retention",
+      "Status": "Enabled",
+      "Filter": {
+        "Prefix": "live-recordings/"
+      },
+      "Transitions": [
+        {
+          "Days": 30,
+          "StorageClass": "STANDARD_IA"
+        }
+      ],
+      "Expiration": {
+        "Days": 365
+      },
+      "AbortIncompleteMultipartUpload": {
+        "DaysAfterInitiation": 1
+      }
+    }
+  ]
+}

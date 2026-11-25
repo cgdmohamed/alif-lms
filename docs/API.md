@@ -5,7 +5,7 @@
 - العنوان: `http://localhost:4000/api/v1`
 - الصيغة: JSON (إلا ما ذكر غير ذلك، مثل ملف PDF أو ملفات الفيديو عبر `/media/:key`).
 - الاتجاه: واجهات عربية RTL، لكن أسماء الحقول بالإنجليزية.
-- المصادقة: أضف الترويسة `Authorization: Bearer <accessToken>` لكل المسارات ما لم يُذكر أنها عامة (منها `POST /live/recordings/callback` و`GET /media/:key`).
+- المصادقة: أضف الترويسة `Authorization: Bearer <accessToken>` لكل المسارات ما لم يُذكر أنها عامة (منها `POST /live/recordings/webhook` و`GET /media/:key`). الـ webhook العام يستخدم ترويسة `Authorization` الخاصة بتوقيع LiveKit، لا توكن جلسة المستخدم.
 - الأخطاء بصيغة موحّدة:
 
 ```json
@@ -276,7 +276,7 @@
 
 استجابة `profiles/school` تحوي `school` و`stats` (الطلاب، الفريق، الصفوف، التراخيص، المقاعد، وإجمالي المفوتر/المدفوع/المتبقي بالهللات) و`members` و`classes` و`licenses` و`assignments` و`billing.invoices` و`liveSessions` و`activity`.
 
-كل ملفات 360 تُخفي `recordingKey` و`agoraChannel` و`fileKey` و`videoKey` والتوكنات، وتُعيد الأرقام بصيغة ASCII `0123456789` في الواجهات.
+كل ملفات 360 تُخفي `recordingKey` و`roomName` و`fileKey` و`videoKey` والتوكنات، وتُعيد الأرقام بصيغة ASCII `0123456789` في الواجهات.
 
 ---
 
@@ -300,7 +300,7 @@
 
 كل عنصر داخل الوحدة يحمل `kind`: إمّا `LESSON` (درس عادي) أو `QUIZ` (اختبار) أو `ASSIGNMENT` (تكليف). تُترتَّب الأنواع الثلاثة معاً في الحقل `order` نفسه، وتُسحب معاً في منشئ الدورات. يحمل عنصر `ASSIGNMENT` أيضاً `instructions` (HTML منظَّف أو `null`) و`dueAt` و`submissionType` (`TEXT` أو `FILE` أو `BOTH`) و`maxPoints` و`timeLimitMinutes`. أسئلة الاختبار تُدار عبر نقاط `/questions` نفسها، ولا تُكشف الإجابة الصحيحة للعميل.
 
-لا تُعيد استجابة الدرس حقل `videoKey` الخام أبداً؛ بدلاً منه يظهر `videoUrl` (`string | null`) وهو إمّا رابط خارجي `http(s)` أو مسار عام `/media/:key` لملف مرفوع. أسماء ملفات تسجيل Agora تبقى داخلية، ويُحلّ تشغيلها عبر `GET /live/sessions/:id/playback` فقط. يقبل السيرفر في المدخلات رابطاً خارجياً أو مفتاح رفع بصيغة `<uuid>.<ext>`، ولا تُقبل قيم عشوائية أو مسارات محلية.
+لا تُعيد استجابة الدرس حقل `videoKey` الخام أبداً؛ بدلاً منه يظهر `videoUrl` (`string | null`) وهو إمّا رابط خارجي `http(s)` أو مسار عام `/media/:key` لملف مرفوع. أسماء ملفات تسجيل Egress تبقى داخلية، ويُحلّ تشغيلها عبر `GET /live/sessions/:id/playback` فقط. يقبل السيرفر في المدخلات رابطاً خارجياً أو مفتاح رفع بصيغة `<uuid>.<ext>`، ولا تُقبل قيم عشوائية أو مسارات محلية.
 
 نوع الدرس `type` إمّا `VIDEO` أو `TEXT` أو `LIVE_RECORDING`. درس `TEXT` يُحرَّر بمحرّر النصوص فقط ولا يقبل `videoKey` أو `durationSeconds`. تسجيلات `LIVE_RECORDING` تُنشأ تلقائياً من webhook وتحمل `liveSessionId` الذي يربطها باللقاء الأصلي؛ لا يمكن إنشاؤها يدوياً. الدروس العادية (`kind: "LESSON"` وباستثناء `LIVE_RECORDING`) تقبل مرفقات قابلة للتنزيل عبر النقاط أدناه، ولا تُقبل المرفقات على `QUIZ` أو `ASSIGNMENT`.
 
@@ -469,7 +469,7 @@
 
 ### `GET /live/sessions?schoolId=&courseId=&status=`
 
-قائمة اللقاءات المرئية للمستخدم، مرتّبة حسب `scheduledAt` تنازلياً. التصفية اختيارية. `status` أحد `SCHEDULED` | `LIVE` | `ENDED` | `CANCELLED`. كل لقاء يحمل موعده الكامل `scheduledAt` بصيغة ISO وحقل حالة `hasRecording` (boolean) للدلالة على وجود تسجيل مكتمل؛ تبني الواجهات جدول اللقاءات من هذا الحقل: تقويم شهري في لوحة الإدارة، وأسبوعي في الموبايل، مع جدول أعمال لليوم المختار وقوائم لللقاءات القادمة والسابقة. لا تُرسَل قناة Agora أو مفتاح تسجيل خام أو توكن أو معرّف قناة في بيانات القائمة. الموبايل يعرض عدّاداً تنازلياً لللقاء القادم، وسجل التسجيلات المنتهية مع التاريخ وزر التشغيل.
+قائمة اللقاءات المرئية للمستخدم، مرتّبة حسب `scheduledAt` تنازلياً. التصفية اختيارية. `status` أحد `SCHEDULED` | `LIVE` | `ENDED` | `CANCELLED`. كل لقاء يحمل موعده الكامل `scheduledAt` بصيغة ISO وحقل حالة `hasRecording` (boolean) للدلالة على وجود تسجيل مكتمل؛ تبني الواجهات جدول اللقاءات من هذا الحقل: تقويم شهري في لوحة الإدارة، وأسبوعي في الموبايل، مع جدول أعمال لليوم المختار وقوائم لللقاءات القادمة والسابقة. لا يُرسَل `roomName` أو مفتاح تسجيل خام أو توكن غرفة في بيانات القائمة. الموبايل يعرض عدّاداً تنازلياً لللقاء القادم، وسجل التسجيلات المنتهية مع التاريخ وزر التشغيل.
 
 ### `POST /live/sessions`
 
@@ -492,11 +492,11 @@
 
 ### `GET /live/sessions/:id`
 
-تفاصيل اللقاء (الدورة، المحاضر، المدرسة) بالحقول الآمنة نفسها: لا `agoraChannel` ولا `recordingKey`، مع `hasRecording`.
+تفاصيل اللقاء (الدورة، المحاضر، المدرسة) بالحقول الآمنة نفسها: لا `roomName` ولا `recordingKey`، مع `hasRecording`.
 
 ### `GET /live/sessions/:id/playback`
 
-يُعيد مصدراً آمناً للمشغّل بحسب حالة اللقاء، بعد التحقق من صلاحية المستخدم نفسها التي تسمح بقراءة اللقاء. لا يُعيد أي توكن أو معرّف قناة أو App ID أو مفتاح تسجيل خام؛ السيرفر وحده يستبدل العناصر النائبة في قوالب الـ CDN ويُخرج رابط تشغيلاً مطلقاً:
+يُعيد مصدراً آمناً للمشغّل بحسب حالة اللقاء، بعد التحقق من صلاحية المستخدم نفسها التي تسمح بقراءة اللقاء (عبر `withDb` وRLS). لا يُعيد أي توكن أو `roomName` أو مفتاح تسجيل خام؛ السيرفر وحده يستبدل العناصر النائبة في قوالب الـ CDN ويُخرج رابط تشغيلاً مطلقاً:
 
 ```json
 {
@@ -509,46 +509,48 @@
 - `kind` يساوي `LIVE` لللقاءات الجارية، أو `RECORDING` عند وجود تسجيل مكتمل، أو `null` عندما لا يوجد مصدر.
 - `mimeType` يُشتق من امتداد الرابط، ويدعم HLS وDASH وMP4 وWebM وMOV.
 - إذا لم تُضبط قوالب `LIVE_PLAYBACK_URL_TEMPLATE` / `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` على السيرفر، يعيد Endpoint القيم `null` وتعرض الواجهة تنبيهاً بدلاً من رابط فارغ.
-- قوالب التشغيل تُضبط في `server/.env` ويجب أن تكون روابط `https` في الإنتاج؛ `{channel}` و`{recordingKey}` عناصر نائبة يُستبدلها السيرفر فقط.
+- قوالب التشغيل تُضبط في `server/.env` ويجب أن تكون روابط `https` في الإنتاج؛ `{roomName}` و`{recordingKey}` عناصر نائبة يُستبدلها السيرفر فقط.
 
 ### `POST /live/sessions/:id/start` و `POST /live/sessions/:id/end`
 
 تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر المُسند أو أدمن المدرسة أو مدير المنصة فقط). في وضع التطوير المحلي (`NODE_ENV=development`) يمكن إعادة بدء لقاء منتهٍ؛ القاعدة نفسها مطبّقة في `production` و`test`.
 
-التسجيل تلقائي لكل اللقاءات: عند `start` يُبدأ تسجيل Agora، وعند `end` يُوقف أي تسجيل نشط فيُرسل Agora حدث `file_list` ويُنشأ درس `LIVE_RECORDING` عبر الـ webhook. الاستجابة تُعيد اللقاء مع حقل `recording`:
+التسجيل تلقائي لكل اللقاءات: عند `start` يُبدأ Egress للغرفة، وعند `end` يُوقف أي تسجيل نشط؛ وعند اكتمال Egress يرسل العامل webhook موقّعاً فيُنشأ درس `LIVE_RECORDING`. الاستجابة تُعيد اللقاء مع حقل `recording`:
 
 ```json
 {
   "status": "LIVE",
   "recording": {
     "status": "failed",
-    "reason": "CLOUD_RECORDING_ALLOCATION_TIMEOUT: Cloud recording allocation unavailable: allocate_timeout",
+    "reason": "EGRESS_LIMIT_REACHED: Egress capacity is unavailable; retry shortly",
     "requestId": "uuid",
-    "agoraRequestId": "agora-uuid",
-    "error": { "code": "CLOUD_RECORDING_ALLOCATION_TIMEOUT", "retryable": true }
+    "error": { "code": "EGRESS_LIMIT_REACHED", "retryable": true }
   }
 }
 ```
 
-الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason`، وعند فشل قابل لإعادة المحاولة يظهر أيضاً `recording.error` مثل `{"code":"CLOUD_RECORDING_ALLOCATION_TIMEOUT","retryable":true}`. التسجيل هنا **best-effort**: اللقاء يبدأ بنجاح ويُعاد HTTP 200 حتى لو تعذّر تخصيص موارد التسجيل، لأن التسجيل ميزة مستقلة عن بدء الحصة. أما `POST /live/sessions/:id/recording/start` اليدوي فالتسجيل هو هدف العملية نفسها؛ لذلك يعيد HTTP 503 مع `Retry-After: 15` و`error.code = CLOUD_RECORDING_ALLOCATION_TIMEOUT` عند فشل التخصيص، وHTTP 504 إذا انتهت مهلة طلبنا نحن. لا يُفشل إنهاء اللقاء بسبب Agora. يتطلب التسجيل التلقائي ضبط `AGORA_RECORDING_CALLBACK_URL` بعنوان عام يمكن لـ Agora الوصول إليه. في `NODE_ENV=development` فقط يُتجاوز فحص بيانات Agora العنصرية في مسار التسجيل محاولة الاتصال فعلياً (وتُعاد `failed` عند رفض Agora).
+الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason` (مثل `LIVEKIT_CREDENTIALS_NOT_CONFIGURED`)، وعند فشل قابل لإعادة المحاولة يظهر `recording.error` مثل `{"code":"EGRESS_LIMIT_REACHED","retryable":true}`. التسجيل هنا **best-effort**: اللقاء يبدأ بنجاح ويُعاد HTTP 200 حتى لو تعذّر بدء Egress، لأن التسجيل ميزة مستقلة عن بدء الحصة. أما `POST /live/sessions/:id/recording/start` اليدوي فالتسجيل هو هدف العملية نفسها؛ لذلك يعيد HTTP 503 مع `Retry-After` و`error.code = EGRESS_LIMIT_REACHED` عند امتلاء سعة العمال، وHTTP 504 مع `EGRESS_REQUEST_TIMEOUT` عند انتهاء مهلة الانتظار، وHTTP 502 مع `EGRESS_UNAVAILABLE` للأخطاء العامة. لا يُفشل إنهاء اللقاء بسبب Egress. يحتاج التسجيل إلى عنوان webhook عام HTTPS مسجّل في LiveKit؛ غياب بيانات LiveKit يُنتج `skipped` بدلاً من تعطيل اللقاء.
 
 ### `POST /live/sessions/:id/token`
 
-يُعيد بيانات الانضمام (بدون كشف سر Agora):
+يُعيد بيانات انضمام LiveKit آمنة؛ لا مفاتيح API ولا أسرار:
 
 ```json
 {
-  "token": "007eJxT...",
-  "uid": 123456789,
-  "channel": "alif-...",
-  "appId": "00000000000000000000000000000000",
-  "role": "publisher",
+  "serverUrl": "wss://livekit.example.invalid",
+  "token": "<short-lived JWT>",
   "expiresAt": "2026-11-22T13:00:00.000Z",
+  "role": "publisher",
+  "participantRole": "HOST",
+  "canPublish": true,
+  "canSubscribe": true,
   "credentialsConfigured": false
 }
 ```
 
-`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`. التوكن والـ uid والقناة وApp ID تُستخدم داخلياً فقط؛ لا توجد حقول لإدخالها أو لصقها يدوياً في أي واجهة، ويجب على العميل تجديد التوكن تلقائياً قبل `expiresAt`. تستخدم لوحة الإدارة هذا التوكن لتشغيل عميل Agora web كمضيف ينشر المايك والكاميرا في اللقاءات النشطة، بينما يبقى طلاب الهاتف مشاهدين يستقبلون البث. في `NODE_ENV=development` فقط يُسمح بإصدار التوكن للقاءات SCHEDULED أو ENDED وللمستخدمين خارج نطاق ظهور اللقاء لتسهيل الاختبار؛ بوابة الترخيص/المقاعد/التعيين لا تُخفَّف.
+الحقول الآمنة هي `serverUrl` و`token` و`expiresAt` و`role` و`participantRole` و`canPublish` و`canSubscribe` و`credentialsConfigured` فقط. `serverUrl` هو عنوان LiveKit العام (`wss` في الإنتاج)؛ `credentialsConfigured = false` يعني أن بيانات الخادم لا تزال placeholders ويجب تحديثها في `.env`. التوكن مُوقَّع على السيرفر بصلاحية قصيرة (`LIVEKIT_TOKEN_TTL`، افتراضي 600 ثانية)؛ على العميل تجديده وإعادة الاتصال قبل `expiresAt`. لا توجد حقول لإدخال أو لصق أي توكن أو معرّف يدوياً.
+
+هوية المشارك `alif:<sessionId>:<userId>:<deviceId>` (حيث `deviceId` قيمة ثابتة للجهاز يرسلها العميل)، لكل جهاز مشارك مستقل. صلاحيات التوكن صريحة: `roomName` و`roomJoin: true` و`canPublish` و`canSubscribe: true` و`canPublishData: false` و`canUpdateOwnMetadata: false`؛ أي أن الأسئلة/المراسلة تمر عبر REST وقاعدة البيانات، **لا عبر قنوات بيانات LiveKit**. المضيف/المحاضر المُسند (ومدير المنصة إذا كان هو المحاضر المُسند) يحصل على `publisher` وينشر المايك والكاميرا؛ طاقم المدرسة (`COHOST`) والطلاب (`LEARNER`) يحصلون على `subscriber` ويشتركون فقط. في `NODE_ENV=development` فقط يُسمح بإصدار التوكن للقاءات `SCHEDULED` أو `ENDED` وللمستخدمين خارج نطاق ظهور اللقاء لتسهيل الاختبار؛ بوابة الترخيص/المقاعد/التعيين لا تُخفَّف.
 
 إصدار الرمز يخضع لنفس بوابة الترخيص والمقاعد والتعيين المستخدمة في محتوى الدورة:
 
@@ -563,28 +565,20 @@
 
 يختم `leftAt` لحضور الطالب الحالي، ويمكن تكراره بلا تأثير مزدوج (idempotent). يُعيد `{ "count": 1 }` للطالب و`{ "count": 0 }` للموظفين. يتطلب مصادقة؛ لا توجد حقول لإدخال الحضور يدوياً، ويظهر الحضور لاحقاً في ملف الطالب 360 وصفحة المدرسة.
 
-### `POST /live/recordings/callback` (عام، موقّع)
+### `POST /live/recordings/webhook` (عام، موقّع)
 
-يستدعيه Agora Notifications عند أحداث Cloud Recording. الترويسة الأساسية هي `Agora-Signature-V2` = HMAC-SHA256 للجسم الخام باستخدام **Signing Secret** من كونسول Agora (`AGORA_RECORDING_CALLBACK_SECRET`). إن أنشأت أيضاً webhook لمنتج RTC، فيُتحقق من توقيعه باستخدام `AGORA_RTC_CALLBACK_SECRET` إن ضُبط، وتُستقبل أحداثه (`productId: 1`) بـ `200 status: ignored` دون إنشاء درس. يقبل السيرفر أيضاً `Agora-Signature` (HMAC-SHA1) والترويسة القديمة `X-Agora-Callback-Signature` (base64 أو hex) للتوافق مع المرسلين القدامى. يوجد أيضاً `GET /live/recordings/callback` عام يعيد `200 {"status":"ok"}` لفحص عنوان URL من الكونسول فقط.
+يستدعيه خادم LiveKit عند أحداث الغرفة و Egress. يجب تسجيل عنوان HTTPS عام يشير إلى `/api/v1/live/recordings/webhook` في نشر LiveKit؛ التوقيع يُتحقق عليه من **البايتات الخام** للجسم عبر ترويسة `Authorization` (JWT موقّع بـ SHA-256؛ تُقبل بادئة `Bearer`) باستخدام `LIVEKIT_WEBHOOK_SECRET` أو `LIVEKIT_API_SECRET` إن لم يُضبط الأول. إعادة تسلسل JSON قبل التحقق تُبطل التوقيع؛ الجسم غير الموقّع يُرفض بـ `401`. الأسرار تبقى على السيرفر ولا تظهر في الاستجابة أو السجلات.
 
-صيغة حدث Agora الفعلية (اكتمال الرفع `eventType: 31`):
+مثال حدث egress مكتمل:
 
 ```json
 {
-  "noticeId": "2000001428:4330:31",
-  "productId": 3,
-  "eventType": 31,
-  "notifyMs": 1764030000000,
-  "payload": {
-    "cname": "alif-...",
-    "uid": "1",
-    "sid": "...",
-    "serviceType": 2,
-    "details": {
-      "msgName": "uploaded",
-      "status": 0,
-      "fileList": [{ "fileName": "agora/xxx.mp4", "isPlayable": true }]
-    }
+  "event": "egress_ended",
+  "egressInfo": {
+    "egressId": "...",
+    "roomName": "alif-...",
+    "status": "EGRESS_COMPLETE",
+    "fileResults": [{ "filename": "live-recordings/<sessionId>/<uuid>.mp4" }]
   }
 }
 ```
@@ -592,26 +586,40 @@
 الاستجابة:
 
 ```json
-{ "status": "lesson_created" | "duplicate" | "ignored", "eventId": "uuid", "lessonId": "uuid?" }
+{ "status": "processed" | "duplicate" | "ignored", "event": "...", "egressId": "...", "eventId": "uuid" }
 ```
 
-حدث الاختبار من زر **Run health check** يعود بـ `status: ignored` لأن قناة الاختبار غير مرتبطة بجلسة؛ هذا رد ناجح بصيغة JSON وحالة `200`.
-
-عند إنشاء الدرس يكون `type: "LIVE_RECORDING"` و`liveSessionId` مرتبطاً باللقاء، بينما يبقى `videoKey` (اسم ملف Agora) داخلياً؛ تشغيله يتم عبر نقطة `/playback`.
+- أحداث `egressInfo` تُطابق الجلسة عبر `roomName`، وتُخزَّن في `LiveRecordingEvent` بمفتاح تجزئة `sha256` من `egressId` و`status` و`event` لمنع التكرار (idempotency). عند `EGRESS_COMPLETE` يُنشأ درس `type: "LIVE_RECORDING"` مرتبط بـ `liveSessionId`، ويُحدَّث `recordingKey`/`hasRecording`؛ اسم ملف Egress يبقى داخلياً وتشغيله عبر `/playback`.
+- أحداث `participant_joined` / `participant_left` تُحدّث `LiveAttendance` من سمات التوكن (`userId` و`sessionId` و`deviceId` و`participantRole`)؛ لا تُستخدم أحداث وهمية لمنح صلاحية.
+- الأحداث غير المدعومة تعود بـ `ignored` دون إنشاء درس. لا توجد نقطة `GET` للتحقق من هذا الـ webhook.
 
 ### التحكم بالتسجيل (مدير المنصة / المحاضر المُسند / أدمن المدرسة)
 
-تتطلب مصادقة وصلاحية إدارة على اللقاء. حالة التحكم تُحفظ في `LiveRecordingEvent` بالمفتاح `recording:control:<sessionId>`، والبدء/الإيقاف متكرران دون تأثير مزدوج (idempotent).
+تتطلب مصادقة وصلاحية إدارة على اللقاء، مع قراءة الجلسة داخل معاملة `withDb` محكومة بـ RLS قبل أي استدعاء Egress. حالة التحكم تُحفظ في `LiveRecordingEvent` بالمفتاح `recording:control:<sessionId>`؛ البدء/الإيقاف متكرران دون تأثير مزدوج (idempotent).
 
 | الطريقة | المسار | الوصف |
 | --- | --- | --- |
-| POST | `/live/sessions/:id/recording/start` | بدء التسجيل؛ يُعيد `status: started \| already_active` مع `resourceId` و`sid`. عند `allocate_timeout` يُعيد `503` مع `Retry-After: 15` و`error.code = CLOUD_RECORDING_ALLOCATION_TIMEOUT`، وعند انتهاء مهلة طلبنا يُعيد `504` |
-| POST | `/live/sessions/:id/recording/stop` | إيقاف التسجيل؛ يُعيد `status: stopped \| already_stopped` |
-| GET | `/live/sessions/:id/recording/status` | حالة التسجيل من Agora؛ يُعيد `credentialsConfigured` |
+| POST | `/live/sessions/:id/recording/start` | بدء Egress؛ يُعيد `status: started \| already_active` مع `state` و`requestId`. عند امتلاء السعة `503` مع `Retry-After` و`EGRESS_LIMIT_REACHED`، وعند انتهاء المهلة `504` و`EGRESS_REQUEST_TIMEOUT` |
+| POST | `/live/sessions/:id/recording/stop` | إيقاف Egress؛ يُعيد `status: stopped \| already_stopped` مع `state` |
+| GET | `/live/sessions/:id/recording/status` | الحالة من Egress مع الاحتفاظ بالحالة المحفوظة عند تعذّر الوصول؛ يُعيد `credentialsConfigured` |
 
-تحتاج هذه المسارات إلى `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_RECORDING_STORAGE_CONFIG` (كائن JSON) واختيارياً `AGORA_RECORDING_REGION`. القيم الافتراضية placeholders وغير صالحة للتشغيل الفعلي. مضيف REST الافتراضي هو `https://api.agora.io`، و`AGORA_RECORDING_REGION` يتجاوزه بمضيف إقليمي فقط؛ لا يُستخدم أي من هذين العنوانين كمستقبل webhook. يرسل السيرفر في طلب `acquire` القيم `scene: 0` و`startParameter` المطابقة لـ `clientRequest` في `start`، مع `channelType: 1` و`avFileType: ["hls","mp4"]`؛ لا تُعرض هذه القيم أو التوكن أو بيانات التخزين في الاستجابة أو السجلات.
+تحتاج هذه المسارات إلى `LIVEKIT_URL` و`LIVEKIT_API_KEY` و`LIVEKIT_API_SECRET` (تبقى على السيرفر)، وعامل Egress منفصل مع Redis مشترك، و`EGRESS_S3_BUCKET` و`EGRESS_S3_REGION` للملفات؛ يُفضَّل دور IAM على العامل، أما `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` فللتطوير المحلي فقط. لا تُعرض مفاتيح أو مسارات التخزين في الاستجابة أو السجلات. تفاصيل النشر والاختبار في `docs/LIVEKIT_TESTING.md`.
 
-عنوان الـ callback يُشتق افتراضياً من الطلب (`<API_BASE>/live/recordings/callback`)؛ خلف بروكسي أو عند الحاجة لعنوان عام ثابت، عيّن `AGORA_RECORDING_CALLBACK_URL` إلى عنوان HTTPS مطلق (إلزامي في `production`). العنوان المحلي `localhost` لا يمكن لـ Agora الوصول إليه.
+### التفاعل داخل اللقاء (REST/DB، بلا قنوات بيانات)
+
+الأسئلة والأيدي المرفوعة والإشراف والملخص محفوظة في قاعدة البيانات ويُقرأ منها عبر REST (استطلاع دوري في العميل)؛ صلاحيات التوكن تمنع نشر بيانات عبر LiveKit (`canPublishData: false`). قراءة الجلسة تمر عبر `withDb` وRLS، بينما الكتابة الموثوقة بعد التحقق تمر عبر `withSystem`.
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| POST / GET | `/live/sessions/:id/questions` | طرح سؤال / قائمة الأسئلة مع `after` و`limit` (حد أقصى 50) |
+| PATCH | `/live/sessions/:id/questions/:questionId` | إشراف: `ANSWER` أو `HIDE` أو `REMOVE` مع تدقيق |
+| POST / DELETE / GET | `/live/sessions/:id/hands` | رفع اليد / إنزالها / قائمة الأيدي المفتوحة |
+| DELETE | `/live/sessions/:id/hands/:userId` | إنزال يد مشارك بواسطة المحاضر أو إدارة المدرسة |
+| POST | `/live/sessions/:id/participants/:userId/remove` | إزالة مشارك مع سبب اختياري |
+| GET | `/live/sessions/:id/summary` | ملخص محدود بعدد المشاركين والأسئلة والأيدي حسب الدور والحالة |
+| POST | `/live/sessions/:id/attendance/leave` | ختم وقت المغادرة (والمسار القديم `/live/sessions/:id/leave` يعمل كبديل) |
+
+إزالة المشارك تضبط `removedAt` و`leftAt`، فتمنع تجديد التوكن وكل تفاعلات REST اللاحقة (استجابة `403`)، وتفصل **كل** الأجهزة المطابقة للهوية `alif:<sessionId>:<userId>:` أو سمة `userId` في الغرفة، وليس الجهاز الذي أرسل الطلب فقط. لا يمكن إزالة المحاضر المُسند. السبورة التعاونية (Excalidraw/Yjs) خارج نطاق الترحيل وموثّقة في `TODO.md`.
 
 ---
 
@@ -629,7 +637,7 @@
 | `PLATFORM_INSTRUCTOR` | الدورات المنشورة فقط |
 | `STUDENT` | لا يستخدم لوحة الإدارة؛ الاستعلام يُعيد مجموعات فارغة إن حمل توكن طالب |
 
-«المدربون» هنا هم أعضاء الفريق المدرسي (`SCHOOL_ADMIN` / `SCHOOL_TEACHER`)، وليسوا مدرسي المنصة في `/live/instructors`؛ الغرض إيجاد موظف المدرسة لتعديل ملفه أو الوصول إلى لقاءات مدرسته. كل البيانات محكومة بـ RLS، ولا تُعاد كلمات مرور أو توكنات أو مفاتيح وسائط خام أو قنوات Agora؛ أغلفة الدورات تمر عبر `/media/:key` الآمن.
+«المدربون» هنا هم أعضاء الفريق المدرسي (`SCHOOL_ADMIN` / `SCHOOL_TEACHER`)، وليسوا مدرسي المنصة في `/live/instructors`؛ الغرض إيجاد موظف المدرسة لتعديل ملفه أو الوصول إلى لقاءات مدرسته. كل البيانات محكومة بـ RLS، ولا تُعاد كلمات مرور أو توكنات أو مفاتيح وسائط خام أو أسماء غرف `roomName`؛ أغلفة الدورات تمر عبر `/media/:key` الآمن.
 
 ```json
 {
@@ -660,7 +668,7 @@
 
 ## الإشعارات — `/notifications` و`/ws`
 
-كل الإشعارات مملوكة للمستخدم (`userId`) ومحمية بـ RLS؛ لا يمكن للمستخدم قراءة إشعارات غيره أو حذفها. الحمولة تحتوي على معرّفات وتلميح توجيه فقط، ولا تحمل كلمات مرور أو رموز طلاب أو توكنات أو مفاتيح وسائط أو قنوات Agora.
+كل الإشعارات مملوكة للمستخدم (`userId`) ومحمية بـ RLS؛ لا يمكن للمستخدم قراءة إشعارات غيره أو حذفها. الحمولة تحتوي على معرّفات وتلميح توجيه فقط، ولا تحمل كلمات مرور أو رموز طلاب أو توكنات أو مفاتيح وسائط أو أسماء غرف `roomName`.
 
 ### نقاط REST (تتطلب المصادقة)
 

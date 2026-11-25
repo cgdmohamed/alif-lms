@@ -481,7 +481,7 @@ export type LiveSession = {
   startedAt?: string;
   endedAt?: string;
   status: LiveSessionStatus;
-  /** State only: channels and recording keys stay server-side. */
+  /** State only: RTC details and recording keys stay server-side. */
   hasRecording: boolean;
   /** Present on start/end responses: result of automatic recording control. */
   recording?: RecordingAutomationResult;
@@ -491,13 +491,15 @@ export type LiveSession = {
   school?: { id: string; name: string };
 };
 
-export type RtcToken = {
+/** Join grant minted by the server; only the URL and token are needed by the browser. */
+export type LiveKitToken = {
+  serverUrl: string;
   token: string;
-  uid: number;
-  channel: string;
-  appId: string;
-  role: 'publisher' | 'subscriber';
   expiresAt: string;
+  role: 'publisher' | 'subscriber';
+  participantRole: string;
+  canPublish: boolean;
+  canSubscribe: boolean;
   credentialsConfigured: boolean;
 };
 
@@ -508,14 +510,21 @@ export type LivePlaybackSource = {
   mimeType: string | null;
 };
 
-/** Mirrors RecordingControlState in server/src/modules/live/recording-control.service.ts. */
+/** Mirrors PublicRecordingState in server/src/modules/live/recording-control.service.ts. */
 export type RecordingControlState = {
-  resourceId: string;
-  sid: string;
+  status: EgressStatusName;
   startedAt: string;
   stoppedAt?: string;
-  serverResponse?: unknown;
 };
+
+export type EgressStatusName =
+  | 'EGRESS_STARTING'
+  | 'EGRESS_ACTIVE'
+  | 'EGRESS_ENDING'
+  | 'EGRESS_COMPLETE'
+  | 'EGRESS_FAILED'
+  | 'EGRESS_ABORTED'
+  | 'EGRESS_LIMIT_REACHED';
 
 /** POST /live/sessions/:id/recording/start */
 export type RecordingStartResult = {
@@ -533,9 +542,8 @@ export type RecordingStopResult = {
 
 /** GET /live/sessions/:id/recording/status */
 export type RecordingStatusResult = {
-  status: 'ACTIVE' | 'STOPPED';
+  status: EgressStatusName;
   state: RecordingControlState;
-  agora: Record<string, unknown>;
   requestId: string;
   credentialsConfigured: boolean;
 };

@@ -653,7 +653,7 @@ model LiveSession {
   startedAt         DateTime?
   endedAt           DateTime?
   status            LiveSessionStatus  @default(SCHEDULED)
-  agoraChannel      String             @unique
+  roomName          String             @unique
   recordingKey      String?
   visibleSchoolIds  Json               @default("[]")
   createdAt         DateTime           @default(now())
@@ -674,7 +674,9 @@ model LiveSession {
 /**
  * One row per participant per live session. Token issuance records the join and
  * renews `lastSeenAt`; leaving the room stamps `leftAt`. Learner rows power the
- * 360 profiles without exposing Agora credentials; host rows track instructors.
+ * 360 profiles without exposing LiveKit credentials; host rows track instructors.
+ * identity/deviceId are device-scoped LiveKit join values; userId remains the
+ * authoritative actor for attendance and moderation.
  */
 model LiveAttendance {
   id         String              @id @default(uuid()) @db.Uuid
@@ -682,6 +684,8 @@ model LiveAttendance {
   sessionId  String              @db.Uuid
   userId     String              @db.Uuid
   role       LiveParticipantRole @default(LEARNER)
+  identity   String?
+  deviceId   String?
   joinedAt   DateTime            @default(now())
   lastSeenAt DateTime            @default(now())
   leftAt     DateTime?
@@ -694,17 +698,21 @@ model LiveAttendance {
   @@unique([sessionId, userId])
   @@index([schoolId, userId, joinedAt])
   @@index([sessionId, leftAt])
+  @@index([sessionId, identity])
 }
 
-/// One row per processed Agora Cloud Recording callback (idempotency ledger).
+/// One row per processed LiveKit Egress webhook/control event (idempotency ledger).
 model LiveRecordingEvent {
   id        String   @id @default(uuid()) @db.Uuid
   eventKey  String   @unique
-  sid       String?
-  channel   String?
+  egressId  String?
+  roomName  String?
   eventType String?
+  status    String?
   payload   Json
   createdAt DateTime @default(now())
+
+  @@index([egressId, status])
 }
 
 /// Classroom Q&A. REST polling keeps media and course authorization on the API.

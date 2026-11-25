@@ -11,9 +11,8 @@ import {
 } from '../billing/license-access.service.js';
 import type { AuthContext } from '../../types/auth.js';
 import { conflict, forbidden, notFound } from '../../utils/http-error.js';
-import {
-  getSession,
-} from './live.service.js';
+import { getSession } from './live.service.js';
+import { removeUserFromRoom } from './livekit.service.js';
 import type {
   AskQuestionInput,
   ListQuestionsInput,
@@ -265,9 +264,13 @@ export async function removeParticipant(
   const session = await getSession(sessionId, auth);
   await assertCanModerate(session, auth);
   if (targetUserId === session.instructorId) throw forbidden('لا يمكن إزالة محاضر الجلسة');
-  return withSystem(async (tx) => {
+  const result = await withSystem(async (tx) => {
+    const attendance = await tx.liveAttendance.findUnique({
+      where: { sessionId_userId: { sessionId, userId: targetUserId } },
+      select: { identity: true },
+    });
     const now = new Date();
-    const result = await tx.liveAttendance.updateMany({
+    const updated = await tx.liveAttendance.updateMany({
       where: { sessionId, userId: targetUserId, removedAt: null },
       data: { leftAt: now, removedAt: now },
     });
@@ -281,8 +284,19 @@ export async function removeParticipant(
         reason: input.reason,
       },
     });
-    return { count: result.count };
+    return { count: updated.count, identity: attendance?.identity ?? null };
   });
+
+  // Removal must end every live device connection, not just block future token renewals.
+  if (result.count > 0) {
+    await removeUserFromRoom({
+      sessionId,
+      roomName: session.roomName,
+      userId: targetUserId,
+      knownIdentity: result.identity,
+    });
+  }
+  return { count: result.count };
 }
 
 export async function sessionSummary(sessionId: string, auth: AuthContext) {

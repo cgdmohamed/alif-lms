@@ -12,6 +12,7 @@ import {
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   api,
+  getLiveSessionToken,
   getUnreadCount,
   markNotificationRead,
 } from './src/api/client';
@@ -149,7 +150,7 @@ function Navigator() {
       const id = encodeURIComponent(target.sessionId);
       void Promise.all([
         api<LiveSession>(`/live/sessions/${id}`),
-        api<RtcToken>(`/live/sessions/${id}/token`, { method: 'POST' }),
+        getLiveSessionToken(target.sessionId),
       ])
         .then(([live, token]) => openLinkedRoute({ key: 'room', session: live, token }, 'live'))
         .catch(() => switchTab('live'));

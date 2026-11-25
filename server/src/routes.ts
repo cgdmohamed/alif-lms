@@ -28,5 +28,5 @@ apiRouter.use('/assignments', myAssignmentsRouter);
 apiRouter.use('/live', liveRouter);
 apiRouter.use('/search', searchRouter);
 apiRouter.use('/notifications', notificationsRouter);
-// Mounted after liveRouter so the unauthenticated Agora webhook keeps matching first.
+// Mounted after liveRouter so the unauthenticated LiveKit webhook keeps matching first.
 apiRouter.use('/live', recordingControlRouter);

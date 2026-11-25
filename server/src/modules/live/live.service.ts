@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import {
   LiveParticipantRole,
   MembershipRole,
@@ -8,11 +8,6 @@ import {
   type LiveSession,
   type LiveSessionStatus,
 } from '@prisma/client';
-// agora-token is CommonJS: a default import avoids Node's named-export detection
-// failing under tsx / ESM (vitest works either way).
-import agoraToken from 'agora-token';
-
-const { RtcRole, RtcTokenBuilder } = agoraToken;
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { env, isDevelopment } from '../../env.js';
 import {
@@ -27,13 +22,12 @@ import {
   conflict,
   forbidden,
   notFound,
-  unauthorized,
 } from '../../utils/http-error.js';
 import type {
   CreateLiveSessionInput,
   ListLiveSessionsInput,
-  RecordingCallbackPayload,
 } from './live.schemas.js';
+import { createParticipantToken, livekitConfigured, participantIdentity } from './livekit.service.js';
 import { paginate, pageSkipTake } from '../../utils/pagination.js';
 import {
   notifyLiveSessionCreated,
@@ -42,7 +36,6 @@ import {
 } from '../notifications/notification.events.js';
 
 const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
-const PLACEHOLDER_AGORA_ID = '00000000000000000000000000000000';
 /** LiveSession has no duration field; every meeting reserves a one-hour slot. */
 const LIVE_SLOT_MS = 60 * 60 * 1000;
 
@@ -60,13 +53,6 @@ function defaultSource(mode: LiveDeliveryMode): LiveDeliverySource {
 function sourceAllowed(mode: LiveDeliveryMode, source: LiveDeliverySource): boolean {
   if (mode === 'BOTH') return true;
   return mode === 'PLATFORM_ONLY' ? source === 'PLATFORM' : source === 'SCHOOL';
-}
-
-/** Deterministic numeric RTC uid derived from the app user id, so the client can join with it. */
-export function agoraUid(userId: string): number {
-  const hex = userId.replace(/-/g, '').slice(0, 8);
-  const value = Number.parseInt(hex, 16) & 0x7fffffff;
-  return value === 0 ? 1 : value;
 }
 
 function visibleTo(auth: AuthContext, session: LiveSession): boolean {
@@ -100,7 +86,7 @@ function visibilityWhere(auth: AuthContext): Prisma.LiveSessionWhereInput {
  * relaxed platform view; owners are platform actors; platform instructors get a
  * user-only context and rely on the instructor-read policy for their sessions.
  */
-function liveDbContext(auth: AuthContext): DbContext {
+export function liveDbContext(auth: AuthContext): DbContext {
   if (isDevelopment || auth.globalRole === 'PLATFORM_OWNER') return { isPlatform: true };
   if (auth.globalRole === 'PLATFORM_INSTRUCTOR') return { userId: auth.userId };
   return { userId: auth.userId, schoolId: auth.schoolId, isPlatform: false };
@@ -251,7 +237,7 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
       deliveryException: input.deliveryException,
       scheduledAt: input.scheduledAt,
       visibleSchoolIds: input.visibleSchoolIds,
-      agoraChannel: `alif-${randomBytes(10).toString('hex')}`,
+      roomName: `alif-${randomBytes(10).toString('hex')}`,
       status: 'SCHEDULED',
     },
   });
@@ -292,8 +278,8 @@ export function listPlatformInstructors() {
 /** Live responses carry state only; channels and recording keys remain server-side. */
 export function toPublicLiveSession<T extends LiveSession>(
   session: T,
-): Omit<T, 'agoraChannel' | 'recordingKey'> & { hasRecording: boolean } {
-  const { agoraChannel: _agoraChannel, recordingKey, ...rest } = session;
+): Omit<T, 'roomName' | 'recordingKey'> & { hasRecording: boolean } {
+  const { roomName: _roomName, recordingKey, ...rest } = session;
   return { ...rest, hasRecording: Boolean(recordingKey) };
 }
 
@@ -383,8 +369,8 @@ export async function getPlaybackSource(
   if (session.status === 'LIVE') {
     if (!env.LIVE_PLAYBACK_URL_TEMPLATE) return empty;
     const url = env.LIVE_PLAYBACK_URL_TEMPLATE.replaceAll(
-      '{channel}',
-      encodeURIComponent(session.agoraChannel),
+      '{roomName}',
+      encodeURIComponent(session.roomName),
     );
     return { url, kind: 'LIVE', mimeType: playbackMimeType(url) };
   }
@@ -439,24 +425,6 @@ export async function setSessionStatus(id: string, status: LiveSessionStatus, au
   return updated;
 }
 
-/**
- * Token issuance doubles as a join/heartbeat for every participant. The unique
- * (sessionId, userId) index keeps renewals from creating duplicates.
- */
-export async function markParticipantJoined(
-  tx: Tx,
-  sessionId: string,
-  userId: string,
-  schoolId: string,
-  role: LiveParticipantRole,
-): Promise<void> {
-  await tx.liveAttendance.upsert({
-    where: { sessionId_userId: { sessionId, userId } },
-    create: { sessionId, userId, schoolId, role, lastSeenAt: new Date() },
-    update: { lastSeenAt: new Date(), leftAt: null, role },
-  });
-}
-
 /** Called when any participant leaves the live room. Idempotent. */
 export function leaveLiveParticipant(sessionId: string, auth: AuthContext) {
   return withSystem(async (tx) => {
@@ -472,8 +440,8 @@ export function leaveLiveParticipant(sessionId: string, auth: AuthContext) {
   });
 }
 
-/** RTC tokens are generated only on the server — credentials never reach the client. */
-export async function issueRtcToken(sessionId: string, auth: AuthContext) {
+/** LiveKit tokens are generated only on the server — secrets never reach clients. */
+export async function issueRtcToken(sessionId: string, auth: AuthContext, rawDeviceId = 'web') {
   // RLS-scoped read and application authorization happen before any token is minted.
   const session = await getSession(sessionId, auth);
   const removed = await withSystem((tx) =>
@@ -483,16 +451,16 @@ export async function issueRtcToken(sessionId: string, auth: AuthContext) {
     }),
   );
   if (removed?.removedAt) throw forbidden('تمت إزالتك من اللقاء');
+
+  const deviceId = rawDeviceId.trim() || 'web';
   return withSystem(async (tx) => {
-    if (
-      !isDevelopment &&
-      (session.status === 'ENDED' || session.status === 'CANCELLED')
-    ) {
+    if (!isDevelopment && (session.status === 'ENDED' || session.status === 'CANCELLED')) {
       throw conflict('الجلسة منتهية أو ملغية');
     }
 
     const isInstructor = auth.userId === session.instructorId;
-    const role = isInstructor ? RtcRole.PUBLISHER : RtcRole.SUBSCRIBER;
+    const canPublish = isInstructor;
+    const role = canPublish ? ('publisher' as const) : ('subscriber' as const);
 
     // Live tokens use the same license/seat/assignment gate as course content.
     // The assigned instructor and school staff need a license with available
@@ -508,248 +476,58 @@ export async function issueRtcToken(sessionId: string, auth: AuthContext) {
       });
       if (!access.allowed) throw forbidden(courseAccessDenialMessage(access.reason));
     }
-    // Every token request is a join or renewal. The role comes from identity,
-    // never from the client, and is persisted for the session roster/360 views.
+
     const participantRole = isInstructor
       ? LiveParticipantRole.HOST
       : auth.schoolRole === MembershipRole.SCHOOL_ADMIN ||
           auth.schoolRole === MembershipRole.SCHOOL_TEACHER
         ? LiveParticipantRole.COHOST
         : LiveParticipantRole.LEARNER;
-    await markParticipantJoined(
-      tx,
-      session.id,
-      auth.userId,
-      session.schoolId,
-      participantRole,
-    );
 
-    const uid = agoraUid(auth.userId);
-    // agora-token treats the privilege argument as an absolute Unix timestamp.
-    const expiry = Math.floor(Date.now() / 1000) + env.AGORA_TOKEN_TTL;
-    const token = RtcTokenBuilder.buildTokenWithUid(
-      env.AGORA_APP_ID,
-      env.AGORA_APP_CERTIFICATE,
-      session.agoraChannel,
-      uid,
-      role,
-      expiry,
-      expiry,
-    );
-
-    return {
-      token,
-      uid,
-      channel: session.agoraChannel,
-      appId: env.AGORA_APP_ID,
-      role: isInstructor ? ('publisher' as const) : ('subscriber' as const),
-      participantRole,
-      expiresAt: new Date(expiry * 1000).toISOString(),
-      credentialsConfigured: env.AGORA_APP_ID !== PLACEHOLDER_AGORA_ID,
-    };
-  });
-}
-
-type CallbackContext = {
-  body: RecordingCallbackPayload;
-  headers: Record<string, string | string[] | undefined>;
-  rawBody?: Buffer;
-};
-
-function header(headers: CallbackContext['headers'], name: string): string | undefined {
-  const value = headers[name.toLowerCase()];
-  return Array.isArray(value) ? value[0] : value;
-}
-
-type CallbackRecord = Record<string, unknown>;
-
-function asRecord(value: unknown): CallbackRecord | undefined {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as CallbackRecord)
-    : undefined;
-}
-
-function asRecordArray(value: unknown): CallbackRecord[] {
-  return Array.isArray(value)
-    ? value
-        .map((item) => asRecord(item))
-        .filter((item): item is CallbackRecord => Boolean(item))
-    : [];
-}
-
-function asText(value: unknown): string | undefined {
-  if (typeof value === 'string') return value;
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-  return undefined;
-}
-
-function asNumber(value: unknown): number | undefined {
-  return typeof value === 'number' ? value : undefined;
-}
-
-function signatureMatches(provided: string, expected: Buffer, allowBase64 = false): boolean {
-  const hex = Buffer.from(provided, 'hex');
-  if (hex.length === expected.length && timingSafeEqual(hex, expected)) return true;
-  if (!allowBase64) return false;
-  const base64 = Buffer.from(provided, 'base64');
-  return base64.length === expected.length && timingSafeEqual(base64, expected);
-}
-
-function verifyAgoraSignature(ctx: CallbackContext): void {
-  const payload = ctx.rawBody ?? Buffer.from(JSON.stringify(ctx.body));
-
-  // Agora Notifications sends Agora-Signature-V2 (HMAC-SHA256, hex).
-  const v2 = header(ctx.headers, 'agora-signature-v2');
-  // Older/custom senders used a flat callback with this header (base64 or hex).
-  const legacy = header(ctx.headers, 'x-agora-callback-signature');
-  const v1 = header(ctx.headers, 'agora-signature');
-  if (!v2 && !legacy && !v1) throw unauthorized('توقيع الـ webhook مفقود');
-
-  // Each Agora Console webhook has its own Signing Secret. RTC product test
-  // events are signed with a different secret than Cloud Recording events.
-  const secrets = [
-    env.AGORA_RECORDING_CALLBACK_SECRET,
-    ...(env.AGORA_RTC_CALLBACK_SECRET ? [env.AGORA_RTC_CALLBACK_SECRET] : []),
-  ];
-  for (const secret of secrets) {
-    const sha256 = createHmac('sha256', secret).update(payload).digest();
-    if (v2 && signatureMatches(v2, sha256, true)) return;
-    if (legacy && signatureMatches(legacy, sha256, true)) return;
-    if (v1) {
-      const sha1 = createHmac('sha1', secret).update(payload).digest();
-      if (signatureMatches(v1, sha1)) return;
-    }
-  }
-  throw unauthorized('توقيع الـ webhook غير صالح');
-}
-
-type NormalizedCallback = {
-  channelName?: string;
-  sid?: string;
-  uid?: string;
-  eventType?: string;
-  code?: number;
-  filename?: string;
-  noticeId?: string;
-};
-
-/** Accepts both Agora's Notifications envelope and the legacy flat callback. */
-function normalizeRecordingCallback(body: RecordingCallbackPayload): NormalizedCallback {
-  const nested = asRecord(body.payload);
-  const details = asRecord(nested?.details);
-  const files = body.fileList ?? asRecordArray(details?.fileList);
-  const filenames = files
-    .map((file) => asText(file.filename ?? file.fileName))
-    .filter((value): value is string => Boolean(value));
-
-  return {
-    channelName: body.channelName ?? asText(nested?.cname),
-    sid: body.sid ?? asText(nested?.sid),
-    uid: asText(body.uid ?? nested?.uid),
-    eventType: asText(body.eventType),
-    code: body.code ?? asNumber(details?.status),
-    // Prefer an MP4 when Agora reports both MP4 and M3U8 files.
-    filename: filenames.find((name) => /\.mp4$/i.test(name)) ?? filenames[0],
-    noticeId: body.noticeId ?? asText(nested?.sequence),
-  };
-}
-
-/** Verified Agora callback → idempotent LiveRecordingEvent → Lesson(LIVE_RECORDING). */
-export async function handleRecordingCallback(ctx: CallbackContext) {
-  verifyAgoraSignature(ctx);
-
-  const normalized = normalizeRecordingCallback(ctx.body);
-  const eventKey = createHash('sha256')
-    .update(
-      [
-        header(ctx.headers, 'x-agora-callback-stream-id') ?? '',
-        normalized.noticeId ?? '',
-        normalized.channelName ?? '',
-        normalized.sid ?? '',
-        normalized.uid ?? '',
-        normalized.eventType ?? '',
-        normalized.code ?? '',
-        normalized.filename ?? '',
-      ].join('|'),
-    )
-    .digest('hex');
-
-  const result = await withSystem(async (tx) => {
-    const seen = await tx.liveRecordingEvent.findUnique({ where: { eventKey } });
-    if (seen) return { status: 'duplicate' as const, eventId: seen.id };
-
-    const event = await tx.liveRecordingEvent.create({
-      data: {
-        eventKey,
-        sid: normalized.sid,
-        channel: normalized.channelName,
-        eventType: normalized.eventType,
-        payload: ctx.body as unknown as Prisma.InputJsonValue,
+    const identity = participantIdentity(session.id, auth.userId, deviceId);
+    // Every token request is a join or renewal. Store the device-scoped mapping
+    // so attendance and moderation never trust a client-supplied identity.
+    await tx.liveAttendance.upsert({
+      where: { sessionId_userId: { sessionId: session.id, userId: auth.userId } },
+      create: {
+        sessionId: session.id,
+        schoolId: session.schoolId,
+        userId: auth.userId,
+        role: participantRole,
+        identity,
+        deviceId,
+        lastSeenAt: new Date(),
+      },
+      update: {
+        role: participantRole,
+        identity,
+        deviceId,
+        lastSeenAt: new Date(),
+        leftAt: null,
       },
     });
 
-    const type = normalized.eventType ?? '';
-    const isComplete =
-      type === 'file_list' ||
-      type === '31' ||
-      ((type === 'recording_status' || type === '3') && normalized.code === 2);
-    if (!isComplete || !normalized.filename || !normalized.channelName) {
-      return { status: 'ignored' as const, eventId: event.id };
-    }
-
-    const session = await tx.liveSession.findFirst({
-      where: { agoraChannel: normalized.channelName },
-    });
-    if (!session) return { status: 'ignored' as const, eventId: event.id, reason: 'unknown channel' };
-
-    let module = await tx.module.findFirst({
-      where: { courseId: session.courseId, title: LIVE_RECORDINGS_MODULE },
-    });
-    if (!module) {
-      module = await tx.module.create({
-        data: { courseId: session.courseId, title: LIVE_RECORDINGS_MODULE, order: 9999 },
-      });
-    }
-
-    const duplicateLesson = await tx.lesson.findFirst({
-      where: { moduleId: module.id, videoKey: normalized.filename },
-    });
-    if (duplicateLesson) return { status: 'duplicate' as const, lessonId: duplicateLesson.id };
-
-    const lessonCount = await tx.lesson.count({ where: { moduleId: module.id } });
-    const lesson = await tx.lesson.create({
-      data: {
-        moduleId: module.id,
-        title: `تسجيل الجلسة ${session.scheduledAt.toISOString().slice(0, 16).replace('T', ' ')}`,
-        type: 'LIVE_RECORDING',
-        videoKey: normalized.filename,
-        liveSessionId: session.id,
-        order: lessonCount,
-      },
-    });
-
-    await tx.liveSession.update({
-      where: { id: session.id },
-      data: { recordingKey: normalized.filename },
-    });
-    await writeAudit(tx, {
-      actorId: session.instructorId,
-      schoolId: session.schoolId,
-      action: 'LIVE_RECORDING_ATTACHED',
-      targetType: 'Lesson',
-      targetId: lesson.id,
-      metadata: { videoKey: normalized.filename },
-    });
-
-    return {
-      status: 'lesson_created' as const,
-      eventId: event.id,
-      lessonId: lesson.id,
+    const token = await createParticipantToken({
+      roomName: session.roomName,
+      identity,
+      displayName: 'Alif participant',
+      userId: auth.userId,
+      courseId: session.courseId,
       sessionId: session.id,
+      deviceId,
+      participantRole,
+      canPublish,
+    });
+
+    return {
+      serverUrl: env.LIVEKIT_URL,
+      token,
+      role,
+      participantRole,
+      canPublish,
+      canSubscribe: true,
+      expiresAt: new Date(Date.now() + env.LIVEKIT_TOKEN_TTL * 1000).toISOString(),
+      credentialsConfigured: livekitConfigured(),
     };
   });
-  if (result.status === 'lesson_created') {
-    await notifyRecordingReady(result.sessionId).catch(() => undefined);
-  }
-  return result;
 }

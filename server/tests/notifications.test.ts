@@ -325,7 +325,7 @@ describe('notification fanout and scheduler', () => {
           instructorId: userAId,
           deliverySource: 'SCHOOL',
           scheduledAt,
-          agoraChannel: `notify-soon-${unique}`,
+          roomName: `notify-soon-${unique}`,
         },
       });
       const far = await tx.liveSession.create({
@@ -335,7 +335,7 @@ describe('notification fanout and scheduler', () => {
           instructorId: userAId,
           deliverySource: 'SCHOOL',
           scheduledAt: farAt,
-          agoraChannel: `notify-far-${unique}`,
+          roomName: `notify-far-${unique}`,
         },
       });
       return [soon, far];

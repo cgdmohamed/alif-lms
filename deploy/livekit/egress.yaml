@@ -1,0 +1,32 @@
+# LiveKit Egress worker config: non-secret settings only.
+# Credentials come from env vars supplied by docker-compose.yml / the host:
+#   LIVEKIT_API_KEY, LIVEKIT_API_SECRET, LIVEKIT_WS_URL
+#   DEV ONLY: AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY from .env
+# PRODUCTION: attach an IAM instance profile / ECS task role / IRSA role; leave
+# all static S3 keys unset. Egress does NOT expand ${VAR} inside this file.
+
+redis:
+  address: redis:6379
+
+health_port: 8080
+
+logging:
+  level: info
+
+# Local compose uses ws://livekit:7880 on a private network. Set to false when
+# LIVEKIT_WS_URL uses wss:// in production.
+insecure: true
+
+storage:
+  # Keep the key prefix here. Set app server EGRESS_S3_KEY_PREFIX empty so its
+  # request filepath does not add a second prefix. Never set both.
+  prefix: live-recordings
+  s3:
+    bucket: change-me-recordings-bucket
+    region: us-east-1
+    # Intentionally omitted: access_key / secret / session_token.
+    # DEV ONLY example (do NOT commit real values):
+    # access_key: change-me-dev-access-key
+    # secret: change-me-dev-secret-key
+    # endpoint: https://s3.example.invalid
+    # force_path_style: true

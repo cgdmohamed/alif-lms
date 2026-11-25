@@ -29,6 +29,7 @@ export function createApp() {
   app.use(
     express.json({
       limit: '1mb',
+      type: ['application/json', 'application/webhook+json'],
       verify: (req, _res, buf) => {
         (req as typeof req & { rawBody?: Buffer }).rawBody = buf;
       },

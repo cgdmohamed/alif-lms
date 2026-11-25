@@ -38,7 +38,7 @@ const localStyles = StyleSheet.create({
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, justifyContent: 'flex-start' },
 });
 
-/** REST-polled classroom Q&A/hand-raising; no credentials or raw Agora fields are rendered. */
+/** REST-polled classroom Q&A/hand-raising; no call credentials or identities are rendered. */
 export function LiveInteractionPanel({
   sessionId,
   canModerate,

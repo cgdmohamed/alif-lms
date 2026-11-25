@@ -1,0 +1,86 @@
+name: alif-livekit
+
+# Local/dev + single-host reference. Production should run Egress separately
+# (separate host / ECS service / Kubernetes deployment) against the same Redis,
+# LiveKit server, and S3 bucket. See README.md.
+
+services:
+  redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    container_name: alif-livekit-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    networks:
+      - livekit_net
+
+  livekit:
+    image: ${LIVEKIT_SERVER_IMAGE:-livekit/livekit-server:v1.13.11}
+    container_name: alif-livekit-server
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    ports:
+      # Signal is bound to loopback: terminate TLS with a reverse proxy on 443.
+      - "127.0.0.1:7880:7880"
+      # ICE/TCP and ICE/UDP must be reachable directly by clients.
+      - "7881:7881/tcp"
+      - "50000-60000:50000-60000/udp"
+    volumes:
+      - ./livekit-server.yaml:/etc/livekit.yaml:ro
+      # Production alternative: create livekit-keys.yaml (chmod 600), uncomment
+      # `key_file` in livekit-server.yaml, mount it here, and remove LIVEKIT_KEYS.
+      # - ./livekit-keys.yaml:/run/secrets/livekit-keys.yaml:ro
+    environment:
+      # LiveKit server does not expand ${VAR} inside YAML files; keys and the
+      # webhook signing key are injected as CLI-backed env vars instead.
+      LIVEKIT_KEYS: >-
+        "${LIVEKIT_API_KEY:-change-me-livekit-api-key}": "${LIVEKIT_API_SECRET:-change-me-livekit-api-secret-at-least-32-chars}"
+      LIVEKIT_WEBHOOK_API_KEY: ${LIVEKIT_API_KEY:-change-me-livekit-api-key}
+      LIVEKIT_RTC_USE_EXTERNAL_IP: ${LIVEKIT_USE_EXTERNAL_IP:-true}
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks:
+      - livekit_net
+
+  egress:
+    image: ${EGRESS_IMAGE:-livekit/egress:v1.15.0}
+    container_name: alif-livekit-egress
+    restart: unless-stopped
+    stop_grace_period: 5m
+    shm_size: "2gb"
+    # Optional dev credentials (AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY) are
+    # picked up from .env when present. Leave them unset in production (IAM role).
+    env_file:
+      - path: ./.env
+        required: false
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+      # Same LiveKit server as the app, reached over the private Docker network.
+      LIVEKIT_WS_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-change-me-livekit-api-key}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-change-me-livekit-api-secret-at-least-32-chars}
+      AWS_DEFAULT_REGION: ${EGRESS_S3_REGION:-us-east-1}
+    volumes:
+      - ./egress.yaml:/etc/egress.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    networks:
+      - livekit_net
+
+networks:
+  livekit_net:
+    driver: bridge
+
+volumes:
+  redis_data:
