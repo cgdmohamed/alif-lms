@@ -81,7 +81,7 @@ export function CoursesScreen({
         <EmptyState
           icon="course"
           title="لا توجد دورات متاحة"
-          reason="لم تُنشر دورات لمدرستك بعد، أو أن الترخيص لا يزال قيد الإعداد."
+          reason="لا توجد دورات مسندة إليك حالياً. تواصل مع مدير المدرسة إذا كنت تتوقع ظهور دورات."
           actionLabel="تحديث القائمة"
           onAction={() => void load('refresh')}
         />

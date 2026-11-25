@@ -23,6 +23,7 @@ let publishedCourseId: string;
 let unlicensedCourseId: string;
 let draftCourseId: string;
 let schoolBCourseId: string;
+let unassignedCourseId: string;
 let expiredCourseId: string;
 let createdCourseId: string;
 let categoryAId: string;
@@ -159,6 +160,45 @@ beforeAll(async () => {
         expiresAt: new Date(Date.now() - 86_400_000),
       },
     });
+
+    const unassigned = await tx.course.create({
+      data: { title: `Catalog Unassigned ${unique}`, status: 'PUBLISHED' },
+    });
+    unassignedCourseId = unassigned.id;
+    await tx.license.create({
+      data: {
+        schoolId: schoolAId,
+        courseId: unassignedCourseId,
+        seats: 4,
+        status: 'ACTIVE',
+        expiresAt,
+      },
+    });
+
+    // Student A gets the shared course; student B gets only their own course.
+    // The expired course is assigned too, proving an active license is still required.
+    await tx.assignment.createMany({
+      data: [
+        {
+          schoolId: schoolAId,
+          courseId: publishedCourseId,
+          target: 'STUDENT',
+          studentId: studentAId,
+        },
+        {
+          schoolId: schoolAId,
+          courseId: expiredCourseId,
+          target: 'STUDENT',
+          studentId: studentAId,
+        },
+        {
+          schoolId: schoolBId,
+          courseId: schoolBCourseId,
+          target: 'STUDENT',
+          studentId: studentBId,
+        },
+      ],
+    });
   });
   ownerToken = await loginUser(app, emails.owner, password);
   adminToken = await loginUser(app, emails.admin, password);
@@ -173,10 +213,12 @@ afterAll(async () => {
       unlicensedCourseId,
       draftCourseId,
       schoolBCourseId,
+      unassignedCourseId,
       expiredCourseId,
       createdCourseId,
     ].filter(Boolean);
     await tx.courseAccessRequest.deleteMany({ where: { schoolId: { in: [schoolAId, schoolBId] } } });
+    await tx.assignment.deleteMany({ where: { schoolId: { in: [schoolAId, schoolBId] } } });
     await tx.courseCategoryLink.deleteMany({ where: { courseId: { in: courseIds } } });
     await tx.license.deleteMany({ where: { courseId: { in: courseIds } } });
     await tx.course.deleteMany({ where: { id: { in: courseIds } } });
@@ -208,6 +250,7 @@ describe('school catalog', () => {
     expect(ids).toContain(unlicensedCourseId);
     expect(ids).toContain(schoolBCourseId);
     expect(ids).toContain(expiredCourseId);
+    expect(ids).toContain(unassignedCourseId);
     expect(ids).not.toContain(draftCourseId);
 
     const course = items.find((item) => item.id === publishedCourseId);
@@ -244,7 +287,7 @@ describe('school catalog', () => {
       .expect(400);
   });
 
-  it('shows a student only published courses licensed to that student school', async () => {
+  it('shows a student only courses assigned to that student', async () => {
     const response = await request(app)
       .get('/api/v1/library/courses?pageSize=100')
       .set(auth(studentAToken))
@@ -256,42 +299,63 @@ describe('school catalog', () => {
     expect(response.body.items[0]).toMatchObject({ schoolStudents: 7 });
   });
 
-  it('never leaks another school licensed course to a student', async () => {
+  it('hides an actively licensed course that is not assigned, and an expired license', async () => {
+    const response = await request(app)
+      .get('/api/v1/library/courses?pageSize=100')
+      .set(auth(studentAToken))
+      .expect(200);
+    const ids = response.body.items.map((item: { id: string }) => item.id);
+    expect(ids).not.toContain(unassignedCourseId);
+    expect(ids).not.toContain(expiredCourseId);
+
+    const unassigned = await request(app)
+      .get(`/api/v1/library/courses/${unassignedCourseId}`)
+      .set(auth(studentAToken))
+      .expect(403);
+    expect(unassigned.body.error?.code).toBe('FORBIDDEN');
+
+    const expired = await request(app)
+      .get(`/api/v1/library/courses/${expiredCourseId}`)
+      .set(auth(studentAToken))
+      .expect(403);
+    expect(expired.body.error?.code).toBe('FORBIDDEN');
+  });
+
+  it('never leaks another school course even when its license covers the student school', async () => {
     const schoolA = await request(app)
       .get('/api/v1/library/courses?pageSize=100')
       .set(auth(studentAToken))
       .expect(200);
-    expect(schoolA.body.items.map((item: { id: string }) => item.id)).not.toContain(
-      schoolBCourseId,
-    );
+    expect(schoolA.body.items.map((item: { id: string }) => item.id)).toEqual([publishedCourseId]);
 
     const schoolB = await request(app)
       .get('/api/v1/library/courses?pageSize=100')
       .set(auth(studentBToken))
       .expect(200);
     const schoolBIds = schoolB.body.items.map((item: { id: string }) => item.id);
-    expect(schoolBIds).toEqual(expect.arrayContaining([publishedCourseId, schoolBCourseId]));
-    expect(schoolBIds).not.toContain(unlicensedCourseId);
-    expect(schoolBIds).not.toContain(draftCourseId);
-    expect(schoolBIds).not.toContain(expiredCourseId);
-    expect(schoolB.body.total).toBe(2);
-    expect(schoolB.body.items.find((item: { id: string }) => item.id === schoolBCourseId)).toMatchObject(
-      { schoolStudents: 3 },
-    );
+    expect(schoolBIds).toEqual([schoolBCourseId]);
+    expect(schoolB.body.total).toBe(1);
+    expect(schoolB.body.items[0]).toMatchObject({ schoolStudents: 3 });
   });
 
-  it('keeps licensed content detail gated even when the course appears in the catalog', async () => {
-    const response = await request(app)
+  it('opens an assigned course but still denies licensed courses without an assignment', async () => {
+    const adminDenied = await request(app)
       .get(`/api/v1/library/courses/${unlicensedCourseId}`)
       .set(auth(adminToken))
       .expect(403);
-    expect(response.body.error?.code).toBe('FORBIDDEN');
+    expect(adminDenied.body.error?.code).toBe('FORBIDDEN');
 
-    const student = await request(app)
+    const assigned = await request(app)
       .get(`/api/v1/library/courses/${publishedCourseId}`)
       .set(auth(studentAToken))
+      .expect(200);
+    expect(assigned.body.id).toBe(publishedCourseId);
+
+    const unassigned = await request(app)
+      .get(`/api/v1/library/courses/${publishedCourseId}`)
+      .set(auth(studentBToken))
       .expect(403);
-    expect(student.body.error?.code).toBe('FORBIDDEN');
+    expect(unassigned.body.error?.code).toBe('FORBIDDEN');
   });
 });
 

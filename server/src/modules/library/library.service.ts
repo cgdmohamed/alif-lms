@@ -8,7 +8,10 @@ import {
   type Lesson,
 } from '@prisma/client';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
-import { assertCourseContentAccess } from '../billing/license-access.service.js';
+import {
+  assertCourseContentAccess,
+  evaluateCourseAccess,
+} from '../billing/license-access.service.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { createSessionInTx } from '../live/live.service.js';
@@ -104,8 +107,8 @@ export async function listCourses(ctx: DbContext, paging: Pagination, categoryId
     const where = {
       ...(ctx.isPlatform ? {} : { status: CourseStatus.PUBLISHED }),
       ...(categoryId ? { categories: { some: { categoryId } } } : {}),
-      // Students only browse courses their school actually licenses. School staff
-      // keep the full published catalog so they can request access to new courses.
+      // Students only browse courses their school licenses; the assignment check
+      // below narrows this further to courses actually opened to that student.
       ...(studentSchoolId
         ? {
             licenses: {
@@ -118,19 +121,43 @@ export async function listCourses(ctx: DbContext, paging: Pagination, categoryId
           }
         : {}),
     };
-    const [rows, total] = await Promise.all([
-      tx.course.findMany({
-        where,
-        ...pageSkipTake(paging),
-        orderBy: { createdAt: 'desc' },
-        include: {
-          _count: { select: { modules: true } },
-          ...categoryInclude,
-        },
-      }),
-      tx.course.count({ where }),
-    ]);
-    return { rows, total };
+    const findOptions = {
+      where,
+      orderBy: { createdAt: 'desc' },
+      include: {
+        _count: { select: { modules: true } },
+        ...categoryInclude,
+      },
+    } as const;
+
+    if (!studentSchoolId) {
+      const [rows, total] = await Promise.all([
+        tx.course.findMany({ ...findOptions, ...pageSkipTake(paging) }),
+        tx.course.count({ where }),
+      ]);
+      return { rows, total };
+    }
+
+    // Use the same access evaluator as the content endpoint so the catalog never
+    // advertises a course the student cannot actually open (missing assignment,
+    // over-capacity license, etc.). Paging happens after that filter.
+    const candidates = await tx.course.findMany(findOptions);
+    const accessible: typeof candidates = [];
+    for (const row of candidates) {
+      const access = await evaluateCourseAccess(tx, {
+        schoolId: studentSchoolId,
+        courseId: row.id,
+        userId: ctx.userId,
+        schoolRole: ctx.schoolRole,
+        requireAssignment: true,
+      });
+      if (access.allowed) accessible.push(row);
+    }
+    const { skip, take } = pageSkipTake(paging);
+    return {
+      rows: accessible.slice(skip, skip + take),
+      total: accessible.length,
+    };
   });
   const items = await Promise.all(
     result.rows.map(async (row) =>
