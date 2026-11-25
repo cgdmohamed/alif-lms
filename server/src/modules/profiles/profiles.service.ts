@@ -117,7 +117,7 @@ export async function getStudentProfile(
           recordingKey: true,
           course: { select: { title: true } },
           attendance: {
-            where: { studentId },
+            where: { userId: studentId, role: 'LEARNER' },
             select: { joinedAt: true, lastSeenAt: true, leftAt: true },
             take: 1,
           },

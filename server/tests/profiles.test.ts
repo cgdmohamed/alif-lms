@@ -168,7 +168,7 @@ beforeAll(async () => {
     });
     sessionId = session.id;
     await tx.liveAttendance.create({
-      data: { schoolId, sessionId, studentId: student.id, leftAt: new Date() },
+      data: { schoolId, sessionId, userId: student.id, leftAt: new Date() },
     });
 
     // Invoice with a known halala total and partial payment.
@@ -434,7 +434,7 @@ describe('profile endpoints', () => {
     expect(joinActive.status).toBe(200);
     const recorded = await withSystem((tx) =>
       tx.liveAttendance.findUnique({
-        where: { sessionId_studentId: { sessionId: activeId, studentId } },
+        where: { sessionId_userId: { sessionId: activeId, userId: studentId } },
       }),
     );
     expect(recorded).not.toBeNull();
@@ -446,7 +446,7 @@ describe('profile endpoints', () => {
     expect(leave.status).toBe(200);
     const left = await withSystem((tx) =>
       tx.liveAttendance.findUnique({
-        where: { sessionId_studentId: { sessionId: activeId, studentId } },
+        where: { sessionId_userId: { sessionId: activeId, userId: studentId } },
       }),
     );
     expect(left?.leftAt).not.toBeNull();

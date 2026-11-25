@@ -23,6 +23,30 @@ export const listLiveSessionsSchema = z.object({
   status: z.nativeEnum(LiveSessionStatus).optional(),
 });
 
+export const askQuestionSchema = z.object({
+  body: z.string().trim().min(1).max(1000),
+});
+
+export const listQuestionsSchema = z.object({
+  after: z.coerce.date().optional(),
+  limit: z.coerce.number().int().min(1).max(50).default(50),
+});
+
+export const moderateQuestionSchema = z
+  .object({
+    action: z.enum(['ANSWER', 'HIDE', 'REMOVE']),
+    answer: z.string().trim().min(1).max(2000).optional(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .refine((value) => value.action !== 'ANSWER' || Boolean(value.answer), {
+    message: 'answer is required when answering a question',
+    path: ['answer'],
+  });
+
+export const removeParticipantSchema = z.object({
+  reason: z.string().trim().max(500).optional(),
+});
+
 export const recordingCallbackSchema = z
   .object({
     eventType: z.string().optional(),
@@ -39,4 +63,8 @@ export const recordingCallbackSchema = z
 
 export type CreateLiveSessionInput = z.infer<typeof createLiveSessionSchema>;
 export type ListLiveSessionsInput = z.infer<typeof listLiveSessionsSchema>;
+export type AskQuestionInput = z.infer<typeof askQuestionSchema>;
+export type ListQuestionsInput = z.infer<typeof listQuestionsSchema>;
+export type ModerateQuestionInput = z.infer<typeof moderateQuestionSchema>;
+export type RemoveParticipantInput = z.infer<typeof removeParticipantSchema>;
 export type RecordingCallbackPayload = z.infer<typeof recordingCallbackSchema>;

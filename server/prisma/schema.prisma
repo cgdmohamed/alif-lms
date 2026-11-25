@@ -114,6 +114,28 @@ enum LiveDeliverySource {
   SCHOOL
 }
 
+/// Role a user holds in a live room. COHOST can moderate classroom interaction.
+enum LiveParticipantRole {
+  HOST
+  COHOST
+  LEARNER
+}
+
+enum LiveQuestionStatus {
+  PENDING
+  ANSWERED
+  HIDDEN
+  REMOVED
+}
+
+enum LiveModerationActionType {
+  QUESTION_ANSWERED
+  QUESTION_HIDDEN
+  QUESTION_REMOVED
+  HAND_CLEARED
+  PARTICIPANT_REMOVED
+}
+
 enum NotificationType {
   LIVE_SCHEDULED
   LIVE_UPDATED
@@ -172,8 +194,12 @@ model User {
   memberships          SchoolMembership[]
   refreshTokens        RefreshToken[]
   auditLogs            AuditLog[]            @relation("AuditActor")
-  taughtLiveSessions   LiveSession[]         @relation("LiveInstructor")
+  taughtLiveSessions   LiveSession[]          @relation("LiveInstructor")
   liveAttendance       LiveAttendance[]
+  liveQuestions        LiveQuestion[]         @relation("LiveQuestionAuthor")
+  liveHandRaises       LiveHandRaise[]        @relation("LiveHandRaiseUser")
+  moderationActions    LiveModerationAction[] @relation("LiveModerationActor")
+  moderationTargets    LiveModerationAction[] @relation("LiveModerationTarget")
   attempts             Attempt[]
   progress             Progress[]
   recordedInstallments Installment[]         @relation("InstallmentRecorder")
@@ -225,6 +251,9 @@ model School {
   assignments    Assignment[]
   liveSessions   LiveSession[]
   liveAttendance LiveAttendance[]
+  liveQuestions  LiveQuestion[]
+  liveHandRaises LiveHandRaise[]
+  moderationActions LiveModerationAction[]
   attempts       Attempt[]
   progress       Progress[]
   auditLogs      AuditLog[]
@@ -634,31 +663,36 @@ model LiveSession {
   instructor User             @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
   lessons    Lesson[]
   attendance LiveAttendance[]
+  questions  LiveQuestion[]
+  handRaises LiveHandRaise[]
+  moderationActions LiveModerationAction[]
 
   @@index([schoolId, scheduledAt])
   @@index([status, scheduledAt])
 }
 
 /**
- * One row per student per live session. Token issuance records the join and
- * renews `lastSeenAt`; leaving the room stamps `leftAt`. Together they give the
- * 360 profiles real attendance without exposing Agora credentials.
+ * One row per participant per live session. Token issuance records the join and
+ * renews `lastSeenAt`; leaving the room stamps `leftAt`. Learner rows power the
+ * 360 profiles without exposing Agora credentials; host rows track instructors.
  */
 model LiveAttendance {
-  id         String    @id @default(uuid()) @db.Uuid
-  schoolId   String    @db.Uuid
-  sessionId  String    @db.Uuid
-  studentId  String    @db.Uuid
-  joinedAt   DateTime  @default(now())
-  lastSeenAt DateTime  @default(now())
+  id         String              @id @default(uuid()) @db.Uuid
+  schoolId   String              @db.Uuid
+  sessionId  String              @db.Uuid
+  userId     String              @db.Uuid
+  role       LiveParticipantRole @default(LEARNER)
+  joinedAt   DateTime            @default(now())
+  lastSeenAt DateTime            @default(now())
   leftAt     DateTime?
+  removedAt  DateTime?
 
   school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  student User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  @@unique([sessionId, studentId])
-  @@index([schoolId, studentId, joinedAt])
+  @@unique([sessionId, userId])
+  @@index([schoolId, userId, joinedAt])
   @@index([sessionId, leftAt])
 }
 
@@ -671,6 +705,62 @@ model LiveRecordingEvent {
   eventType String?
   payload   Json
   createdAt DateTime @default(now())
+}
+
+/// Classroom Q&A. REST polling keeps media and course authorization on the API.
+model LiveQuestion {
+  id         String             @id @default(uuid()) @db.Uuid
+  schoolId   String             @db.Uuid
+  sessionId  String             @db.Uuid
+  userId     String             @db.Uuid
+  body       String
+  status     LiveQuestionStatus @default(PENDING)
+  answer     String?
+  createdAt  DateTime           @default(now())
+  answeredAt DateTime?
+
+  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  author  User        @relation("LiveQuestionAuthor", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([sessionId, createdAt])
+  @@index([schoolId, sessionId, status])
+}
+
+/// A learner's raised hand. Toggling is idempotent via the unique session/user pair.
+model LiveHandRaise {
+  id        String    @id @default(uuid()) @db.Uuid
+  schoolId  String    @db.Uuid
+  sessionId String    @db.Uuid
+  userId    String    @db.Uuid
+  raisedAt  DateTime  @default(now())
+  clearedAt DateTime?
+
+  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User        @relation("LiveHandRaiseUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, userId])
+  @@index([sessionId, clearedAt])
+}
+
+/// Audit trail for classroom moderation actions.
+model LiveModerationAction {
+  id           String                  @id @default(uuid()) @db.Uuid
+  schoolId     String                  @db.Uuid
+  sessionId    String                  @db.Uuid
+  actorId      String                  @db.Uuid
+  targetUserId String?                 @db.Uuid
+  action       LiveModerationActionType
+  reason       String?
+  createdAt    DateTime                @default(now())
+
+  school School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  actor   User        @relation("LiveModerationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  target  User?       @relation("LiveModerationTarget", fields: [targetUserId], references: [id], onDelete: SetNull)
+
+  @@index([sessionId, createdAt])
 }
 
 // -------------------------- Audit -------------------------------------------

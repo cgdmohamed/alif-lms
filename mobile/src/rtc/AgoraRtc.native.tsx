@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   PermissionsAndroid,
+  type Permission as AndroidPermission,
   Platform,
   StyleSheet,
   Text,
@@ -57,15 +58,26 @@ function safeTimestamp(value: string): number {
   return Number.isFinite(parsed) ? parsed : Date.now() + 10 * 60_000;
 }
 
-async function ensureAndroidPermissions(): Promise<boolean> {
-  if (Platform.OS !== 'android') return true;
-  const granted = await PermissionsAndroid.requestMultiple([
+/**
+ * Audience members only receive media, so they need no capture permissions.
+ * Publishers always request both tracks together because the room can publish
+ * audio and video immediately after joining.
+ */
+function androidPermissionsForRole(role: RtcToken['role']): AndroidPermission[] {
+  if (role !== 'publisher') return [];
+  return [
     PermissionsAndroid.PERMISSIONS.CAMERA,
     PermissionsAndroid.PERMISSIONS.RECORD_AUDIO,
-  ]);
-  return (
-    granted[PermissionsAndroid.PERMISSIONS.CAMERA] === PermissionsAndroid.RESULTS.GRANTED &&
-    granted[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] === PermissionsAndroid.RESULTS.GRANTED
+  ];
+}
+
+async function ensureAndroidPermissions(role: RtcToken['role']): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  const needed = androidPermissionsForRole(role);
+  if (needed.length === 0) return true;
+  const granted = await PermissionsAndroid.requestMultiple(needed);
+  return needed.every(
+    (permission) => granted[permission] === PermissionsAndroid.RESULTS.GRANTED,
   );
 }
 
@@ -165,7 +177,7 @@ export function AgoraRtc({
       const currentToken = tokenRef.current;
       onStatusChange?.('connecting');
 
-      const permissionsOk = await ensureAndroidPermissions();
+      const permissionsOk = await ensureAndroidPermissions(currentToken.role);
       if (cancelled) return;
       if (!permissionsOk) {
         onError?.('يلزم السماح بالكاميرا والميكروفون للانضمام إلى اللقاء.');

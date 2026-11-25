@@ -1,5 +1,6 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
+  LiveParticipantRole,
   MembershipRole,
   Prisma,
   type LiveDeliveryMode,
@@ -12,7 +13,7 @@ import {
 import agoraToken from 'agora-token';
 
 const { RtcRole, RtcTokenBuilder } = agoraToken;
-import { withSystem, type Tx } from '../../db.js';
+import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { env, isDevelopment } from '../../env.js';
 import {
   courseAccessDenialMessage,
@@ -92,6 +93,17 @@ function visibilityWhere(auth: AuthContext): Prisma.LiveSessionWhereInput {
     or.push({ visibleSchoolIds: { path: [], array_contains: auth.schoolId } });
   }
   return { OR: or };
+}
+
+/**
+ * Transaction-local context for RLS-protected live reads. Development keeps the
+ * relaxed platform view; owners are platform actors; platform instructors get a
+ * user-only context and rely on the instructor-read policy for their sessions.
+ */
+function liveDbContext(auth: AuthContext): DbContext {
+  if (isDevelopment || auth.globalRole === 'PLATFORM_OWNER') return { isPlatform: true };
+  if (auth.globalRole === 'PLATFORM_INSTRUCTOR') return { userId: auth.userId };
+  return { userId: auth.userId, schoolId: auth.schoolId, isPlatform: false };
 }
 
 function assertCanManage(auth: AuthContext, session: LiveSession): void {
@@ -285,48 +297,64 @@ export function toPublicLiveSession<T extends LiveSession>(
   return { ...rest, hasRecording: Boolean(recordingKey) };
 }
 
-export function listSessions(filters: ListLiveSessionsInput, auth: AuthContext) {
-  // Explicit authorization is needed here because platform instructors can teach
-  // sessions that belong to schools other than their own. Applying it in SQL keeps
-  // the count and skip/take consistent with what the caller is allowed to see.
-  return withSystem(async (tx) => {
+export async function listSessions(filters: ListLiveSessionsInput, auth: AuthContext) {
+  // RLS confines the page and its count to the caller's tenant/teaching scope.
+  // Labels are hydrated with a trusted read so unrelated users (e.g. a platform
+  // instructor teaching another school's course) remain visible in the picker.
+  const { rows, total } = await withDb(liveDbContext(auth), async (tx) => {
     const where: Prisma.LiveSessionWhereInput = {
       ...(filters.schoolId ? { schoolId: filters.schoolId } : {}),
       ...(filters.courseId ? { courseId: filters.courseId } : {}),
       ...(filters.status ? { status: filters.status } : {}),
       ...visibilityWhere(auth),
     };
-    const [rows, total] = await Promise.all([
+    const [page, count] = await Promise.all([
       tx.liveSession.findMany({
         where,
         ...pageSkipTake(filters),
         orderBy: { scheduledAt: 'desc' },
-        include: {
-          course: { select: { id: true, title: true } },
-          instructor: { select: { id: true, name: true } },
-          school: { select: { id: true, name: true } },
-        },
       }),
       tx.liveSession.count({ where }),
     ]);
-    return paginate(rows.map(toPublicLiveSession), total, filters);
+    return { rows: page, total: count };
+  });
+
+  return withSystem(async (tx) => {
+    const relations = await tx.liveSession.findMany({
+      where: { id: { in: rows.map((row) => row.id) } },
+      select: {
+        id: true,
+        course: { select: { id: true, title: true } },
+        instructor: { select: { id: true, name: true } },
+        school: { select: { id: true, name: true } },
+      },
+    });
+    const byId = new Map(relations.map((relation) => [relation.id, relation]));
+    const decorated = rows.map((row) => toPublicLiveSession({ ...row, ...byId.get(row.id) }));
+    return paginate(decorated, total, filters);
   });
 }
 
 export async function getSession(id: string, auth: AuthContext) {
-  return withSystem(async (tx) => {
-    const session = await tx.liveSession.findUnique({
+  // The protected row is read under RLS; display-only relations use a trusted
+  // read so the caller can see the instructor's name on shared sessions.
+  const session = await withDb(liveDbContext(auth), (tx) =>
+    tx.liveSession.findUnique({ where: { id } }),
+  );
+  if (!session) throw notFound('الجلسة غير موجودة');
+  assertCanView(auth, session);
+  const detailed = await withSystem((tx) =>
+    tx.liveSession.findUnique({
       where: { id },
       include: {
         course: { select: { id: true, title: true } },
         instructor: { select: { id: true, name: true } },
         school: { select: { id: true, name: true } },
       },
-    });
-    if (!session) throw notFound('الجلسة غير موجودة');
-    assertCanView(auth, session);
-    return session;
-  });
+    }),
+  );
+  if (!detailed) throw notFound('الجلسة غير موجودة');
+  return detailed;
 }
 
 export type LivePlaybackSource = {
@@ -412,25 +440,25 @@ export async function setSessionStatus(id: string, status: LiveSessionStatus, au
 }
 
 /**
- * Token issuance doubles as an attendance join/heartbeat for students. The
- * unique (sessionId, studentId) index keeps renewals from creating duplicates.
+ * Token issuance doubles as a join/heartbeat for every participant. The unique
+ * (sessionId, userId) index keeps renewals from creating duplicates.
  */
-export async function markAttendanceJoined(
+export async function markParticipantJoined(
   tx: Tx,
   sessionId: string,
-  studentId: string,
+  userId: string,
   schoolId: string,
+  role: LiveParticipantRole,
 ): Promise<void> {
   await tx.liveAttendance.upsert({
-    where: { sessionId_studentId: { sessionId, studentId } },
-    create: { sessionId, studentId, schoolId, lastSeenAt: new Date() },
-    update: { lastSeenAt: new Date(), leftAt: null },
+    where: { sessionId_userId: { sessionId, userId } },
+    create: { sessionId, userId, schoolId, role, lastSeenAt: new Date() },
+    update: { lastSeenAt: new Date(), leftAt: null, role },
   });
 }
 
-/** Called when a student leaves the live room. Idempotent. */
-export function leaveLiveAttendance(sessionId: string, auth: AuthContext) {
-  if (auth.schoolRole !== MembershipRole.STUDENT) return Promise.resolve({ count: 0 });
+/** Called when any participant leaves the live room. Idempotent. */
+export function leaveLiveParticipant(sessionId: string, auth: AuthContext) {
   return withSystem(async (tx) => {
     const session = await tx.liveSession.findUnique({
       where: { id: sessionId },
@@ -438,18 +466,24 @@ export function leaveLiveAttendance(sessionId: string, auth: AuthContext) {
     });
     if (!session) throw notFound('الجلسة غير موجودة');
     return tx.liveAttendance.updateMany({
-      where: { sessionId, studentId: auth.userId, schoolId: session.schoolId, leftAt: null },
+      where: { sessionId, userId: auth.userId, schoolId: session.schoolId, leftAt: null },
       data: { leftAt: new Date() },
     });
   });
 }
 
 /** RTC tokens are generated only on the server — credentials never reach the client. */
-export function issueRtcToken(sessionId: string, auth: AuthContext) {
+export async function issueRtcToken(sessionId: string, auth: AuthContext) {
+  // RLS-scoped read and application authorization happen before any token is minted.
+  const session = await getSession(sessionId, auth);
+  const removed = await withSystem((tx) =>
+    tx.liveAttendance.findUnique({
+      where: { sessionId_userId: { sessionId, userId: auth.userId } },
+      select: { removedAt: true },
+    }),
+  );
+  if (removed?.removedAt) throw forbidden('تمت إزالتك من اللقاء');
   return withSystem(async (tx) => {
-    const session = await tx.liveSession.findUnique({ where: { id: sessionId } });
-    if (!session) throw notFound('الجلسة غير موجودة');
-    assertCanView(auth, session);
     if (
       !isDevelopment &&
       (session.status === 'ENDED' || session.status === 'CANCELLED')
@@ -474,10 +508,21 @@ export function issueRtcToken(sessionId: string, auth: AuthContext) {
       });
       if (!access.allowed) throw forbidden(courseAccessDenialMessage(access.reason));
     }
-    // A student asking for a token is joining (or renewing) the room.
-    if (auth.schoolRole === MembershipRole.STUDENT) {
-      await markAttendanceJoined(tx, session.id, auth.userId, session.schoolId);
-    }
+    // Every token request is a join or renewal. The role comes from identity,
+    // never from the client, and is persisted for the session roster/360 views.
+    const participantRole = isInstructor
+      ? LiveParticipantRole.HOST
+      : auth.schoolRole === MembershipRole.SCHOOL_ADMIN ||
+          auth.schoolRole === MembershipRole.SCHOOL_TEACHER
+        ? LiveParticipantRole.COHOST
+        : LiveParticipantRole.LEARNER;
+    await markParticipantJoined(
+      tx,
+      session.id,
+      auth.userId,
+      session.schoolId,
+      participantRole,
+    );
 
     const uid = agoraUid(auth.userId);
     // agora-token treats the privilege argument as an absolute Unix timestamp.
@@ -498,6 +543,7 @@ export function issueRtcToken(sessionId: string, auth: AuthContext) {
       channel: session.agoraChannel,
       appId: env.AGORA_APP_ID,
       role: isInstructor ? ('publisher' as const) : ('subscriber' as const),
+      participantRole,
       expiresAt: new Date(expiry * 1000).toISOString(),
       credentialsConfigured: env.AGORA_APP_ID !== PLACEHOLDER_AGORA_ID,
     };

@@ -264,8 +264,29 @@ export type RtcToken = {
   channel: string;
   appId: string;
   role: 'publisher' | 'subscriber';
+  /** Server-derived room role; the client never chooses it. */
+  participantRole: 'HOST' | 'COHOST' | 'LEARNER';
   expiresAt: string;
   credentialsConfigured: boolean;
+};
+
+export type LiveQuestion = {
+  id: string;
+  body: string;
+  status: 'PENDING' | 'ANSWERED' | 'HIDDEN' | 'REMOVED';
+  answer: string | null;
+  createdAt: string;
+  answeredAt: string | null;
+  author: { name: string };
+  isMine: boolean;
+};
+
+export type LiveHand = { userId: string; name: string; raisedAt: string };
+
+export type LiveSummary = {
+  participants: Array<{ role: 'HOST' | 'COHOST' | 'LEARNER'; count: number }>;
+  questions: Array<{ status: LiveQuestion['status']; count: number }>;
+  openHands: number;
 };
 
 export type AccessDenialReason = 'NO_LICENSE' | 'OVER_CAPACITY' | 'NOT_ASSIGNED';

@@ -5,6 +5,7 @@ import type { LiveSession, RtcToken } from '../api/types';
 // Metro resolves this to AgoraRtc.native.tsx on devices and AgoraRtc.web.tsx on
 // web; the base module exists only to give TypeScript a concrete type.
 import { AgoraRtc, type RtcStatus } from '../rtc/AgoraRtc';
+import { LiveInteractionPanel } from '../components/LiveInteractionPanel';
 import { AppButton, Badge, Banner } from '../components/ui';
 import { styles } from '../theme';
 
@@ -94,6 +95,12 @@ export function LiveRoomScreen({
       <Text style={styles.tiny}>
         تُدار بيانات الاتصال وتُجدَّد تلقائياً من السيرفر، ولا حاجة لإدخال أي بيانات يدوياً.
       </Text>
+
+      <LiveInteractionPanel
+        sessionId={session.id}
+        canModerate={token.participantRole !== 'LEARNER'}
+        onRemoved={onLeave}
+      />
 
       {onLeave ? (
         <AppButton label="مغادرة اللقاء" variant="danger" icon="close" onPress={onLeave} />

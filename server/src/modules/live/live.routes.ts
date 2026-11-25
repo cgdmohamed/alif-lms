@@ -7,17 +7,31 @@ import { unauthorized } from '../../utils/http-error.js';
 import { callbackUrlFor } from './recording-control.routes.js';
 import { autoStartRecording, autoStopRecording } from './recording-control.service.js';
 import {
+  askQuestionSchema,
   createLiveSessionSchema,
   listLiveSessionsSchema,
+  listQuestionsSchema,
+  moderateQuestionSchema,
   recordingCallbackSchema,
+  removeParticipantSchema,
 } from './live.schemas.js';
+import {
+  askQuestion,
+  clearHand,
+  listHands,
+  listQuestions,
+  moderateQuestion,
+  removeParticipant,
+  sessionSummary,
+  setHandRaised,
+} from './live-interaction.service.js';
 import {
   createSession,
   getPlaybackSource,
   getSession,
   handleRecordingCallback,
   issueRtcToken,
-  leaveLiveAttendance,
+  leaveLiveParticipant,
   listPlatformInstructors,
   listSessions,
   setSessionStatus,
@@ -128,11 +142,101 @@ liveRouter.post(
   }),
 );
 
-/** Students call this when leaving the room; staff calls are harmless no-ops. */
+/** Any participant can stamp their leave time; repeating the call is harmless. */
 liveRouter.post(
   '/sessions/:id/attendance/leave',
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    res.json(await leaveLiveAttendance(req.params.id, req.auth));
+    res.json(await leaveLiveParticipant(req.params.id, req.auth));
+  }),
+);
+
+/** Alias matching the Agora join/leave naming; the original path stays for existing clients. */
+liveRouter.post(
+  '/sessions/:id/leave',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await leaveLiveParticipant(req.params.id, req.auth));
+  }),
+);
+
+// ------------------------ Classroom interaction -----------------------------
+
+liveRouter.post(
+  '/sessions/:id/questions',
+  validate(askQuestionSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await askQuestion(req.params.id, req.auth, req.body));
+  }),
+);
+
+liveRouter.get(
+  '/sessions/:id/questions',
+  validate(listQuestionsSchema, 'query'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    const filters = req.query as unknown as { after?: Date; limit: number };
+    res.json(await listQuestions(req.params.id, req.auth, filters));
+  }),
+);
+
+liveRouter.patch(
+  '/sessions/:id/questions/:questionId',
+  validate(moderateQuestionSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(
+      await moderateQuestion(req.params.id, req.params.questionId, req.auth, req.body),
+    );
+  }),
+);
+
+liveRouter.post(
+  '/sessions/:id/hands',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await setHandRaised(req.params.id, req.auth, true));
+  }),
+);
+
+liveRouter.delete(
+  '/sessions/:id/hands',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await setHandRaised(req.params.id, req.auth, false));
+  }),
+);
+
+liveRouter.get(
+  '/sessions/:id/hands',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await listHands(req.params.id, req.auth));
+  }),
+);
+
+liveRouter.delete(
+  '/sessions/:id/hands/:userId',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await clearHand(req.params.id, req.params.userId, req.auth));
+  }),
+);
+
+liveRouter.post(
+  '/sessions/:id/participants/:userId/remove',
+  validate(removeParticipantSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await removeParticipant(req.params.id, req.params.userId, req.auth, req.body));
+  }),
+);
+
+liveRouter.get(
+  '/sessions/:id/summary',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await sessionSummary(req.params.id, req.auth));
   }),
 );
