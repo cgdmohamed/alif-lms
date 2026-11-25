@@ -13,16 +13,19 @@ import {
   importStudentsSchema,
   listClassesQuerySchema,
   listMembersQuerySchema,
+  updateClassSchema,
   updateMemberSchema,
   type ListMembersRole,
 } from './members.schemas.js';
 import {
   createClass,
   createMember,
+  deleteClass,
   importStudents,
   listClasses,
   listMembers,
   regenerateStudentCode,
+  updateClass,
   updateMember,
 } from './members.service.js';
 
@@ -35,13 +38,12 @@ membersRouter.get(
   '/:schoolId/classes',
   validate(listClassesQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    res.json(
-      await listClasses(
-        req.params.schoolId,
-        dbContext(req),
-        req.query as unknown as { page: number; pageSize: number },
-      ),
-    );
+    const { page, pageSize, q } = req.query as unknown as {
+      page: number;
+      pageSize: number;
+      q?: string;
+    };
+    res.json(await listClasses(req.params.schoolId, dbContext(req), { page, pageSize }, q));
   }),
 );
 
@@ -50,7 +52,29 @@ membersRouter.post(
   requireSchoolAdminOrPlatform,
   validate(createClassSchema),
   asyncHandler(async (req, res) => {
-    res.status(201).json(await createClass(req.params.schoolId, req.body));
+    if (!req.auth) return;
+    res.status(201).json(await createClass(req.params.schoolId, req.body, req.auth.userId));
+  }),
+);
+
+membersRouter.patch(
+  '/:schoolId/classes/:classId',
+  requireSchoolAdminOrPlatform,
+  validate(updateClassSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await updateClass(req.params.schoolId, req.params.classId, req.body, req.auth.userId),
+    );
+  }),
+);
+
+membersRouter.delete(
+  '/:schoolId/classes/:classId',
+  requireSchoolAdminOrPlatform,
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await deleteClass(req.params.schoolId, req.params.classId, req.auth.userId));
   }),
 );
 
@@ -58,12 +82,21 @@ membersRouter.get(
   '/:schoolId/members',
   validate(listMembersQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    const { role, page, pageSize } = req.query as unknown as {
+    const { role, page, pageSize, classGroupId } = req.query as unknown as {
       role?: ListMembersRole;
       page: number;
       pageSize: number;
+      classGroupId?: string;
     };
-    res.json(await listMembers(req.params.schoolId, dbContext(req), role, { page, pageSize }));
+    res.json(
+      await listMembers(
+        req.params.schoolId,
+        dbContext(req),
+        role,
+        { page, pageSize },
+        classGroupId,
+      ),
+    );
   }),
 );
 

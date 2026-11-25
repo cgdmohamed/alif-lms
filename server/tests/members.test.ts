@@ -215,3 +215,152 @@ describe('staff creation and profile editing', () => {
 async function userIdFor(email: string): Promise<string> {
   return withSystem(async (tx) => (await tx.user.findUniqueOrThrow({ where: { email } })).id);
 }
+
+describe('class management', () => {
+  const className = `صف الاختبار ${unique}`;
+  const renamedClass = `صف معدل ${unique}`;
+
+  it('creates, lists with counts, renames, searches and deletes an empty class', async () => {
+    const adminToken = await login(adminEmail);
+    const adminUserId = await userIdFor(adminEmail);
+
+    const created = await request(app)
+      .post(`/api/v1/schools/${schoolId}/classes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: className, grade: 'أول متوسط' });
+    expect(created.status).toBe(201);
+    expect(created.body).toMatchObject({
+      name: className,
+      grade: 'أول متوسط',
+      studentCount: 0,
+      assignmentCount: 0,
+    });
+
+    const duplicate = await request(app)
+      .post(`/api/v1/schools/${schoolId}/classes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: className.toLowerCase() });
+    expect(duplicate.status).toBe(409);
+
+    const listed = await request(app)
+      .get(`/api/v1/schools/${schoolId}/classes?q=${encodeURIComponent('معدل')}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(listed.body.items).toEqual([]);
+
+    const updated = await request(app)
+      .patch(`/api/v1/schools/${schoolId}/classes/${created.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: renamedClass, grade: null });
+    expect(updated.status).toBe(200);
+    expect(updated.body).toMatchObject({ name: renamedClass, grade: null });
+
+    const searched = await request(app)
+      .get(`/api/v1/schools/${schoolId}/classes?q=${encodeURIComponent('معدل')}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(searched.body.items.map((item: { id: string }) => item.id)).toEqual([created.body.id]);
+
+    const audit = await withSystem((tx) =>
+      tx.auditLog.findFirst({
+        where: {
+          actorId: adminUserId,
+          targetType: 'ClassGroup',
+          targetId: created.body.id,
+          action: 'CLASS_UPDATED',
+        },
+      }),
+    );
+    expect(audit).not.toBeNull();
+
+    const removed = await request(app)
+      .delete(`/api/v1/schools/${schoolId}/classes/${created.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(removed.body).toEqual({ deleted: true });
+  });
+
+  it('blocks deletion when the class has students or assignments', async () => {
+    const adminToken = await login(adminEmail);
+    const created = await request(app)
+      .post(`/api/v1/schools/${schoolId}/classes`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ name: `صف محجوز ${unique}` })
+      .expect(201);
+
+    await withSystem((tx) =>
+      tx.schoolMembership.update({
+        where: { id: studentMembershipId },
+        data: { classGroupId: created.body.id },
+      }),
+    );
+
+    const blocked = await request(app)
+      .delete(`/api/v1/schools/${schoolId}/classes/${created.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(409);
+    expect(blocked.body.error.message).toMatch(/لا يمكن حذف الصف/);
+
+    const filtered = await request(app)
+      .get(`/api/v1/schools/${schoolId}/members?classGroupId=${created.body.id}`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(200);
+    expect(filtered.body.items.map((item: { id: string }) => item.id)).toEqual([
+      studentMembershipId,
+    ]);
+
+    await withSystem(async (tx) => {
+      await tx.schoolMembership.update({ where: { id: studentMembershipId }, data: { classGroupId: null } });
+      await tx.classGroup.delete({ where: { id: created.body.id } });
+    });
+  });
+
+  it('denies class writes to teachers and to admins of another school', async () => {
+    const teacherToken = await login(renamedEmail, nextPassword);
+    const otherToken = await login(otherAdminEmail);
+    const createBody = { name: `صف ممنوع ${unique}` };
+
+    expect(
+      (
+        await request(app)
+          .post(`/api/v1/schools/${schoolId}/classes`)
+          .set('Authorization', `Bearer ${teacherToken}`)
+          .send(createBody)
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(app)
+          .post(`/api/v1/schools/${schoolId}/classes`)
+          .set('Authorization', `Bearer ${otherToken}`)
+          .send(createBody)
+      ).status,
+    ).toBe(403);
+
+    const created = await request(app)
+      .post(`/api/v1/schools/${schoolId}/classes`)
+      .set('Authorization', `Bearer ${await login(adminEmail)}`)
+      .send(createBody)
+      .expect(201);
+    expect(
+      (
+        await request(app)
+          .patch(`/api/v1/schools/${schoolId}/classes/${created.body.id}`)
+          .set('Authorization', `Bearer ${teacherToken}`)
+          .send({ name: `تعديل ممنوع ${unique}` })
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await request(app)
+          .delete(`/api/v1/schools/${schoolId}/classes/${created.body.id}`)
+          .set('Authorization', `Bearer ${otherToken}`)
+      ).status,
+    ).toBe(403);
+
+    await request(app)
+      .delete(`/api/v1/schools/${schoolId}/classes/${created.body.id}`)
+      .set('Authorization', `Bearer ${await login(adminEmail)}`)
+      .expect(200);
+  });
+});

@@ -23,16 +23,30 @@ export const updateMemberSchema = z
   });
 
 export const createClassSchema = z.object({
-  name: z.string().min(2).max(120),
-  grade: z.string().max(50).optional(),
+  name: z.string().trim().min(2).max(120),
+  grade: z.string().trim().max(50).optional(),
 });
+
+/** `null` clears the optional grade; omitting it leaves the current value. */
+export const updateClassSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    grade: z.union([z.string().trim().max(50), z.null()]).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'يجب إدخال حقل واحد على الأقل للتعديل',
+  });
 
 export const importStudentsSchema = z.object({
   csv: z.string().min(1).max(1_000_000),
   defaultClassId: z.string().uuid().optional(),
 });
 
-export const listClassesQuerySchema = z.object(paginationQuery);
+export const listClassesQuerySchema = z.object({
+  ...paginationQuery,
+  q: z.string().trim().max(120).optional(),
+});
 
 /** `STAFF` is a UI-side grouping of both school admin and teacher roles. */
 export const listMemberRoleSchema = z.union([z.nativeEnum(MembershipRole), z.literal('STAFF')]);
@@ -40,6 +54,7 @@ export const listMemberRoleSchema = z.union([z.nativeEnum(MembershipRole), z.lit
 export const listMembersQuerySchema = z.object({
   ...paginationQuery,
   role: listMemberRoleSchema.optional(),
+  classGroupId: z.string().uuid().optional(),
 });
 
 export type ListMembersRole = z.infer<typeof listMemberRoleSchema>;
@@ -47,4 +62,5 @@ export type ListMembersRole = z.infer<typeof listMemberRoleSchema>;
 export type CreateMemberInput = z.infer<typeof createMemberSchema>;
 export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 export type CreateClassInput = z.infer<typeof createClassSchema>;
+export type UpdateClassInput = z.infer<typeof updateClassSchema>;
 export type ImportStudentsInput = z.infer<typeof importStudentsSchema>;

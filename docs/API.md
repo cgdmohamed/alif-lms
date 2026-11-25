@@ -218,13 +218,15 @@
 
 ### أعضاء وصفوف المدرسة — `/schools/:schoolId/...`
 
-تتطلب مصادقة + صلاحية على المدرسة.
+تتطلب القراءة مصادقة + صلاحية على المدرسة، وكل عمليات الكتابة في هذا القسم تتطلب صلاحية مدير المدرسة أو مدير المنصة.
 
 | الطريقة | المسار | الوصف |
 | --- | --- | --- |
-| GET | `/schools/:schoolId/classes` | الصفوف |
-| POST | `/schools/:schoolId/classes` | إنشاء صف: `{ "name": "أول متوسط", "grade": "1م" }` |
-| GET | `/schools/:schoolId/members?role=STUDENT` | الأعضاء مع ترقيم مستقل (`page`/`pageSize`)؛ التصفية الاختيارية `role` تقبل أدوار العضوية أو `STAFF` التي تجمع `SCHOOL_ADMIN` و`SCHOOL_TEACHER` دون تغيير قيم قاعدة البيانات |
+| GET | `/schools/:schoolId/classes?page=1&pageSize=10&q=<text>` | الصفوف مرتّبة بالاسم، مع بحث غير حساس لحالة الحروف في الاسم أو المرحلة. يُعيد كل عنصر `{ id, schoolId, name, grade, createdAt, studentCount, assignmentCount }`؛ `studentCount` يعدّ الطلاب فقط و`assignmentCount` يعدّ الإسنادات المرتبطة بالصف |
+| POST | `/schools/:schoolId/classes` | إنشاء صف: `{ "name": "أول متوسط", "grade": "1م" }`؛ المرحلة اختيارية، والاسم مطلوب وفريد داخل المدرسة غير حساس لحالة الحروف، وإلا `409`. يُسجَّل في سجل التدقيق كـ `CLASS_CREATED` |
+| PATCH | `/schools/:schoolId/classes/:classId` | `{ "name"?, "grade"? }` لتعديل الاسم أو المرحلة؛ أرسل `grade: null` لمسح المرحلة. حقل واحد على الأقل مطلوب، والاسم المكرر أو الصف غير الموجود يُعيد `409`/`404`. يُسجَّل كـ `CLASS_UPDATED` |
+| DELETE | `/schools/:schoolId/classes/:classId` | حذف صف فارغ فقط؛ أي عضوية أو إسناد مرتبط يمنع الحذف بـ `409` حتى لا تُفقد الروابط، ويُسجَّل الحذف كـ `CLASS_DELETED` |
+| GET | `/schools/:schoolId/members?role=STUDENT&classGroupId=<uuid>` | الأعضاء مع ترقيم مستقل (`page`/`pageSize`)؛ التصفية الاختيارية `role` تقبل أدوار العضوية أو `STAFF` التي تجمع `SCHOOL_ADMIN` و`SCHOOL_TEACHER` دون تغيير قيم قاعدة البيانات، و`classGroupId` يقيّد النتائج بعضوّي صف واحد |
 | POST | `/schools/:schoolId/members` | `{ "email", "name", "role", "password"?, "classGroupId"? }` — للأدمن/المعلمين: إن لم يُعطَ password يُولَّد ويُعاد في `generatedPassword`. للطالب: يُولَّد `studentCode` ويُعرض في جدول الأعضاء، ولا تُستخدم كلمة مرور |
 | POST | `/schools/:schoolId/members/import` | `{ "csv": "اسم,ايميل,صف\n...", "defaultClassId"? }` — يُعيد `{ created, failed, errors, codes: [{ email, code }] }` |
 | POST | `/schools/:schoolId/members/:membershipId/student-code` | توليد رمز دخول جديد للطالب ويُبطل القديم؛ يُعيد `{ "studentCode": "ALF-XXXX-XXXX" }`. يتطلب صلاحية مدير المدرسة أو مدير المنصة |

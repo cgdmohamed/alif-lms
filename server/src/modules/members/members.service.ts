@@ -11,6 +11,7 @@ import type {
   CreateMemberInput,
   ImportStudentsInput,
   ListMembersRole,
+  UpdateClassInput,
   UpdateMemberInput,
 } from './members.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
@@ -216,13 +217,18 @@ export function listMembers(
   ctx: DbContext,
   role: ListMembersRole | undefined,
   paging: Pagination,
+  classGroupId?: string,
 ) {
   return withDb(ctx, async (tx) => {
     const roleFilter =
       role === 'STAFF'
         ? { in: [MembershipRole.SCHOOL_ADMIN, MembershipRole.SCHOOL_TEACHER] }
         : role;
-    const where = { schoolId, ...(roleFilter ? { role: roleFilter } : {}) };
+    const where = {
+      schoolId,
+      ...(roleFilter ? { role: roleFilter } : {}),
+      ...(classGroupId ? { classGroupId } : {}),
+    };
     const [rows, total] = await Promise.all([
       tx.schoolMembership.findMany({
         where,
@@ -239,27 +245,157 @@ export function listMembers(
   });
 }
 
-export function createClass(schoolId: string, input: CreateClassInput) {
+async function assertClassNameAvailable(
+  tx: Tx,
+  schoolId: string,
+  name: string,
+  exceptId?: string,
+) {
+  const existing = await tx.classGroup.findFirst({
+    where: {
+      schoolId,
+      name: { equals: name, mode: 'insensitive' },
+      ...(exceptId ? { id: { not: exceptId } } : {}),
+    },
+    select: { id: true },
+  });
+  if (existing) throw conflict('يوجد صف بهذا الاسم في المدرسة بالفعل');
+}
+
+function classWithCounts(row: {
+  id: string;
+  schoolId: string;
+  name: string;
+  grade: string | null;
+  createdAt: Date;
+  _count: { memberships: number; assignments: number };
+}) {
+  const { _count, ...classGroup } = row;
+  return {
+    ...classGroup,
+    studentCount: _count.memberships,
+    assignmentCount: _count.assignments,
+  };
+}
+
+const classCounts = {
+  include: {
+    _count: {
+      select: {
+        memberships: { where: { role: MembershipRole.STUDENT } },
+        assignments: true,
+      },
+    },
+  },
+} as const;
+
+export async function createClass(schoolId: string, input: CreateClassInput, actorId: string) {
   return withSystem(async (tx) => {
-    const school = await tx.school.findUnique({ where: { id: schoolId } });
+    const school = await tx.school.findUnique({ where: { id: schoolId }, select: { id: true } });
     if (!school) throw notFound('المدرسة غير موجودة');
-    return tx.classGroup.create({
+    await assertClassNameAvailable(tx, schoolId, input.name);
+    const created = await tx.classGroup.create({
       data: { schoolId, name: input.name, grade: input.grade },
     });
+    await writeAudit(tx, {
+      actorId,
+      action: 'CLASS_CREATED',
+      targetType: 'ClassGroup',
+      targetId: created.id,
+      schoolId,
+      metadata: { name: created.name, grade: created.grade },
+    });
+    return { ...created, studentCount: 0, assignmentCount: 0 };
   });
 }
 
-export function listClasses(schoolId: string, ctx: DbContext, paging: Pagination) {
+export function listClasses(schoolId: string, ctx: DbContext, paging: Pagination, q?: string) {
   return withDb(ctx, async (tx) => {
+    const where = {
+      schoolId,
+      ...(q
+        ? {
+            OR: [
+              { name: { contains: q, mode: 'insensitive' as const } },
+              { grade: { contains: q, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
     const [rows, total] = await Promise.all([
       tx.classGroup.findMany({
-        where: { schoolId },
+        where,
         ...pageSkipTake(paging),
         orderBy: { name: 'asc' },
+        ...classCounts,
       }),
-      tx.classGroup.count({ where: { schoolId } }),
+      tx.classGroup.count({ where }),
     ]);
-    return paginate(rows, total, paging);
+    return paginate(rows.map(classWithCounts), total, paging);
+  });
+}
+
+export async function updateClass(
+  schoolId: string,
+  classId: string,
+  input: UpdateClassInput,
+  actorId: string,
+) {
+  return withSystem(async (tx) => {
+    const existing = await tx.classGroup.findFirst({
+      where: { id: classId, schoolId },
+      select: { id: true },
+    });
+    if (!existing) throw notFound('الصف غير موجود في هذه المدرسة');
+    if (input.name !== undefined) await assertClassNameAvailable(tx, schoolId, input.name, classId);
+
+    const data = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.grade !== undefined ? { grade: input.grade || null } : {}),
+    };
+    const updated = await tx.classGroup.update({
+      where: { id: classId },
+      data,
+      ...classCounts,
+    });
+    await writeAudit(tx, {
+      actorId,
+      action: 'CLASS_UPDATED',
+      targetType: 'ClassGroup',
+      targetId: classId,
+      schoolId,
+      metadata: { changes: Object.keys(data) },
+    });
+    return classWithCounts(updated);
+  });
+}
+
+export async function deleteClass(schoolId: string, classId: string, actorId: string) {
+  return withSystem(async (tx) => {
+    const existing = await tx.classGroup.findFirst({
+      where: { id: classId, schoolId },
+      select: { id: true, name: true, grade: true },
+    });
+    if (!existing) throw notFound('الصف غير موجود في هذه المدرسة');
+    const counts = await tx.classGroup.findUniqueOrThrow({
+      where: { id: classId },
+      select: { _count: { select: { memberships: true, assignments: true } } },
+    });
+    if (counts._count.memberships > 0 || counts._count.assignments > 0) {
+      throw conflict(
+        `لا يمكن حذف الصف وهو مرتبط بـ ${counts._count.memberships} عضو و${counts._count.assignments} إسناد. انقل الطلاب والإسنادات أولاً.`,
+      );
+    }
+    await tx.classGroup.delete({ where: { id: classId } });
+    await writeAudit(tx, {
+      actorId,
+      action: 'CLASS_DELETED',
+      targetType: 'ClassGroup',
+      targetId: classId,
+      schoolId,
+      metadata: { name: existing.name, grade: existing.grade },
+    });
+    return { deleted: true };
   });
 }
 

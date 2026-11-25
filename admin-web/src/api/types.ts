@@ -243,7 +243,10 @@ export type School = {
 export type ClassGroup = {
   id: string;
   name: string;
-  grade?: string;
+  grade?: string | null;
+  studentCount: number;
+  assignmentCount: number;
+  createdAt?: string;
 };
 
 export type Member = {

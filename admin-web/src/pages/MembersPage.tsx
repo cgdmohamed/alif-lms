@@ -1,14 +1,17 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Plus, Upload } from 'lucide-react';
+import { Pencil, Plus, Search, Trash2, Upload, Users } from 'lucide-react';
 import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
+import { useAuth } from '../auth/AuthProvider';
 import type { ClassGroup, Member, MembershipRole, Paginated } from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
+type ClassFilter = { id: string; name: string };
 
 const ROLES: MembershipRole[] = ['SCHOOL_ADMIN', 'SCHOOL_TEACHER', 'STUDENT'];
 
@@ -32,16 +35,29 @@ export function MembersPage({
   onActionConsumed?: () => void;
 }) {
   const { schools } = useSchoolOptions();
+  const { me, session } = useAuth();
+  const canManage =
+    me?.globalRole === 'PLATFORM_OWNER' ||
+    session?.user.globalRole === 'PLATFORM_OWNER' ||
+    Boolean(me?.memberships.some((item) => item.schoolId === schoolId && item.role === 'SCHOOL_ADMIN')) ||
+    Boolean(schoolId && session?.user.schoolId === schoolId && session?.user.schoolRole === 'SCHOOL_ADMIN');
+
   const [classPage, setClassPage] = useState(1);
   const [memberPage, setMemberPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
+  const [classPageSize, setClassPageSize] = useState(10);
+  const [memberPageSize, setMemberPageSize] = useState(10);
   const [classResult, setClassResult] = useState<Paginated<ClassGroup>>({
     items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
   });
   const [memberResult, setMemberResult] = useState<Paginated<Member>>({
     items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
   });
+  const [classSearchInput, setClassSearchInput] = useState('');
+  const [classSearch, setClassSearch] = useState('');
+  const [classFilter, setClassFilter] = useState<ClassFilter | null>(null);
   const [modal, setModal] = useState<'class' | 'member' | 'import' | null>(null);
+  const [editingClassId, setEditingClassId] = useState<string | null>(null);
+  const [pendingClassDeletion, setPendingClassDeletion] = useState<ClassGroup | null>(null);
   const [classForm, setClassForm] = useState({ name: '', grade: '' });
   const [memberForm, setMemberForm] = useState({ email: '', name: '', role: 'STUDENT' as MembershipRole, password: '', classGroupId: '' });
   const [csv, setCsv] = useState('');
@@ -50,57 +66,118 @@ export function MembersPage({
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const roleOptions = memberRole ? [memberRole] : ROLES;
+  const effectiveMemberRole = classFilter ? 'STUDENT' : memberRole;
 
   const load = useCallback(() => {
     if (!schoolId) {
-      setClassResult({ items: [], total: 0, page: classPage, pageSize, totalPages: 1 });
-      setMemberResult({ items: [], total: 0, page: memberPage, pageSize, totalPages: 1 });
+      setClassResult({ items: [], total: 0, page: classPage, pageSize: classPageSize, totalPages: 1 });
+      setMemberResult({ items: [], total: 0, page: memberPage, pageSize: memberPageSize, totalPages: 1 });
       return;
     }
-    const query = new URLSearchParams({ pageSize: String(pageSize) });
-    const memberQuery = new URLSearchParams(query);
-    if (memberRole) memberQuery.set('role', memberRole);
+    const classQuery = new URLSearchParams({ page: String(classPage), pageSize: String(classPageSize) });
+    if (classSearch) classQuery.set('q', classSearch);
+    const memberQuery = new URLSearchParams({ page: String(memberPage), pageSize: String(memberPageSize) });
+    if (effectiveMemberRole) memberQuery.set('role', effectiveMemberRole);
+    if (classFilter) memberQuery.set('classGroupId', classFilter.id);
     Promise.all([
-      api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?${query}&page=${classPage}`),
-      api<Paginated<Member>>(`/schools/${schoolId}/members?${memberQuery}&page=${memberPage}`),
+      api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?${classQuery}`),
+      api<Paginated<Member>>(`/schools/${schoolId}/members?${memberQuery}`),
     ])
       .then(([classData, memberData]) => {
         setClassResult(classData);
         setMemberResult(memberData);
+        if (classPage > classData.totalPages) setClassPage(classData.totalPages || 1);
+        if (memberPage > memberData.totalPages) setMemberPage(memberData.totalPages || 1);
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, [schoolId, classPage, memberPage, pageSize, memberRole]);
+  }, [schoolId, classPage, classPageSize, classSearch, memberPage, memberPageSize, effectiveMemberRole, classFilter]);
 
   useEffect(load, [load]);
 
   useEffect(() => {
     if (!initialModal) return;
+    if (!canManage) {
+      onActionConsumed?.();
+      return;
+    }
     setModal(initialModal);
     onActionConsumed?.();
-  }, [initialModal, onActionConsumed]);
+  }, [initialModal, canManage, onActionConsumed]);
 
   useEffect(() => {
     setClassPage(1);
     setMemberPage(1);
+    setClassSearchInput('');
+    setClassSearch('');
+    setClassFilter(null);
+    setMemberForm((current) => ({ ...current, classGroupId: '' }));
   }, [schoolId]);
 
   useEffect(() => {
     if (!schoolId && schools.length === 1) onSchoolChange(schools[0].id);
   }, [schools, schoolId, onSchoolChange]);
 
+  const closeModal = () => {
+    setModal(null);
+    setEditingClassId(null);
+    setError(null);
+  };
+
+  const openClassForm = (item?: ClassGroup) => {
+    setEditingClassId(item?.id ?? null);
+    setClassForm({ name: item?.name ?? '', grade: item?.grade ?? '' });
+    setError(null);
+    setModal('class');
+  };
+
+  const searchClasses = (event: FormEvent) => {
+    event.preventDefault();
+    setClassSearch(classSearchInput.trim());
+    setClassPage(1);
+  };
+
+  const clearClassSearch = () => {
+    setClassSearchInput('');
+    setClassSearch('');
+    setClassPage(1);
+  };
+
+  const showClassStudents = (item: ClassGroup) => {
+    setClassFilter({ id: item.id, name: item.name });
+    setMemberPage(1);
+    document.getElementById('members-manager')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
     setError(null);
+    setNotice(null);
+    if (modal === 'class' && classForm.name.trim().length < 2) {
+      setError('اسم الصف يجب أن يتكون من حرفين على الأقل');
+      return;
+    }
+    setBusy(true);
     try {
       if (modal === 'class') {
-        await api(`/schools/${schoolId}/classes`, {
-          method: 'POST',
-          body: { name: classForm.name, ...(classForm.grade ? { grade: classForm.grade } : {}) },
-        });
+        const name = classForm.name.trim();
+        const grade = classForm.grade.trim() || null;
+        if (editingClassId) {
+          await api(`/schools/${schoolId}/classes/${editingClassId}`, {
+            method: 'PATCH',
+            body: { name, grade },
+          });
+          setNotice('تم تحديث الصف');
+        } else {
+          await api(`/schools/${schoolId}/classes`, {
+            method: 'POST',
+            body: { name, ...(grade ? { grade } : {}) },
+          });
+          setNotice('تم إنشاء الصف');
+        }
         setClassForm({ name: '', grade: '' });
-        setNotice('تم إنشاء الصف');
+        setEditingClassId(null);
+        setClassPage(1);
       } else if (modal === 'member') {
         const created = await api<Member & { generatedPassword?: string }>(`/schools/${schoolId}/members`, {
           method: 'POST',
@@ -122,6 +199,7 @@ export function MembersPage({
               : 'تمت إضافة العضو',
         );
         setMemberForm({ email: '', name: '', role: 'STUDENT', password: '', classGroupId: '' });
+        setMemberPage(1);
       } else if (modal === 'import') {
         const result = await api<ImportResult>(`/schools/${schoolId}/members/import`, {
           method: 'POST',
@@ -129,10 +207,9 @@ export function MembersPage({
         });
         setImportResult(result);
         setNotice(`تم استيراد ${result.created} طالب`);
+        setMemberPage(1);
       }
-      setModal(null);
-      setClassPage(1);
-      setMemberPage(1);
+      closeModal();
       load();
       onChanged?.();
     } catch (err) {
@@ -164,6 +241,28 @@ export function MembersPage({
     }
   };
 
+  const removeClass = async () => {
+    if (!pendingClassDeletion) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/schools/${schoolId}/classes/${pendingClassDeletion.id}`, { method: 'DELETE' });
+      setNotice(`تم حذف الصف «${pendingClassDeletion.name}»`);
+      if (classFilter?.id === pendingClassDeletion.id) {
+        setClassFilter(null);
+        setMemberPage(1);
+      }
+      setPendingClassDeletion(null);
+      load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorText(err));
+      setPendingClassDeletion(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className={embedded ? 'space-y-4' : 'page-stack'}>
       {!embedded && (
@@ -175,8 +274,8 @@ export function MembersPage({
         </div>
       )}
 
-      <div className={embedded ? 'flex flex-wrap items-center gap-2' : 'filter-bar'}>
-        {!embedded && (
+      {!embedded && (
+        <div className="filter-bar">
           <Field label="المدرسة">
             <SearchableSelect
               clearable
@@ -185,34 +284,15 @@ export function MembersPage({
               searchPlaceholder="ابحث عن مدرسة"
               emptyMessage="لا توجد مدارس"
               value={schoolId}
-              onValueChange={(nextSchoolId) => {
-                onSchoolChange(nextSchoolId);
-                setMemberForm((current) => ({ ...current, classGroupId: '' }));
-              }}
+              onValueChange={onSchoolChange}
               options={schools.map((school) => ({
                 value: school.id,
                 label: school.name,
               }))}
             />
           </Field>
-        )}
-        {schoolId && (
-          <div className="row">
-            <Button type="button" onClick={() => setModal('class')}>
-              <Plus className="size-4" aria-hidden />
-              صف جديد
-            </Button>
-            <Button type="button" onClick={() => setModal('member')}>
-              <Plus className="size-4" aria-hidden />
-              عضو جديد
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setModal('import')}>
-              <Upload className="size-4" aria-hidden />
-              استيراد CSV
-            </Button>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
 
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
@@ -237,34 +317,148 @@ export function MembersPage({
       {!schoolId ? (
         <Empty>اختر مدرسة لعرض صفوفها وأعضائها.</Empty>
       ) : (
-        <div className="two-column">
-          <Card title="الصفوف" subtitle={`${classResult.total} صف`}>
+        <div className="space-y-4">
+          <Card
+            title="الصفوف"
+            subtitle={`${classResult.total} صف${classSearch ? ' · نتائج البحث' : ''}`}
+            actions={canManage ? (
+              <Button type="button" onClick={() => openClassForm()}>
+                <Plus className="size-4" aria-hidden />
+                صف جديد
+              </Button>
+            ) : null}
+          >
+            <form className="filter-bar mb-3" onSubmit={(event) => void searchClasses(event)}>
+              <Field label="بحث الصفوف">
+                <Input
+                  placeholder="ابحث بالاسم أو المرحلة"
+                  value={classSearchInput}
+                  onChange={(event) => setClassSearchInput(event.target.value)}
+                />
+              </Field>
+              <div className="row pb-1">
+                <Button type="submit" variant="outline">
+                  <Search className="size-4" aria-hidden />
+                  بحث
+                </Button>
+                {classSearch && (
+                  <Button type="button" variant="ghost" onClick={clearClassSearch}>
+                    مسح البحث
+                  </Button>
+                )}
+              </div>
+            </form>
             {classResult.items.length === 0 ? (
-              <Empty>لا توجد صفوف.</Empty>
+              <Empty>{classSearch ? 'لا توجد صفوف تطابق البحث.' : 'لا توجد صفوف.'}</Empty>
             ) : (
-              <div className="list">
-                {classResult.items.map((item) => (
-                  <div key={item.id} className="list-item">
-                    <strong>{item.name}</strong>
-                    {item.grade && <Badge>{item.grade}</Badge>}
-                  </div>
-                ))}
+              <div className="table-wrap">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>اسم الصف</TableHead>
+                      <TableHead>المرحلة</TableHead>
+                      <TableHead>الطلاب</TableHead>
+                      <TableHead>الإسنادات</TableHead>
+                      <TableHead>إجراءات</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {classResult.items.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell><strong>{item.name}</strong></TableCell>
+                        <TableCell>
+                          {item.grade ? <Badge>{item.grade}</Badge> : <span className="muted">—</span>}
+                        </TableCell>
+                        <TableCell><Badge tone="info">{item.studentCount}</Badge></TableCell>
+                        <TableCell><Badge tone={item.assignmentCount > 0 ? 'info' : 'neutral'}>{item.assignmentCount}</Badge></TableCell>
+                        <TableCell>
+                          <div className="row">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => showClassStudents(item)}
+                              aria-label={`عرض طلاب ${item.name}`}
+                            >
+                              <Users className="size-4" aria-hidden />
+                              عرض الطلاب
+                            </Button>
+                            {canManage && (
+                              <>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  onClick={() => openClassForm(item)}
+                                  aria-label={`تعديل ${item.name}`}
+                                >
+                                  <Pencil className="size-4" aria-hidden />
+                                  تعديل
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  className="text-destructive"
+                                  onClick={() => setPendingClassDeletion(item)}
+                                  aria-label={`حذف ${item.name}`}
+                                >
+                                  <Trash2 className="size-4" aria-hidden />
+                                  حذف
+                                </Button>
+                              </>
+                            )}
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
               </div>
             )}
             <Pagination
               {...classResult}
+              pageSize={classPageSize}
               onPageChange={setClassPage}
               onPageSizeChange={(size) => {
-                setPageSize(size);
+                setClassPageSize(size);
                 setClassPage(1);
               }}
             />
           </Card>
 
           <Card
-            title={memberRole === 'STUDENT' ? 'الطلاب' : 'الأعضاء'}
-            subtitle={`${memberResult.total} ${memberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
+            title={effectiveMemberRole === 'STUDENT' ? 'الطلاب' : 'الأعضاء'}
+            subtitle={`${memberResult.total} ${effectiveMemberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
+            actions={canManage ? (
+              <div className="row">
+                <Button type="button" onClick={() => setModal('member')}>
+                  <Plus className="size-4" aria-hidden />
+                  عضو جديد
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setModal('import')}>
+                  <Upload className="size-4" aria-hidden />
+                  استيراد CSV
+                </Button>
+              </div>
+            ) : null}
           >
+            {classFilter && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm">
+                <span>يُعرض طلاب الصف <strong>{classFilter.name}</strong></span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setClassFilter(null);
+                    setMemberPage(1);
+                  }}
+                >
+                  إزالة التصفية
+                </Button>
+              </div>
+            )}
             {memberResult.items.length === 0 ? (
               <Empty>لا توجد أعضاء.</Empty>
             ) : (
@@ -294,15 +488,17 @@ export function MembersPage({
                           {member.role === 'STUDENT' ? (
                             <div className="row">
                               <code dir="ltr">{member.studentCode ?? '—'}</code>
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => void regenerateCode(member)}
-                              >
-                                توليد
-                              </Button>
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => void regenerateCode(member)}
+                                >
+                                  توليد
+                                </Button>
+                              )}
                             </div>
                           ) : (
                             <span className="muted">—</span>
@@ -319,9 +515,10 @@ export function MembersPage({
             )}
             <Pagination
               {...memberResult}
+              pageSize={memberPageSize}
               onPageChange={setMemberPage}
               onPageSizeChange={(size) => {
-                setPageSize(size);
+                setMemberPageSize(size);
                 setMemberPage(1);
               }}
             />
@@ -336,20 +533,20 @@ export function MembersPage({
       )}
 
       {modal === 'class' && (
-        <Modal title="صف جديد" onClose={() => setModal(null)}>
+        <Modal title={editingClassId ? 'تعديل الصف' : 'صف جديد'} onClose={closeModal}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="اسم الصف"><Input required minLength={2} value={classForm.name} onChange={(e) => setClassForm({ ...classForm, name: e.target.value })} /></Field>
             <Field label="المرحلة (اختياري)"><Input value={classForm.grade} onChange={(e) => setClassForm({ ...classForm, grade: e.target.value })} /></Field>
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => setModal(null)}>إلغاء</Button>
-              <Button type="submit"  disabled={busy}>حفظ</Button>
+              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <Button type="submit" disabled={busy}>{editingClassId ? 'حفظ التعديلات' : 'حفظ'}</Button>
             </div>
           </form>
         </Modal>
       )}
 
       {modal === 'member' && (
-        <Modal title="عضو جديد" onClose={() => setModal(null)}>
+        <Modal title="عضو جديد" onClose={closeModal}>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="الاسم"><Input required minLength={2} value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} /></Field>
             <Field label="الإيميل"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
@@ -386,15 +583,15 @@ export function MembersPage({
               </Field>
             )}
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => setModal(null)}>إلغاء</Button>
-              <Button type="submit"  disabled={busy}>حفظ</Button>
+              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <Button type="submit" disabled={busy}>حفظ</Button>
             </div>
           </form>
         </Modal>
       )}
 
       {modal === 'import' && (
-        <Modal title="استيراد طلاب من CSV" onClose={() => setModal(null)} wide>
+        <Modal title="استيراد طلاب من CSV" onClose={closeModal} wide>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="ملف CSV" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري). تظهر رموز الدخول في جدول الأعضاء بعد الاستيراد.">
               <Input type="file" accept=".csv,text/csv" onChange={(e) => void readFile(e.target.files?.[0])} />
@@ -403,12 +600,28 @@ export function MembersPage({
               <Textarea dir="ltr" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="احمد,ahmad@example.com,أول متوسط" />
             </Field>
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => setModal(null)}>إلغاء</Button>
-              <Button type="submit"  disabled={busy || !csv.trim()}>استيراد</Button>
+              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <Button type="submit" disabled={busy || !csv.trim()}>استيراد</Button>
             </div>
           </form>
         </Modal>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingClassDeletion)}
+        onOpenChange={(open) => {
+          if (!open) setPendingClassDeletion(null);
+        }}
+        title="حذف الصف"
+        description={
+          pendingClassDeletion
+            ? `سيُحذف الصف «${pendingClassDeletion.name}». لا يمكن حذف صف مرتبط بطلاّب أو إسنادات؛ انقلهم أولاً.`
+            : undefined
+        }
+        confirmLabel="حذف الصف"
+        busy={busy}
+        onConfirm={() => void removeClass()}
+      />
     </div>
   );
 }
