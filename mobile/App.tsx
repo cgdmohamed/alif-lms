@@ -23,7 +23,7 @@ import type {
   Session,
 } from './src/api/types';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
-import { IconButton } from './src/components/ui';
+import { ErrorBoundary, IconButton } from './src/components/ui';
 import { TabBar, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
 import {
   asRecord,
@@ -238,8 +238,10 @@ function Navigator() {
 
   // Move screen-reader focus to the new header after every navigation.
   useEffect(() => {
-    const handle = findNodeHandle(headerRef.current);
-    if (handle && Platform.OS !== 'web') AccessibilityInfo.setAccessibilityFocus(handle);
+    if (Platform.OS !== 'web') {
+      const handle = findNodeHandle(headerRef.current);
+      if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
+    }
     AccessibilityInfo.announceForAccessibility(headerTitle);
   }, [route.key, headerTitle]);
 
@@ -361,10 +363,12 @@ function Navigator() {
 
 export default function App() {
   return (
-    <SafeAreaProvider>
-      <AuthProvider>
-        <Navigator />
-      </AuthProvider>
-    </SafeAreaProvider>
+    <ErrorBoundary>
+      <SafeAreaProvider>
+        <AuthProvider>
+          <Navigator />
+        </AuthProvider>
+      </SafeAreaProvider>
+    </ErrorBoundary>
   );
 }

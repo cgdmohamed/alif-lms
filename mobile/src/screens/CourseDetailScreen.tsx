@@ -335,6 +335,7 @@ export function CourseDetailScreen({
   };
 
   const scrollFocusedFieldIntoView = () => {
+    if (Platform.OS === 'web') return;
     const input = inputRef.current;
     const list = listRef.current;
     if (!input || !list) return;

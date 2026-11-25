@@ -3,6 +3,7 @@ import {
   AccessibilityInfo,
   findNodeHandle,
   Modal,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -43,7 +44,7 @@ export function ConfirmDialog({
   const safeRef = useRef<ViewInstance>(null);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || Platform.OS === 'web') return;
     const handle = findNodeHandle(safeRef.current);
     if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
   }, [visible]);

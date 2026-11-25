@@ -7,3 +7,4 @@ export { ConfirmDialog } from './ConfirmDialog';
 export { EmptyState } from './EmptyState';
 export { DetailSkeleton } from './Skeleton';
 export { CollapsibleSection } from './CollapsibleSection';
+export { ErrorBoundary } from './ErrorBoundary';
