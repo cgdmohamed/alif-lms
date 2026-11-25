@@ -161,6 +161,12 @@ export const submitQuizSchema = z.object({
 /** Shared paging query for list responses (courses, submissions, attachments). */
 export const listQuerySchema = z.object(paginationQuery);
 
+/** Catalog list query: paging plus an optional server-side category filter. */
+export const listCoursesQuerySchema = z.object({
+  ...paginationQuery,
+  categoryId: z.string().uuid().optional(),
+});
+
 export const courseAccessRequestSchema = z.object({
   seats: z.number().int().min(1).max(100000).optional(),
   note: z.string().trim().max(500).optional(),

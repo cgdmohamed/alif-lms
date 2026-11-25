@@ -6,9 +6,10 @@ import AgoraRTC, {
   type UID,
 } from 'agora-rtc-sdk-ng';
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { api } from '../api/client';
 import type { LivePlaybackSource, RtcToken } from '../api/types';
+import { AppButton } from '../components/ui';
 import { colors, styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
 
@@ -452,48 +453,32 @@ export function AgoraRtc({
                 ) : null}
               </View>
               <View style={localStyles.controls}>
-                <TouchableOpacity
-                  style={[
-                    styles.button,
-                    localStyles.controlButton,
-                    !micEnabled && localStyles.controlButtonOff,
-                    !localMedia.mic && localStyles.controlButtonDisabled,
-                  ]}
-                  onPress={toggleMic}
-                  disabled={!localMedia.mic}
-                >
-                  <Text style={[styles.buttonText, !micEnabled && localStyles.controlButtonOffText]}>
-                    {!localMedia.mic
+                <AppButton
+                  label={
+                    !localMedia.mic
                       ? 'الميكروفون غير متاح'
                       : micEnabled
                         ? 'إيقاف الميكروفون'
-                        : 'تشغيل الميكروفون'}
-                  </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                  style={[
-                    styles.button,
-                    styles.buttonSecondary,
-                    localStyles.controlButton,
-                    !cameraEnabled && localStyles.controlButtonOff,
-                    !localMedia.camera && localStyles.controlButtonDisabled,
-                  ]}
-                  onPress={toggleCamera}
-                  disabled={!localMedia.camera}
-                >
-                  <Text
-                    style={[
-                      styles.buttonSecondaryText,
-                      !cameraEnabled && localStyles.controlButtonOffText,
-                    ]}
-                  >
-                    {!localMedia.camera
+                        : 'تشغيل الميكروفون'
+                  }
+                  variant="secondary"
+                  onPress={toggleMic}
+                  disabled={!localMedia.mic}
+                  hint={!localMedia.mic ? 'الجهاز لا يوفّر ميكروفوناً لهذا اللقاء' : undefined}
+                />
+                <AppButton
+                  label={
+                    !localMedia.camera
                       ? 'الكاميرا غير متاحة'
                       : cameraEnabled
                         ? 'إيقاف الكاميرا'
-                        : 'تشغيل الكاميرا'}
-                  </Text>
-                </TouchableOpacity>
+                        : 'تشغيل الكاميرا'
+                  }
+                  variant="secondary"
+                  onPress={toggleCamera}
+                  disabled={!localMedia.camera}
+                  hint={!localMedia.camera ? 'الجهاز لا يوفّر كاميرا لهذا اللقاء' : undefined}
+                />
               </View>
             </View>
           ) : (

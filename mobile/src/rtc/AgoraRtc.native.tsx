@@ -4,7 +4,6 @@ import {
   Platform,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import {
@@ -22,6 +21,7 @@ import {
 } from 'react-native-agora';
 import { api } from '../api/client';
 import type { RtcToken } from '../api/types';
+import { AppButton } from '../components/ui';
 import { styles } from '../theme';
 
 export type RtcStatus =
@@ -310,22 +310,16 @@ export function AgoraRtc({
 
       {role === 'publisher' ? (
         <View style={localStyles.controls}>
-          <TouchableOpacity
-            style={[styles.button, localStyles.controlButton]}
+          <AppButton
+            label={micEnabled ? 'إيقاف الميكروفون' : 'تشغيل الميكروفون'}
+            variant="secondary"
             onPress={toggleMic}
-          >
-            <Text style={styles.buttonText}>
-              {micEnabled ? 'إيقاف الميكروفون' : 'تشغيل الميكروفون'}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.button, styles.buttonSecondary, localStyles.controlButton]}
+          />
+          <AppButton
+            label={cameraEnabled ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'}
+            variant="secondary"
             onPress={toggleCamera}
-          >
-            <Text style={styles.buttonSecondaryText}>
-              {cameraEnabled ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'}
-            </Text>
-          </TouchableOpacity>
+          />
         </View>
       ) : null}
     </View>

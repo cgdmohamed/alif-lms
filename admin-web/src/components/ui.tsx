@@ -1,10 +1,14 @@
 import {
+  cloneElement,
+  Fragment,
+  isValidElement,
   useId,
   useRef,
   useState,
   type ComponentProps,
   type DragEvent,
   type KeyboardEvent,
+  type ReactElement,
   type ReactNode,
 } from 'react';
 import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, UploadCloud, X } from 'lucide-react';
@@ -828,14 +832,16 @@ export function Card({
   subtitle,
   actions,
   children,
+  className,
 }: {
   title: string;
   subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;
+  className?: string;
 }) {
   return (
-    <ShadcnCard>
+    <ShadcnCard className={className}>
       <CardHeader>
         <div>
           <CardTitle>{title}</CardTitle>
@@ -857,12 +863,28 @@ export function Field({
   children: ReactNode;
   hint?: string;
 }) {
+  const generatedId = useId();
+  const labelId = `field-${generatedId}`;
+  const hintId = `${labelId}-hint`;
+  const controls = isValidElement(children) && children.type !== Fragment
+    ? cloneElement(children as ReactElement<{ 'aria-labelledby'?: string; 'aria-describedby'?: string }>, {
+        'aria-labelledby': labelId,
+        ...(hint ? { 'aria-describedby': hintId } : {}),
+      })
+    : children;
+
   return (
-    <Label className="mb-3 flex flex-col items-start gap-1.5 text-start">
-      <span>{label}</span>
-      {children}
-      {hint && <span className="text-xs text-muted-foreground">{hint}</span>}
-    </Label>
+    <div role="group" aria-labelledby={labelId} className="mb-3 flex flex-col items-start gap-1.5 text-start">
+      <Label id={labelId} className="text-sm font-medium leading-none">
+        {label}
+      </Label>
+      {controls}
+      {hint && (
+        <span id={hintId} className="text-xs text-muted-foreground">
+          {hint}
+        </span>
+      )}
+    </div>
   );
 }
 
@@ -925,11 +947,11 @@ export function SuccessBanner({ message }: { message: string | null }) {
 }
 
 const BADGE_VARIANTS = {
-  neutral: 'outline',
-  success: 'default',
-  info: 'secondary',
-  warning: 'outline',
-  danger: 'destructive',
+  neutral: 'neutral',
+  success: 'success',
+  info: 'info',
+  warning: 'warning',
+  danger: 'danger',
 } as const;
 
 export function Badge({
@@ -938,7 +960,7 @@ export function Badge({
   children,
   ...props
 }: ComponentProps<typeof ShadcnBadge> & { tone?: string }) {
-  const variant = BADGE_VARIANTS[tone as keyof typeof BADGE_VARIANTS] ?? 'outline';
+  const variant = BADGE_VARIANTS[tone as keyof typeof BADGE_VARIANTS] ?? 'neutral';
   return (
     <ShadcnBadge variant={variant} className={className} {...props}>
       {children}
@@ -990,19 +1012,53 @@ export function StatCard({
 export function ProgressBar({
   value,
   tone = 'default',
+  label = 'نسبة الإنجاز',
 }: {
   value: number;
   tone?: 'default' | 'success' | 'warning';
+  label?: string;
 }) {
   const pct = Math.max(0, Math.min(100, Math.round(value)));
   const fill =
-    tone === 'success' ? 'bg-emerald-500' : tone === 'warning' ? 'bg-amber-500' : 'bg-primary';
+    tone === 'success' ? 'bg-status-success' : tone === 'warning' ? 'bg-status-warning' : 'bg-primary';
   return (
     <div className="flex items-center gap-2">
-      <div className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted">
+      <div
+        role="progressbar"
+        aria-label={label}
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={pct}
+        aria-valuetext={`${pct}%`}
+        className="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-muted"
+      >
         <div className={cn('h-full rounded-full transition-all', fill)} style={{ width: `${pct}%` }} />
       </div>
-      <span className="w-12 shrink-0 text-left text-xs text-muted-foreground" dir="ltr">{pct}%</span>
+      <span className="w-12 shrink-0 text-start text-xs tabular-nums text-muted-foreground" dir="ltr">
+        {pct}%
+      </span>
+    </div>
+  );
+}
+
+/** Consistent label/value tile for 360 profile identity sections. */
+export function InfoTile({
+  label,
+  value,
+  dir,
+  mono = false,
+}: {
+  label: string;
+  value: ReactNode;
+  dir?: 'ltr';
+  mono?: boolean;
+}) {
+  return (
+    <div className="rounded-lg border bg-muted/30 p-3">
+      <small className="muted block">{label}</small>
+      <strong className={cn('block text-sm', mono && 'font-mono tabular-nums')} dir={dir}>
+        {value}
+      </strong>
     </div>
   );
 }

@@ -1,0 +1,36 @@
+/**
+ * One semantic icon vocabulary for the mobile app. Screens never reference raw
+ * icon-pack names, so the vector set can be swapped in one place.
+ */
+export type IconName =
+  | 'course'
+  | 'quiz'
+  | 'assignment'
+  | 'schedule'
+  | 'live'
+  | 'notifications'
+  | 'profile'
+  | 'back'
+  | 'forward'
+  | 'attach'
+  | 'document'
+  | 'play'
+  | 'video'
+  | 'close'
+  | 'trash'
+  | 'check'
+  | 'refresh'
+  | 'settings'
+  | 'warning'
+  | 'info'
+  | 'error'
+  | 'chevronDown'
+  | 'chevronUp'
+  | 'brand'
+  | 'clock'
+  | 'empty'
+  | 'send'
+  | 'trophy'
+  | 'list'
+  | 'offline'
+  | 'circle';

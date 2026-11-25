@@ -92,9 +92,12 @@ function toCatalogCourse(
   };
 }
 
-export async function listCourses(ctx: DbContext, paging: Pagination) {
+export async function listCourses(ctx: DbContext, paging: Pagination, categoryId?: string) {
   const result = await withDb(ctx, async (tx) => {
-    const where = ctx.isPlatform ? undefined : { status: CourseStatus.PUBLISHED };
+    const where = {
+      ...(ctx.isPlatform ? {} : { status: CourseStatus.PUBLISHED }),
+      ...(categoryId ? { categories: { some: { categoryId } } } : {}),
+    };
     const [rows, total] = await Promise.all([
       tx.course.findMany({
         where,

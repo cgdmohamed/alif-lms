@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { LibraryBig, Radio, ReceiptText, School as SchoolIcon, type LucideIcon } from 'lucide-react';
 import { api } from '../api/client';
 import type { Course, Invoice, LiveSession, Paginated, School } from '../api/types';
@@ -6,12 +6,21 @@ import { useAuth } from '../auth/AuthProvider';
 import { Badge, Button, Card } from '../components/ui';
 import { ROLE_LABELS, type TabKey } from '../components/Layout';
 
-type Stats = {
-  schools: number;
-  courses: number;
-  invoices: number;
-  liveNow: number;
-};
+type MetricKey = 'schools' | 'courses' | 'invoices' | 'liveNow';
+type MetricState = { status: 'loading' | 'ready' | 'failed'; value: number };
+type Stats = Record<MetricKey, MetricState>;
+
+const initialStats = (): Stats => ({
+  schools: { status: 'loading', value: 0 },
+  courses: { status: 'loading', value: 0 },
+  invoices: { status: 'loading', value: 0 },
+  liveNow: { status: 'loading', value: 0 },
+});
+
+function extractCount(value: Paginated<unknown> | unknown[]): number {
+  if (Array.isArray(value)) return value.length;
+  return typeof value.total === 'number' ? value.total : 0;
+}
 
 export function OverviewPage({
   onNavigate,
@@ -21,40 +30,70 @@ export function OverviewPage({
   onManageSchool: (schoolId: string, schoolName: string, initialTab?: string) => void;
 }) {
   const { me } = useAuth();
-  const [stats, setStats] = useState<Stats>({ schools: 0, courses: 0, invoices: 0, liveNow: 0 });
+  const [stats, setStats] = useState<Stats>(initialStats);
 
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
   const managedSchool = isOwner
     ? null
     : (me?.memberships.find((membership) => membership.role === 'SCHOOL_ADMIN') ?? null);
 
-  useEffect(() => {
-    const count = <T,>(value: PromiseSettledResult<Paginated<T> | T[]>): number => {
-      if (value.status !== 'fulfilled') return 0;
-      return Array.isArray(value.value) ? value.value.length : value.value.total;
-    };
-    Promise.allSettled([
-      isOwner ? api<Paginated<School>>('/schools?pageSize=1') : Promise.resolve([] as School[]),
-      api<Paginated<Course>>('/library/courses?pageSize=1'),
-      api<Paginated<Invoice>>('/billing/invoices?pageSize=1'),
-      api<Paginated<LiveSession>>('/live/sessions?status=LIVE&pageSize=1'),
-    ]).then(([schools, courses, invoices, live]) =>
-      setStats({
-        schools: count(schools),
-        courses: count(courses),
-        invoices: count(invoices),
-        liveNow: count(live),
-      }),
-    );
-  }, [isOwner]);
+  const fetchMetric = useCallback(
+    (key: MetricKey): Promise<Paginated<unknown> | unknown[]> => {
+      switch (key) {
+        case 'schools':
+          return isOwner
+            ? api<Paginated<School>>('/schools?pageSize=1')
+            : Promise.resolve([] as School[]);
+        case 'courses':
+          return api<Paginated<Course>>('/library/courses?pageSize=1');
+        case 'invoices':
+          return api<Paginated<Invoice>>('/billing/invoices?pageSize=1');
+        case 'liveNow':
+          return api<Paginated<LiveSession>>('/live/sessions?status=LIVE&pageSize=1');
+      }
+    },
+    [isOwner],
+  );
 
-  const tiles: Array<{ label: string; value: number; tab: TabKey; icon: LucideIcon }> = [
-    ...(isOwner
-      ? [{ label: 'المدارس', value: stats.schools, tab: 'schools' as TabKey, icon: SchoolIcon }]
-      : []),
-    { label: 'الدورات', value: stats.courses, tab: 'library', icon: LibraryBig },
-    { label: 'الفواتير', value: stats.invoices, tab: 'billing', icon: ReceiptText },
-    { label: 'لقاءات مباشرة الآن', value: stats.liveNow, tab: 'live', icon: Radio },
+  const loadMetric = useCallback(
+    async (key: MetricKey) => {
+      setStats((current) => ({
+        ...current,
+        [key]: { status: 'loading', value: current[key].value },
+      }));
+      try {
+        const value = await fetchMetric(key);
+        setStats((current) => ({
+          ...current,
+          [key]: { status: 'ready', value: extractCount(value) },
+        }));
+      } catch {
+        setStats((current) => ({
+          ...current,
+          [key]: { status: 'failed', value: 0 },
+        }));
+      }
+    },
+    [fetchMetric],
+  );
+
+  useEffect(() => {
+    setStats(initialStats());
+    (['schools', 'courses', 'invoices', 'liveNow'] as MetricKey[]).forEach((key) => {
+      void loadMetric(key);
+    });
+  }, [loadMetric]);
+
+  const tiles: Array<{
+    key: MetricKey;
+    label: string;
+    tab: TabKey;
+    icon: LucideIcon;
+  }> = [
+    ...(isOwner ? [{ key: 'schools' as const, label: 'المدارس', tab: 'schools' as TabKey, icon: SchoolIcon }] : []),
+    { key: 'courses', label: 'الدورات', tab: 'library', icon: LibraryBig },
+    { key: 'invoices', label: 'الفواتير', tab: 'billing', icon: ReceiptText },
+    { key: 'liveNow', label: 'لقاءات مباشرة الآن', tab: 'live', icon: Radio },
   ];
 
   return (
@@ -79,21 +118,47 @@ export function OverviewPage({
       </div>
 
       <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
-        {tiles.map((tile) => (
-          <Button
-            key={tile.tab}
-            type="button"
-            variant="outline"
-            className="h-auto flex-col items-start gap-1 rounded-xl p-4 text-right"
-            onClick={() => onNavigate(tile.tab)}
-          >
-            <span className="flex items-center gap-2 text-sm text-muted-foreground">
-              <tile.icon className="size-4 text-primary" aria-hidden />
-              {tile.label}
-            </span>
-            <strong className="text-3xl text-primary">{tile.value}</strong>
-          </Button>
-        ))}
+        {tiles.map((tile) => {
+          const state = stats[tile.key];
+          const failed = state.status === 'failed';
+          return (
+            <div
+              key={tile.key}
+              aria-busy={state.status === 'loading'}
+              className="flex flex-col rounded-xl border transition hover:border-primary/40"
+            >
+              <Button
+                type="button"
+                variant="ghost"
+                className="h-auto flex-1 flex-col items-start gap-1 rounded-xl p-4 text-right"
+                onClick={() => onNavigate(tile.tab)}
+              >
+                <span className="flex items-center gap-2 text-sm text-muted-foreground">
+                  <tile.icon className="size-4 text-primary" aria-hidden />
+                  {tile.label}
+                </span>
+                <strong className="text-3xl text-primary" aria-live="polite">
+                  {failed ? '—' : state.status === 'loading' ? '...' : state.value}
+                </strong>
+              </Button>
+              {failed ? (
+                <div className="mx-3 mb-3 flex items-center justify-between gap-2 rounded-md bg-destructive/5 px-2 py-1.5">
+                  <span role="alert" className="text-xs font-medium text-destructive">
+                    تعذر التحميل
+                  </span>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void loadMetric(tile.key)}
+                  >
+                    إعادة المحاولة
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          );
+        })}
       </div>
 
       <Card title="حسابك">

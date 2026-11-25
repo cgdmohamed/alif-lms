@@ -2,14 +2,22 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
-import { useEffect, useRef } from 'react';
-import { Platform } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Linking, Platform } from 'react-native';
 import { subscribeExpoPush, unsubscribeExpoPush } from '../api/client';
 
 const TOKEN_KEY = 'alif.mobile.expoPushToken';
 let cachedToken: string | null = null;
 
 type PermissionStatus = Awaited<ReturnType<typeof Notifications.getPermissionsAsync>>;
+
+export type PushAccess = {
+  /** True only on a real device where the user blocked notifications. */
+  permissionDenied: boolean;
+  canRequest: boolean;
+  request: () => Promise<void>;
+  openSettings: () => Promise<void>;
+};
 
 async function storedToken(): Promise<string | null> {
   if (cachedToken) return cachedToken;
@@ -78,27 +86,59 @@ async function ensurePermission(): Promise<boolean> {
   return hasPermission(requested);
 }
 
+function canUsePush(): boolean {
+  return Platform.OS !== 'web' && Device.isDevice;
+}
+
 /**
- * Requests notification permission and keeps one Expo token subscribed for the
- * signed-in user. Web, simulators, denied permission and missing EAS credentials
- * are skipped silently; push is an enhancement, never a login blocker.
+ * Keeps one Expo token subscribed for the signed-in user. Push stays an
+ * enhancement, never a login blocker; denial is surfaced to the inbox so the
+ * student can retry or open system settings.
  */
-export function useExpoPush(enabled: boolean): void {
+export function useExpoPush(enabled: boolean): PushAccess {
   const wasEnabled = useRef(false);
+  const [attempt, setAttempt] = useState(0);
+  const [permissionDenied, setPermissionDenied] = useState(false);
+  const [canRequest, setCanRequest] = useState(false);
+
+  const request = useCallback(async () => {
+    if (!canUsePush()) return;
+    const granted = await ensurePermission();
+    if (granted) setAttempt((value) => value + 1);
+    else setPermissionDenied(true);
+  }, []);
+
+  const openSettings = useCallback(async () => {
+    await Linking.openSettings();
+  }, []);
 
   useEffect(() => {
     const previouslyEnabled = wasEnabled.current;
     wasEnabled.current = enabled;
     if (!enabled) {
       if (previouslyEnabled) void revokeExpoPushToken();
+      setPermissionDenied(false);
+      setCanRequest(false);
       return;
     }
 
     let cancelled = false;
     void (async () => {
       try {
-        if (Platform.OS === 'web' || !Device.isDevice) return;
-        if (!(await ensurePermission()) || cancelled) return;
+        if (!canUsePush()) return;
+        const current = await Notifications.getPermissionsAsync();
+        if (cancelled) return;
+        setCanRequest(Boolean(current.canAskAgain) || hasPermission(current));
+        if (!hasPermission(current)) {
+          // First ask still happens at login, but only after the login screen
+          // explains why notifications are useful.
+          const granted = await ensurePermission();
+          if (cancelled) return;
+          setPermissionDenied(!granted);
+          if (!granted) return;
+        } else {
+          setPermissionDenied(false);
+        }
         const projectId = easProjectId();
         if (!projectId) return;
         const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
@@ -112,12 +152,14 @@ export function useExpoPush(enabled: boolean): void {
         }
         await setStoredToken(token);
       } catch {
-        // Permission denied, offline, or push credentials not configured yet.
+        // Offline or push credentials not configured yet: keep using the app.
       }
     })();
 
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, attempt]);
+
+  return { permissionDenied, canRequest, request, openSettings };
 }

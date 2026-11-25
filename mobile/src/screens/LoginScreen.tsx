@@ -5,25 +5,33 @@ import {
   ScrollView,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppButton, ErrorBanner } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { isValidStudentCode, normalizeStudentCode } from '../auth/code';
 import { useAuth } from '../auth/AuthProvider';
-import { colors, styles } from '../theme';
+import { colors, radius, space, styles } from '../theme';
 
 export function LoginScreen() {
   const { login } = useAuth();
+  const insets = useSafeAreaInsets();
   const [code, setCode] = useState('');
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
 
+  const valid = isValidStudentCode(code);
+
   const submit = async () => {
+    if (!valid || busy) return;
     setBusy(true);
-    setError('');
+    setError(null);
     try {
-      await login(code.trim());
+      // Lowercase letters and spaces are accepted and normalized before login.
+      await login(normalizeStudentCode(code));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر الدخول');
+      setError(err);
     } finally {
       setBusy(false);
     }
@@ -32,60 +40,77 @@ export function LoginScreen() {
   return (
     <KeyboardAvoidingView
       style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={insets.top}
     >
-      <ScrollView contentContainerStyle={[styles.centered, { padding: 24 }]} keyboardShouldPersistTaps="handled">
-        <View style={{ alignItems: 'center', marginBottom: 28 }}>
-          <View
-            style={{
-              width: 64,
-              height: 64,
-              borderRadius: 16,
-              backgroundColor: colors.primary,
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: 12,
-            }}
-          >
-            <Text style={{ color: '#fff', fontSize: 32, fontWeight: 'bold' }}>أ</Text>
+      <ScrollView
+        contentContainerStyle={[
+          styles.centered,
+          { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.xl },
+        ]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View style={{ alignItems: 'center', marginBottom: space.xl }}>
+          <View style={localStyles.brand}>
+            <Icon name="brand" size={36} color="#ffffff" accessibilityLabel="شعار منصة ألف" />
           </View>
-          <Text style={styles.title}>منصة ألف</Text>
+          <Text style={styles.title} accessibilityRole="header">منصة ألف</Text>
           <Text style={styles.muted}>دوراتك واختباراتك ولقاءاتك المباشرة</Text>
         </View>
 
-        <View style={{ width: '100%', gap: 14 }}>
+        <View style={{ width: '100%', gap: space.md + 2 }}>
           <Text style={styles.text}>رمز الدخول</Text>
           <TextInput
-            style={[styles.input, styles.inputLtr]}
+            style={[styles.input, styles.inputLtr, { minHeight: 48 }]}
             placeholder="ALF-XXXX-XXXX"
             placeholderTextColor={colors.muted}
             autoCapitalize="characters"
             autoCorrect={false}
+            autoComplete="off"
             keyboardType="ascii-capable"
-            maxLength={16}
+            maxLength={24}
+            returnKeyType="go"
+            blurOnSubmit
+            accessibilityLabel="رمز الدخول"
+            accessibilityHint="أدخل الرمز بصيغة ALF-XXXX-XXXX. تقبل الحروف الصغيرة والمسافات."
+            accessibilityState={{ disabled: busy }}
             value={code}
             onChangeText={setCode}
             onSubmitEditing={() => void submit()}
           />
           <Text style={[styles.muted, { fontSize: 12, textAlign: 'center' }]}>
-            أدخل الرمز الذي زوّدتك به المدرسة. لا تحتاج إلى إيميل أو كلمة مرور.
+            الرمز من 13 حرفاً بصيغة ALF-XXXX-XXXX. يمكنك كتابته بحروف صغيرة أو مع مسافات، وسنضبطه تلقائياً. لا تحتاج إلى إيميل أو كلمة مرور.
+          </Text>
+          <Text style={[styles.muted, { fontSize: 12, textAlign: 'center' }]}>
+            بعد الدخول سنطلب إذن الإشعارات لتنبيهك باللقاءات والتكليفات. يمكنك تغيير القرار لاحقاً من إعدادات الجهاز.
           </Text>
 
-          {error ? (
-            <View style={styles.bannerError}>
-              <Text style={styles.bannerErrorText}>{error}</Text>
-            </View>
-          ) : null}
+          {error ? <ErrorBanner error={error} fallback="تعذر الدخول. حاول مرة أخرى." onRetry={() => void submit()} /> : null}
 
-          <TouchableOpacity
-            style={[styles.button, busy && { opacity: 0.6 }]}
-            disabled={busy || code.trim().length < 8}
-            onPress={() => void submit()}
-          >
-            <Text style={styles.buttonText}>{busy ? 'جارٍ الدخول...' : 'دخول'}</Text>
-          </TouchableOpacity>
+          <View accessible accessibilityLiveRegion="polite">
+            <AppButton
+              label={busy ? 'جارٍ الدخول...' : 'دخول'}
+              icon={busy ? undefined : 'send'}
+              onPress={() => void submit()}
+              disabled={!valid}
+              busy={busy}
+              hint={!valid ? 'أدخل رمز دخول صالحاً أولاً' : 'تسجيل الدخول إلى حساب الطالب'}
+            />
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
 }
+
+const localStyles = {
+  brand: {
+    width: 64,
+    height: 64,
+    borderRadius: radius.lg,
+    backgroundColor: colors.primary,
+    alignItems: 'center' as const,
+    justifyContent: 'center' as const,
+    marginBottom: space.md,
+  },
+};

@@ -1,5 +1,16 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Platform, ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  findNodeHandle,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  RefreshControl,
+  Text,
+  TextInput,
+  View,
+  type TextInputInstance,
+} from 'react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 import { downloadAttachment } from '../api/attachments';
@@ -16,12 +27,26 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { LessonContent } from '../components/LessonContent';
-import { colors, styles } from '../theme';
+import { Icon } from '../components/Icon';
+import type { IconName } from '../components/icons';
+import {
+  AppButton,
+  Badge,
+  Banner,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  IconButton,
+  SelectableOption,
+} from '../components/ui';
+import { DetailSkeleton } from '../components/ui/Skeleton';
+import { colors, minTouch, radius, space, styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
 
 type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
+type CourseModule = CourseDetail['modules'][number];
 
-type PickedFile = { uri: string; name: string; type?: string | null };
+type PickedFile = { uri: string; name: string; size: number; type?: string | null };
 
 const ALLOWED_FILE_TYPES = [
   'application/pdf',
@@ -36,13 +61,6 @@ const formatAttachmentSize = (bytes: number): string =>
   bytes >= 1024 * 1024
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
-
-const LIVE_STATUS_LABELS: Record<string, string> = {
-  SCHEDULED: 'قريباً',
-  LIVE: 'مباشر الآن',
-  ENDED: 'انتهت',
-  CANCELLED: 'ملغية',
-};
 
 function deliverySourceLabel(session: LiveSession): string {
   return session.deliverySource === 'PLATFORM' ? 'مدرسو المنصة' : 'معلمو المدرسة';
@@ -65,50 +83,83 @@ function countdownLabel(scheduledAt: string, now: number): string {
   return `يبدأ بعد ${parts.join(' و')}`;
 }
 
+function lessonIcon(lesson: CourseLesson): IconName {
+  if (lesson.kind === 'QUIZ') return 'quiz';
+  if (lesson.kind === 'ASSIGNMENT') return 'assignment';
+  if (lesson.type === 'TEXT') return 'document';
+  if (lesson.type === 'LIVE_RECORDING') return 'video';
+  if (lesson.type === 'LIVE') return 'live';
+  return 'play';
+}
+
+function lessonKindLabel(lesson: CourseLesson): string {
+  if (lesson.kind === 'QUIZ') return `اختبار · ${lesson.questions.length} سؤال`;
+  if (lesson.kind === 'ASSIGNMENT') return `تكليف${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`;
+  if (lesson.type === 'TEXT') return 'درس نصي';
+  if (lesson.type === 'LIVE_RECORDING') return 'تسجيل لقاء';
+  if (lesson.type === 'LIVE') return 'لقاء مباشر';
+  return 'درس';
+}
+
 export function CourseDetailScreen({
   courseId,
   initialLessonId,
+  onTitleChange,
   onJoinLive,
 }: {
   courseId: string;
   initialLessonId?: string;
+  onTitleChange?: (title: string) => void;
   onJoinLive?: (session: LiveSession, token: RtcToken) => void;
 }) {
   const { me } = useAuth();
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [allowed, setAllowed] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
+  const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [openLesson, setOpenLesson] = useState<string | null>(initialLessonId ?? null);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [result, setResult] = useState<QuizResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingQuiz, setPendingQuiz] = useState<CourseLesson | null>(null);
+  const [pendingResubmit, setPendingResubmit] = useState<CourseLesson | null>(null);
   const [submissions, setSubmissions] = useState<Record<string, Submission | null>>({});
   const [submissionText, setSubmissionText] = useState('');
   const [submissionFile, setSubmissionFile] = useState<PickedFile | null>(null);
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
   const [playback, setPlayback] = useState<Record<string, LivePlaybackSource>>({});
+  const [activeRecording, setActiveRecording] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const listRef = useRef<FlatList<CourseModule>>(null);
+  const inputRef = useRef<TextInputInstance>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const course = await api<CourseDetail>(`/library/courses/${courseId}`);
-      setDetail(course);
-      if (me?.globalRole === 'PLATFORM_OWNER' || !me?.schoolId) {
-        setAllowed(true);
-      } else {
-        const access = await api<CourseAccess>(`/billing/access/${courseId}`);
-        setAllowed(access.allowed);
+  const load = useCallback(
+    async (refresh = false) => {
+      if (refresh) setRefreshing(true);
+      else setLoading(true);
+      try {
+        const course = await api<CourseDetail>(`/library/courses/${courseId}`);
+        setDetail(course);
+        onTitleChange?.(course.title);
+        if (me?.globalRole === 'PLATFORM_OWNER' || !me?.schoolId) {
+          setAllowed(true);
+        } else {
+          const access = await api<CourseAccess>(`/billing/access/${courseId}`);
+          setAllowed(access.allowed);
+        }
+        setError(null);
+      } catch (err) {
+        setError(err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل الدورة');
-    } finally {
-      setLoading(false);
-    }
-  }, [courseId, me?.globalRole, me?.schoolId]);
+    },
+    [courseId, me?.globalRole, me?.schoolId, onTitleChange],
+  );
 
   const loadLive = useCallback(async () => {
     try {
@@ -140,20 +191,27 @@ export function CourseDetailScreen({
     setSubmissionFile(null);
   }, [courseId, initialLessonId]);
 
+  const fail = (err: unknown, _fallback?: string) => {
+    // The raw value is kept as technical detail; ErrorBanner renders safe copy.
+    setSuccess('');
+    setError(err);
+  };
+
   const openItem = async (lesson: CourseLesson) => {
     const next = openLesson === lesson.id ? null : lesson.id;
     setOpenLesson(next);
     setResult(null);
     setSubmissionText('');
     setSubmissionFile(null);
-    setError('');
+    setError(null);
+    setSuccess('');
     if (next && lesson.kind === 'ASSIGNMENT') {
       try {
         const existing = await api<Submission | null>(`/library/lessons/${lesson.id}/submissions/me`);
         setSubmissions((current) => ({ ...current, [lesson.id]: existing }));
         setSubmissionText(existing?.text ?? '');
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'تعذر تحميل التسليم');
+        fail(err, 'تعذر تحميل التسليم');
       }
     }
   };
@@ -163,9 +221,11 @@ export function CourseDetailScreen({
       const source = await api<LivePlaybackSource>(`/live/sessions/${sessionId}/playback`);
       if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
       setPlayback((current) => ({ ...current, [sessionId]: source }));
-      setError('');
+      setActiveRecording(sessionId);
+      setError(null);
+      setSuccess('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : `تعذر تشغيل ${title}`);
+      fail(err, `تعذر تشغيل ${title}`);
     }
   };
 
@@ -174,35 +234,43 @@ export function CourseDetailScreen({
     try {
       const token = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
       onJoinLive(session, token);
-      setError('');
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر الانضمام إلى اللقاء');
+      fail(err, 'تعذر الانضمام إلى اللقاء');
     }
   };
 
   const downloadLessonAttachment = async (attachment: CourseLesson['attachments'][number]) => {
     setDownloading(attachment.id);
-    setError('');
+    setError(null);
     try {
       await downloadAttachment(attachment);
+      setSuccess(`تم تنزيل ${attachment.fileName}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تنزيل المرفق');
+      fail(err, 'تعذر تنزيل المرفق');
     } finally {
       setDownloading(null);
     }
   };
 
-  const submitQuiz = async (lesson: CourseLesson) => {
+  const submitQuiz = async (lesson: CourseLesson, force = false) => {
+    const answered = lesson.questions.filter((question) => answers[question.id] != null).length;
+    if (!force && answered < lesson.questions.length) {
+      setPendingQuiz(lesson);
+      return;
+    }
     setSubmitting(true);
-    setError('');
+    setError(null);
+    setSuccess('');
     try {
       const graded = await api<QuizResult>(`/library/lessons/${lesson.id}/quiz/submit`, {
         method: 'POST',
         body: { answers: lesson.questions.map((question) => answers[question.id] ?? -1) },
       });
       setResult(graded);
+      setPendingQuiz(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تصحيح الاختبار');
+      fail(err, 'تعذر تصحيح الاختبار');
     } finally {
       setSubmitting(false);
     }
@@ -217,19 +285,31 @@ export function CourseDetailScreen({
       });
       if (picked.canceled || !picked.assets?.[0]) return;
       const asset: DocumentPickerAsset = picked.assets[0];
-      setSubmissionFile({ uri: asset.uri, name: asset.name, type: asset.mimeType });
+      setSubmissionFile({
+        uri: asset.uri,
+        name: asset.name,
+        size: asset.size ?? 0,
+        type: asset.mimeType,
+      });
+      setSuccess('');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر اختيار الملف');
+      fail(err, 'تعذر اختيار الملف');
     }
   };
 
-  const submitAssignment = async (lesson: CourseLesson) => {
+  const submitAssignment = async (lesson: CourseLesson, force = false) => {
+    if (submissions[lesson.id] && !force) {
+      setPendingResubmit(lesson);
+      return;
+    }
+    const hasText = Boolean(submissionText.trim());
+    if (!hasText && !submissionFile) return;
     setSubmitting(true);
-    setError('');
+    setError(null);
+    setSuccess('');
     try {
       const form = new FormData();
-      const text = submissionText.trim();
-      if (text) form.append('text', text);
+      if (hasText) form.append('text', submissionText.trim());
       if (submissionFile) {
         if (Platform.OS === 'web') {
           const blob = await fetch(submissionFile.uri).then((response) => response.blob());
@@ -245,17 +325,34 @@ export function CourseDetailScreen({
       const saved = await apiForm<Submission>(`/library/lessons/${lesson.id}/submissions`, form);
       setSubmissions((current) => ({ ...current, [lesson.id]: saved }));
       setSubmissionFile(null);
+      setPendingResubmit(null);
+      setSuccess(submissions[lesson.id] ? 'تم تحديث التسليم بنجاح' : 'تم إرسال التسليم بنجاح');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر إرسال التسليم');
+      fail(err, 'تعذر إرسال التسليم');
     } finally {
       setSubmitting(false);
     }
   };
 
+  const scrollFocusedFieldIntoView = () => {
+    const input = inputRef.current;
+    const list = listRef.current;
+    if (!input || !list) return;
+    const listHandle = findNodeHandle(list);
+    if (!listHandle) return;
+    input.measureLayout(
+      listHandle,
+      (_x: number, y: number) => list.scrollToOffset({ offset: Math.max(0, y - 140), animated: true }),
+      () => undefined,
+    );
+  };
+
   if (loading && !detail) {
     return (
-      <View style={[styles.screen, styles.centered]}>
-        <Text style={styles.muted}>جارٍ تحميل الدورة...</Text>
+      <View style={styles.screen}>
+        <View style={styles.container}>
+          <DetailSkeleton rows={6} />
+        </View>
       </View>
     );
   }
@@ -267,70 +364,58 @@ export function CourseDetailScreen({
         session.status !== 'ENDED' &&
         (session.status === 'LIVE' || new Date(session.scheduledAt).getTime() >= now),
     )
-    .sort(
-      (a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime(),
-    );
+    .sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime());
   const recordedSessions = liveSessions
     .filter((session) => session.status === 'ENDED' && session.hasRecording)
     .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
 
-  return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
-      {error ? (
-        <View style={styles.bannerError}>
-          <Text style={styles.bannerErrorText}>{error}</Text>
+  const header = () => (
+    <>
+      {error ? <ErrorBanner error={error} fallback="تعذر إكمال الطلب" onRetry={() => void load()} /> : null}
+      {success && !error ? (
+        <View accessible accessibilityLiveRegion="polite">
+          <Banner tone="success" message={success} />
         </View>
       ) : null}
 
       {detail ? (
         <>
-          <Text style={styles.title}>{detail.title}</Text>
           {detail.description ? <Text style={styles.text}>{detail.description}</Text> : null}
           {!allowed ? (
-            <View style={styles.bannerWarning}>
-              <Text style={styles.bannerWarningText}>
-                لا تملك مدرستك ترخيصاً فعّالاً لهذه الدورة. قد لا تتمكن من فتح المحتوى.
-              </Text>
-            </View>
+            <Banner
+              tone="warning"
+              message="لا تملك مدرستك ترخيصاً فعّالاً لهذه الدورة. قد لا تتمكن من فتح المحتوى."
+            />
           ) : null}
 
           {upcomingSessions.length > 0 ? (
             <View style={styles.card}>
               <Text style={styles.sectionTitle}>اللقاءات القادمة والجارية</Text>
-              {upcomingSessions.map((session) => {
-                const live = session.status === 'LIVE';
-                return (
-                  <View key={session.id} style={styles.listItem}>
-                    <View style={styles.row}>
-                      <Text style={[styles.sectionTitle, { flex: 1 }]}>
-                        {session.course?.title ?? 'لقاء مباشر'}
-                      </Text>
-                      <View style={[styles.badge, live && { backgroundColor: colors.dangerLight }]}>
-                        <Text style={[styles.tiny, live && { color: colors.danger }]}>
-                          {LIVE_STATUS_LABELS[session.status] ?? session.status}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={styles.muted}>{formatDate(session.scheduledAt)}</Text>
-                    <Text style={styles.tiny}>
-                      {live ? 'اللقاء جارٍ الآن' : countdownLabel(session.scheduledAt, now)}
+              {upcomingSessions.map((session) => (
+                <View key={session.id} style={styles.listItem}>
+                  <View style={styles.row}>
+                    <Text style={[styles.sectionTitle, { flex: 1 }]}>
+                      {session.course?.title ?? 'لقاء مباشر'}
                     </Text>
-                    <Text style={styles.tiny}>
-                      المدرس: {session.instructor?.name ?? '—'} · تخصص:{' '}
-                      {session.school?.name ?? '—'}
-                    </Text>
-                    <Text style={styles.tiny}>
-                      المصدر: {deliverySourceLabel(session)}
-                      {session.deliveryException ? ' · استثناء' : ''}
-                    </Text>
-                    {live && onJoinLive ? (
-                      <TouchableOpacity style={styles.button} onPress={() => void joinLive(session)}>
-                        <Text style={styles.buttonText}>انضم إلى اللقاء</Text>
-                      </TouchableOpacity>
-                    ) : null}
+                    <Badge status={session.status} icon />
                   </View>
-                );
-              })}
+                  <Text style={styles.muted}>{formatDate(session.scheduledAt)}</Text>
+                  <Text style={styles.tiny}>
+                    {session.status === 'LIVE' ? 'اللقاء جارٍ الآن' : countdownLabel(session.scheduledAt, now)}
+                  </Text>
+                  <Text style={styles.tiny}>
+                    المدرس: {session.instructor?.name ?? '—'} · تخصص:{' '}
+                    {session.school?.name ?? '—'}
+                  </Text>
+                  <Text style={styles.tiny}>
+                    المصدر: {deliverySourceLabel(session)}
+                    {session.deliveryException ? ' · استثناء' : ''}
+                  </Text>
+                  {session.status === 'LIVE' && onJoinLive ? (
+                    <AppButton label="انضم إلى اللقاء" icon="live" onPress={() => void joinLive(session)} />
+                  ) : null}
+                </View>
+              ))}
             </View>
           ) : null}
 
@@ -346,9 +431,7 @@ export function CourseDetailScreen({
                       <Text style={[styles.text, { flex: 1 }]}>
                         تسجيل اللقاء · {formatDate(session.scheduledAt)}
                       </Text>
-                      <View style={styles.badge}>
-                        <Text style={styles.tiny}>متاح</Text>
-                      </View>
+                      <Badge status="AVAILABLE" label="متاح" icon />
                     </View>
                     <Text style={styles.tiny}>
                       {recordingTitle} · المدرس: {session.instructor?.name ?? '—'}
@@ -357,300 +440,394 @@ export function CourseDetailScreen({
                       تخصص: {session.school?.name ?? '—'} · المصدر:{' '}
                       {deliverySourceLabel(session)}
                     </Text>
-                    <TouchableOpacity
-                      style={[styles.button, styles.buttonSecondary]}
-                      onPress={() => void playRecording(session.id, recordingTitle)}
-                    >
-                      <Text style={styles.buttonSecondaryText}>
-                        {source?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
-                      </Text>
-                    </TouchableOpacity>
-                    {source?.url ? <VideoPlayer src={source.url} title={recordingTitle} /> : null}
-                  </View>
-                );
-              })}
-            </View>
-          ) : null}
-
-          {detail.modules.length === 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.text}>لا توجد وحدات في هذه الدورة بعد.</Text>
-            </View>
-          ) : null}
-
-          {detail.modules.map((module) => (
-            <View key={module.id} style={styles.card}>
-              <Text style={styles.sectionTitle}>
-                {module.order + 1}. {module.title}
-              </Text>
-              {module.lessons.map((lesson) => {
-                const isOpen = openLesson === lesson.id;
-                const videoUrl = lesson.kind === 'LESSON' ? resolveVideoUrl(lesson.videoUrl) : null;
-                const icon =
-                  lesson.kind === 'QUIZ'
-                    ? '📝'
-                    : lesson.kind === 'ASSIGNMENT'
-                      ? '📎'
-                      : lesson.type === 'TEXT'
-                        ? '📄'
-                        : lesson.type === 'LIVE_RECORDING'
-                          ? '🎥'
-                          : lesson.type === 'LIVE'
-                            ? '🔴'
-                            : '▶';
-                const submission = submissions[lesson.id];
-                const liveSessionId = lesson.liveSessionId;
-                const linkedSession = liveSessions.find(
-                  (session) => session.id === liveSessionId,
-                );
-                const recordingSource = liveSessionId ? playback[liveSessionId] : undefined;
-                return (
-                  <View key={lesson.id} style={{ gap: 8 }}>
-                    <TouchableOpacity
-                      onPress={() => void openItem(lesson)}
-                      style={[styles.option, isOpen && styles.optionSelected]}
-                    >
-                      <Text style={styles.optionText}>
-                        {icon} {lesson.title}
-                      </Text>
-                      <Text style={styles.tiny}>
-                        {lesson.kind === 'QUIZ'
-                          ? `اختبار · ${lesson.questions.length} سؤال`
-                          : lesson.kind === 'ASSIGNMENT'
-                            ? `تكليف${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`
-                            : lesson.type === 'TEXT'
-                              ? 'درس نصي'
-                              : lesson.type === 'LIVE_RECORDING'
-                                ? 'تسجيل لايف'
-                                : lesson.type === 'LIVE'
-                                  ? 'لقاء مباشر'
-                                  : 'درس'}
-                        {lesson.kind === 'LESSON' && lesson.durationSeconds
-                          ? ` · ${lesson.durationSeconds} ثانية`
-                          : ''}
-                      </Text>
-                    </TouchableOpacity>
-
-                    {isOpen ? (
-                      <View style={{ gap: 10, paddingHorizontal: 4 }}>
-                        {lesson.kind === 'LESSON' ? (
-                          <>
-                            {lesson.type === 'LIVE' ? (
-                              <View style={styles.card}>
-                                <Text style={styles.tiny}>
-                                  {linkedSession
-                                    ? `موعد اللقاء: ${formatDate(linkedSession.scheduledAt)}`
-                                    : 'موعد اللقاء غير متاح'}
-                                </Text>
-                                {linkedSession ? (
-                                  <>
-                                    <Text style={styles.tiny}>
-                                      {LIVE_STATUS_LABELS[linkedSession.status] ?? linkedSession.status}
-                                    </Text>
-                                    <Text style={styles.tiny}>
-                                      المدرس: {linkedSession.instructor?.name ?? '—'} · المصدر:{' '}
-                                      {deliverySourceLabel(linkedSession)}
-                                    </Text>
-                                  </>
-                                ) : null}
-                                {linkedSession?.status === 'LIVE' && onJoinLive ? (
-                                  <TouchableOpacity
-                                    style={styles.button}
-                                    onPress={() => void joinLive(linkedSession)}
-                                  >
-                                    <Text style={styles.buttonText}>انضم إلى اللقاء</Text>
-                                  </TouchableOpacity>
-                                ) : linkedSession ? (
-                                  <Text style={styles.tiny}>
-                                    {countdownLabel(linkedSession.scheduledAt, now)}
-                                  </Text>
-                                ) : null}
-                              </View>
-                            ) : lesson.type === 'LIVE_RECORDING' ? (
-                              <View style={styles.card}>
-                                <Text style={styles.tiny}>
-                                  {linkedSession
-                                    ? `تاريخ اللقاء: ${formatDate(linkedSession.scheduledAt)}`
-                                    : 'تسجيل لقاء سابق'}
-                                </Text>
-                                {liveSessionId ? (
-                                  <TouchableOpacity
-                                    style={[styles.button, styles.buttonSecondary]}
-                                    onPress={() => void playRecording(liveSessionId, lesson.title)}
-                                  >
-                                    <Text style={styles.buttonSecondaryText}>
-                                      {recordingSource?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
-                                    </Text>
-                                  </TouchableOpacity>
-                                ) : null}
-                                {recordingSource?.url ? (
-                                  <VideoPlayer src={recordingSource.url} title={lesson.title} />
-                                ) : null}
-                              </View>
-                            ) : (
-                              <>
-                                {lesson.type !== 'TEXT' && videoUrl ? (
-                                  <VideoPlayer src={videoUrl} title={lesson.title} />
-                                ) : null}
-                                {lesson.type !== 'TEXT' && !videoUrl ? (
-                                  <Text style={styles.tiny}>لا يوجد ملف فيديو مرتبط بهذا الدرس بعد.</Text>
-                                ) : null}
-                                <LessonContent html={lesson.content} />
-                              </>
-                            )}
-                            {lesson.type !== 'LIVE_RECORDING' && lesson.attachments.length > 0 ? (
-                              <View style={styles.card}>
-                                <Text style={styles.sectionTitle}>مرفقات الدرس</Text>
-                                {lesson.attachments.map((attachment) => (
-                                  <TouchableOpacity
-                                    key={attachment.id}
-                                    style={styles.option}
-                                    onPress={() => void downloadLessonAttachment(attachment)}
-                                  >
-                                    <Text style={styles.optionText}>📎 {attachment.fileName}</Text>
-                                    <Text style={styles.tiny}>
-                                      {downloading === attachment.id
-                                        ? 'جارٍ التنزيل...'
-                                        : formatAttachmentSize(attachment.sizeBytes)}
-                                    </Text>
-                                  </TouchableOpacity>
-                                ))}
-                              </View>
-                            ) : null}
-                          </>
-                        ) : null}
-
-                        {lesson.kind === 'QUIZ' ? (
-                          <View style={styles.card}>
-                            <Text style={styles.sectionTitle}>{lesson.title}</Text>
-                            <LessonContent html={lesson.content} />
-                            {lesson.questions.length === 0 ? (
-                              <Text style={styles.tiny}>لا توجد أسئلة في هذا الاختبار بعد.</Text>
-                            ) : null}
-                            {lesson.questions.map((question, index) => (
-                              <View key={question.id} style={{ marginBottom: 10 }}>
-                                <Text style={styles.text}>
-                                  {index + 1}. {question.prompt}
-                                </Text>
-                                {question.options.map((option, optionIndex) => {
-                                  const selected = answers[question.id] === optionIndex;
-                                  return (
-                                    <TouchableOpacity
-                                      key={optionIndex}
-                                      style={[styles.option, selected && styles.optionSelected]}
-                                      onPress={() =>
-                                        setAnswers((current) => ({ ...current, [question.id]: optionIndex }))
-                                      }
-                                    >
-                                      <Text style={styles.optionText}>
-                                        {selected ? '● ' : '○ '}
-                                        {option}
-                                      </Text>
-                                    </TouchableOpacity>
-                                  );
-                                })}
-                              </View>
-                            ))}
-                            {lesson.questions.length > 0 ? (
-                              <TouchableOpacity
-                                style={[styles.button, submitting && { opacity: 0.6 }]}
-                                disabled={submitting}
-                                onPress={() => void submitQuiz(lesson)}
-                              >
-                                <Text style={styles.buttonText}>إرسال الإجابات</Text>
-                              </TouchableOpacity>
-                            ) : null}
-                            {result ? (
-                              <View style={styles.bannerSuccess}>
-                                <Text style={styles.bannerSuccessText}>
-                                  نتيجتك: {result.correctAnswers} من {result.totalQuestions} (
-                                  {result.scorePercent}٪) — {result.earnedPoints} / {result.totalPoints} نقطة
-                                </Text>
-                              </View>
-                            ) : null}
-                          </View>
-                        ) : null}
-
-                        {lesson.kind === 'ASSIGNMENT' ? (
-                          <View style={styles.card}>
-                            <Text style={styles.sectionTitle}>{lesson.title}</Text>
-                            <LessonContent html={lesson.instructions ?? lesson.content} />
-                            {lesson.dueAt ? (
-                              <Text style={styles.tiny}>موعد التسليم: {formatDate(lesson.dueAt)}</Text>
-                            ) : null}
-                            {submission ? (
-                              <View
-                                style={
-                                  submission.status === 'GRADED'
-                                    ? styles.bannerSuccess
-                                    : styles.bannerWarning
-                                }
-                              >
-                                <Text
-                                  style={
-                                    submission.status === 'GRADED'
-                                      ? styles.bannerSuccessText
-                                      : styles.bannerWarningText
-                                  }
-                                >
-                                  {submission.status === 'GRADED'
-                                    ? `درجتك: ${submission.points ?? 0}${lesson.maxPoints ? ` / ${lesson.maxPoints}` : ''}`
-                                    : 'تم استلام تسليمك وهو قيد المراجعة'}
-                                </Text>
-                                {submission.feedback ? (
-                                  <Text style={styles.text}>ملاحظة المعلم: {submission.feedback}</Text>
-                                ) : null}
-                                {submission.fileName ? (
-                                  <Text style={styles.tiny}>الملف: {submission.fileName}</Text>
-                                ) : null}
-                              </View>
-                            ) : null}
-
-                            {lesson.submissionType !== 'FILE' ? (
-                              <TextInput
-                                style={[styles.input, { minHeight: 110, height: 110 }]}
-                                multiline
-                                placeholder="اكتب إجابتك هنا"
-                                value={submissionText}
-                                onChangeText={setSubmissionText}
-                              />
-                            ) : null}
-                            {lesson.submissionType !== 'TEXT' ? (
-                              <>
-                                <TouchableOpacity style={[styles.button, styles.buttonSecondary]} onPress={() => void pickFile()}>
-                                  <Text style={styles.buttonSecondaryText}>
-                                    {submissionFile ? `الملف: ${submissionFile.name}` : 'اختر ملفاً'}
-                                  </Text>
-                                </TouchableOpacity>
-                                {submissionFile ? (
-                                  <TouchableOpacity onPress={() => setSubmissionFile(null)}>
-                                    <Text style={styles.tiny}>إزالة الملف</Text>
-                                  </TouchableOpacity>
-                                ) : null}
-                              </>
-                            ) : null}
-                            <TouchableOpacity
-                              style={[styles.button, submitting && { opacity: 0.6 }]}
-                              disabled={submitting}
-                              onPress={() => void submitAssignment(lesson)}
-                            >
-                              <Text style={styles.buttonText}>
-                                {submission ? 'تحديث التسليم' : 'إرسال التسليم'}
-                              </Text>
-                            </TouchableOpacity>
-                          </View>
-                        ) : null}
-                      </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+                      <AppButton
+                        label={source?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
+                        variant="secondary"
+                        icon="play"
+                        onPress={() => void playRecording(session.id, recordingTitle)}
+                      />
+                      {activeRecording === session.id && source?.url ? (
+                        <IconButton
+                          icon="close"
+                          label="إخفاء التسجيل"
+                          onPress={() => setActiveRecording(null)}
+                        />
+                      ) : null}
+                    </View>
+                    {/* Only the selected recording mounts a player. */}
+                    {activeRecording === session.id && source?.url ? (
+                      <VideoPlayer src={source.url} title={recordingTitle} />
                     ) : null}
                   </View>
                 );
               })}
             </View>
-          ))}
+          ) : null}
         </>
       ) : null}
 
-      <View style={{ height: 24 }} />
-    </ScrollView>
+      {detail?.modules.length === 0 ? (
+        <EmptyState
+          icon="course"
+          title="لا توجد وحدات بعد"
+          reason="لم يضف المعلم محتوى إلى هذه الدورة حتى الآن."
+          actionLabel="تحديث الدورة"
+          onAction={() => void load(true)}
+        />
+      ) : null}
+    </>
+  );
+
+  const renderLesson = (lesson: CourseLesson) => {
+    const isOpen = openLesson === lesson.id;
+    const videoUrl = lesson.kind === 'LESSON' ? resolveVideoUrl(lesson.videoUrl) : null;
+    const submission = submissions[lesson.id];
+    const liveSessionId = lesson.liveSessionId;
+    const linkedSession = liveSessions.find((session) => session.id === liveSessionId);
+    const recordingSource = liveSessionId ? playback[liveSessionId] : undefined;
+    const answered = lesson.questions.filter((question) => answers[question.id] != null).length;
+    const hasSubmission = Boolean(submissionText.trim()) || Boolean(submissionFile);
+
+    return (
+      <View key={lesson.id} style={{ gap: space.sm }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={lesson.title}
+          accessibilityHint={`${lessonKindLabel(lesson)} — ${isOpen ? 'إغلاق التفاصيل' : 'فتح التفاصيل'}`}
+          accessibilityState={{ expanded: isOpen }}
+          onPress={() => void openItem(lesson)}
+          style={({ pressed }) => [
+            localStyles.lessonHeader,
+            isOpen && styles.optionSelected,
+            pressed && { opacity: 0.8 },
+          ]}
+          hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
+        >
+          <Icon name={lessonIcon(lesson)} size={20} color={colors.primary} />
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text style={styles.optionText}>{lesson.title}</Text>
+            <Text style={styles.tiny}>
+              {lessonKindLabel(lesson)}
+              {lesson.kind === 'LESSON' && lesson.durationSeconds
+                ? ` · ${lesson.durationSeconds} ثانية`
+                : ''}
+            </Text>
+          </View>
+          <Icon name={isOpen ? 'chevronUp' : 'chevronDown'} size={18} color={colors.primary} />
+        </Pressable>
+
+        {isOpen ? (
+          <View style={{ gap: space.sm + 2, paddingHorizontal: space.xs }}>
+            {lesson.kind === 'LESSON' ? (
+              <>
+                {lesson.type === 'LIVE' ? (
+                  <View style={styles.card}>
+                    <Text style={styles.tiny}>
+                      {linkedSession
+                        ? `موعد اللقاء: ${formatDate(linkedSession.scheduledAt)}`
+                        : 'موعد اللقاء غير متاح'}
+                    </Text>
+                    {linkedSession ? (
+                      <>
+                        <Badge status={linkedSession.status} icon />
+                        <Text style={styles.tiny}>
+                          المدرس: {linkedSession.instructor?.name ?? '—'} · المصدر:{' '}
+                          {deliverySourceLabel(linkedSession)}
+                        </Text>
+                      </>
+                    ) : null}
+                    {linkedSession?.status === 'LIVE' && onJoinLive ? (
+                      <AppButton label="انضم إلى اللقاء" icon="live" onPress={() => void joinLive(linkedSession)} />
+                    ) : linkedSession ? (
+                      <Text style={styles.tiny}>
+                        {countdownLabel(linkedSession.scheduledAt, now)}
+                      </Text>
+                    ) : null}
+                  </View>
+                ) : lesson.type === 'LIVE_RECORDING' ? (
+                  <View style={styles.card}>
+                    <Text style={styles.tiny}>
+                      {linkedSession
+                        ? `تاريخ اللقاء: ${formatDate(linkedSession.scheduledAt)}`
+                        : 'تسجيل لقاء سابق'}
+                    </Text>
+                    {liveSessionId ? (
+                      <AppButton
+                        label={recordingSource?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
+                        variant="secondary"
+                        icon="play"
+                        onPress={() => void playRecording(liveSessionId, lesson.title)}
+                      />
+                    ) : null}
+                    {recordingSource?.url ? (
+                      <VideoPlayer src={recordingSource.url} title={lesson.title} />
+                    ) : null}
+                  </View>
+                ) : (
+                  <>
+                    {lesson.type !== 'TEXT' && videoUrl ? (
+                      <VideoPlayer src={videoUrl} title={lesson.title} />
+                    ) : null}
+                    {lesson.type !== 'TEXT' && !videoUrl ? (
+                      <Text style={styles.tiny}>لا يوجد ملف فيديو مرتبط بهذا الدرس بعد.</Text>
+                    ) : null}
+                    <LessonContent html={lesson.content} />
+                  </>
+                )}
+                {lesson.type !== 'LIVE_RECORDING' && lesson.attachments.length > 0 ? (
+                  <View style={styles.card}>
+                    <Text style={styles.sectionTitle}>مرفقات الدرس</Text>
+                    {lesson.attachments.map((attachment) => (
+                      <Pressable
+                        key={attachment.id}
+                        accessibilityRole="button"
+                        accessibilityLabel={`تنزيل ${attachment.fileName}`}
+                        accessibilityHint={formatAttachmentSize(attachment.sizeBytes)}
+                        onPress={() => void downloadLessonAttachment(attachment)}
+                        style={({ pressed }) => [styles.option, pressed && { opacity: 0.8 }]}
+                      >
+                        <View style={styles.row}>
+                          <View style={{ flex: 1, gap: 2 }}>
+                            <Text style={styles.optionText}>
+                              <Icon name="attach" size={16} color={colors.primary} /> {attachment.fileName}
+                            </Text>
+                            <Text style={styles.tiny}>
+                              {downloading === attachment.id
+                                ? 'جارٍ التنزيل...'
+                                : formatAttachmentSize(attachment.sizeBytes)}
+                            </Text>
+                          </View>
+                          <Icon name="refresh" size={18} color={colors.primary} />
+                        </View>
+                      </Pressable>
+                    ))}
+                  </View>
+                ) : null}
+              </>
+            ) : null}
+
+            {lesson.kind === 'QUIZ' ? (
+              <View style={styles.card}>
+                <LessonContent html={lesson.content} />
+                {lesson.questions.length === 0 ? (
+                  <EmptyState icon="quiz" title="لا توجد أسئلة" reason="لم يضف المعلم أسئلة إلى هذا الاختبار بعد." />
+                ) : null}
+                {lesson.questions.map((question, index) => (
+                  <View key={question.id} style={{ marginBottom: space.sm }}>
+                    <Text style={styles.text}>
+                      {index + 1}. {question.prompt}
+                    </Text>
+                    {question.options.map((option, optionIndex) => (
+                      <SelectableOption
+                        key={optionIndex}
+                        label={option}
+                        selected={answers[question.id] === optionIndex}
+                        onPress={() =>
+                          setAnswers((current) => ({ ...current, [question.id]: optionIndex }))
+                        }
+                        role="radio"
+                        hint={`الخيار ${optionIndex + 1} من السؤال ${index + 1}`}
+                      />
+                    ))}
+                  </View>
+                ))}
+                {lesson.questions.length > 0 ? (
+                  <>
+                    <Text
+                      style={styles.muted}
+                      accessibilityLiveRegion="polite"
+                    >
+                      تمت الإجابة عن {answered} من {lesson.questions.length}
+                      {answered < lesson.questions.length ? ' — تبقى أسئلة دون إجابة' : ''}
+                    </Text>
+                    <AppButton
+                      label="إرسال الإجابات"
+                      icon="send"
+                      busy={submitting}
+                      onPress={() => void submitQuiz(lesson)}
+                    />
+                  </>
+                ) : null}
+                {result ? (
+                  <View accessible accessibilityLiveRegion="polite">
+                    <Banner
+                      tone="success"
+                      message={`نتيجتك: ${result.correctAnswers} من ${result.totalQuestions} (${result.scorePercent}٪) — ${result.earnedPoints} / ${result.totalPoints} نقطة`}
+                    />
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+
+            {lesson.kind === 'ASSIGNMENT' ? (
+              <View style={styles.card}>
+                <LessonContent html={lesson.instructions ?? lesson.content} />
+                {lesson.dueAt ? (
+                  <Text style={styles.tiny}>موعد التسليم: {formatDate(lesson.dueAt)}</Text>
+                ) : null}
+                {submission ? (
+                  <Banner
+                    tone={submission.status === 'GRADED' ? 'success' : 'info'}
+                    message={
+                      submission.status === 'GRADED'
+                        ? `درجتك: ${submission.points ?? 0}${lesson.maxPoints ? ` / ${lesson.maxPoints}` : ''}`
+                        : 'تم استلام تسليمك وهو قيد المراجعة'
+                    }
+                  />
+                ) : null}
+                {submission?.feedback ? (
+                  <Text style={styles.text}>ملاحظة المعلم: {submission.feedback}</Text>
+                ) : null}
+                {submission?.fileName ? (
+                  <Text style={styles.tiny}>الملف: {submission.fileName}</Text>
+                ) : null}
+
+                {lesson.submissionType !== 'FILE' ? (
+                  <TextInput
+                    ref={inputRef}
+                    style={[styles.input, { minHeight: 110, height: 110 }]}
+                    multiline
+                    placeholder="اكتب إجابتك هنا"
+                    placeholderTextColor={colors.muted}
+                    accessibilityLabel="نص التسليم"
+                    returnKeyType="done"
+                    blurOnSubmit
+                    value={submissionText}
+                    onChangeText={(value) => {
+                      setSubmissionText(value);
+                      setSuccess('');
+                    }}
+                    onFocus={scrollFocusedFieldIntoView}
+                  />
+                ) : null}
+                {lesson.submissionType !== 'TEXT' ? (
+                  <>
+                    <AppButton
+                      label="اختر ملفاً"
+                      variant="secondary"
+                      icon="attach"
+                      hint="PDF أو Word أو نص أو صورة أو ZIP"
+                      onPress={() => void pickFile()}
+                    />
+                    {submissionFile ? (
+                      <View style={localStyles.fileChip} accessible accessibilityLabel={`الملف المختار: ${submissionFile.name}`}>
+                        <Icon name="document" size={18} color={colors.primary} />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={styles.text} numberOfLines={1}>{submissionFile.name}</Text>
+                          <Text style={styles.tiny}>{formatAttachmentSize(submissionFile.size)}</Text>
+                        </View>
+                        <IconButton
+                          icon="close"
+                          label="إزالة الملف المختار"
+                          tone="danger"
+                          onPress={() => setSubmissionFile(null)}
+                        />
+                      </View>
+                    ) : null}
+                  </>
+                ) : null}
+                <AppButton
+                  label={submission ? 'تحديث التسليم' : 'إرسال التسليم'}
+                  icon="send"
+                  busy={submitting}
+                  disabled={!hasSubmission}
+                  hint={!hasSubmission ? 'اكتب إجابة أو اختر ملفاً أولاً' : undefined}
+                  onPress={() => void submitAssignment(lesson)}
+                />
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+    );
+  };
+
+  return (
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      <FlatList
+        ref={listRef}
+        style={styles.screen}
+        contentContainerStyle={styles.container}
+        data={detail?.modules ?? []}
+        keyExtractor={(module) => module.id}
+        keyboardShouldPersistTaps="handled"
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />
+        }
+        ListHeaderComponent={header}
+        renderItem={({ item: module }) => (
+          <View style={styles.card}>
+            <Text style={styles.sectionTitle}>
+              {module.order + 1}. {module.title}
+            </Text>
+            {module.lessons.map(renderLesson)}
+          </View>
+        )}
+        ListFooterComponent={<View style={{ height: space.lg }} />}
+      />
+
+      <ConfirmDialog
+        visible={Boolean(pendingQuiz)}
+        title="إجابات ناقصة"
+        message="لم تجب عن جميع أسئلة الاختبار. يمكنك العودة للإجابة أو الإرسال كما هو."
+        consequence="ستُحتسب الأسئلة غير المُجابة خاطئة."
+        destructive={false}
+        confirmLabel="إرسال كما هو"
+        cancelLabel="العودة للإجابة"
+        busy={submitting}
+        onConfirm={() => {
+          const lesson = pendingQuiz;
+          setPendingQuiz(null);
+          if (lesson) void submitQuiz(lesson, true);
+        }}
+        onCancel={() => setPendingQuiz(null)}
+      />
+
+      <ConfirmDialog
+        visible={Boolean(pendingResubmit)}
+        title="تحديث التسليم؟"
+        message="سيحل هذا التسليم محل تسليمك الحالي."
+        consequence="لا يمكنك استعادة التسليم السابق بعد التحديث."
+        confirmLabel="تحديث التسليم"
+        busy={submitting}
+        onConfirm={() => {
+          const lesson = pendingResubmit;
+          setPendingResubmit(null);
+          if (lesson) void submitAssignment(lesson, true);
+        }}
+        onCancel={() => setPendingResubmit(null)}
+      />
+    </KeyboardAvoidingView>
   );
 }
+
+const localStyles = {
+  lessonHeader: {
+    minHeight: minTouch,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+  },
+  fileChip: {
+    minHeight: minTouch,
+    flexDirection: 'row' as const,
+    alignItems: 'center' as const,
+    gap: space.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    backgroundColor: colors.surface,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+  },
+};

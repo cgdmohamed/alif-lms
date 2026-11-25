@@ -3,7 +3,7 @@
 **Scope:** `admin-web` (Arabic RTL React admin panel) and `mobile` (Expo/React Native student app)  
 **Method:** `ui-ux-pro-max` design-intelligence searches + read-only code audit of the current working tree  
 **Baseline commit:** `0273953`  
-**Status:** Report only — no UI code was changed as part of this audit.
+**Status:** Audit report; P0–P2 findings were applied across both frontends in the `Unreleased` work following this baseline.
 
 ---
 

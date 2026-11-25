@@ -42,7 +42,13 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-status-neutral: var(--status-neutral);
+  --color-status-success: var(--status-success);
+  --color-status-info: var(--status-info);
+  --color-status-warning: var(--status-warning);
+  --color-status-danger: var(--status-danger);
   --font-sans: 'Geist Variable', Tahoma, 'Segoe UI', Arial, sans-serif;
+  --font-heading: var(--font-sans);
 }
 
 @layer base {
@@ -71,6 +77,11 @@
     --chart-3: oklch(0.6 0.1 260);
     --chart-4: oklch(0.72 0.12 80);
     --chart-5: oklch(0.6 0.15 25);
+    --status-neutral: oklch(0.48 0.01 155);
+    --status-success: oklch(0.48 0.11 155);
+    --status-info: oklch(0.5 0.11 235);
+    --status-warning: oklch(0.6 0.13 75);
+    --status-danger: oklch(0.55 0.2 25);
     --radius: 0.75rem;
     --sidebar: oklch(1 0 0);
     --sidebar-foreground: oklch(0.21 0.015 155);
@@ -101,6 +112,11 @@
     --border: oklch(1 0 0 / 12%);
     --input: oklch(1 0 0 / 16%);
     --ring: oklch(0.6 0.11 155);
+    --status-neutral: oklch(0.75 0.01 155);
+    --status-success: oklch(0.75 0.12 155);
+    --status-info: oklch(0.75 0.1 230);
+    --status-warning: oklch(0.82 0.12 80);
+    --status-danger: oklch(0.75 0.16 25);
   }
 
   * {
@@ -279,10 +295,21 @@
   }
 
   .item-row {
-    @apply mb-2 grid grid-cols-[2fr_0.7fr_0.7fr_0.9fr_auto] gap-2;
+    @apply mb-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_auto];
   }
 
   .loading-screen {
     @apply grid min-h-screen place-items-center text-muted-foreground;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

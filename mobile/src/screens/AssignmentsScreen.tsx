@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
 import { api, formatDate } from '../api/client';
 import type { MyAssignment, MyCourseAssignment } from '../api/types';
+import { Badge, EmptyState, ErrorBanner } from '../components/ui';
+import { DetailSkeleton } from '../components/ui/Skeleton';
 import { styles } from '../theme';
 
 export function AssignmentsScreen({
@@ -11,11 +13,13 @@ export function AssignmentsScreen({
 }) {
   const [items, setItems] = useState<MyCourseAssignment[]>([]);
   const [assigned, setAssigned] = useState<MyAssignment[]>([]);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (refresh = false) => {
+    if (refresh) setRefreshing(true);
+    else setLoading(true);
     try {
       const [courseItems, schoolAssignments] = await Promise.all([
         api<MyCourseAssignment[]>('/library/assignments/me'),
@@ -23,11 +27,12 @@ export function AssignmentsScreen({
       ]);
       setItems(courseItems);
       setAssigned(schoolAssignments);
-      setError('');
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل التكليفات');
+      setError(err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -35,34 +40,41 @@ export function AssignmentsScreen({
     void load();
   }, [load]);
 
-  const empty = !loading && items.length === 0 && assigned.length === 0 && !error;
+  const initial = loading && items.length === 0 && assigned.length === 0;
+  const empty = !initial && items.length === 0 && assigned.length === 0 && !error;
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.container}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
+      keyboardShouldPersistTaps="handled"
     >
-      {error ? (
-        <View style={styles.bannerError}>
-          <Text style={styles.bannerErrorText}>{error}</Text>
-        </View>
-      ) : null}
+      <ErrorBanner error={error} fallback="تعذر تحميل التكليفات" onRetry={() => void load()} />
+
+      {initial ? <DetailSkeleton rows={3} /> : null}
 
       {empty ? (
-        <View style={styles.card}>
-          <Text style={styles.text}>لا توجد تكليفات مسندة إليك حالياً.</Text>
-        </View>
+        <EmptyState
+          icon="assignment"
+          title="لا توجد تكليفات"
+          reason="لم تُسند إليك تكليفات بعد، أو أن الدورات المرتبطة بها غير متاحة."
+          actionLabel="تحديث القائمة"
+          onAction={() => void load(true)}
+        />
       ) : null}
 
       {items.length > 0 ? (
         <View style={styles.card}>
           <Text style={styles.sectionTitle}>تكليفات الدورات</Text>
           {items.map((item) => (
-            <TouchableOpacity
+            <Pressable
               key={item.id}
-              style={styles.listItem}
+              accessibilityRole="button"
+              accessibilityLabel={item.title}
+              accessibilityHint="افتح التكليف لتسليمه"
               onPress={() => onOpenAssignment(item.courseId, item.id)}
+              style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
             >
               <Text style={styles.sectionTitle}>{item.title}</Text>
               <Text style={styles.tiny}>
@@ -73,11 +85,12 @@ export function AssignmentsScreen({
                 {item.dueAt ? `الموعد النهائي: ${formatDate(item.dueAt)}` : 'لا يوجد موعد نهائي'}
               </Text>
               {item.submissionStatus ? (
-                <Text style={styles.tiny}>
-                  {item.submissionStatus === 'GRADED' ? 'تم تقييم تسليمك' : 'تم استلام تسليمك'}
-                </Text>
+                <Badge
+                  label={item.submissionStatus === 'GRADED' ? 'تم تقييم تسليمك' : 'تم استلام تسليمك'}
+                  status={item.submissionStatus}
+                />
               ) : null}
-            </TouchableOpacity>
+            </Pressable>
           ))}
         </View>
       ) : null}
@@ -88,10 +101,13 @@ export function AssignmentsScreen({
           {assigned.map((assignment) => {
             const overdue = Boolean(assignment.dueAt && new Date(assignment.dueAt) < new Date());
             return (
-              <TouchableOpacity
+              <Pressable
                 key={assignment.id}
-                style={styles.listItem}
+                accessibilityRole="button"
+                accessibilityLabel={assignment.course.title}
+                accessibilityHint="افتح الدورة المرتبطة بالتكليف"
                 onPress={() => onOpenAssignment(assignment.courseId)}
+                style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
               >
                 <Text style={styles.sectionTitle}>{assignment.course.title}</Text>
                 <Text style={styles.tiny}>
@@ -104,18 +120,12 @@ export function AssignmentsScreen({
                     ? `الموعد النهائي: ${formatDate(assignment.dueAt)}`
                     : 'لا يوجد موعد نهائي'}
                 </Text>
-                {overdue ? (
-                  <View style={styles.bannerWarning}>
-                    <Text style={styles.bannerWarningText}>انتهى الموعد النهائي لهذا التكليف</Text>
-                  </View>
-                ) : null}
-              </TouchableOpacity>
+                {overdue ? <Badge status="EXPIRED" label="انتهى الموعد النهائي" icon /> : null}
+              </Pressable>
             );
           })}
         </View>
       ) : null}
-
-      <View style={{ height: 24 }} />
     </ScrollView>
   );
 }

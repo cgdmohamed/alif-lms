@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Search, X } from 'lucide-react';
 import { api, formatSar } from '../api/client';
 import type { SearchGroupKey, SearchResult, SearchSelection } from '../api/types';
-import { INVOICE_STATUS_LABELS, MEMBER_STATUS_LABELS } from '../i18n/status';
+import { statusInfo, type StatusTone } from '../i18n/status';
 import { Badge, Button, Empty, errorText } from './ui';
 
 export type SearchIntent = 'default' | 'live';
@@ -15,29 +15,30 @@ const GROUP_ORDER: Array<{ key: SearchGroupKey; label: string }> = [
   { key: 'schools', label: 'المدارس' },
 ];
 
-const COURSE_STATUS_LABELS: Record<string, string> = {
-  DRAFT: 'مسودة',
-  PUBLISHED: 'منشور',
-  ARCHIVED: 'مؤرشف',
-};
+function resultId(selection: SearchSelection): string {
+  return 'id' in selection.item ? selection.item.id : selection.item.membershipId;
+}
 
-const SCHOOL_STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'نشط',
-  SUSPENDED: 'موقوف',
-};
+function optionElementId(prefix: string, group: SearchGroupKey, selection: SearchSelection): string {
+  return `${prefix}-${group}-${resultId(selection)}`;
+}
 
 function describe(selection: SearchSelection): {
   title: string;
   subtitle: string;
   badge?: string;
+  tone: StatusTone;
 } {
   switch (selection.group) {
-    case 'courses':
+    case 'courses': {
+      const status = statusInfo(selection.item.status, 'course');
       return {
         title: selection.item.title,
         subtitle: selection.item.targetAudience || 'الجمهور المستهدف غير محدد',
-        badge: COURSE_STATUS_LABELS[selection.item.status] ?? selection.item.status,
+        badge: status.label,
+        tone: status.tone,
       };
+    }
     case 'students':
       return {
         title: selection.item.name,
@@ -45,25 +46,35 @@ function describe(selection: SearchSelection): {
           .filter(Boolean)
           .join(' · '),
         badge: selection.item.email,
+        tone: 'neutral',
       };
-    case 'trainers':
+    case 'trainers': {
+      const status = statusInfo(selection.item.status, 'member');
       return {
         title: selection.item.name,
         subtitle: `${selection.item.schoolName} · ${selection.item.email}`,
-        badge: MEMBER_STATUS_LABELS[selection.item.status] ?? selection.item.status,
+        badge: status.label,
+        tone: status.tone,
       };
-    case 'invoices':
+    }
+    case 'invoices': {
+      const status = statusInfo(selection.item.status, 'invoice');
       return {
         title: selection.item.number,
         subtitle: `${selection.item.schoolName} · ${formatSar(selection.item.totalHalalas)}`,
-        badge: INVOICE_STATUS_LABELS[selection.item.status] ?? selection.item.status,
+        badge: status.label,
+        tone: status.tone,
       };
-    case 'schools':
+    }
+    case 'schools': {
+      const status = statusInfo(selection.item.status, 'school');
       return {
         title: selection.item.name,
         subtitle: `الكود: ${selection.item.code}`,
-        badge: SCHOOL_STATUS_LABELS[selection.item.status] ?? selection.item.status,
+        badge: status.label,
+        tone: status.tone,
       };
+    }
   }
 }
 
@@ -81,6 +92,9 @@ export function GlobalSearch({
   const [active, setActive] = useState(-1);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const generatedId = useId();
+  const optionIdPrefix = `global-search-${generatedId.replace(/:/g, '')}`;
+  const listId = `${optionIdPrefix}-results`;
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -132,11 +146,15 @@ export function GlobalSearch({
   const flat = useMemo(
     () =>
       GROUP_ORDER.flatMap(({ key }) =>
-        (result?.groups[key] ?? []).map((item) => ({
-          selection: { group: key, item } as SearchSelection,
-        })),
+        (result?.groups[key] ?? []).map((item) => {
+          const selection = { group: key, item } as SearchSelection;
+          return {
+            selection,
+            id: optionElementId(optionIdPrefix, key, selection),
+          };
+        }),
       ),
-    [result],
+    [result, optionIdPrefix],
   );
 
   const clear = () => {
@@ -199,8 +217,9 @@ export function GlobalSearch({
           aria-label="بحث عام عن دورات وطلاب ومدربين وفواتير ومدارس"
           role="combobox"
           aria-expanded={showResults}
-          aria-controls="global-search-results"
+          aria-controls={listId}
           aria-autocomplete="list"
+          aria-activedescendant={showResults && active >= 0 ? flat[active]?.id : undefined}
           className="h-9 w-full rounded-md border border-primary-foreground/20 bg-primary-foreground/10 ps-8 pe-8 text-sm text-primary-foreground outline-none placeholder:text-primary-foreground/60 focus:ring-2 focus:ring-primary-foreground/40 [&::-webkit-search-cancel-button]:hidden"
         />
         {query && (
@@ -217,14 +236,18 @@ export function GlobalSearch({
 
       {showResults && (
         <div
-          id="global-search-results"
+          id={listId}
           role="listbox"
+          aria-busy={loading}
+          aria-label="نتائج البحث"
           className="absolute inset-x-0 top-full z-50 mt-2 max-h-[70vh] overflow-y-auto rounded-lg border bg-popover p-2 text-sm text-popover-foreground shadow-lg"
         >
           {error ? (
-            <p className="p-2 text-sm text-destructive">{error}</p>
+            <p role="alert" className="p-2 text-sm text-destructive">{error}</p>
           ) : loading && !result ? (
-            <p className="p-2 text-sm text-muted-foreground">جارٍ البحث...</p>
+            <p role="status" aria-live="polite" className="p-2 text-sm text-muted-foreground">
+              جارٍ البحث...
+            </p>
           ) : flat.length === 0 ? (
             <Empty>لا توجد نتائج مطابقة.</Empty>
           ) : (
@@ -232,59 +255,60 @@ export function GlobalSearch({
               const items = result?.groups[key] ?? [];
               if (items.length === 0) return null;
               return (
-                <div key={key} className="mb-2 last:mb-0">
+                <div key={key} className="mb-2 last:mb-0" role="group" aria-label={label}>
                   <p className="px-2 pb-1 text-[11px] font-semibold text-muted-foreground">{label}</p>
-                  <div role="group">
-                    {items.map((item, index) => {
-                      const selection = { group: key, item } as SearchSelection;
-                      const flatIndex = flat.findIndex(
-                        (entry) => entry.selection.group === key && entry.selection.item === item,
-                      );
-                      const info = describe(selection);
-                      return (
-                        <div
-                          key={`${key}-${index}`}
+                  {items.map((item, index) => {
+                    const selection = { group: key, item } as SearchSelection;
+                    const flatIndex = flat.findIndex(
+                      (entry) => entry.selection.group === key && entry.selection.item === item,
+                    );
+                    const info = describe(selection);
+                    const id = optionElementId(optionIdPrefix, key, selection);
+                    return (
+                      <div
+                        key={`${key}-${index}`}
+                        className={`flex items-center gap-1 rounded-md ${
+                          flatIndex === active ? 'bg-accent' : ''
+                        }`}
+                      >
+                        <button
+                          id={id}
+                          type="button"
                           role="option"
                           aria-selected={flatIndex === active}
+                          tabIndex={-1}
                           onMouseEnter={() => setActive(flatIndex)}
-                          className={`flex items-center gap-1 rounded-md ${
-                            flatIndex === active ? 'bg-accent' : ''
-                          }`}
+                          onClick={() => choose(selection)}
+                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start focus:outline-none"
                         >
-                          <button
-                            type="button"
-                            tabIndex={-1}
-                            onClick={() => choose(selection)}
-                            className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start focus:outline-none"
-                          >
-                            <span className="min-w-0 flex-1">
-                              <strong className="block truncate text-sm">{info.title}</strong>
-                              <small className="block truncate text-xs text-muted-foreground" dir="auto">
-                                {info.subtitle}
-                              </small>
-                            </span>
-                            {info.badge && (
-                              <Badge tone="neutral" className="max-w-32 truncate">
-                                {info.badge}
-                              </Badge>
-                            )}
-                          </button>
-                          {key === 'trainers' && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              tabIndex={-1}
-                              onClick={() => choose(selection, 'live')}
-                              className="me-1 shrink-0 text-xs"
-                            >
-                              لقاءات المدرسة
-                            </Button>
+                          <span className="min-w-0 flex-1">
+                            <strong className="block truncate text-sm">{info.title}</strong>
+                            <small className="block truncate text-xs text-muted-foreground" dir="auto">
+                              {info.subtitle}
+                            </small>
+                          </span>
+                          {info.badge && (
+                            <Badge tone={info.tone} className="max-w-32 truncate">
+                              {info.badge}
+                            </Badge>
                           )}
-                        </div>
-                      );
-                    })}
-                  </div>
+                        </button>
+                        {key === 'trainers' && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            tabIndex={-1}
+                            aria-label={`لقاءات المدرسة لـ ${info.title}`}
+                            onClick={() => choose(selection, 'live')}
+                            className="me-1 shrink-0 text-xs"
+                          >
+                            لقاءات المدرسة
+                          </Button>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })

@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@expo/metro-runtime": "~58.0.17",
+    "@expo/vector-icons": "^15.0.2",
     "@native-html/render": "^1.0.4",
     "@react-native-async-storage/async-storage": "2.2.0",
     "@videojs/hlsjs-video": "^10.6.0",
@@ -34,6 +35,7 @@
     "react-dom": "19.3.0",
     "react-native": "0.88.1",
     "react-native-agora": "^4.6.4",
+    "react-native-safe-area-context": "~5.11.1",
     "react-native-web": "^0.21.4"
   },
   "devDependencies": {

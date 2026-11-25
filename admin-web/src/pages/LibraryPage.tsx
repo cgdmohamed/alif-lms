@@ -27,12 +27,11 @@ import { CourseCover } from '../components/CourseCover';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { ActionsMenu, Badge, Button, Card, CategoryPicker, CoverUpload, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { StatusBadge } from '../components/StatusBadge';
+import { statusLabel } from '../i18n/status';
 
-const STATUS_LABELS: Record<CourseStatus, string> = {
-  DRAFT: 'مسودة',
-  PUBLISHED: 'منشورة',
-  ARCHIVED: 'مؤرشفة',
-};
+const COURSE_STATUSES: CourseStatus[] = ['DRAFT', 'PUBLISHED', 'ARCHIVED'];
 
 type Kind = 'course' | 'cover' | 'module' | 'lesson' | 'question' | 'submissions' | 'attachments' | null;
 
@@ -61,12 +60,6 @@ const SUBMISSION_TYPE_LABELS: Record<SubmissionType, string> = {
   TEXT: 'نص',
   FILE: 'ملف',
   BOTH: 'نص وملف',
-};
-
-const SUBMISSION_STATUS_LABELS: Record<SubmissionStatus, string> = {
-  SUBMITTED: 'قيد المراجعة',
-  GRADED: 'مُقيّم',
-  RETURNED: 'مُعاد',
 };
 
 const emptyLessonForm = (kind: LessonKind = 'LESSON', schoolId = '') => ({
@@ -134,6 +127,12 @@ export function LibraryPage({
   });
   const [attachmentFile, setAttachmentFile] = useState<File | null>(null);
   const [attachmentBusy, setAttachmentBusy] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{
+    kind: 'lesson' | 'attachment' | 'question';
+    id: string;
+    label: string;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   const [courseForm, setCourseForm] = useState(emptyCourseForm);
   const [editingCourseId, setEditingCourseId] = useState('');
@@ -151,13 +150,14 @@ export function LibraryPage({
 
   const loadCourses = useCallback((targetPage = coursePage) => {
     const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
+    if (categoryFilter) params.set('categoryId', categoryFilter);
     api<Paginated<Course>>(`/library/courses?${params.toString()}`)
       .then((data) => {
         setCourseResult(data);
         setError(null);
       })
       .catch((err: unknown) => setError(errorText(err)));
-  }, [coursePage, pageSize]);
+  }, [categoryFilter, coursePage, pageSize]);
 
   const loadDetail = useCallback((id: string) => {
     api<CourseDetail>(`/library/courses/${id}`)
@@ -226,17 +226,6 @@ export function LibraryPage({
           label: `${instructor.name} — ${instructor.email}`,
         }));
 
-  const visibleCourses = categoryFilter
-    ? courseResult.items.filter((course) =>
-        course.categories?.some((category) => category.id === categoryFilter),
-      )
-    : courseResult.items;
-  const catalogResult = {
-    ...courseResult,
-    items: visibleCourses,
-    total: visibleCourses.length,
-    totalPages: Math.max(1, Math.ceil(visibleCourses.length / courseResult.pageSize)),
-  };
   const editingCourse = editingCourseId
     ? courseResult.items.find((course) => course.id === editingCourseId)
     : undefined;
@@ -520,16 +509,8 @@ export function LibraryPage({
     setError(null);
   };
 
-  const removeLesson = async (lesson: CourseLesson) => {
-    if (!window.confirm(`حذف الدرس «${lesson.title}»؟ لا يمكن التراجع عن ذلك.`)) return;
-    setError(null);
-    try {
-      await api(`/library/lessons/${lesson.id}`, { method: 'DELETE' });
-      if (previewLessonId === lesson.id) setPreviewLessonId(null);
-      afterChange('تم حذف الدرس');
-    } catch (err) {
-      setError(errorText(err));
-    }
+  const removeLesson = (lesson: CourseLesson) => {
+    setPendingDelete({ kind: 'lesson', id: lesson.id, label: lesson.title });
   };
 
   const loadAttachments = async (lessonId: string, targetPage = attachmentPage) => {
@@ -581,16 +562,8 @@ export function LibraryPage({
     }
   };
 
-  const removeAttachment = async (attachment: LessonAttachment) => {
-    if (!window.confirm('حذف هذا المرفق؟ لا يمكن التراجع عن ذلك.')) return;
-    setError(null);
-    try {
-      await api(`/library/attachments/${attachment.id}`, { method: 'DELETE' });
-      if (attachmentLesson) await loadAttachments(attachmentLesson.id);
-      afterChange('تم حذف المرفق');
-    } catch (err) {
-      setError(errorText(err));
-    }
+  const removeAttachment = (attachment: LessonAttachment) => {
+    setPendingDelete({ kind: 'attachment', id: attachment.id, label: attachment.fileName });
   };
 
   const downloadAttachment = async (attachment: LessonAttachment) => {
@@ -618,14 +591,32 @@ export function LibraryPage({
     setError(null);
   };
 
-  const removeQuestion = async (questionId: string, prompt: string) => {
-    if (!window.confirm(`حذف السؤال «${prompt}»؟ لا يمكن التراجع عن ذلك.`)) return;
+  const removeQuestion = (questionId: string, prompt: string) => {
+    setPendingDelete({ kind: 'question', id: questionId, label: prompt });
+  };
+
+  const confirmDelete = async () => {
+    if (!pendingDelete) return;
+    setConfirmBusy(true);
     setError(null);
     try {
-      await api(`/library/questions/${questionId}`, { method: 'DELETE' });
-      afterChange('تم حذف السؤال');
+      if (pendingDelete.kind === 'lesson') {
+        await api(`/library/lessons/${pendingDelete.id}`, { method: 'DELETE' });
+        if (previewLessonId === pendingDelete.id) setPreviewLessonId(null);
+        afterChange('تم حذف الدرس');
+      } else if (pendingDelete.kind === 'attachment') {
+        await api(`/library/attachments/${pendingDelete.id}`, { method: 'DELETE' });
+        if (attachmentLesson) await loadAttachments(attachmentLesson.id);
+        afterChange('تم حذف المرفق');
+      } else {
+        await api(`/library/questions/${pendingDelete.id}`, { method: 'DELETE' });
+        afterChange('تم حذف السؤال');
+      }
+      setPendingDelete(null);
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setConfirmBusy(false);
     }
   };
 
@@ -727,7 +718,7 @@ export function LibraryPage({
           <h1>{isCatalogOnly ? 'كتالوج الدورات' : 'مكتبة الدورات'}</h1>
           <p className="muted">
             {isCatalogOnly
-              ? 'استكشف الدورات المنشورة، تصنيفاتها، وعدد مقاعدها النشطة.'
+              ? 'استكشف الدورات المنشورة وتصنيفاتها وتفاصيلها.'
               : 'دورات المنصة تُترخَّص للمدارس، وتظهر للطلاب عند النشر.'}
           </p>
         </div>
@@ -751,7 +742,10 @@ export function LibraryPage({
                 label: category.name,
               }))}
               value={categoryFilter}
-              onValueChange={setCategoryFilter}
+              onValueChange={(value) => {
+                setCategoryFilter(value);
+                setCoursePage(1);
+              }}
               placeholder="كل التصنيفات"
               searchPlaceholder="ابحث عن تصنيف..."
               emptyMessage="لا توجد تصنيفات"
@@ -760,11 +754,11 @@ export function LibraryPage({
               label="التصنيف"
             />
           </Card>
-          {catalogResult.items.length === 0 ? (
+          {courseResult.items.length === 0 ? (
             <Empty>لا توجد دورات مطابقة.</Empty>
           ) : (
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {catalogResult.items.map((course) => (
+            <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+              {courseResult.items.map((course) => (
                 <CourseCatalogCard
                   key={course.id}
                   course={course}
@@ -774,7 +768,7 @@ export function LibraryPage({
             </div>
           )}
           <Pagination
-            {...catalogResult}
+            {...courseResult}
             onPageChange={setCoursePage}
             onPageSizeChange={(size) => {
               setPageSize(size);
@@ -814,9 +808,7 @@ export function LibraryPage({
                       </Button>
                       <p className="muted tiny line-clamp-2">{course.description ?? 'لا يوجد وصف'}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
-                        <Badge tone={course.status === 'PUBLISHED' ? 'success' : 'neutral'}>
-                          {STATUS_LABELS[course.status]}
-                        </Badge>
+                        <StatusBadge status={course.status} domain="course" />
                         {course.targetAudience && (
                           <small className="muted">{course.targetAudience}</small>
                         )}
@@ -1197,8 +1189,8 @@ export function LibraryPage({
                 value={courseForm.status}
                 onChange={(e) => setCourseForm({ ...courseForm, status: e.target.value as CourseStatus })}
               >
-                {(Object.keys(STATUS_LABELS) as CourseStatus[]).map((status) => (
-                  <option key={status} value={status}>{STATUS_LABELS[status]}</option>
+                {COURSE_STATUSES.map((status) => (
+                  <option key={status} value={status}>{statusLabel(status, 'course')}</option>
                 ))}
               </NativeSelect>
             </Field>
@@ -1684,9 +1676,7 @@ export function LibraryPage({
                       <small className="muted block" dir="ltr">{submission.student?.email}</small>
                     </div>
                     <div className="row">
-                      <Badge tone={submission.status === 'GRADED' ? 'success' : 'neutral'}>
-                        {SUBMISSION_STATUS_LABELS[submission.status]}
-                      </Badge>
+                      <StatusBadge status={submission.status} domain="submission" />
                       {submission.fileName && (
                         <Button
                           type="button"
@@ -1756,6 +1746,28 @@ export function LibraryPage({
           />
         </Modal>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDelete(null);
+        }}
+        title={
+          pendingDelete?.kind === 'lesson'
+            ? 'حذف الدرس'
+            : pendingDelete?.kind === 'attachment'
+              ? 'حذف المرفق'
+              : 'حذف السؤال'
+        }
+        description={
+          pendingDelete
+            ? `سيتم حذف «${pendingDelete.label}» نهائياً. لا يمكن التراجع عن هذا الإجراء.`
+            : undefined
+        }
+        confirmLabel="حذف"
+        busy={confirmBusy}
+        onConfirm={() => void confirmDelete()}
+      />
     </div>
   );
 }
@@ -1769,14 +1781,18 @@ function CourseCatalogCard({
   onOpen: () => void;
 }) {
   return (
-    <div className="h-full transition hover:-translate-y-0.5 hover:drop-shadow-md">
+    <div className="h-full">
       <button
         type="button"
         onClick={onOpen}
         aria-label={`تفاصيل ${course.title}`}
         className="block h-full w-full rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
-        <Card title={course.title} subtitle={course.targetAudience || 'الجمهور المستهدف غير محدد'}>
+        <Card
+          className="h-full transition-colors hover:border-primary/40"
+          title={course.title}
+          subtitle={course.targetAudience || 'الجمهور المستهدف غير محدد'}
+        >
           <div className="space-y-3">
             <CourseCover
               title={course.title}

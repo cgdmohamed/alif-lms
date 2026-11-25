@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { I18nManager, StatusBar, Text, TouchableOpacity, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  findNodeHandle,
+  I18nManager,
+  Platform,
+  StatusBar,
+  Text,
+  View,
+  type TextInstance,
+} from 'react-native';
+import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   api,
   getUnreadCount,
@@ -13,6 +23,7 @@ import type {
   Session,
 } from './src/api/types';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
+import { IconButton } from './src/components/ui';
 import { TabBar, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
 import {
   asRecord,
@@ -77,20 +88,31 @@ function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey
 
 function Navigator() {
   const { session, me, ready } = useAuth();
-  const [route, setRoute] = useState<Route>({ key: 'courses' });
-  const [previous, setPrevious] = useState<Route>({ key: 'courses' });
+  const insets = useSafeAreaInsets();
+  // A real stack: every entry keeps its own back target. Switching tabs resets
+  // the stack so a deep link can never leave a stale previous screen behind.
+  const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
+  const route = stack[stack.length - 1];
+  const [courseTitle, setCourseTitle] = useState('');
   const [unread, setUnread] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
   const [pending, setPending] = useState<{
     target: NotificationTarget;
     data: Record<string, unknown>;
   } | null>(null);
-  const routeRef = useRef(route);
-  routeRef.current = route;
+  const headerRef = useRef<TextInstance>(null);
 
   const pushRoute = useCallback((next: Route) => {
-    setPrevious(routeRef.current);
-    setRoute(next);
+    setStack((current) => [...current, next]);
+  }, []);
+
+  const switchTab = useCallback((key: MobileTabKey) => {
+    setStack([{ key }]);
+  }, []);
+
+  /** Deep links enter on top of their logical back target, never on a stale route. */
+  const openLinkedRoute = useCallback((next: Route, backTarget: MobileTabKey) => {
+    setStack([{ key: backTarget }, next]);
   }, []);
 
   const refreshUnread = useCallback(async () => {
@@ -108,15 +130,18 @@ function Navigator() {
       const tabs = visibleMobileTabs(me, session);
       if (target.kind === 'tab') {
         const key: MobileTabKey = tabs.includes(target.tab) ? target.tab : 'notifications';
-        setRoute({ key });
+        switchTab(key);
         return;
       }
       if (target.kind === 'course') {
-        pushRoute({
-          key: 'course',
-          courseId: target.courseId,
-          ...(target.lessonId ? { lessonId: target.lessonId } : {}),
-        });
+        openLinkedRoute(
+          {
+            key: 'course',
+            courseId: target.courseId,
+            ...(target.lessonId ? { lessonId: target.lessonId } : {}),
+          },
+          'notifications',
+        );
         return;
       }
       // Live hints carry only an id: load the session and token, then fall back
@@ -126,10 +151,10 @@ function Navigator() {
         api<LiveSession>(`/live/sessions/${id}`),
         api<RtcToken>(`/live/sessions/${id}/token`, { method: 'POST' }),
       ])
-        .then(([live, token]) => pushRoute({ key: 'room', session: live, token }))
-        .catch(() => setRoute({ key: 'live' }));
+        .then(([live, token]) => openLinkedRoute({ key: 'room', session: live, token }, 'live'))
+        .catch(() => switchTab('live'));
     },
-    [me, session, pushRoute],
+    [me, session, openLinkedRoute, switchTab],
   );
 
   const applyNotification = useCallback(
@@ -172,7 +197,7 @@ function Navigator() {
     void refreshUnread();
   }, [refreshUnread]);
 
-  useExpoPush(Boolean(session?.accessToken));
+  const pushAccess = useExpoPush(Boolean(session?.accessToken));
   useNotificationSocket(session?.accessToken ?? null, handleRealtime);
   useNotificationTaps({
     enabled: Boolean(ready && session?.accessToken),
@@ -197,13 +222,36 @@ function Navigator() {
   useEffect(() => {
     if (!ready || !session || isStackRoute(route)) return;
     const tabs = visibleMobileTabs(me, session);
-    if (!tabs.includes(route.key as MobileTabKey)) setRoute({ key: tabs[0] });
+    if (!tabs.includes(route.key as MobileTabKey)) setStack([{ key: tabs[0] }]);
   }, [ready, session, me, route.key]);
+
+  useEffect(() => {
+    setCourseTitle('');
+  }, [route.key, route.key === 'course' ? route.courseId : undefined]);
+
+  const headerTitle =
+    route.key === 'course'
+      ? courseTitle || TITLES.course
+      : route.key === 'room'
+        ? route.session.course?.title ?? TITLES.room
+        : TITLES[route.key];
+
+  // Move screen-reader focus to the new header after every navigation.
+  useEffect(() => {
+    const handle = findNodeHandle(headerRef.current);
+    if (handle && Platform.OS !== 'web') AccessibilityInfo.setAccessibilityFocus(handle);
+    AccessibilityInfo.announceForAccessibility(headerTitle);
+  }, [route.key, headerTitle]);
 
   if (!ready) {
     return (
-      <View style={[styles.screen, styles.centered]}>
-        <Text style={styles.muted}>جارٍ تحميل اللقاء...</Text>
+      <View
+        style={[styles.screen, styles.centered]}
+        accessible
+        accessibilityLiveRegion="polite"
+        accessibilityLabel="جارٍ تحميل التطبيق..."
+      >
+        <Text style={styles.muted}>جارٍ تحميل التطبيق...</Text>
       </View>
     );
   }
@@ -215,8 +263,7 @@ function Navigator() {
     ? (route.key as MobileTabKey)
     : tabs[0];
 
-  const push = pushRoute;
-  const back = () => setRoute(previous);
+  const back = () => setStack((current) => (current.length > 1 ? current.slice(0, -1) : current));
   const leaveRoom = () => {
     if (route.key === 'room') {
       // Token issuance joined/heartbeatted attendance; leaving stamps leftAt.
@@ -233,50 +280,55 @@ function Navigator() {
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="light-content" />
-      <View style={[styles.header, { paddingTop: 34 }]}>
+      <View style={[styles.header, { paddingTop: insets.top }]}>
         {stacked ? (
-          <TouchableOpacity
-            style={styles.backButton}
+          <IconButton
+            icon="back"
+            label="رجوع"
+            hint="العودة إلى الشاشة السابقة"
+            light
             onPress={route.key === 'room' ? leaveRoom : back}
-          >
-            <Text style={styles.backText}>← رجوع</Text>
-          </TouchableOpacity>
+            style={{ backgroundColor: 'rgba(255,255,255,0.14)', borderColor: 'rgba(255,255,255,0.4)' }}
+          />
         ) : (
           <Text style={styles.tiny}>منصة ألف</Text>
         )}
-        <Text style={styles.headerTitle}>{TITLES[route.key]}</Text>
+        <Text ref={headerRef} style={styles.headerTitle} accessible accessibilityRole="header">
+          {headerTitle}
+        </Text>
       </View>
 
       <View style={{ flex: 1 }}>
         {route.key === 'courses' && (
           <CoursesScreen
-            onSelect={(courseId) => push({ key: 'course', courseId })}
-            onQuickNavigate={student ? (key) => setRoute({ key }) : undefined}
+            onSelect={(courseId) => pushRoute({ key: 'course', courseId })}
+            onQuickNavigate={student ? switchTab : undefined}
           />
         )}
         {route.key === 'quizzes' && (
           <QuizzesScreen
-            onOpenQuiz={(courseId, lessonId) => push({ key: 'course', courseId, lessonId })}
+            onOpenQuiz={(courseId, lessonId) => pushRoute({ key: 'course', courseId, lessonId })}
           />
         )}
         {route.key === 'assignments' && (
           <AssignmentsScreen
-            onOpenAssignment={(courseId, lessonId) => push({ key: 'course', courseId, lessonId })}
+            onOpenAssignment={(courseId, lessonId) => pushRoute({ key: 'course', courseId, lessonId })}
           />
         )}
         {route.key === 'course' && (
           <CourseDetailScreen
             courseId={route.courseId}
             initialLessonId={route.lessonId}
-            onJoinLive={(liveSession, token) => push({ key: 'room', session: liveSession, token })}
+            onTitleChange={setCourseTitle}
+            onJoinLive={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })}
           />
         )}
         {route.key === 'live' && (
-          <LiveScreen onJoin={(liveSession, token) => push({ key: 'room', session: liveSession, token })} />
+          <LiveScreen onJoin={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })} />
         )}
         {route.key === 'schedule' && (
           <ScheduleScreen
-            onJoin={(liveSession, token) => push({ key: 'room', session: liveSession, token })}
+            onJoin={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })}
           />
         )}
         {route.key === 'room' && (
@@ -286,6 +338,7 @@ function Navigator() {
           <NotificationsScreen
             refreshKey={refreshKey}
             unreadCount={unread}
+            pushAccess={pushAccess}
             onUnreadChange={setUnread}
             onOpen={(notification) => applyNotification(resolveNotificationTarget(notification.payload))}
           />
@@ -297,8 +350,9 @@ function Navigator() {
         <TabBar
           tabs={tabs}
           active={activeTab}
-          onChange={(key) => setRoute({ key })}
+          onChange={switchTab}
           unreadCounts={{ notifications: unread }}
+          bottomInset={insets.bottom}
         />
       ) : null}
     </View>
@@ -307,8 +361,10 @@ function Navigator() {
 
 export default function App() {
   return (
-    <AuthProvider>
-      <Navigator />
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <Navigator />
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }

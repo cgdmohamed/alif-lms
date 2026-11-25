@@ -30,6 +30,8 @@ import {
   TableHeader,
   TableRow,
 } from './ui';
+import { ConfirmDialog } from './ConfirmDialog';
+import { StatusBadge } from './StatusBadge';
 
 const EMPTY_FORM = {
   courseId: '',
@@ -74,6 +76,7 @@ export function AssignmentsPanel({ schoolId }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingRemoval, setPendingRemoval] = useState<Assignment | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -212,13 +215,15 @@ export function AssignmentsPanel({ schoolId }: Props) {
     }
   };
 
-  const remove = async (assignmentId: string) => {
+  const remove = async () => {
+    if (!pendingRemoval) return;
     setBusy(true);
     setError(null);
     try {
-      await api(`/schools/${schoolId}/assignments/${assignmentId}`, { method: 'DELETE' });
+      await api(`/schools/${schoolId}/assignments/${pendingRemoval.id}`, { method: 'DELETE' });
       setNotice('تم إلغاء التعيين');
       loadAssignments();
+      setPendingRemoval(null);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -279,9 +284,7 @@ export function AssignmentsPanel({ schoolId }: Props) {
                 <TableRow key={assignment.id}>
                   <TableCell>{assignment.course?.title ?? '—'}</TableCell>
                   <TableCell>
-                    <Badge tone={assignment.target === 'CLASS' ? 'info' : 'neutral'}>
-                      {assignment.target === 'CLASS' ? 'صف' : 'طالب'}
-                    </Badge>
+                    <StatusBadge status={assignment.target} domain="assignmentTarget" />
                   </TableCell>
                   <TableCell>{targetName(assignment)}</TableCell>
                   <TableCell>
@@ -295,7 +298,7 @@ export function AssignmentsPanel({ schoolId }: Props) {
                       variant="destructive"
                       size="sm"
                       disabled={busy}
-                      onClick={() => void remove(assignment.id)}
+                      onClick={() => setPendingRemoval(assignment)}
                     >
                       إلغاء
                     </Button>
@@ -398,6 +401,22 @@ export function AssignmentsPanel({ schoolId }: Props) {
           </form>
         </Modal>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingRemoval)}
+        onOpenChange={(open) => {
+          if (!open) setPendingRemoval(null);
+        }}
+        title="إلغاء تعيين الدورة"
+        description={
+          pendingRemoval
+            ? `سيُزال وصول ${targetName(pendingRemoval)} إلى «${pendingRemoval.course?.title ?? 'الدورة'}». يمكن إعادة التعيين لاحقاً.`
+            : undefined
+        }
+        confirmLabel="إلغاء التعيين"
+        busy={busy}
+        onConfirm={() => void remove()}
+      />
     </Card>
   );
 }

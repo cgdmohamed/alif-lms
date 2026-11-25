@@ -1,5 +1,6 @@
-import { type ReactElement } from 'react';
-import { Linking, Text, TouchableOpacity, View } from 'react-native';
+import { useCallback, useState, type ReactElement } from 'react';
+import { Linking, Text, View } from 'react-native';
+import { AppButton, Banner } from '../components/ui';
 import { styles } from '../theme';
 
 export type VideoPlayerProps = {
@@ -8,18 +9,50 @@ export type VideoPlayerProps = {
   title?: string;
 };
 
-/** Native builds keep Agora RTC for live sessions and open recorded media externally. */
-export function VideoPlayer({ src, live = false }: VideoPlayerProps): ReactElement {
+/** Native builds keep Agora RTC for live sessions and hand recordings to the device player. */
+export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): ReactElement {
+  const [failed, setFailed] = useState(false);
+
+  const openExternally = useCallback(async () => {
+    setFailed(false);
+    try {
+      await Linking.openURL(src);
+    } catch {
+      setFailed(true);
+    }
+  }, [src]);
+
+  if (live) {
+    return (
+      <View style={styles.card}>
+        <Text style={styles.text}>
+          تابع اللقاء المباشر من داخل غرفة Agora في التطبيق، ولا حاجة إلى مشغّل خارجي.
+        </Text>
+      </View>
+    );
+  }
+
   return (
-    <View style={styles.card}>
+    <View style={styles.card} accessibilityLabel={title ? `تسجيل ${title}` : 'تسجيل الدرس'}>
       <Text style={styles.text}>
-        {live
-          ? 'تابع اللقاء المباشر من اتصال Agora في التطبيق.'
-          : 'افتح تسجيل الدرس في مشغّل الجهاز.'}
+        {title
+          ? `لمشاهدة «${title}»، سيفتح التسجيل في تطبيق الفيديو على جهازك.`
+          : 'سيفتح التسجيل في تطبيق الفيديو على جهازك.'}
       </Text>
-      <TouchableOpacity style={styles.option} onPress={() => void Linking.openURL(src)}>
-        <Text style={styles.optionText}>▶ فتح الفيديو</Text>
-      </TouchableOpacity>
+      <AppButton
+        label="فتح في مشغّل الجهاز"
+        icon="play"
+        hint="يغادر التطبيق إلى مشغّل الفيديو الافتراضي"
+        onPress={() => void openExternally()}
+      />
+      {failed ? (
+        <Banner
+          tone="error"
+          message="تعذّر فتح مشغّل الجهاز. تحقق من الرابط ثم أعد المحاولة."
+          actionLabel="إعادة المحاولة"
+          onAction={() => void openExternally()}
+        />
+      ) : null}
     </View>
   );
 }

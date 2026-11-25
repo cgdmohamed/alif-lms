@@ -25,6 +25,7 @@ import {
   createQuestionSchema,
   createSubmissionSchema,
   gradeSubmissionSchema,
+  listCoursesQuerySchema,
   listQuerySchema,
   resolveAccessRequestSchema,
   updateQuestionSchema,
@@ -106,9 +107,14 @@ libraryRouter.get(
 
 libraryRouter.get(
   '/courses',
-  validate(listQuerySchema, 'query'),
+  validate(listCoursesQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
-    res.json(await listCourses(dbContext(req), req.query as unknown as { page: number; pageSize: number }));
+    const { page, pageSize, categoryId } = req.query as unknown as {
+      page: number;
+      pageSize: number;
+      categoryId?: string;
+    };
+    res.json(await listCourses(dbContext(req), { page, pageSize }, categoryId));
   }),
 );
 

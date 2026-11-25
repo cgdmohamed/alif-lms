@@ -1,9 +1,18 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { api, formatDate } from '../api/client';
 import type { AccessDenialReason, StudentProfile } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { colors, styles } from '../theme';
+import {
+  AppButton,
+  Badge,
+  ConfirmDialog,
+  ErrorBanner,
+  IconButton,
+} from '../components/ui';
+import { DetailSkeleton } from '../components/ui/Skeleton';
+import { colors, fontSize, minTouch, radius, space, styles as theme } from '../theme';
+import { statusInfo } from '../theme/status';
 
 const ROLE_LABELS: Record<string, string> = {
   PLATFORM_OWNER: 'مدير المنصة',
@@ -14,56 +23,58 @@ const ROLE_LABELS: Record<string, string> = {
   NONE: 'مستخدم',
 };
 
-const STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'نشط',
-  INACTIVE: 'غير نشط',
-  PENDING: 'قيد الانتظار',
-  EXPIRED: 'منتهي',
-  SUBMITTED: 'مُسلَّم',
-  GRADED: 'مُقيَّم',
-  RETURNED: 'مُعاد',
-  SCHEDULED: 'مجدول',
-  LIVE: 'مباشر',
-  ENDED: 'انتهت',
-  CANCELLED: 'ملغية',
-  ATTEMPT: 'اختبار',
-  SUBMISSION: 'تسليم',
-  ATTENDANCE: 'حضور لقاء',
-  PROGRESS: 'تقدّم',
-};
+type ProfileSection = 'overview' | 'courses' | 'submissions' | 'live' | 'activity';
 
-const ACCESS_LABELS: Record<AccessDenialReason, string> = {
-  NO_LICENSE: 'لا يوجد ترخيص',
-  OVER_CAPACITY: 'المقاعد مكتملة',
-  NOT_ASSIGNED: 'غير مُسند',
-};
+const SECTIONS: Array<{ key: ProfileSection; label: string }> = [
+  { key: 'overview', label: 'نظرة عامة' },
+  { key: 'courses', label: 'الدورات' },
+  { key: 'submissions', label: 'التسليمات' },
+  { key: 'live', label: 'اللقاءات' },
+  { key: 'activity', label: 'النشاطات' },
+];
 
 const localStyles = StyleSheet.create({
   codeText: { color: colors.primary, fontWeight: 'bold', fontSize: 18, textAlign: 'right' },
-  statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  stat: { flexBasis: '30%', minWidth: 96, backgroundColor: colors.primaryLight, borderRadius: 9, padding: 10, gap: 2 },
+  statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  stat: {
+    flexBasis: '30%',
+    minWidth: 96,
+    minHeight: minTouch,
+    backgroundColor: colors.primaryLight,
+    borderRadius: radius.sm,
+    padding: space.sm + 2,
+    gap: 2,
+  },
   statValue: { color: colors.primary, fontWeight: 'bold', fontSize: 18, textAlign: 'right' },
-  progressTrack: { height: 8, borderRadius: 999, backgroundColor: colors.border, overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: 999, backgroundColor: colors.accent },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  inlineBadge: { backgroundColor: colors.primaryLight, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  inlineBadgeText: { color: colors.primary, fontSize: 11 },
-  dangerBadge: { backgroundColor: colors.dangerLight, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  dangerBadgeText: { color: colors.danger, fontSize: 11 },
-  successBadge: { backgroundColor: colors.successLight, borderRadius: 999, paddingHorizontal: 8, paddingVertical: 2 },
-  successBadgeText: { color: colors.success, fontSize: 11 },
+  progressTrack: { height: 8, borderRadius: radius.pill, backgroundColor: colors.border, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.accent },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  sectionTabs: { flexDirection: 'row', gap: space.sm },
+  sectionTab: {
+    minHeight: minTouch,
+    paddingHorizontal: space.md,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.surface,
+  },
+  sectionTabActive: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
+  sectionTabText: { color: colors.muted, fontSize: fontSize.tiny, fontWeight: '600' },
+  sectionTabTextActive: { color: colors.primary },
   ltr: { textAlign: 'left', writingDirection: 'ltr' },
 });
 
 function status(value: string): string {
-  return STATUS_LABELS[value] ?? value;
+  return statusInfo(value).label;
 }
 
 function InfoRow({ label, value, selectable = false, ltr = false }: { label: string; value: string; selectable?: boolean; ltr?: boolean }) {
   return (
-    <View style={styles.row}>
-      <Text style={styles.muted}>{label}</Text>
-      <Text style={[styles.text, ltr && localStyles.ltr]} selectable={selectable}>
+    <View style={theme.row}>
+      <Text style={theme.muted}>{label}</Text>
+      <Text style={[theme.text, ltr && localStyles.ltr]} selectable={selectable}>
         {value}
       </Text>
     </View>
@@ -72,9 +83,9 @@ function InfoRow({ label, value, selectable = false, ltr = false }: { label: str
 
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
-    <View style={localStyles.stat}>
+    <View style={localStyles.stat} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={localStyles.statValue}>{value}</Text>
-      <Text style={styles.tiny}>{label}</Text>
+      <Text style={theme.tiny}>{label}</Text>
     </View>
   );
 }
@@ -82,27 +93,23 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 function Progress({ value }: { value: number }) {
   const pct = Math.max(0, Math.min(100, Math.round(value)));
   return (
-    <View style={localStyles.progressTrack}>
+    <View
+      style={localStyles.progressTrack}
+      accessible
+      accessibilityRole="progressbar"
+      accessibilityLabel="نسبة التقدّم في الدورة"
+      accessibilityValue={{ min: 0, max: 100, now: pct, text: `${pct}%` }}
+    >
       <View style={[localStyles.progressFill, { width: `${pct}%` }]} />
     </View>
   );
 }
 
 function AccessBadge({ access }: { access: StudentProfile['courses'][number]['access'] }) {
-  if (access.allowed) {
-    return (
-      <View style={localStyles.successBadge}>
-        <Text style={localStyles.successBadgeText}>متاح</Text>
-      </View>
-    );
-  }
-  return (
-    <View style={localStyles.dangerBadge}>
-      <Text style={localStyles.dangerBadgeText}>
-        {access.reason ? ACCESS_LABELS[access.reason] : 'ممنوع'}
-      </Text>
-    </View>
-  );
+  const statusValue: AccessDenialReason | 'AVAILABLE' | 'BLOCKED' = access.allowed
+    ? 'AVAILABLE'
+    : access.reason ?? 'BLOCKED';
+  return <Badge status={statusValue} icon />;
 }
 
 export function ProfileScreen() {
@@ -113,205 +120,269 @@ export function ProfileScreen() {
   );
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(isStudent);
-  const [error, setError] = useState('');
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+  const [section, setSection] = useState<ProfileSection>('overview');
+  const [confirmLogout, setConfirmLogout] = useState(false);
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(() => {
-    if (!isStudent) return;
-    setLoading(true);
-    setError('');
-    api<StudentProfile>('/profiles/me')
-      .then(setProfile)
-      .catch((err: unknown) => setError(err instanceof Error ? err.message : 'تعذر تحميل الملف'))
-      .finally(() => setLoading(false));
-  }, [isStudent]);
+  const load = useCallback(
+    async (refresh = false) => {
+      if (!isStudent) return;
+      if (refresh) setRefreshing(true);
+      else setLoading(true);
+      try {
+        setProfile(await api<StudentProfile>('/profiles/me'));
+        setError(null);
+      } catch (err) {
+        setError(err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [isStudent],
+  );
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const doLogout = async () => {
+    setBusy(true);
+    try {
+      await logout();
+      setConfirmLogout(false);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const initial = isStudent && loading && !profile;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.container}>
+    <ScrollView
+      style={theme.screen}
+      contentContainerStyle={theme.container}
+      refreshControl={
+        isStudent ? <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} /> : undefined
+      }
+      keyboardShouldPersistTaps="handled"
+    >
       <View style={localStyles.rowBetween}>
-        <Text style={styles.title}>حسابي</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={theme.sectionTitle}>{me?.name ?? session?.user.name}</Text>
+          <Text style={theme.muted} selectable>
+            {me?.email ?? session?.user.email}
+          </Text>
+          <Text style={theme.text}>
+            الدور: {ROLE_LABELS[me?.globalRole ?? ''] ?? me?.globalRole ?? '—'}
+          </Text>
+        </View>
         {isStudent ? (
-          <TouchableOpacity onPress={load} style={[localStyles.inlineBadge, { paddingVertical: 6 }]}>
-            <Text style={localStyles.inlineBadgeText}>تحديث</Text>
-          </TouchableOpacity>
+          <IconButton icon="refresh" label="تحديث الملف الشخصي" onPress={() => void load(true)} busy={refreshing} />
         ) : null}
-      </View>
-
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>{me?.name ?? session?.user.name}</Text>
-        <Text style={styles.muted} selectable>
-          {me?.email ?? session?.user.email}
-        </Text>
-        <Text style={styles.text}>
-          الدور: {ROLE_LABELS[me?.globalRole ?? ''] ?? me?.globalRole ?? '—'}
-        </Text>
       </View>
 
       {isStudent ? (
         <>
-          {error ? (
-            <View style={styles.bannerError}>
-              <Text style={styles.bannerErrorText}>{error}</Text>
-            </View>
-          ) : null}
+          <ErrorBanner error={error} fallback="تعذر تحميل الملف الشخصي" onRetry={() => void load()} />
 
-          {loading && !profile ? (
-            <Text style={styles.muted}>جارٍ تحميل الملف الشخصي...</Text>
-          ) : profile ? (
+          {initial ? <DetailSkeleton rows={5} /> : null}
+
+          {profile ? (
             <>
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>ملفي 360</Text>
-                <Text style={localStyles.codeText} selectable>
-                  {profile.identity.studentCode ?? '—'}
-                </Text>
-                <Text style={styles.tiny}>رمز الدخول — يُستخدم لتسجيل الدخول فقط</Text>
-                <View style={styles.divider} />
-                <InfoRow label="المدرسة" value={profile.identity.school.name} />
-                <InfoRow label="الصف" value={profile.identity.classGroup?.name ?? '—'} />
-                <InfoRow label="الحالة" value={status(profile.identity.status)} />
-                <InfoRow label="تاريخ الانضمام" value={formatDate(profile.identity.joinedAt)} />
-              </View>
-
-              <View style={localStyles.statGrid}>
-                <Stat label="دورات مُسندة" value={profile.summary.assignedCourses} />
-                <Stat label="متاحة" value={profile.summary.accessibleCourses} />
-                <Stat label="متوسط التقدّم" value={`${profile.summary.averageProgress}%`} />
-                <Stat label="محاولات" value={profile.summary.quizAttempts} />
-                <Stat label="تسليمات" value={profile.summary.submissions} />
-                <Stat label="لقاءات حضرها" value={profile.summary.attendedSessions} />
-              </View>
-
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>دوراتي وتقدّمي</Text>
-                {profile.courses.length === 0 ? (
-                  <Text style={styles.muted}>لا توجد دورات مُسندة.</Text>
-                ) : (
-                  profile.courses.map((course) => (
-                    <View key={course.courseId} style={styles.listItem}>
-                      <View style={localStyles.rowBetween}>
-                        <Text style={styles.text}>{course.title}</Text>
-                        <AccessBadge access={course.access} />
-                      </View>
-                      <Text style={styles.tiny}>
-                        {course.license
-                          ? `الترخيص: ${status(course.license.status)} · المقاعد ${course.license.used}/${course.license.seats}`
-                          : 'لا يوجد ترخيص'}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={localStyles.sectionTabs}>
+                  {SECTIONS.map((item) => (
+                    <Pressable
+                      key={item.key}
+                      accessibilityRole="tab"
+                      accessibilityLabel={item.label}
+                      accessibilityState={{ selected: section === item.key }}
+                      onPress={() => setSection(item.key)}
+                      style={[
+                        localStyles.sectionTab,
+                        section === item.key && localStyles.sectionTabActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          localStyles.sectionTabText,
+                          section === item.key && localStyles.sectionTabTextActive,
+                        ]}
+                      >
+                        {item.label}
                       </Text>
-                      <Progress value={course.progress?.pct ?? 0} />
-                      <Text style={styles.tiny}>
-                        التقدّم: {course.progress?.pct ?? 0}% · الاختبارات:{' '}
-                        {course.quiz.attempts} محاولة، متوسط {course.quiz.averageScore}
-                      </Text>
-                    </View>
-                  ))
-                )}
-              </View>
+                    </Pressable>
+                  ))}
+                </View>
+              </ScrollView>
 
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>تسليماتي</Text>
-                {profile.submissions.length === 0 ? (
-                  <Text style={styles.muted}>لا توجد تسليمات.</Text>
-                ) : (
-                  profile.submissions.map((submission) => (
-                    <View key={submission.id} style={styles.listItem}>
-                      <View style={localStyles.rowBetween}>
-                        <Text style={styles.text}>{submission.lessonTitle}</Text>
-                        <View style={localStyles.inlineBadge}>
-                          <Text style={localStyles.inlineBadgeText}>{status(submission.status)}</Text>
+              {section === 'overview' ? (
+                <>
+                  <View style={theme.card}>
+                    <Text style={theme.sectionTitle}>ملفي 360</Text>
+                    <Text style={localStyles.codeText} selectable>
+                      {profile.identity.studentCode ?? '—'}
+                    </Text>
+                    <Text style={theme.tiny}>رمز الدخول — يُستخدم لتسجيل الدخول فقط</Text>
+                    <View style={theme.divider} />
+                    <InfoRow label="المدرسة" value={profile.identity.school.name} />
+                    <InfoRow label="الصف" value={profile.identity.classGroup?.name ?? '—'} />
+                    <InfoRow label="الحالة" value={status(profile.identity.status)} />
+                    <InfoRow label="تاريخ الانضمام" value={formatDate(profile.identity.joinedAt)} />
+                  </View>
+
+                  <View style={localStyles.statGrid}>
+                    <Stat label="دورات مُسندة" value={profile.summary.assignedCourses} />
+                    <Stat label="متاحة" value={profile.summary.accessibleCourses} />
+                    <Stat label="متوسط التقدّم" value={`${profile.summary.averageProgress}%`} />
+                    <Stat label="محاولات" value={profile.summary.quizAttempts} />
+                    <Stat label="تسليمات" value={profile.summary.submissions} />
+                    <Stat label="لقاءات حضرها" value={profile.summary.attendedSessions} />
+                  </View>
+                </>
+              ) : null}
+
+              {section === 'courses' ? (
+                <View style={theme.card}>
+                  <Text style={theme.sectionTitle}>دوراتي وتقدّمي</Text>
+                  {profile.courses.length === 0 ? (
+                    <Text style={theme.muted}>لا توجد دورات مُسندة إليك بعد.</Text>
+                  ) : (
+                    profile.courses.map((course) => (
+                      <View key={course.courseId} style={theme.listItem}>
+                        <View style={localStyles.rowBetween}>
+                          <Text style={theme.text}>{course.title}</Text>
+                          <AccessBadge access={course.access} />
                         </View>
+                        <Text style={theme.tiny}>
+                          {course.license
+                            ? `الترخيص: ${status(course.license.status)} · المقاعد ${course.license.used}/${course.license.seats}`
+                            : 'لا يوجد ترخيص'}
+                        </Text>
+                        <Progress value={course.progress?.pct ?? 0} />
+                        <Text style={theme.tiny}>
+                          التقدّم: {course.progress?.pct ?? 0}% · الاختبارات:{' '}
+                          {course.quiz.attempts} محاولة، متوسط {course.quiz.averageScore}
+                        </Text>
                       </View>
-                      <Text style={styles.tiny}>{submission.courseTitle}</Text>
-                      <Text style={styles.tiny}>
-                        الدرجة: {submission.points ?? '—'}
-                        {submission.maxPoints != null ? ` / ${submission.maxPoints}` : ''} ·{' '}
-                        {formatDate(submission.submittedAt)}
-                      </Text>
-                    </View>
-                  ))
-                )}
-              </View>
+                    ))
+                  )}
+                </View>
+              ) : null}
 
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>اللقاءات</Text>
-                {profile.liveSessions.length === 0 ? (
-                  <Text style={styles.muted}>لا توجد لقاءات مرتبطة بدوراتك.</Text>
-                ) : (
-                  profile.liveSessions.map((session) => (
-                    <View key={session.id} style={styles.listItem}>
-                      <View style={localStyles.rowBetween}>
-                        <Text style={styles.text}>{session.course.title}</Text>
-                        <View
-                          style={session.status === 'LIVE' ? localStyles.dangerBadge : localStyles.inlineBadge}
-                        >
-                          <Text
-                            style={
-                              session.status === 'LIVE'
-                                ? localStyles.dangerBadgeText
-                                : localStyles.inlineBadgeText
-                            }
-                          >
-                            {status(session.status)}
-                          </Text>
+              {section === 'submissions' ? (
+                <View style={theme.card}>
+                  <Text style={theme.sectionTitle}>تسليماتي</Text>
+                  {profile.submissions.length === 0 ? (
+                    <Text style={theme.muted}>لم تسلّم أي تكليف بعد.</Text>
+                  ) : (
+                    profile.submissions.map((submission) => (
+                      <View key={submission.id} style={theme.listItem}>
+                        <View style={localStyles.rowBetween}>
+                          <Text style={theme.text}>{submission.lessonTitle}</Text>
+                          <Badge status={submission.status} />
                         </View>
+                        <Text style={theme.tiny}>{submission.courseTitle}</Text>
+                        <Text style={theme.tiny}>
+                          الدرجة: {submission.points ?? '—'}
+                          {submission.maxPoints != null ? ` / ${submission.maxPoints}` : ''} ·{' '}
+                          {formatDate(submission.submittedAt)}
+                        </Text>
                       </View>
-                      <Text style={styles.tiny}>{formatDate(session.scheduledAt)}</Text>
-                      <Text style={styles.tiny}>
-                        الحضور:{' '}
-                        {session.attendance
-                          ? `${formatDate(session.attendance.joinedAt)}${
-                              session.attendance.leftAt
-                                ? ` — ${formatDate(session.attendance.leftAt)}`
-                                : ''
-                            }`
-                          : 'لم تحضر'}
-                      </Text>
-                      {session.hasRecording ? (
-                        <Text style={styles.tiny}>التسجيل متاح في الدورة.</Text>
-                      ) : null}
-                    </View>
-                  ))
-                )}
-              </View>
+                    ))
+                  )}
+                </View>
+              ) : null}
 
-              <View style={styles.card}>
-                <Text style={styles.sectionTitle}>آخر النشاطات</Text>
-                {profile.activity.length === 0 ? (
-                  <Text style={styles.muted}>لا يوجد نشاط مسجّل.</Text>
-                ) : (
-                  profile.activity.map((item, index) => (
-                    <View key={`${item.type}-${index}`} style={styles.row}>
-                      <Text style={styles.muted}>{status(item.type)}</Text>
-                      <Text style={styles.text}>{item.label}</Text>
-                      <Text style={styles.tiny}>{formatDate(item.at)}</Text>
-                    </View>
-                  ))
-                )}
-              </View>
+              {section === 'live' ? (
+                <View style={theme.card}>
+                  <Text style={theme.sectionTitle}>اللقاءات</Text>
+                  {profile.liveSessions.length === 0 ? (
+                    <Text style={theme.muted}>لا توجد لقاءات مرتبطة بدوراتك.</Text>
+                  ) : (
+                    profile.liveSessions.map((sessionItem) => (
+                      <View key={sessionItem.id} style={theme.listItem}>
+                        <View style={localStyles.rowBetween}>
+                          <Text style={theme.text}>{sessionItem.course.title}</Text>
+                          <Badge status={sessionItem.status} icon />
+                        </View>
+                        <Text style={theme.tiny}>{formatDate(sessionItem.scheduledAt)}</Text>
+                        <Text style={theme.tiny}>
+                          الحضور:{' '}
+                          {sessionItem.attendance
+                            ? `${formatDate(sessionItem.attendance.joinedAt)}${
+                                sessionItem.attendance.leftAt
+                                  ? ` — ${formatDate(sessionItem.attendance.leftAt)}`
+                                  : ''
+                              }`
+                            : 'لم تحضر'}
+                        </Text>
+                        {sessionItem.hasRecording ? (
+                          <Text style={theme.tiny}>التسجيل متاح في الدورة.</Text>
+                        ) : null}
+                      </View>
+                    ))
+                  )}
+                </View>
+              ) : null}
+
+              {section === 'activity' ? (
+                <View style={theme.card}>
+                  <Text style={theme.sectionTitle}>آخر النشاطات</Text>
+                  {profile.activity.length === 0 ? (
+                    <Text style={theme.muted}>لا يوجد نشاط مسجّل بعد.</Text>
+                  ) : (
+                    profile.activity.map((item, index) => (
+                      <View key={`${item.type}-${index}`} style={theme.row}>
+                        <Text style={theme.muted}>{status(item.type)}</Text>
+                        <Text style={theme.text}>{item.label}</Text>
+                        <Text style={theme.tiny}>{formatDate(item.at)}</Text>
+                      </View>
+                    ))
+                  )}
+                </View>
+              ) : null}
             </>
           ) : null}
         </>
       ) : (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>المدارس</Text>
+        <View style={theme.card}>
+          <Text style={theme.sectionTitle}>المدارس</Text>
           {me?.memberships.length ? (
             me.memberships.map((membership) => (
-              <View key={membership.schoolId} style={{ marginBottom: 8 }}>
-                <Text style={styles.text}>
+              <View key={membership.schoolId} style={{ marginBottom: space.sm }}>
+                <Text style={theme.text}>
                   {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
                 </Text>
-                <Text style={styles.tiny}>نمط اللقاءات: {membership.school.liveDeliveryMode}</Text>
+                <Text style={theme.tiny}>نمط اللقاءات: {membership.school.liveDeliveryMode}</Text>
               </View>
             ))
           ) : (
-            <Text style={styles.muted}>لا توجد عضويات نشطة.</Text>
+            <Text style={theme.muted}>لا توجد عضويات نشطة.</Text>
           )}
         </View>
       )}
 
-      <TouchableOpacity style={styles.button} onPress={() => void logout()}>
-        <Text style={styles.buttonText}>تسجيل الخروج</Text>
-      </TouchableOpacity>
+      <AppButton
+        label="تسجيل الخروج"
+        variant="danger"
+        icon="close"
+        onPress={() => setConfirmLogout(true)}
+      />
+
+      <ConfirmDialog
+        visible={confirmLogout}
+        title="تسجيل الخروج؟"
+        message="سيتم إنهاء جلستك على هذا الجهاز وإيقاف إشعارات الدفع المرتبطة بها."
+        consequence="يمكنك تسجيل الدخول مجدداً برمز الدخول الخاص بك."
+        confirmLabel="تسجيل الخروج"
+        busy={busy}
+        onConfirm={() => void doLogout()}
+        onCancel={() => setConfirmLogout(false)}
+      />
     </ScrollView>
   );
 }

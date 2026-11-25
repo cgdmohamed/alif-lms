@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Pressable,
   RefreshControl,
   ScrollView,
   Text,
-  TouchableOpacity,
   View,
 } from 'react-native';
 import { api } from '../api/client';
 import type { Course, Paginated } from '../api/types';
 import { QuickLinks, type QuickLinkKey } from '../components/QuickLinks';
-import { colors, styles } from '../theme';
+import { AppButton, Badge, EmptyState, ErrorBanner } from '../components/ui';
+import { DetailSkeleton } from '../components/ui/Skeleton';
+import { styles } from '../theme';
 
 const PAGE_SIZE = 10;
 
@@ -23,83 +25,93 @@ export function CoursesScreen({
   const [courses, setCourses] = useState<Course[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
 
-  const load = useCallback(async (reset = false) => {
-    if (!reset && !hasMore) return;
-    const targetPage = reset ? 1 : page + 1;
-    if (reset) setLoading(true);
-    else setLoadingMore(true);
-    try {
-      const result = await api<Paginated<Course>>(
-        `/library/courses?page=${targetPage}&pageSize=${PAGE_SIZE}`,
-      );
-      setCourses((current) => (reset ? result.items : [...current, ...result.items]));
-      setPage(result.page);
-      setHasMore(result.page < result.totalPages);
-      setError('');
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل الدورات');
-    } finally {
-      setLoading(false);
-      setLoadingMore(false);
-    }
-  }, [page, hasMore]);
+  const load = useCallback(
+    async (mode: 'initial' | 'more' | 'refresh' = 'initial') => {
+      if (mode === 'more' && !hasMore) return;
+      const targetPage = mode === 'more' ? page + 1 : 1;
+      if (mode === 'initial') setLoading(true);
+      if (mode === 'refresh') setRefreshing(true);
+      if (mode === 'more') setLoadingMore(true);
+      try {
+        const result = await api<Paginated<Course>>(
+          `/library/courses?page=${targetPage}&pageSize=${PAGE_SIZE}`,
+        );
+        setCourses((current) => (mode === 'more' ? [...current, ...result.items] : result.items));
+        setPage(result.page);
+        setHasMore(result.page < result.totalPages);
+        setError(null);
+      } catch (err) {
+        setError(err);
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+        setLoadingMore(false);
+      }
+    },
+    [page, hasMore],
+  );
 
   useEffect(() => {
-    void load(true);
+    void load('initial');
     // Load the first page once; subsequent pages are fetched by the button below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const initial = loading && courses.length === 0;
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.container}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load(true)} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
+      keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.title}>الدورات</Text>
-      <Text style={styles.muted}>الدورات المنشورة المتاحة لمدرستك.</Text>
       {onQuickNavigate ? <QuickLinks onNavigate={onQuickNavigate} /> : null}
 
-      {error ? (
-        <View style={styles.bannerError}>
-          <Text style={styles.bannerErrorText}>{error}</Text>
-        </View>
-      ) : null}
+      <ErrorBanner error={error} fallback="تعذر تحميل الدورات" onRetry={() => void load('initial')} />
 
-      {courses.length === 0 && !loading ? (
-        <View style={styles.card}>
-          <Text style={styles.text}>لا توجد دورات متاحة حالياً.</Text>
-        </View>
+      {initial ? <DetailSkeleton rows={3} /> : null}
+
+      {!initial && courses.length === 0 && !error ? (
+        <EmptyState
+          icon="course"
+          title="لا توجد دورات متاحة"
+          reason="لم تُنشر دورات لمدرستك بعد، أو أن الترخيص لا يزال قيد الإعداد."
+          actionLabel="تحديث القائمة"
+          onAction={() => void load('refresh')}
+        />
       ) : null}
 
       {courses.map((course) => (
-        <TouchableOpacity key={course.id} style={styles.listItem} onPress={() => onSelect(course.id)}>
+        <Pressable
+          key={course.id}
+          accessibilityRole="button"
+          accessibilityLabel={course.title}
+          accessibilityHint="افتح تفاصيل الدورة"
+          onPress={() => onSelect(course.id)}
+          style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
+          hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
+        >
           <View style={styles.row}>
             <Text style={[styles.sectionTitle, { flex: 1 }]}>{course.title}</Text>
-            <View style={styles.badge}>
-              <Text style={{ color: colors.primary, fontSize: 12 }}>
-                {course._count?.modules ?? 0} وحدات
-              </Text>
-            </View>
+            <Badge label={`${course._count?.modules ?? 0} وحدات`} />
           </View>
           {course.description ? <Text style={styles.muted}>{course.description}</Text> : null}
-        </TouchableOpacity>
+        </Pressable>
       ))}
 
       {hasMore ? (
-        <TouchableOpacity
-          style={[styles.button, styles.buttonSecondary]}
-          disabled={loadingMore}
-          onPress={() => void load()}
-        >
-          <Text style={styles.buttonSecondaryText}>
-            {loadingMore ? 'جارٍ التحميل...' : 'تحميل المزيد'}
-          </Text>
-        </TouchableOpacity>
+        <AppButton
+          label={loadingMore ? 'جارٍ التحميل...' : 'تحميل المزيد'}
+          variant="secondary"
+          busy={loadingMore}
+          onPress={() => void load('more')}
+        />
       ) : null}
     </ScrollView>
   );

@@ -5,31 +5,12 @@ import { useCourseOptions, useSchoolOptions } from '../api/hooks';
 import type { CourseAccessRequest, Invoice, License, Offer, Paginated } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
-import { INVOICE_STATUS_LABELS } from '../i18n/status';
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { StatusBadge } from '../components/StatusBadge';
 
 type OfferItemForm = { courseId: string; seats: number; periodMonths: number; priceSar: string };
-
-const STATUS_TONE: Record<string, string> = {
-  PAID: 'success',
-  PARTIAL: 'warning',
-  AWAITING_TRANSFER: 'info',
-  DRAFT: 'neutral',
-  VOID: 'danger',
-};
-
-const REQUEST_STATUS_LABELS: Record<CourseAccessRequest['status'], string> = {
-  PENDING: 'قيد المراجعة',
-  FULFILLED: 'تمت التلبية',
-  DISMISSED: 'مرفوض',
-};
-
-const REQUEST_STATUS_TONE: Record<CourseAccessRequest['status'], string> = {
-  PENDING: 'warning',
-  FULFILLED: 'success',
-  DISMISSED: 'danger',
-};
 
 const emptyRequestResult: Paginated<CourseAccessRequest> = {
   items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
@@ -71,7 +52,9 @@ export function BillingPage({
   const [installment, setInstallment] = useState({ amountSar: '', bankReference: '', note: '' });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [modalNotice, setModalNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingDismiss, setPendingDismiss] = useState<CourseAccessRequest | null>(null);
 
   const load = useCallback(() => {
     const query = new URLSearchParams({ page: String(invoicePage), pageSize: String(pageSize) });
@@ -113,6 +96,7 @@ export function BillingPage({
       .then((invoice) => {
         if (cancelled) return;
         setSelected(invoice);
+        setModalNotice(null);
         setError(null);
       })
       .catch((err: unknown) => {
@@ -169,7 +153,8 @@ export function BillingPage({
       });
       setLastOffer(null);
       setShowOffer(false);
-      setNotice(`تم إصدار الفاتورة ${invoice.number}`);
+      setNotice(null);
+      setModalNotice(`تم إصدار الفاتورة ${invoice.number}`);
       setInvoicePage(1);
       load();
       setSelected(invoice);
@@ -197,7 +182,7 @@ export function BillingPage({
       });
       setSelected(updated);
       setInstallment({ amountSar: '', bankReference: '', note: '' });
-      setNotice('تم تسجيل الدفعة');
+      setModalNotice('تم تسجيل الدفعة');
       load();
     } catch (err) {
       setError(errorText(err));
@@ -234,7 +219,6 @@ export function BillingPage({
     request: CourseAccessRequest,
     status: 'FULFILLED' | 'DISMISSED',
   ) => {
-    if (status === 'DISMISSED' && !window.confirm('رفض طلب الوصول هذا؟')) return;
     setBusy(true);
     setError(null);
     try {
@@ -249,6 +233,12 @@ export function BillingPage({
     } finally {
       setBusy(false);
     }
+  };
+
+  const confirmDismiss = async () => {
+    if (!pendingDismiss) return;
+    await resolveRequest(pendingDismiss, 'DISMISSED');
+    setPendingDismiss(null);
   };
 
   return (
@@ -272,7 +262,7 @@ export function BillingPage({
         )}
       </div>
 
-      <SuccessBanner message={notice} />
+      <SuccessBanner message={selected ? null : notice} />
       <ErrorBanner error={error} />
 
       <div className="filter-bar">
@@ -320,9 +310,7 @@ export function BillingPage({
                       <TableCell>{request.requestedBy?.name ?? '—'}</TableCell>
                       <TableCell>{formatDate(request.createdAt)}</TableCell>
                       <TableCell>
-                        <Badge tone={REQUEST_STATUS_TONE[request.status]}>
-                          {REQUEST_STATUS_LABELS[request.status]}
-                        </Badge>
+                        <StatusBadge status={request.status} domain="accessRequest" />
                       </TableCell>
                       <TableCell>
                         {request.status === 'PENDING' ? (
@@ -346,7 +334,7 @@ export function BillingPage({
                               size="sm"
                               variant="ghost"
                               disabled={busy}
-                              onClick={() => void resolveRequest(request, 'DISMISSED')}
+                              onClick={() => setPendingDismiss(request)}
                             >
                               <X className="size-4" aria-hidden />
                               رفض
@@ -397,7 +385,7 @@ export function BillingPage({
                     <TableCell dir="ltr">{invoice.number}</TableCell>
                     <TableCell>{invoice.school?.name ?? '—'}</TableCell>
                     <TableCell>
-                      <Badge tone={STATUS_TONE[invoice.status] ?? 'neutral'}>{INVOICE_STATUS_LABELS[invoice.status]}</Badge>
+                      <StatusBadge status={invoice.status} domain="invoice" />
                     </TableCell>
                     <TableCell>{formatSar(invoice.totalHalalas)}</TableCell>
                     <TableCell>{formatSar(invoice.paidAmountHalalas)}</TableCell>
@@ -405,7 +393,14 @@ export function BillingPage({
                     <TableCell>{formatDate(invoice.issuedAt ?? invoice.createdAt)}</TableCell>
                     <TableCell>
                       <div className="row">
-                        <Button type="button" size="sm" onClick={() => setSelected(invoice)}>
+                        <Button
+                          type="button"
+                          size="sm"
+                          onClick={() => {
+                            setModalNotice(null);
+                            setSelected(invoice);
+                          }}
+                        >
                           <FileText className="size-4" aria-hidden />
                           تفاصيل
                         </Button>
@@ -444,7 +439,7 @@ export function BillingPage({
                   <TableHead>المقاعد</TableHead>
                   <TableHead>المدة</TableHead>
                   <TableHead>الانتهاء</TableHead>
-                  <TableHead></TableHead>
+                  <TableHead>الحالة</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -455,7 +450,7 @@ export function BillingPage({
                     <TableCell>{license.seats}</TableCell>
                     <TableCell>{license.periodMonths} شهر</TableCell>
                     <TableCell>{formatDate(license.expiresAt)}</TableCell>
-                    <TableCell><Badge tone="success">فعّال</Badge></TableCell>
+                    <TableCell><StatusBadge status="ACTIVE" domain="license" /></TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -589,10 +584,10 @@ export function BillingPage({
 
       {selected && (
         <Modal title={`فاتورة ${selected.number}`} onClose={() => setSelected(null)} wide>
-          <SuccessBanner message={notice} />
+          <SuccessBanner message={modalNotice} />
           <div className="kv-list">
             <div><span className="muted">المدرسة</span><strong>{selected.school?.name ?? '—'}</strong></div>
-            <div><span className="muted">الحالة</span><Badge tone={STATUS_TONE[selected.status] ?? 'neutral'}>{INVOICE_STATUS_LABELS[selected.status]}</Badge></div>
+            <div><span className="muted">الحالة</span><StatusBadge status={selected.status} domain="invoice" /></div>
             <div><span className="muted">المجموع الفرعي</span><strong>{formatSar(selected.subtotalHalalas)}</strong></div>
             <div><span className="muted">الضريبة 15٪</span><strong>{formatSar(selected.vatAmountHalalas)}</strong></div>
             <div><span className="muted">الإجمالي</span><strong>{formatSar(selected.totalHalalas)}</strong></div>
@@ -647,6 +642,22 @@ export function BillingPage({
           )}
         </Modal>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingDismiss)}
+        onOpenChange={(open) => {
+          if (!open) setPendingDismiss(null);
+        }}
+        title="رفض طلب الوصول"
+        description={
+          pendingDismiss
+            ? `سيُرفض طلب «${pendingDismiss.school?.name ?? 'المدرسة'}» للحصول على «${pendingDismiss.course?.title ?? 'الدورة'}». يمكن للمدرسة تقديم طلب جديد.`
+            : undefined
+        }
+        confirmLabel="رفض الطلب"
+        busy={busy}
+        onConfirm={() => void confirmDismiss()}
+      />
     </div>
   );
 }

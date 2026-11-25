@@ -4,18 +4,15 @@ import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LivePlaybackSource, LiveSession, LiveSessionStatus, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingAutomationStatus, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
-import { LIVE_STATUS_LABELS } from '../i18n/status';
+import type { LiveDeliverySource, LivePlaybackSource, LiveSession, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingStartResult, RecordingStatusResult, RecordingStopResult, RtcToken } from '../api/types';
+import { statusInfo } from '../i18n/status';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
-
-const STATUS_TONE: Record<LiveSessionStatus, string> = {
-  LIVE: 'danger',
-  SCHEDULED: 'info',
-  ENDED: 'neutral',
-  CANCELLED: 'neutral',
-};
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { StatusBadge } from '../components/StatusBadge';
+import { TechnicalDetails, TechnicalJson } from '../components/TechnicalDetails';
 
 const RECORDING_TITLES = {
   start: 'بدء التسجيل',
@@ -25,52 +22,39 @@ const RECORDING_TITLES = {
 
 type RecordingAction = keyof typeof RECORDING_TITLES;
 
-const AUTOMATION_LABELS: Record<RecordingAutomationStatus, string> = {
-  started: 'تم بدء التسجيل تلقائياً',
-  already_active: 'التسجيل كان يعمل بالفعل',
-  stopped: 'تم إيقاف التسجيل تلقائياً',
-  already_stopped: 'التسجيل كان موقفاً بالفعل',
-  no_recording: 'لا يوجد تسجيل نشط لإيقافه',
-  skipped: 'تم تخطي التسجيل التلقائي',
-  failed: 'تعذر التسجيل التلقائي؛ استخدم الأزرار اليدوية',
-};
-
 const AUTOMATION_REASON_LABELS: Record<string, string> = {
-  AGORA_CREDENTIALS_NOT_CONFIGURED: 'بيانات Agora غير مضبوطة',
-  AGORA_RECORDING_CALLBACK_URL_MISSING: 'عنوان callback العام غير مضبوط',
-  AGORA_RECORDING_ERROR: 'تعذر الاتصال بخدمة تسجيل Agora',
-  AGORA_RECORDING_UNAVAILABLE: 'خدمة تسجيل Agora غير متاحة',
+  AGORA_CREDENTIALS_NOT_CONFIGURED: 'إعدادات التسجيل غير مكتملة على الخادم',
+  AGORA_RECORDING_CALLBACK_URL_MISSING: 'إعدادات التسجيل غير مكتملة على الخادم',
+  AGORA_RECORDING_ERROR: 'تعذر الاتصال بخدمة التسجيل حالياً',
+  AGORA_RECORDING_UNAVAILABLE: 'خدمة التسجيل غير متاحة حالياً',
   SESSION_NOT_FOUND: 'اللقاء غير موجود',
-  UNEXPECTED_ERROR: 'خطأ غير متوقع',
+  UNEXPECTED_ERROR: 'حدث خطأ غير متوقع',
 };
 
 function automationReasonText(reason?: string): string {
   if (!reason) return '';
   const code = reason.split(':')[0]?.trim() ?? reason;
-  return AUTOMATION_REASON_LABELS[code] ?? reason.slice(0, 120);
+  return AUTOMATION_REASON_LABELS[code] ?? 'لم يوضح الخادم السبب';
 }
 
 function recordingAutomationNote(recording?: RecordingAutomationResult): string | null {
   if (!recording) return null;
   if (recording.status !== 'skipped' && recording.status !== 'failed') return null;
-  return `${AUTOMATION_LABELS[recording.status]} — ${automationReasonText(recording.reason)}`;
+  const outcome = statusInfo(recording.status, 'recording').label;
+  const reason = automationReasonText(recording.reason);
+  return reason ? `${outcome} — ${reason}` : outcome;
 }
 
-const RECORDING_CREDENTIALS_NOTE =
-  'بيانات Agora الخاصة بالتسجيل لا تزال placeholders. حدّث `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_APP_ID` في `.env`.';
-const RECORDING_CONFIG_ERROR_NOTE =
-  'أعاد الخادم خطأً في إعدادات التسجيل. راجع متغيرات `AGORA_RECORDING_*` و`AGORA_RECORDING_STORAGE_CONFIG` في `.env`.';
+const RECORDING_UNAVAILABLE_NOTE = 'التسجيل غير متاح حالياً. تواصل مع مسؤول المنصة.';
+
+function recordingOutcome(status: string | null): string {
+  if (!status) return 'اكتمل الطلب.';
+  const label = statusInfo(status, 'recording').label;
+  return label === status ? 'اكتمل الطلب.' : label;
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-function formatJson(value: unknown): string {
-  try {
-    return JSON.stringify(value, null, 2) ?? 'null';
-  } catch {
-    return String(value);
-  }
 }
 
 function readErrorPayload(err: unknown): Record<string, unknown> {
@@ -108,12 +92,6 @@ function isConfigError(value: unknown): boolean {
   return text !== null && /AGORA_RECORDING|STORAGE_CONFIG|CONFIGURATION|configur|إعدادات|تكوين/i.test(text);
 }
 
-function recordingStatusTone(status: string): string {
-  if (status === 'ACTIVE' || status === 'started') return 'success';
-  if (status === 'STOPPED' || status === 'stopped' || status === 'already_stopped') return 'neutral';
-  return 'warning';
-}
-
 type FormState = {
   schoolId: string;
   courseId: string;
@@ -135,6 +113,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
   const [calendarResult, setCalendarResult] = useState<Paginated<LiveSession>>({
     items: [], total: 0, page: 1, pageSize: 100, totalPages: 1,
   });
+  const [calendarPage, setCalendarPage] = useState(1);
   const [view, setView] = useState<'list' | 'calendar'>('list');
   const [calendarMonth, setCalendarMonth] = useState(() => {
     const now = new Date();
@@ -152,6 +131,11 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
   const [createError, setCreateError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [statusBusy, setStatusBusy] = useState(false);
+  const [pendingStatus, setPendingStatus] = useState<{
+    session: LiveSession;
+    action: 'start' | 'end';
+  } | null>(null);
   const [recordingBusy, setRecordingBusy] = useState<string | null>(null);
   const [recordingView, setRecordingView] = useState<{ title: string; result: unknown } | null>(null);
   const [form, setForm] = useState<FormState>({
@@ -178,11 +162,11 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
       .catch((err: unknown) => setError(errorText(err)));
   }, [page, pageSize, sessionQuery]);
 
-  const loadCalendar = useCallback(() => {
-    api<Paginated<LiveSession>>(`/live/sessions?${sessionQuery(1, 100).toString()}`)
+  const loadCalendar = useCallback((targetPage = calendarPage) => {
+    api<Paginated<LiveSession>>(`/live/sessions?${sessionQuery(targetPage, 100).toString()}`)
       .then((data) => setCalendarResult(data))
       .catch((err: unknown) => setError(errorText(err)));
-  }, [sessionQuery]);
+  }, [calendarPage, sessionQuery]);
 
   useEffect(() => {
     load();
@@ -191,6 +175,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
 
   useEffect(() => {
     setPage(1);
+    setCalendarPage(1);
   }, [filterSchool]);
 
   useEffect(() => {
@@ -273,17 +258,25 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialAction, onActionConsumed]);
 
-  const changeStatus = async (session: LiveSession, action: 'start' | 'end') => {
+  const changeStatus = async () => {
+    if (!pendingStatus) return;
+    const { session, action } = pendingStatus;
+    setStatusBusy(true);
     try {
       const updated = await api<LiveSession>(`/live/sessions/${session.id}/${action}`, {
         method: 'POST',
       });
-      setError(recordingAutomationNote(updated.recording));
-      setNotice(action === 'start' ? 'تم بدء اللقاء' : 'تم إنهاء اللقاء');
+      setError(null);
+      const actionNotice = action === 'start' ? 'تم بدء اللقاء' : 'تم إنهاء اللقاء';
+      const recordingNote = recordingAutomationNote(updated.recording);
+      setNotice(recordingNote ? `${actionNotice} — ${recordingNote}` : actionNotice);
+      setPendingStatus(null);
       load();
       loadCalendar();
     } catch (err) {
       setError(errorText(err));
+    } finally {
+      setStatusBusy(false);
     }
   };
 
@@ -403,7 +396,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
       <div className="min-w-0">
         <div className="row wrap">
           <strong className="text-sm">{session.course?.title ?? 'لقاء'}</strong>
-          <Badge tone={STATUS_TONE[session.status]}>{LIVE_STATUS_LABELS[session.status]}</Badge>
+          <StatusBadge status={session.status} domain="live" />
         </div>
         <p className="muted mt-1 text-xs">
           {withDate ? formatDate(session.scheduledAt) : formatTime(session.scheduledAt)} ·{' '}
@@ -413,10 +406,22 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
       </div>
       <div className="row wrap">
         {session.status === 'SCHEDULED' && (
-          <Button type="button" size="sm" onClick={() => void changeStatus(session, 'start')}>بدء</Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setPendingStatus({ session, action: 'start' })}
+          >
+            بدء
+          </Button>
         )}
         {session.status === 'LIVE' && (
-          <Button type="button" size="sm" onClick={() => void changeStatus(session, 'end')}>إنهاء</Button>
+          <Button
+            type="button"
+            size="sm"
+            onClick={() => setPendingStatus({ session, action: 'end' })}
+          >
+            إنهاء
+          </Button>
         )}
         {(session.status === 'LIVE' || session.status === 'ENDED') && (
           <Button
@@ -519,18 +524,26 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
                       </div>
                     </TableCell>
                     <TableCell>{formatDate(session.scheduledAt)}</TableCell>
-                    <TableCell><Badge tone={STATUS_TONE[session.status]}>{LIVE_STATUS_LABELS[session.status]}</Badge></TableCell>
+                    <TableCell><StatusBadge status={session.status} domain="live" /></TableCell>
                     <TableCell>
                       <div className="row wrap">
                         {(session.status === 'SCHEDULED' || session.status === 'LIVE') && (
                           <>
                             {session.status === 'SCHEDULED' && (
-                              <Button type="button" size="sm" onClick={() => void changeStatus(session, 'start')}>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setPendingStatus({ session, action: 'start' })}
+                              >
                                 بدء
                               </Button>
                             )}
                             {session.status === 'LIVE' && (
-                              <Button type="button" size="sm" onClick={() => void changeStatus(session, 'end')}>
+                              <Button
+                                type="button"
+                                size="sm"
+                                onClick={() => setPendingStatus({ session, action: 'end' })}
+                              >
                                 إنهاء
                               </Button>
                             )}
@@ -607,6 +620,15 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
       </Card>
       ) : (
         <>
+          {calendarResult.total > calendarResult.items.length && (
+            <Alert className="border-primary/30 bg-primary/5 text-primary">
+              <AlertDescription>
+                يُعرض {calendarResult.items.length} لقاء من أصل {calendarResult.total} في هذه
+                الصفحة. أقسام اليوم والقادمة والسابقة مبنية على الصفحة الحالية فقط؛ تنقّل بين
+                الصفحات أو استخدم تصفية المدرسة للوصول إلى بقية اللقاءات.
+              </AlertDescription>
+            </Alert>
+          )}
           <Card
             title="جدول اللقاءات"
             subtitle={monthTitle(calendarMonth)}
@@ -633,6 +655,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
               )}
             </div>
           </Card>
+          <Pagination {...calendarResult} onPageChange={setCalendarPage} />
 
           <Card title="اللقاءات القادمة" subtitle="مرتّبة حسب الموعد">
             {upcomingSessions.length === 0 ? (
@@ -783,7 +806,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
       {token && (
         <Modal title="بيانات الانضمام" onClose={() => setToken(null)}>
           {!token.credentialsConfigured && (
-            <ErrorBanner error="بيانات Agora لا تزال placeholders. حدّث `AGORA_APP_ID` و`AGORA_APP_CERTIFICATE` في `.env`." />
+            <ErrorBanner error="بيانات الانضمام غير مكتملة حالياً. تواصل مع مسؤول المنصة." />
           )}
           <div className="kv-list">
             <div><span className="muted">الدور</span><strong>{token.role === 'publisher' ? 'محاضر' : 'مشاهد'}</strong></div>
@@ -821,29 +844,29 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
 
       {recordingView && (
         <Modal title={recordingView.title} onClose={() => setRecordingView(null)} wide>
-          <div className="row wrap">
-            {recordingStatus && (
-              <Badge tone={recordingStatusTone(recordingStatus)}>{recordingStatus}</Badge>
-            )}
-            {credentialsConfigured !== null && (
-              <Badge tone={credentialsConfigured ? 'success' : 'danger'}>
-                {credentialsConfigured ? 'بيانات التسجيل مضبوطة' : 'بيانات التسجيل غير مضبوطة'}
-              </Badge>
-            )}
+          <div className="space-y-3">
+            <div className="row wrap">
+              {recordingStatus ? (
+                <StatusBadge status={recordingStatus} domain="recording" showIcon />
+              ) : null}
+            </div>
+            <p className="text-sm leading-6 text-muted-foreground">
+              {recordingOutcome(recordingStatus)}
+            </p>
+            {credentialsConfigured === false || configError ? (
+              <ErrorBanner error={RECORDING_UNAVAILABLE_NOTE} />
+            ) : null}
+            <TechnicalDetails>
+              {credentialsConfigured !== null ? (
+                <p className="text-xs text-muted-foreground">
+                  {credentialsConfigured
+                    ? 'إعدادات التسجيل مكتملة.'
+                    : 'إعدادات التسجيل غير مكتملة.'}
+                </p>
+              ) : null}
+              <TechnicalJson value={recordingView.result} />
+            </TechnicalDetails>
           </div>
-          {credentialsConfigured === false && <ErrorBanner error={RECORDING_CREDENTIALS_NOTE} />}
-          {configError && <ErrorBanner error={RECORDING_CONFIG_ERROR_NOTE} />}
-          <Card title="استجابة الخادم" subtitle="النتيجة كما عادت من الخادم (JSON)">
-            <Field label="النتيجة">
-              <Textarea
-                dir="ltr"
-                readOnly
-                rows={10}
-                value={formatJson(recordingView.result)}
-                onFocus={(e) => e.target.select()}
-              />
-            </Field>
-          </Card>
           <div className="form-actions">
             <Button type="button" variant="ghost" onClick={() => setRecordingView(null)}>
               إغلاق
@@ -851,6 +874,23 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
           </div>
         </Modal>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingStatus)}
+        onOpenChange={(open) => {
+          if (!open) setPendingStatus(null);
+        }}
+        title={pendingStatus?.action === 'end' ? 'إنهاء اللقاء' : 'بدء اللقاء'}
+        description={
+          pendingStatus
+            ? `سيتم ${pendingStatus.action === 'end' ? 'إنهاء' : 'بدء'} اللقاء «${pendingStatus.session.course?.title ?? 'لقاء'}»، وسيُحدَّث ما يراه المشاركون.`
+            : undefined
+        }
+        confirmLabel={pendingStatus?.action === 'end' ? 'إنهاء اللقاء' : 'بدء اللقاء'}
+        destructive={pendingStatus?.action === 'end'}
+        busy={statusBusy}
+        onConfirm={() => void changeStatus()}
+      />
     </div>
   );
 }

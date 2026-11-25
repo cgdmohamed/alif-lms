@@ -3,9 +3,9 @@ import { Plus, Upload } from 'lucide-react';
 import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import type { ClassGroup, Member, MembershipRole, Paginated } from '../api/types';
-import { MEMBER_STATUS_LABELS } from '../i18n/status';
 import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
+import { StatusBadge } from '../components/StatusBadge';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
@@ -310,7 +310,7 @@ export function MembersPage({
                         </TableCell>
                         <TableCell>{ROLE_LABELS[member.role] ?? member.role}</TableCell>
                         <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
-                        <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{MEMBER_STATUS_LABELS[member.status]}</Badge></TableCell>
+                        <TableCell><StatusBadge status={member.status} domain="member" /></TableCell>
                       </TableRow>
                     ))}
                   </TableBody>

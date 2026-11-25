@@ -18,6 +18,7 @@ import {
   Empty,
   ErrorBanner,
   errorText,
+  InfoTile,
   PageBack,
   ProgressBar,
   StatCard,
@@ -32,21 +33,8 @@ import {
   TabsList,
   TabsTrigger,
 } from '../components/ui';
-
-const STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'نشط',
-  INACTIVE: 'غير نشط',
-  PENDING: 'قيد الانتظار',
-  ACTIVE_LICENSE: 'ساري',
-  EXPIRED: 'منتهي',
-  SUBMITTED: 'مُسلَّم',
-  GRADED: 'مُقيَّم',
-  RETURNED: 'مُعاد',
-  SCHEDULED: 'مجدول',
-  LIVE: 'مباشر',
-  ENDED: 'منتهي',
-  CANCELLED: 'ملغي',
-};
+import { StatusBadge } from '../components/StatusBadge';
+import { statusLabel } from '../i18n/status';
 
 const ACCESS_LABELS: Record<AccessDenialReason, string> = {
   NO_LICENSE: 'لا يوجد ترخيص',
@@ -60,10 +48,6 @@ const ACTIVITY_LABELS: Record<string, string> = {
   ATTENDANCE: 'حضور لقاء',
   PROGRESS: 'تقدّم',
 };
-
-function label(value: string): string {
-  return STATUS_LABELS[value] ?? value;
-}
 
 export function Student360Page({
   schoolId,
@@ -139,14 +123,22 @@ export function Student360Page({
           <TabsContent value="overview" className="space-y-4">
             <Card title="الهوية والدخول" subtitle="بيانات الطالب ورمز دخوله">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <Info label="الاسم" value={profile.identity.name} />
-                <Info label="الإيميل" value={profile.identity.email} dir="ltr" />
-                <Info label="رمز الدخول" value={profile.identity.studentCode ?? '—'} dir="ltr" />
-                <Info label="المدرسة" value={profile.identity.school.name} />
-                <Info label="الصف" value={profile.identity.classGroup?.name ?? '—'} />
-                <Info label="الحالة" value={label(profile.identity.status)} />
-                <Info label="تاريخ الانضمام" value={formatDate(profile.identity.joinedAt)} />
-                <Info label="الدور" value={ROLE_LABELS.STUDENT} />
+                <InfoTile label="الاسم" value={profile.identity.name} />
+                <InfoTile label="الإيميل" value={profile.identity.email} dir="ltr" />
+                <InfoTile
+                  label="رمز الدخول"
+                  value={profile.identity.studentCode ?? '—'}
+                  dir="ltr"
+                  mono
+                />
+                <InfoTile label="المدرسة" value={profile.identity.school.name} />
+                <InfoTile label="الصف" value={profile.identity.classGroup?.name ?? '—'} />
+                <InfoTile
+                  label="الحالة"
+                  value={statusLabel(profile.identity.status, 'member')}
+                />
+                <InfoTile label="تاريخ الانضمام" value={formatDate(profile.identity.joinedAt)} />
+                <InfoTile label="الدور" value={ROLE_LABELS.STUDENT} />
               </div>
             </Card>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
@@ -181,15 +173,23 @@ export function Student360Page({
                         <TableRow key={course.courseId}>
                           <TableCell>
                             <strong>{course.title}</strong>
-                            <small className="muted block">{label(course.courseStatus)}</small>
+                            <small className="muted block">
+                              {statusLabel(course.courseStatus, 'course')}
+                            </small>
                           </TableCell>
                           <TableCell>
                             {course.assignment ? (
-                              <Badge tone={course.assignment.target === 'CLASS' ? 'info' : 'success'}>
-                                {course.assignment.target === 'CLASS'
-                                  ? `صف: ${course.assignment.className ?? '—'}`
-                                  : 'مباشر'}
-                              </Badge>
+                              <div className="flex flex-col gap-1">
+                                <StatusBadge
+                                  status={course.assignment.target}
+                                  domain="assignmentTarget"
+                                />
+                                <small className="muted">
+                                  {course.assignment.target === 'CLASS'
+                                    ? course.assignment.className ?? '—'
+                                    : 'إسناد مباشر'}
+                                </small>
+                              </div>
                             ) : (
                               '—'
                             )}
@@ -197,9 +197,7 @@ export function Student360Page({
                           <TableCell>
                             {course.license ? (
                               <div className="flex flex-col gap-1">
-                                <Badge tone={course.license.status === 'ACTIVE' ? 'success' : 'warning'}>
-                                  {label(course.license.status)}
-                                </Badge>
+                                <StatusBadge status={course.license.status} domain="license" />
                                 <small className="muted" dir="ltr">
                                   {course.license.used}/{course.license.seats} · {formatDate(course.license.expiresAt)}
                                 </small>
@@ -219,10 +217,21 @@ export function Student360Page({
                             <ProgressBar
                               value={course.progress?.pct ?? 0}
                               tone={(course.progress?.pct ?? 0) >= 80 ? 'success' : 'default'}
+                              label={`تقدّم ${course.title}`}
                             />
                           </TableCell>
-                          <TableCell dir="ltr">
-                            {course.quiz.attempts} · {course.quiz.correct} · {course.quiz.averageScore}
+                          <TableCell>
+                            <div className="flex flex-col gap-0.5 text-xs">
+                              <span>
+                                المحاولات: <strong dir="ltr">{course.quiz.attempts}</strong>
+                              </span>
+                              <span>
+                                إجابات صحيحة: <strong dir="ltr">{course.quiz.correct}</strong>
+                              </span>
+                              <span>
+                                متوسط الدرجة: <strong dir="ltr">{course.quiz.averageScore}</strong>
+                              </span>
+                            </div>
                           </TableCell>
                         </TableRow>
                       ))}
@@ -254,7 +263,7 @@ export function Student360Page({
                         <TableRow key={submission.id}>
                           <TableCell>{submission.lessonTitle}</TableCell>
                           <TableCell>{submission.courseTitle}</TableCell>
-                          <TableCell><Badge tone={submission.status === 'GRADED' ? 'success' : 'info'}>{label(submission.status)}</Badge></TableCell>
+                          <TableCell><StatusBadge status={submission.status} domain="submission" /></TableCell>
                           <TableCell dir="ltr">
                             {submission.points ?? '—'}{submission.maxPoints != null ? ` / ${submission.maxPoints}` : ''}
                           </TableCell>
@@ -287,7 +296,7 @@ export function Student360Page({
                         <TableRow key={session.id}>
                           <TableCell>{session.course.title}</TableCell>
                           <TableCell>{formatDate(session.scheduledAt)}</TableCell>
-                          <TableCell><Badge tone={session.status === 'ENDED' ? 'neutral' : 'info'}>{label(session.status)}</Badge></TableCell>
+                          <TableCell><StatusBadge status={session.status} domain="live" /></TableCell>
                           <TableCell>{session.hasRecording ? <Badge tone="success">متوفر</Badge> : '—'}</TableCell>
                           <TableCell>
                             {session.attendance ? (
@@ -329,15 +338,6 @@ export function Student360Page({
       ) : (
         <Empty>تعذر تحميل الملف.</Empty>
       )}
-    </div>
-  );
-}
-
-function Info({ label, value, dir }: { label: string; value: string; dir?: 'ltr' }) {
-  return (
-    <div className="rounded-lg border bg-muted/30 p-3">
-      <small className="muted block">{label}</small>
-      <strong className="block text-sm" dir={dir}>{value}</strong>
     </div>
   );
 }

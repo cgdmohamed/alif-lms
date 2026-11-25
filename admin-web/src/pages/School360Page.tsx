@@ -36,6 +36,7 @@ import {
   ErrorBanner,
   errorText,
   Field,
+  InfoTile,
   Input,
   Modal,
   NativeSelect,
@@ -56,38 +57,14 @@ import {
   TabsList,
   TabsTrigger,
 } from '../components/ui';
+import { StatusBadge } from '../components/StatusBadge';
+import { statusLabel } from '../i18n/status';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
   PLATFORM_ONLY: 'مدرسو المنصة فقط',
   SCHOOL_ONLY: 'معلمو المدرسة فقط',
   BOTH: 'كلاهما',
 };
-
-const STATUS_LABELS: Record<string, string> = {
-  ACTIVE: 'نشط',
-  INACTIVE: 'غير نشط',
-  PENDING: 'قيد الانتظار',
-  EXPIRED: 'منتهي',
-  SUSPENDED: 'موقوف',
-  SUBMITTED: 'مُسلَّم',
-  GRADED: 'مُقيَّم',
-  RETURNED: 'مُعاد',
-  SCHEDULED: 'مجدول',
-  LIVE: 'مباشر',
-  ENDED: 'منتهي',
-  CANCELLED: 'ملغي',
-  DRAFT: 'مسودة',
-  AWAITING_TRANSFER: 'بانتظار التحويل',
-  PARTIAL: 'جزئي',
-  PAID: 'مدفوع',
-  VOID: 'ملغي',
-  CLASS: 'صف',
-  STUDENT: 'طالب',
-};
-
-function label(value: string): string {
-  return STATUS_LABELS[value] ?? value;
-}
 
 function emptyMemberPage(pageSize: number): Paginated<Member> {
   return { items: [], total: 0, page: 1, pageSize, totalPages: 1 };
@@ -140,7 +117,7 @@ function MemberRows({
               <TableCell><Badge tone="info">{ROLE_LABELS[member.role] ?? member.role}</Badge></TableCell>
               {students && <TableCell>{member.classGroup?.name ?? '—'}</TableCell>}
               {students && <TableCell dir="ltr">{member.studentCode ?? '—'}</TableCell>}
-              <TableCell><Badge tone={member.status === 'ACTIVE' ? 'success' : 'neutral'}>{label(member.status)}</Badge></TableCell>
+              <TableCell><StatusBadge status={member.status} domain="member" /></TableCell>
               <TableCell>{formatDate(member.createdAt)}</TableCell>
               {onEditStaff && (
                 <TableCell>
@@ -502,13 +479,13 @@ export function School360Page({
           <TabsContent value="overview" className="space-y-4">
             <Card title="بيانات المدرسة" subtitle="معلومات المستأجر وإعداداته">
               <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <Info label="الاسم" value={profile.school.name} />
-                <Info label="الكود" value={profile.school.code} dir="ltr" />
-                <Info label="الرقم الضريبي" value={profile.school.vatNumber ?? '—'} dir="ltr" />
-                <Info label="العنوان" value={profile.school.address ?? '—'} />
-                <Info label="نمط اللقاءات" value={MODE_LABELS[profile.school.liveDeliveryMode]} />
-                <Info label="الحالة" value={label(profile.school.status)} />
-                <Info label="تاريخ الإنشاء" value={formatDate(profile.school.createdAt)} />
+                <InfoTile label="الاسم" value={profile.school.name} />
+                <InfoTile label="الكود" value={profile.school.code} dir="ltr" mono />
+                <InfoTile label="الرقم الضريبي" value={profile.school.vatNumber ?? '—'} dir="ltr" mono />
+                <InfoTile label="العنوان" value={profile.school.address ?? '—'} />
+                <InfoTile label="نمط اللقاءات" value={MODE_LABELS[profile.school.liveDeliveryMode]} />
+                <InfoTile label="الحالة" value={statusLabel(profile.school.status, 'school')} />
+                <InfoTile label="تاريخ الإنشاء" value={formatDate(profile.school.createdAt)} />
               </div>
             </Card>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -590,9 +567,14 @@ export function School360Page({
                       {profile.licenses.map((license) => (
                         <TableRow key={license.id}>
                           <TableCell>{license.course.title}</TableCell>
-                          <TableCell><Badge tone={license.status === 'ACTIVE' ? 'success' : 'warning'}>{label(license.status)}</Badge></TableCell>
+                          <TableCell><StatusBadge status={license.status} domain="license" /></TableCell>
                           <TableCell dir="ltr">{license.seats}</TableCell>
-                          <TableCell className="min-w-40"><ProgressBar value={license.seats ? (license.used / license.seats) * 100 : 0} /></TableCell>
+                          <TableCell className="min-w-40">
+                            <ProgressBar
+                              value={license.seats ? (license.used / license.seats) * 100 : 0}
+                              label={`استخدام مقاعد ${license.course.title}`}
+                            />
+                          </TableCell>
                           <TableCell>{formatDate(license.expiresAt)}</TableCell>
                         </TableRow>
                       ))}
@@ -629,7 +611,7 @@ export function School360Page({
                       {profile.assignments.map((assignment) => (
                         <TableRow key={assignment.id}>
                           <TableCell>{assignment.course.title}</TableCell>
-                          <TableCell><Badge tone={assignment.target === 'CLASS' ? 'info' : 'success'}>{label(assignment.target)}</Badge></TableCell>
+                          <TableCell><StatusBadge status={assignment.target} domain="assignmentTarget" /></TableCell>
                           <TableCell>{assignment.className ?? assignment.studentName ?? '—'}</TableCell>
                           <TableCell>{formatDate(assignment.dueAt ?? undefined)}</TableCell>
                         </TableRow>
@@ -663,7 +645,7 @@ export function School360Page({
                       {profile.billing.invoices.map((invoice) => (
                         <TableRow key={invoice.id}>
                           <TableCell dir="ltr">{invoice.number}</TableCell>
-                          <TableCell><Badge tone={invoice.status === 'PAID' ? 'success' : invoice.status === 'VOID' ? 'danger' : 'warning'}>{label(invoice.status)}</Badge></TableCell>
+                          <TableCell><StatusBadge status={invoice.status} domain="invoice" /></TableCell>
                           <TableCell dir="ltr">{formatSar(invoice.totalHalalas)}</TableCell>
                           <TableCell dir="ltr">{formatSar(invoice.vatAmountHalalas)}</TableCell>
                           <TableCell dir="ltr">{formatSar(invoice.paidAmountHalalas)}</TableCell>
@@ -699,7 +681,7 @@ export function School360Page({
                         <TableRow key={session.id}>
                           <TableCell>{session.course.title}</TableCell>
                           <TableCell>{formatDate(session.scheduledAt)}</TableCell>
-                          <TableCell><Badge tone={session.status === 'LIVE' ? 'success' : session.status === 'ENDED' ? 'neutral' : 'info'}>{label(session.status)}</Badge></TableCell>
+                          <TableCell><StatusBadge status={session.status} domain="live" /></TableCell>
                           <TableCell dir="ltr">{session._count.attendance}</TableCell>
                           <TableCell>{session.hasRecording ? <Badge tone="success">متوفر</Badge> : '—'}</TableCell>
                         </TableRow>
@@ -889,15 +871,6 @@ export function School360Page({
           </form>
         </Modal>
       )}
-    </div>
-  );
-}
-
-function Info({ label, value, dir }: { label: string; value: string; dir?: 'ltr' }) {
-  return (
-    <div className="rounded-lg border bg-muted/30 p-3">
-      <small className="muted block">{label}</small>
-      <strong className="block text-sm" dir={dir}>{value}</strong>
     </div>
   );
 }

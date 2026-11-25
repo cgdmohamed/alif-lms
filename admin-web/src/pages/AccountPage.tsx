@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LOGIN_METHOD_LABELS } from '../i18n/status';
 
 const emptyNameForm = { name: '', currentPassword: '' };
@@ -38,6 +39,11 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
   const [nameForm, setNameForm] = useState(emptyNameForm);
   const [emailForm, setEmailForm] = useState(emptyEmailForm);
   const [passwordForm, setPasswordForm] = useState(emptyPasswordForm);
+  const [pendingRevoke, setPendingRevoke] = useState<{
+    id: string;
+    label: string;
+    others?: boolean;
+  } | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -128,17 +134,18 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
     }
   };
 
-  const revoke = async (sessionId: string) => {
-    if (!window.confirm('إنهاء هذه الجلسة؟')) return;
+  const revoke = async () => {
+    if (!pendingRevoke?.id) return;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
       await api(`/auth/profile/sessions/revoke`, {
         method: 'POST',
-        body: { sessionId },
+        body: { sessionId: pendingRevoke.id },
       });
       setNotice('تم إنهاء الجلسة.');
+      setPendingRevoke(null);
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -148,7 +155,6 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
   };
 
   const revokeOthers = async () => {
-    if (!window.confirm('إنهاء جميع الجلسات الأخرى؟')) return;
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -157,6 +163,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
         method: 'POST',
       });
       setNotice(result.revoked ? `تم إنهاء ${result.revoked} جلسة أخرى.` : 'لا توجد جلسات أخرى مفتوحة.');
+      setPendingRevoke(null);
       await load();
     } catch (err) {
       setError(errorText(err));
@@ -286,7 +293,9 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
                 variant="outline"
                 size="sm"
                 disabled={busy || profile.sessions.length <= 1}
-                onClick={() => void revokeOthers()}
+                onClick={() =>
+                  setPendingRevoke({ id: '', label: 'جميع الجلسات الأخرى', others: true })
+                }
               >
                 إنهاء كل الجلسات الأخرى
               </Button>
@@ -319,7 +328,12 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
                             variant="ghost"
                             size="sm"
                             disabled={busy || session.current}
-                            onClick={() => void revoke(session.id)}
+                            onClick={() =>
+                              setPendingRevoke({
+                                id: session.id,
+                                label: `${formatDate(session.createdAt)} · ${session.current ? 'الجلسة الحالية' : 'جلسة أخرى'}`,
+                              })
+                            }
                           >
                             {session.current ? 'تُنهى بالخروج' : 'إنهاء'}
                           </Button>
@@ -486,6 +500,24 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={Boolean(pendingRevoke)}
+        onOpenChange={(open) => {
+          if (!open) setPendingRevoke(null);
+        }}
+        title={pendingRevoke?.others ? 'إنهاء الجلسات الأخرى' : 'إنهاء الجلسة'}
+        description={
+          pendingRevoke?.others
+            ? 'سيتم تسجيل الخروج من جميع أجهزتك الأخرى. ستبقى جلستك الحالية مفتوحة.'
+            : pendingRevoke
+              ? `سيتم إنهاء الجلسة بدءاً من ${pendingRevoke.label}. سيتعين تسجيل الدخول مجدداً على ذلك الجهاز.`
+              : undefined
+        }
+        confirmLabel="إنهاء"
+        busy={busy}
+        onConfirm={() => void (pendingRevoke?.others ? revokeOthers() : revoke())}
+      />
     </div>
   );
 }

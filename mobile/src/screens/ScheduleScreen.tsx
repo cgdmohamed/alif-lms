@@ -1,13 +1,24 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import { RefreshControl, ScrollView, Text, View } from 'react-native';
 import { api } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { dateKey, dayLabel, MONTHS, WEEKDAYS, weekDays } from '../api/schedule';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
+import {
+  CollapsibleSection,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+  IconButton,
+  SelectableOption,
+} from '../components/ui';
+import { DetailSkeleton } from '../components/ui/Skeleton';
 import { styles } from '../theme';
 
-/** Weekly timetable with a selected day, plus upcoming and past session sections. */
+type StatusAction = { session: LiveSession; action: 'start' | 'end' };
+
+/** Weekly timetable with a primary selected day and collapsible extra lists. */
 export function ScheduleScreen({
   onJoin,
 }: {
@@ -15,21 +26,26 @@ export function ScheduleScreen({
 }) {
   const { me } = useAuth();
   const [sessions, setSessions] = useState<LiveSession[]>([]);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [anchor, setAnchor] = useState(() => new Date());
   const [selectedDay, setSelectedDay] = useState(() => dateKey(new Date()));
+  const [confirming, setConfirming] = useState<StatusAction | null>(null);
+  const [busy, setBusy] = useState(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
+  const load = useCallback(async (refresh = false) => {
+    if (refresh) setRefreshing(true);
+    else setLoading(true);
     try {
       // The weekly timetable needs the full set, so request a larger server page.
       setSessions((await api<Paginated<LiveSession>>('/live/sessions?page=1&pageSize=100')).items);
-      setError('');
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل جدول اللقاءات');
+      setError(err);
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }, []);
 
@@ -37,21 +53,29 @@ export function ScheduleScreen({
     void load();
   }, [load]);
 
-  const changeStatus = async (session: LiveSession, action: 'start' | 'end') => {
+  const applyStatus = async () => {
+    if (!confirming) return;
+    setBusy(true);
+    setError(null);
     try {
-      await api(`/live/sessions/${session.id}/${action}`, { method: 'POST' });
-      await load();
+      await api(`/live/sessions/${confirming.session.id}/${confirming.action}`, { method: 'POST' });
+      setConfirming(null);
+      await load(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تغيير حالة اللقاء');
+      setError(err);
+      setConfirming(null);
+    } finally {
+      setBusy(false);
     }
   };
 
   const join = async (session: LiveSession) => {
+    setError(null);
     try {
       const token = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
       onJoin(session, token);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر الحصول على توكن الانضمام');
+      setError(err);
     }
   };
 
@@ -100,88 +124,102 @@ export function ScheduleScreen({
         me?.schoolRole === 'SCHOOL_ADMIN' ||
         me?.globalRole === 'PLATFORM_OWNER'
       }
-      onChangeStatus={(item, action) => void changeStatus(item, action)}
+      onChangeStatus={(item, action) => setConfirming({ session: item, action })}
       onJoin={(item) => void join(item)}
     />
   );
 
-  const section = (title: string, items: LiveSession[], showDate: boolean, empty: string) => (
-    <>
-      <Text style={styles.sectionTitle}>{title}</Text>
-      {items.length === 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.text}>{empty}</Text>
-        </View>
-      ) : (
-        items.map((session) => renderCard(session, showDate))
-      )}
-    </>
-  );
+  const initial = loading && sessions.length === 0;
 
   return (
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.container}
-      refreshControl={<RefreshControl refreshing={loading} onRefresh={() => void load()} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
+      keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.title}>جدول اللقاءات</Text>
-      <Text style={styles.muted}>اللقاءات مرتّبة حسب اليوم والوقت، مع القادمة منها والسابقة.</Text>
+      <Text style={styles.muted}>اختر يوماً لعرض لقاءاته. القادمة والسابقة متاحتان أدناه عند الحاجة.</Text>
 
-      {error ? (
-        <View style={styles.bannerError}>
-          <Text style={styles.bannerErrorText}>{error}</Text>
-        </View>
-      ) : null}
+      <ErrorBanner error={error} fallback="تعذر تحميل جدول اللقاءات" onRetry={() => void load()} />
+
+      {initial ? <DetailSkeleton rows={3} /> : null}
 
       <View style={styles.card}>
         <View style={styles.row}>
-          <TouchableOpacity
-            style={[styles.button, styles.buttonSecondary, { paddingVertical: 8, paddingHorizontal: 12 }]}
-            onPress={() => shiftWeek(-1)}
-          >
-            <Text style={styles.buttonSecondaryText}>السابق</Text>
-          </TouchableOpacity>
-          <Text style={styles.sectionTitle}>{MONTHS[anchor.getMonth()]} {anchor.getFullYear()}</Text>
-          <TouchableOpacity
-            style={[styles.button, styles.buttonSecondary, { paddingVertical: 8, paddingHorizontal: 12 }]}
-            onPress={goToday}
-          >
-            <Text style={styles.buttonSecondaryText}>اليوم</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.button, styles.buttonSecondary, { paddingVertical: 8, paddingHorizontal: 12 }]}
-            onPress={() => shiftWeek(1)}
-          >
-            <Text style={styles.buttonSecondaryText}>التالي</Text>
-          </TouchableOpacity>
+          <IconButton icon="back" label="الأسبوع السابق" onPress={() => shiftWeek(-1)} />
+          <Text style={styles.sectionTitle}>
+            {MONTHS[anchor.getMonth()]} {anchor.getFullYear()}
+          </Text>
+          <IconButton icon="refresh" label="العودة إلى اليوم" onPress={goToday} />
+          <IconButton icon="forward" label="الأسبوع التالي" onPress={() => shiftWeek(1)} />
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
           <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 8 }}>
             {days.map((day) => {
               const key = dateKey(day);
               return (
-                <TouchableOpacity
+                <SelectableOption
                   key={key}
-                  style={[
-                    styles.option,
-                    { width: 76, alignItems: 'center' },
-                    key === selectedDay && styles.optionSelected,
-                  ]}
+                  label={`${WEEKDAYS[day.getDay()]} ${day.getDate()}`}
+                  detail={`${counts.get(key) ?? 0} لقاء`}
+                  selected={key === selectedDay}
                   onPress={() => setSelectedDay(key)}
-                >
-                  <Text style={styles.tiny}>{WEEKDAYS[day.getDay()]}</Text>
-                  <Text style={styles.sectionTitle}>{day.getDate()}</Text>
-                  <Text style={styles.tiny}>{counts.get(key) ?? 0} لقاء</Text>
-                </TouchableOpacity>
+                  style={{ width: 92, marginBottom: 0 }}
+                />
               );
             })}
           </View>
         </ScrollView>
       </View>
 
-      {section(`لقاءات ${dayLabel(selectedDay)}`, selectedSessions, false, 'لا توجد لقاءات في هذا اليوم.')}
-      {section('اللقاءات القادمة', upcoming, true, 'لا توجد لقاءات قادمة.')}
-      {section('اللقاءات السابقة', past, true, 'لا توجد لقاءات سابقة.')}
+      {!initial ? (
+        <View style={{ gap: 8 }}>
+          <Text style={styles.sectionTitle}>لقاءات {dayLabel(selectedDay)}</Text>
+          {selectedSessions.length === 0 ? (
+            <EmptyState
+              icon="schedule"
+              title="لا توجد لقاءات في هذا اليوم"
+              reason="اختر يوماً آخر من الأسبوع، أو عرض اللقاءات القادمة أدناه."
+              actionLabel="العودة إلى اليوم"
+              onAction={goToday}
+            />
+          ) : (
+            selectedSessions.map((session) => renderCard(session, false))
+          )}
+        </View>
+      ) : null}
+
+      <CollapsibleSection title="اللقاءات القادمة" count={upcoming.length}>
+        {upcoming.length === 0 ? (
+          <EmptyState icon="live" title="لا توجد لقاءات قادمة" reason="لم يُجدوَل أي لقاء بعد هذا الوقت." />
+        ) : (
+          upcoming.map((session) => renderCard(session, true))
+        )}
+      </CollapsibleSection>
+
+      <CollapsibleSection title="اللقاءات السابقة" count={past.length}>
+        {past.length === 0 ? (
+          <EmptyState icon="clock" title="لا توجد لقاءات سابقة" reason="ستظهر اللقاءات المنتهية هنا بعد انعقادها." />
+        ) : (
+          past.map((session) => renderCard(session, true))
+        )}
+      </CollapsibleSection>
+
+      <ConfirmDialog
+        visible={Boolean(confirming)}
+        title={confirming?.action === 'end' ? 'إنهاء اللقاء؟' : 'بدء اللقاء؟'}
+        message={
+          confirming?.action === 'end'
+            ? 'سيتوقف اللقاء فوراً ولن يتمكن الطلاب من الانضمام إليه.'
+            : 'سيبدأ اللقاء الآن ويصبح متاحاً للطلاب للانضمام.'
+        }
+        consequence={`اللقاء: ${confirming?.session.course?.title ?? 'لقاء مباشر'}`}
+        destructive={confirming?.action === 'end'}
+        confirmLabel={confirming?.action === 'end' ? 'إنهاء اللقاء' : 'بدء اللقاء'}
+        busy={busy}
+        onConfirm={() => void applyStatus()}
+        onCancel={() => setConfirming(null)}
+      />
     </ScrollView>
   );
 }

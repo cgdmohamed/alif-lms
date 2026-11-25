@@ -157,6 +157,27 @@ describe('school catalog', () => {
     expect(course).not.toHaveProperty('coverKey');
   });
 
+  it('filters catalog courses server-side by category with an accurate total', async () => {
+    const matching = await request(app)
+      .get(`/api/v1/library/courses?categoryId=${categoryAId}`)
+      .set(auth(adminToken))
+      .expect(200);
+    expect(matching.body.total).toBe(1);
+    expect(matching.body.items.map((item: { id: string }) => item.id)).toEqual([publishedCourseId]);
+
+    const empty = await request(app)
+      .get(`/api/v1/library/courses?categoryId=${categoryBId}`)
+      .set(auth(adminToken))
+      .expect(200);
+    expect(empty.body.total).toBe(0);
+    expect(empty.body.items).toEqual([]);
+
+    await request(app)
+      .get('/api/v1/library/courses?categoryId=not-a-uuid')
+      .set(auth(adminToken))
+      .expect(400);
+  });
+
   it('keeps licensed content detail gated even when the course appears in the catalog', async () => {
     const response = await request(app)
       .get(`/api/v1/library/courses/${unlicensedCourseId}`)
