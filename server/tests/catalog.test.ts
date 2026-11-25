@@ -15,22 +15,30 @@ const app = createApp();
 
 let ownerId: string;
 let adminId: string;
+let studentAId: string;
+let studentBId: string;
 let schoolAId: string;
 let schoolBId: string;
 let publishedCourseId: string;
 let unlicensedCourseId: string;
 let draftCourseId: string;
+let schoolBCourseId: string;
+let expiredCourseId: string;
 let createdCourseId: string;
 let categoryAId: string;
 let categoryBId: string;
 let accessRequestId: string;
 let ownerToken: string;
 let adminToken: string;
+let studentAToken: string;
+let studentBToken: string;
 const createdCoverKeys: string[] = [];
 
 const emails = {
   owner: `catalog-owner-${unique}@test.local`,
   admin: `catalog-admin-${unique}@test.local`,
+  studentA: `catalog-student-a-${unique}@test.local`,
+  studentB: `catalog-student-b-${unique}@test.local`,
 };
 
 const coverFile = {
@@ -63,6 +71,14 @@ beforeAll(async () => {
       data: { email: emails.admin, name: 'Catalog Admin', passwordHash: hash },
     });
     adminId = admin.id;
+    const studentA = await tx.user.create({
+      data: { email: emails.studentA, name: 'Catalog Student A', passwordHash: hash },
+    });
+    studentAId = studentA.id;
+    const studentB = await tx.user.create({
+      data: { email: emails.studentB, name: 'Catalog Student B', passwordHash: hash },
+    });
+    studentBId = studentB.id;
 
     const schoolA = await tx.school.create({ data: { name: 'Catalog School A', code: `CA${unique}` } });
     const schoolB = await tx.school.create({ data: { name: 'Catalog School B', code: `CB${unique}` } });
@@ -70,6 +86,12 @@ beforeAll(async () => {
     schoolBId = schoolB.id;
     await tx.schoolMembership.create({
       data: { userId: adminId, schoolId: schoolAId, role: 'SCHOOL_ADMIN' },
+    });
+    await tx.schoolMembership.createMany({
+      data: [
+        { userId: studentAId, schoolId: schoolAId, role: 'STUDENT' },
+        { userId: studentBId, schoolId: schoolBId, role: 'STUDENT' },
+      ],
     });
 
     const categoryA = await tx.courseCategory.create({ data: { name: `البرمجة ${unique}` } });
@@ -109,16 +131,51 @@ beforeAll(async () => {
       data: { title: `Catalog Draft ${unique}`, status: 'DRAFT' },
     });
     draftCourseId = draft.id;
+
+    const schoolBCourse = await tx.course.create({
+      data: { title: `Catalog School B ${unique}`, status: 'PUBLISHED' },
+    });
+    schoolBCourseId = schoolBCourse.id;
+    await tx.license.create({
+      data: {
+        schoolId: schoolBId,
+        courseId: schoolBCourseId,
+        seats: 3,
+        status: 'ACTIVE',
+        expiresAt,
+      },
+    });
+
+    const expired = await tx.course.create({
+      data: { title: `Catalog Expired ${unique}`, status: 'PUBLISHED' },
+    });
+    expiredCourseId = expired.id;
+    await tx.license.create({
+      data: {
+        schoolId: schoolAId,
+        courseId: expiredCourseId,
+        seats: 2,
+        status: 'ACTIVE',
+        expiresAt: new Date(Date.now() - 86_400_000),
+      },
+    });
   });
   ownerToken = await loginUser(app, emails.owner, password);
   adminToken = await loginUser(app, emails.admin, password);
+  studentAToken = await loginUser(app, emails.studentA, password);
+  studentBToken = await loginUser(app, emails.studentB, password);
 });
 
 afterAll(async () => {
   await withSystem(async (tx) => {
-    const courseIds = [publishedCourseId, unlicensedCourseId, draftCourseId, createdCourseId].filter(
-      Boolean,
-    );
+    const courseIds = [
+      publishedCourseId,
+      unlicensedCourseId,
+      draftCourseId,
+      schoolBCourseId,
+      expiredCourseId,
+      createdCourseId,
+    ].filter(Boolean);
     await tx.courseAccessRequest.deleteMany({ where: { schoolId: { in: [schoolAId, schoolBId] } } });
     await tx.courseCategoryLink.deleteMany({ where: { courseId: { in: courseIds } } });
     await tx.license.deleteMany({ where: { courseId: { in: courseIds } } });
@@ -126,8 +183,12 @@ afterAll(async () => {
     await tx.courseCategory.deleteMany({ where: { id: { in: [categoryAId, categoryBId] } } });
     await tx.schoolMembership.deleteMany({ where: { schoolId: { in: [schoolAId, schoolBId] } } });
     await tx.school.deleteMany({ where: { id: { in: [schoolAId, schoolBId] } } });
-    await tx.auditLog.deleteMany({ where: { actorId: { in: [ownerId, adminId] } } });
-    await tx.user.deleteMany({ where: { id: { in: [ownerId, adminId] } } });
+    await tx.auditLog.deleteMany({
+      where: { actorId: { in: [ownerId, adminId, studentAId, studentBId] } },
+    });
+    await tx.user.deleteMany({
+      where: { id: { in: [ownerId, adminId, studentAId, studentBId] } },
+    });
   });
   await Promise.all(createdCoverKeys.map((key) => removeStoredFile(`/media/${key}`)));
   await prisma.$disconnect();
@@ -141,8 +202,13 @@ describe('school catalog', () => {
       .expect(200);
 
     const items = response.body.items as Array<Record<string, unknown>>;
-    expect(items.map((item) => item.id)).toContain(publishedCourseId);
-    expect(items.map((item) => item.id)).not.toContain(draftCourseId);
+    const ids = items.map((item) => item.id);
+    expect(ids).toContain(publishedCourseId);
+    // School staff still see the whole published catalog so they can request licenses.
+    expect(ids).toContain(unlicensedCourseId);
+    expect(ids).toContain(schoolBCourseId);
+    expect(ids).toContain(expiredCourseId);
+    expect(ids).not.toContain(draftCourseId);
 
     const course = items.find((item) => item.id === publishedCourseId);
     expect(course).toMatchObject({
@@ -178,12 +244,54 @@ describe('school catalog', () => {
       .expect(400);
   });
 
+  it('shows a student only published courses licensed to that student school', async () => {
+    const response = await request(app)
+      .get('/api/v1/library/courses?pageSize=100')
+      .set(auth(studentAToken))
+      .expect(200);
+
+    const ids = response.body.items.map((item: { id: string }) => item.id);
+    expect(ids).toEqual([publishedCourseId]);
+    expect(response.body.total).toBe(1);
+    expect(response.body.items[0]).toMatchObject({ schoolStudents: 7 });
+  });
+
+  it('never leaks another school licensed course to a student', async () => {
+    const schoolA = await request(app)
+      .get('/api/v1/library/courses?pageSize=100')
+      .set(auth(studentAToken))
+      .expect(200);
+    expect(schoolA.body.items.map((item: { id: string }) => item.id)).not.toContain(
+      schoolBCourseId,
+    );
+
+    const schoolB = await request(app)
+      .get('/api/v1/library/courses?pageSize=100')
+      .set(auth(studentBToken))
+      .expect(200);
+    const schoolBIds = schoolB.body.items.map((item: { id: string }) => item.id);
+    expect(schoolBIds).toEqual(expect.arrayContaining([publishedCourseId, schoolBCourseId]));
+    expect(schoolBIds).not.toContain(unlicensedCourseId);
+    expect(schoolBIds).not.toContain(draftCourseId);
+    expect(schoolBIds).not.toContain(expiredCourseId);
+    expect(schoolB.body.total).toBe(2);
+    expect(schoolB.body.items.find((item: { id: string }) => item.id === schoolBCourseId)).toMatchObject(
+      { schoolStudents: 3 },
+    );
+  });
+
   it('keeps licensed content detail gated even when the course appears in the catalog', async () => {
     const response = await request(app)
       .get(`/api/v1/library/courses/${unlicensedCourseId}`)
       .set(auth(adminToken))
       .expect(403);
     expect(response.body.error?.code).toBe('FORBIDDEN');
+
+    const student = await request(app)
+      .get(`/api/v1/library/courses/${publishedCourseId}`)
+      .set(auth(studentAToken))
+      .expect(403);
+    expect(student.body.error?.code).toBe('FORBIDDEN');
   });
 });
 

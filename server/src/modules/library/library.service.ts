@@ -3,6 +3,7 @@ import {
   LessonKind,
   LessonType,
   LicenseStatus,
+  MembershipRole,
   type CourseCoverType,
   type Lesson,
 } from '@prisma/client';
@@ -93,10 +94,29 @@ function toCatalogCourse(
 }
 
 export async function listCourses(ctx: DbContext, paging: Pagination, categoryId?: string) {
+  const isStudent = !ctx.isPlatform && ctx.schoolRole === MembershipRole.STUDENT;
+  const studentSchoolId = isStudent ? ctx.schoolId : undefined;
+  // A signed-in student with no school must never fall back to the public catalog.
+  if (isStudent && !studentSchoolId) return paginate([], 0, paging);
+
+  const now = new Date();
   const result = await withDb(ctx, async (tx) => {
     const where = {
       ...(ctx.isPlatform ? {} : { status: CourseStatus.PUBLISHED }),
       ...(categoryId ? { categories: { some: { categoryId } } } : {}),
+      // Students only browse courses their school actually licenses. School staff
+      // keep the full published catalog so they can request access to new courses.
+      ...(studentSchoolId
+        ? {
+            licenses: {
+              some: {
+                schoolId: studentSchoolId,
+                status: LicenseStatus.ACTIVE,
+                expiresAt: { gt: now },
+              },
+            },
+          }
+        : {}),
     };
     const [rows, total] = await Promise.all([
       tx.course.findMany({
