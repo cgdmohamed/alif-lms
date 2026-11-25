@@ -497,6 +497,12 @@ describe('live session responses', () => {
 });
 
 describe('Agora cloud recording callback', () => {
+  it('answers a console URL validation GET without auth or event processing', async () => {
+    const res = await request(createApp()).get('/api/v1/live/recordings/callback');
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ status: 'ok' });
+  });
+
   it('rejects an unsigned or wrongly signed callback', async () => {
     const res = await request(createApp())
       .post('/api/v1/live/recordings/callback')
@@ -504,6 +510,30 @@ describe('Agora cloud recording callback', () => {
       .send(JSON.stringify({ eventType: 'file_list', channelName: 'alif-test' }));
     expect(res.status).toBe(401);
   });
+
+  it.skipIf(!env.AGORA_RTC_CALLBACK_SECRET)(
+    'accepts an RTC-product health event signed with the RTC secret and ignores it',
+    async () => {
+      const rawPayload = JSON.stringify({
+        noticeId: `rtc-health-${unique}`,
+        productId: 1,
+        eventType: 101,
+        notifyMs: Date.now(),
+        payload: { channelName: 'test_webhook', ts: Math.floor(Date.now() / 1000) },
+      });
+      const signature = createHmac('sha256', env.AGORA_RTC_CALLBACK_SECRET!)
+        .update(rawPayload)
+        .digest('hex');
+
+      const res = await request(createApp())
+        .post('/api/v1/live/recordings/callback')
+        .set('Content-Type', 'application/json')
+        .set('Agora-Signature-V2', signature)
+        .send(rawPayload);
+      expect(res.status).toBe(200);
+      expect(res.body.status).toBe('ignored');
+    },
+  );
 
   it('verifies the signature and turns the recording into one LIVE_RECORDING lesson', async () => {
     const session = await makeSession({
@@ -514,21 +544,32 @@ describe('Agora cloud recording callback', () => {
     });
     const filename = `recordings/${session.id}.mp4`;
     const rawPayload = JSON.stringify({
-      eventType: 'file_list',
-      channelName: session.agoraChannel,
-      sid: `sid-${unique}`,
-      uid: '1',
-      fileList: [{ filename }],
+      noticeId: `notice-${unique}`,
+      productId: 3,
+      eventType: 31,
+      notifyMs: Date.now(),
+      payload: {
+        cname: session.agoraChannel,
+        uid: '1',
+        sid: `sid-${unique}`,
+        serviceType: 2,
+        details: {
+          msgName: 'uploaded',
+          status: 0,
+          fileList: [
+            { fileName: filename, trackType: 'audio_and_video', uid: '0', isPlayable: true },
+          ],
+        },
+      },
     });
     const signature = createHmac('sha256', env.AGORA_RECORDING_CALLBACK_SECRET)
       .update(rawPayload)
-      .digest('base64');
+      .digest('hex');
 
     const first = await request(createApp())
       .post('/api/v1/live/recordings/callback')
       .set('Content-Type', 'application/json')
-      .set('X-Agora-Callback-Signature', signature)
-      .set('X-Agora-Callback-Stream-ID', `stream-${unique}`)
+      .set('Agora-Signature-V2', signature)
       .send(rawPayload);
     expect(first.status).toBe(200);
     expect(first.body.status).toBe('lesson_created');
@@ -542,8 +583,7 @@ describe('Agora cloud recording callback', () => {
     const repeated = await request(createApp())
       .post('/api/v1/live/recordings/callback')
       .set('Content-Type', 'application/json')
-      .set('X-Agora-Callback-Signature', signature)
-      .set('X-Agora-Callback-Stream-ID', `stream-${unique}`)
+      .set('Agora-Signature-V2', signature)
       .send(rawPayload);
     expect(repeated.status).toBe(200);
     expect(repeated.body.status).toBe('duplicate');
@@ -552,5 +592,33 @@ describe('Agora cloud recording callback', () => {
       tx.lesson.count({ where: { type: 'LIVE_RECORDING', videoKey: filename } }),
     );
     expect(stillOne).toBe(1);
+  });
+
+  it('still accepts a legacy flat callback signature', async () => {
+    const session = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+    });
+    const filename = `legacy/${session.id}.mp4`;
+    const rawPayload = JSON.stringify({
+      eventType: 'file_list',
+      channelName: session.agoraChannel,
+      sid: `legacy-${unique}`,
+      uid: '1',
+      fileList: [{ filename }],
+    });
+    const signature = createHmac('sha256', env.AGORA_RECORDING_CALLBACK_SECRET)
+      .update(rawPayload)
+      .digest('base64');
+
+    const res = await request(createApp())
+      .post('/api/v1/live/recordings/callback')
+      .set('Content-Type', 'application/json')
+      .set('X-Agora-Callback-Signature', signature)
+      .send(rawPayload);
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('lesson_created');
   });
 });

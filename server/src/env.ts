@@ -42,6 +42,8 @@ export const envSchema = z.object({
   AGORA_APP_CERTIFICATE: z.string().min(1).default('00000000000000000000000000000000'),
   AGORA_TOKEN_TTL: z.coerce.number().int().positive().default(3600),
   AGORA_RECORDING_CALLBACK_SECRET: z.string().min(1).default('change-me-recording-secret'),
+  /** Optional second webhook secret for Agora Console's RTC product; events are acknowledged but ignored. */
+  AGORA_RTC_CALLBACK_SECRET: z.string().min(1).optional(),
   /**
    * Public callback URL that Agora can actually reach. Optional: when unset the
    * recording routes keep deriving the URL from the incoming request, which is
@@ -75,8 +77,13 @@ export const envSchema = z.object({
         return false;
       }
     }, 'AGORA_RECORDING_STORAGE_CONFIG must be a JSON object'),
-  /** Optional REST host override, e.g. api.ap.sg.agora.io (defaults to api.agora.io). */
+  /** Optional REST host override, e.g. api-eu-west-1.agora.io (defaults to api.agora.io). */
   AGORA_RECORDING_REGION: z.string().optional(),
+  /** Optional Agora service region for recording; must match the storage region. */
+  AGORA_RECORDING_SERVICE_REGION: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z.enum(['CN', 'AP', 'EU', 'NA']).optional(),
+  ),
   /** Optional CDN template for live HLS playback, e.g. https://cdn.example.com/live/{channel}/index.m3u8 */
   LIVE_PLAYBACK_URL_TEMPLATE: playbackUrlTemplate('channel'),
   /** Optional CDN template for recorded playback, e.g. https://cdn.example.com/recordings/{recordingKey}.m3u8 */

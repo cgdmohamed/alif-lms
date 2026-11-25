@@ -91,11 +91,14 @@ beforeEach(() => {
     'AGORA_RECORDING_CALLBACK_URL',
     'https://callbacks.example.invalid/live/recordings/callback',
   );
+  vi.stubEnv('AGORA_RECORDING_SERVICE_REGION', '');
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('autoStartRecording', () => {
@@ -114,7 +117,123 @@ describe('autoStartRecording', () => {
 
     const acquires = mocks.fetch.mock.calls.filter(([url]) => String(url).endsWith('/acquire'));
     expect(acquires).toHaveLength(1);
+    expect(String(acquires[0]?.[0])).toMatch(/^https:\/\/api\.agora\.io\/v1\/apps\//);
+    const acquireBody = JSON.parse(String((acquires[0]?.[1] as { body?: unknown } | undefined)?.body));
+    expect(acquireBody.clientRequest).not.toHaveProperty('region');
+    expect(acquireBody.clientRequest.scene).toBe(0);
+    expect(acquireBody.clientRequest.startParameter).toBeDefined();
+    expect(acquireBody.clientRequest.startParameter.recordingConfig.channelType).toBe(1);
+    expect(acquireBody.clientRequest.startParameter.recordingConfig.videoStreamType).toBe(0);
+    expect(acquireBody.clientRequest.startParameter.recordingFileConfig).toEqual({
+      avFileType: ['hls', 'mp4'],
+    });
+
+    const startCall = mocks.fetch.mock.calls.find(([url]) => String(url).endsWith('/start'));
+    const startBody = JSON.parse(String((startCall?.[1] as { body?: unknown } | undefined)?.body));
+    expect(startBody.clientRequest.token).toBe(
+      acquireBody.clientRequest.startParameter.token,
+    );
+    expect(startBody.clientRequest.storageConfig).toEqual(
+      acquireBody.clientRequest.startParameter.storageConfig,
+    );
+    expect(startBody.clientRequest.recordingConfig).toEqual(
+      acquireBody.clientRequest.startParameter.recordingConfig,
+    );
+    expect(startBody.clientRequest.recordingFileConfig).toEqual(
+      acquireBody.clientRequest.startParameter.recordingFileConfig,
+    );
     expect(auditActions).toContain('LIVE_RECORDING_AUTO_START');
+  });
+
+  it('sends the configured Agora service region on acquire', async () => {
+    vi.stubEnv('AGORA_RECORDING_SERVICE_REGION', 'EU');
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (String(url).endsWith('/acquire')) return okResponse({ resourceId: 'resource-1' });
+      if (String(url).endsWith('/start')) return okResponse({ sid: 'sid-1' });
+      return okResponse({});
+    });
+    const { autoStartRecording } = await loadService();
+
+    expect((await autoStartRecording(session.id, 'https://callbacks.example.invalid/cb')).status).toBe(
+      'started',
+    );
+
+    const acquire = mocks.fetch.mock.calls.find(([url]) => String(url).endsWith('/acquire'));
+    const acquireBody = JSON.parse(String((acquire?.[1] as { body?: unknown } | undefined)?.body));
+    expect(acquireBody.clientRequest.region).toBe('EU');
+    expect(acquireBody.clientRequest.startParameter).toBeDefined();
+  });
+
+  it('retries allocate_timeout four times with bounded jittered backoff', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (String(url).endsWith('/acquire')) {
+        return failResponse(500, {
+          code: 504,
+          reason: 'allocate_timeout',
+          requestId: 'agora-request-id',
+        });
+      }
+      return okResponse({});
+    });
+    const { autoStartRecording } = await loadService();
+
+    const resultPromise = autoStartRecording(session.id, 'https://callbacks.example.invalid/cb');
+    await vi.advanceTimersByTimeAsync(21_000);
+    const result = await resultPromise;
+
+    expect(result.status).toBe('failed');
+    expect(result.reason).toContain('CLOUD_RECORDING_ALLOCATION_TIMEOUT');
+    expect(result.error).toEqual({ code: 'CLOUD_RECORDING_ALLOCATION_TIMEOUT', retryable: true });
+    expect(result.agoraRequestId).toBe('agora-request-id');
+    const acquires = mocks.fetch.mock.calls.filter(([url]) => String(url).endsWith('/acquire'));
+    expect(acquires).toHaveLength(4);
+    const ids = acquires.map(([, init]) => {
+      const headers = (init as { headers?: Record<string, string> }).headers ?? {};
+      return headers['x-request-id'];
+    });
+    expect(new Set(ids).size).toBe(4);
+  });
+
+  it('throws a retryable 503 from manual recording start on allocation timeout', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(1);
+    mocks.fetch.mockImplementation(async (url: string) => {
+      if (String(url).endsWith('/acquire')) {
+        return failResponse(500, { code: 504, reason: 'allocate_timeout' });
+      }
+      return okResponse({});
+    });
+    const { startRecording } = await loadService();
+    const auth = { userId: session.instructorId, globalRole: 'PLATFORM_INSTRUCTOR' } as never;
+
+    let caught: unknown;
+    const promise = startRecording(session.id, auth).catch((error: unknown) => {
+      caught = error;
+    });
+    await vi.advanceTimersByTimeAsync(21_000);
+    await promise;
+
+    expect(caught).toMatchObject({
+      status: 503,
+      code: 'CLOUD_RECORDING_ALLOCATION_TIMEOUT',
+      headers: { 'Retry-After': '15' },
+    });
+    expect((caught as { details?: { retryable?: boolean } }).details?.retryable).toBe(true);
+  });
+
+  it('maps our own request deadline to 504 instead of an allocation timeout', async () => {
+    mocks.fetch.mockImplementation(async () => {
+      throw Object.assign(new Error('timeout'), { name: 'TimeoutError' });
+    });
+    const { autoStartRecording } = await loadService();
+
+    const result = await autoStartRecording(session.id, 'https://callbacks.example.invalid/cb');
+    expect(result.status).toBe('failed');
+    expect(result.reason).toContain('CLOUD_RECORDING_REQUEST_TIMEOUT');
+    expect(result.error).toEqual({ code: 'CLOUD_RECORDING_REQUEST_TIMEOUT', retryable: true });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
   });
 
   it('skips when Agora credentials are still placeholders outside development', async () => {

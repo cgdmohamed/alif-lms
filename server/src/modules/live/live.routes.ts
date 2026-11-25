@@ -40,6 +40,12 @@ import {
 
 export const liveRouter = Router();
 
+// Agora Console may GET the callback URL during webhook validation before it sends
+// signed test events. Answer without auth or event processing; real callbacks are POSTs.
+liveRouter.get('/recordings/callback', (_req, res) => {
+  res.json({ status: 'ok' });
+});
+
 // Agora calls this endpoint without a JWT; authenticity comes from the HMAC signature.
 liveRouter.post(
   '/recordings/callback',

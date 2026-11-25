@@ -16,6 +16,9 @@ export const notFoundHandler: RequestHandler = (req, res) => {
 
 export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   if (err instanceof HttpError) {
+    if (err.headers) {
+      for (const [name, value] of Object.entries(err.headers)) res.setHeader(name, value);
+    }
     res.status(err.status).json({
       error: { code: err.code, message: err.message, details: err.details },
     });

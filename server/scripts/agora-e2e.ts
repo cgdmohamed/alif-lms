@@ -134,6 +134,7 @@ type CreatedFixture = {
   channel: string;
   userIds: string[];
   ownerEmail: string;
+  instructorEmail: string;
   password: string;
 };
 
@@ -215,6 +216,7 @@ async function createFixture(): Promise<CreatedFixture> {
     channel: session.agoraChannel,
     userIds: [base.owner.id, base.instructor.id],
     ownerEmail: base.owner.email,
+    instructorEmail: base.instructor.email,
     password,
   };
 }
@@ -275,8 +277,8 @@ async function run(): Promise<void> {
   try {
     const login = await request(app)
       .post('/api/v1/auth/login')
-      .send({ email: fixture.ownerEmail, password: fixture.password });
-    statusOf(login, 200, 'owner login');
+      .send({ email: fixture.instructorEmail, password: fixture.password });
+    statusOf(login, 200, 'instructor login');
     const authHeader = `Bearer ${login.body.accessToken}`;
     auth = authHeader;
 
@@ -344,7 +346,7 @@ async function run(): Promise<void> {
     );
     console.log(`PASS recording stopped (requestId=${end.body.recording.requestId ?? 'n/a'})`);
 
-    // 6. Signed webhook → idempotent LIVE_RECORDING lesson → safe session state.
+    // 6. Real Agora event-31 envelope → idempotent LIVE_RECORDING lesson → safe session state.
     const control = await withSystem((tx) =>
       tx.liveRecordingEvent.findUnique({
         where: { eventKey: `recording:control:${fixture.sessionId}` },
@@ -352,23 +354,44 @@ async function run(): Promise<void> {
     );
     const controlState = control?.payload as { sid?: string } | null;
     const sid = controlState?.sid ?? status.body.state.sid;
+    const notifyMs = Date.now();
     const signedPayload = JSON.stringify({
-      eventType: 'file_list',
-      channelName: fixture.channel,
-      sid,
-      uid: '1',
-      fileList: [{ filename }],
-      serverResponse: 200,
+      noticeId: `e2e-notice-${fixture.sessionId}`,
+      productId: 3,
+      eventType: 31,
+      notifyMs,
+      payload: {
+        cname: fixture.channel,
+        uid: '1',
+        sid,
+        serviceScene: 'rtc_record',
+        sequence: 0,
+        sendts: notifyMs,
+        serviceType: 2,
+        details: {
+          msgName: 'uploaded',
+          status: 0,
+          fileList: [
+            {
+              fileName: filename,
+              trackType: 'audio_and_video',
+              uid: '0',
+              mixedAllUser: true,
+              isPlayable: true,
+              sliceStartTime: notifyMs,
+            },
+          ],
+        },
+      },
     });
     const signature = createHmac('sha256', env.AGORA_RECORDING_CALLBACK_SECRET)
       .update(signedPayload)
-      .digest('base64');
+      .digest('hex');
 
     const callback = await request(app)
       .post('/api/v1/live/recordings/callback')
       .set('Content-Type', 'application/json')
-      .set('X-Agora-Callback-Signature', signature)
-      .set('X-Agora-Callback-Stream-ID', `e2e-stream-${fixture.sessionId}`)
+      .set('Agora-Signature-V2', signature)
       .send(signedPayload);
     statusOf(callback, 200, 'signed recording callback');
     ensure(callback.body.status === 'lesson_created', `webhook did not create lesson: ${JSON.stringify(callback.body)}`);
@@ -376,8 +399,7 @@ async function run(): Promise<void> {
     const duplicate = await request(app)
       .post('/api/v1/live/recordings/callback')
       .set('Content-Type', 'application/json')
-      .set('X-Agora-Callback-Signature', signature)
-      .set('X-Agora-Callback-Stream-ID', `e2e-stream-${fixture.sessionId}`)
+      .set('Agora-Signature-V2', signature)
       .send(signedPayload);
     statusOf(duplicate, 200, 'duplicate recording callback');
     ensure(duplicate.body.status === 'duplicate', 'webhook is not idempotent');

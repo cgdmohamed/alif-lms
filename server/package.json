@@ -12,6 +12,7 @@
     "lint": "eslint . --ext .ts",
     "test": "vitest run",
     "test:agora:preflight": "tsx scripts/agora-e2e.ts --preflight",
+    "test:agora:acquire-probe": "tsx scripts/agora-acquire-probe.ts",
     "test:agora": "tsx scripts/agora-e2e.ts",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Activity, Eye, Play, Plus, Square } from 'lucide-react';
+import { Activity, Eye, Play, Plus, Radio, Square } from 'lucide-react';
 import { api, ApiError, formatDate, formatTime } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
@@ -8,6 +8,7 @@ import type { LiveDeliverySource, LivePlaybackSource, LiveSession, Member, Pagin
 import { statusInfo } from '../i18n/status';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { VideoPlayer } from '../components/VideoPlayer';
+import { AgoraHostRoom } from '../components/AgoraHostRoom';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -126,6 +127,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
   const [instructorsError, setInstructorsError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [token, setToken] = useState<RtcToken | null>(null);
+  const [hostRoom, setHostRoom] = useState<{ session: LiveSession; token: RtcToken } | null>(null);
   const [playback, setPlayback] = useState<{ title: string; source: LivePlaybackSource } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -289,6 +291,24 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
     }
   };
 
+  const startHost = async (session: LiveSession) => {
+    setError(null);
+    try {
+      const next = await api<RtcToken>(`/live/sessions/${session.id}/token`, { method: 'POST' });
+      if (next.role !== 'publisher') {
+        setNotice('البث مقتصر على المحاضر المُسند لهذا اللقاء.');
+        return;
+      }
+      if (!next.credentialsConfigured) {
+        setError('بيانات الانضمام غير مكتملة حالياً. تواصل مع مسؤول المنصة.');
+        return;
+      }
+      setHostRoom({ session, token: next });
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   const watchSession = async (session: LiveSession) => {
     try {
       const source = await api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`);
@@ -435,6 +455,18 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
             <Eye className="size-4" aria-hidden />
           </Button>
         )}
+        {session.status === 'LIVE' && canManage(session) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            title="بث مباشر"
+            aria-label="بث مباشر"
+            onClick={() => void startHost(session)}
+          >
+            <Radio className="size-4" aria-hidden />
+          </Button>
+        )}
       </div>
     </div>
   );
@@ -550,6 +582,18 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
                             <Button type="button" variant="ghost" size="sm" onClick={() => void getToken(session)}>
                               توكن الانضمام
                             </Button>
+                            {session.status === 'LIVE' && canManage(session) && (
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                title="بث مباشر"
+                                aria-label="بث مباشر"
+                                onClick={() => void startHost(session)}
+                              >
+                                <Radio className="size-4" aria-hidden />
+                              </Button>
+                            )}
                           </>
                         )}
                         {(session.status === 'LIVE' || session.status === 'ENDED') && (
@@ -820,6 +864,20 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
               إغلاق
             </Button>
           </div>
+        </Modal>
+      )}
+
+      {hostRoom && (
+        <Modal
+          title={`البث المباشر — ${hostRoom.session.course?.title ?? 'لقاء'}`}
+          onClose={() => setHostRoom(null)}
+          wide
+        >
+          <AgoraHostRoom
+            sessionId={hostRoom.session.id}
+            token={hostRoom.token}
+            onClose={() => setHostRoom(null)}
+          />
         </Modal>
       )}
 

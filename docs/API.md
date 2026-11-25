@@ -518,10 +518,19 @@
 التسجيل تلقائي لكل اللقاءات: عند `start` يُبدأ تسجيل Agora، وعند `end` يُوقف أي تسجيل نشط فيُرسل Agora حدث `file_list` ويُنشأ درس `LIVE_RECORDING` عبر الـ webhook. الاستجابة تُعيد اللقاء مع حقل `recording`:
 
 ```json
-{ "status": "started", "requestId": "uuid" }
+{
+  "status": "LIVE",
+  "recording": {
+    "status": "failed",
+    "reason": "CLOUD_RECORDING_ALLOCATION_TIMEOUT: Cloud recording allocation unavailable: allocate_timeout",
+    "requestId": "uuid",
+    "agoraRequestId": "agora-uuid",
+    "error": { "code": "CLOUD_RECORDING_ALLOCATION_TIMEOUT", "retryable": true }
+  }
+}
 ```
 
-الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason` (مثل `AGORA_RECORDING_CALLBACK_URL_MISSING`). فشل Agora لا يُفشل بدء اللقاء أو إنهائه؛ استخدم أزرار `/recording/start` و`/recording/stop` اليدوية للطوارئ. يتطلب التسجيل التلقائي ضبط `AGORA_RECORDING_CALLBACK_URL` بعنوان عام يمكن لـ Agora الوصول إليه. في `NODE_ENV=development` فقط يُتجاوز فحص بيانات Agora العنصرية في مسار التسجيل محاولة الاتصال فعلياً (وتُعاد `failed` عند رفض Agora).
+الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason`، وعند فشل قابل لإعادة المحاولة يظهر أيضاً `recording.error` مثل `{"code":"CLOUD_RECORDING_ALLOCATION_TIMEOUT","retryable":true}`. التسجيل هنا **best-effort**: اللقاء يبدأ بنجاح ويُعاد HTTP 200 حتى لو تعذّر تخصيص موارد التسجيل، لأن التسجيل ميزة مستقلة عن بدء الحصة. أما `POST /live/sessions/:id/recording/start` اليدوي فالتسجيل هو هدف العملية نفسها؛ لذلك يعيد HTTP 503 مع `Retry-After: 15` و`error.code = CLOUD_RECORDING_ALLOCATION_TIMEOUT` عند فشل التخصيص، وHTTP 504 إذا انتهت مهلة طلبنا نحن. لا يُفشل إنهاء اللقاء بسبب Agora. يتطلب التسجيل التلقائي ضبط `AGORA_RECORDING_CALLBACK_URL` بعنوان عام يمكن لـ Agora الوصول إليه. في `NODE_ENV=development` فقط يُتجاوز فحص بيانات Agora العنصرية في مسار التسجيل محاولة الاتصال فعلياً (وتُعاد `failed` عند رفض Agora).
 
 ### `POST /live/sessions/:id/token`
 
@@ -539,7 +548,7 @@
 }
 ```
 
-`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`. التوكن والـ uid والقناة وApp ID تُستخدم داخلياً فقط؛ لا توجد حقول لإدخالها أو لصقها يدوياً في أي واجهة، ويجب على العميل تجديد التوكن تلقائياً قبل `expiresAt`. في `NODE_ENV=development` فقط يُسمح بإصدار التوكن للقاءات SCHEDULED أو ENDED وللمستخدمين خارج نطاق ظهور اللقاء لتسهيل الاختبار؛ بوابة الترخيص/المقاعد/التعيين لا تُخفَّف.
+`credentialsConfigured = false` يعني أن بيانات Agora لا تزال placeholders ويجب تحديثها في `.env`. التوكن والـ uid والقناة وApp ID تُستخدم داخلياً فقط؛ لا توجد حقول لإدخالها أو لصقها يدوياً في أي واجهة، ويجب على العميل تجديد التوكن تلقائياً قبل `expiresAt`. تستخدم لوحة الإدارة هذا التوكن لتشغيل عميل Agora web كمضيف ينشر المايك والكاميرا في اللقاءات النشطة، بينما يبقى طلاب الهاتف مشاهدين يستقبلون البث. في `NODE_ENV=development` فقط يُسمح بإصدار التوكن للقاءات SCHEDULED أو ENDED وللمستخدمين خارج نطاق ظهور اللقاء لتسهيل الاختبار؛ بوابة الترخيص/المقاعد/التعيين لا تُخفَّف.
 
 إصدار الرمز يخضع لنفس بوابة الترخيص والمقاعد والتعيين المستخدمة في محتوى الدورة:
 
@@ -556,11 +565,37 @@
 
 ### `POST /live/recordings/callback` (عام، موقّع)
 
-يستدعيه Agora Cloud Recording. يجب إرسال الترويسة `X-Agora-Callback-Signature` بقيمة HMAC-SHA256 للجسم الخام بسر `AGORA_RECORDING_CALLBACK_SECRET` (base64 أو hex). الاستجابة:
+يستدعيه Agora Notifications عند أحداث Cloud Recording. الترويسة الأساسية هي `Agora-Signature-V2` = HMAC-SHA256 للجسم الخام باستخدام **Signing Secret** من كونسول Agora (`AGORA_RECORDING_CALLBACK_SECRET`). إن أنشأت أيضاً webhook لمنتج RTC، فيُتحقق من توقيعه باستخدام `AGORA_RTC_CALLBACK_SECRET` إن ضُبط، وتُستقبل أحداثه (`productId: 1`) بـ `200 status: ignored` دون إنشاء درس. يقبل السيرفر أيضاً `Agora-Signature` (HMAC-SHA1) والترويسة القديمة `X-Agora-Callback-Signature` (base64 أو hex) للتوافق مع المرسلين القدامى. يوجد أيضاً `GET /live/recordings/callback` عام يعيد `200 {"status":"ok"}` لفحص عنوان URL من الكونسول فقط.
+
+صيغة حدث Agora الفعلية (اكتمال الرفع `eventType: 31`):
+
+```json
+{
+  "noticeId": "2000001428:4330:31",
+  "productId": 3,
+  "eventType": 31,
+  "notifyMs": 1764030000000,
+  "payload": {
+    "cname": "alif-...",
+    "uid": "1",
+    "sid": "...",
+    "serviceType": 2,
+    "details": {
+      "msgName": "uploaded",
+      "status": 0,
+      "fileList": [{ "fileName": "agora/xxx.mp4", "isPlayable": true }]
+    }
+  }
+}
+```
+
+الاستجابة:
 
 ```json
 { "status": "lesson_created" | "duplicate" | "ignored", "eventId": "uuid", "lessonId": "uuid?" }
 ```
+
+حدث الاختبار من زر **Run health check** يعود بـ `status: ignored` لأن قناة الاختبار غير مرتبطة بجلسة؛ هذا رد ناجح بصيغة JSON وحالة `200`.
 
 عند إنشاء الدرس يكون `type: "LIVE_RECORDING"` و`liveSessionId` مرتبطاً باللقاء، بينما يبقى `videoKey` (اسم ملف Agora) داخلياً؛ تشغيله يتم عبر نقطة `/playback`.
 
@@ -570,11 +605,11 @@
 
 | الطريقة | المسار | الوصف |
 | --- | --- | --- |
-| POST | `/live/sessions/:id/recording/start` | بدء التسجيل؛ يُعيد `status: started \| already_active` مع `resourceId` و`sid` |
+| POST | `/live/sessions/:id/recording/start` | بدء التسجيل؛ يُعيد `status: started \| already_active` مع `resourceId` و`sid`. عند `allocate_timeout` يُعيد `503` مع `Retry-After: 15` و`error.code = CLOUD_RECORDING_ALLOCATION_TIMEOUT`، وعند انتهاء مهلة طلبنا يُعيد `504` |
 | POST | `/live/sessions/:id/recording/stop` | إيقاف التسجيل؛ يُعيد `status: stopped \| already_stopped` |
 | GET | `/live/sessions/:id/recording/status` | حالة التسجيل من Agora؛ يُعيد `credentialsConfigured` |
 
-تحتاج هذه المسارات إلى `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_RECORDING_STORAGE_CONFIG` (كائن JSON) واختيارياً `AGORA_RECORDING_REGION`. القيم الافتراضية placeholders وغير صالحة للتشغيل الفعلي.
+تحتاج هذه المسارات إلى `AGORA_RECORDING_CUSTOMER_ID` و`AGORA_RECORDING_CUSTOMER_SECRET` و`AGORA_RECORDING_STORAGE_CONFIG` (كائن JSON) واختيارياً `AGORA_RECORDING_REGION`. القيم الافتراضية placeholders وغير صالحة للتشغيل الفعلي. مضيف REST الافتراضي هو `https://api.agora.io`، و`AGORA_RECORDING_REGION` يتجاوزه بمضيف إقليمي فقط؛ لا يُستخدم أي من هذين العنوانين كمستقبل webhook. يرسل السيرفر في طلب `acquire` القيم `scene: 0` و`startParameter` المطابقة لـ `clientRequest` في `start`، مع `channelType: 1` و`avFileType: ["hls","mp4"]`؛ لا تُعرض هذه القيم أو التوكن أو بيانات التخزين في الاستجابة أو السجلات.
 
 عنوان الـ callback يُشتق افتراضياً من الطلب (`<API_BASE>/live/recordings/callback`)؛ خلف بروكسي أو عند الحاجة لعنوان عام ثابت، عيّن `AGORA_RECORDING_CALLBACK_URL` إلى عنوان HTTPS مطلق (إلزامي في `production`). العنوان المحلي `localhost` لا يمكن لـ Agora الوصول إليه.
 

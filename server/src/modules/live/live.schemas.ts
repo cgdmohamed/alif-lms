@@ -49,14 +49,17 @@ export const removeParticipantSchema = z.object({
 
 export const recordingCallbackSchema = z
   .object({
-    eventType: z.string().optional(),
+    noticeId: z.string().optional(),
+    productId: z.number().optional(),
+    notifyMs: z.number().optional(),
+    eventType: z.union([z.string(), z.number()]).optional(),
     channelName: z.string().optional(),
     sid: z.string().optional(),
-    uid: z.string().optional(),
+    uid: z.union([z.string(), z.number()]).optional(),
     code: z.number().optional(),
-    fileList: z
-      .array(z.object({ filename: z.string().optional() }).passthrough())
-      .optional(),
+    // Agora Notifications wraps Cloud Recording data in `payload.details`.
+    payload: z.record(z.string(), z.unknown()).optional(),
+    fileList: z.array(z.record(z.string(), z.unknown())).optional(),
     serverResponse: z.number().optional(),
   })
   .passthrough();

@@ -5,6 +5,7 @@ import type { LiveSession, Prisma } from '@prisma/client';
 import agoraToken from 'agora-token';
 import { withSystem, type Tx } from '../../db.js';
 import { env, isDevelopment } from '../../env.js';
+import { logger } from '../../middleware/logger.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
 import {
@@ -23,6 +24,10 @@ const PLACEHOLDER_AGORA_ID = '00000000000000000000000000000000';
 const PLACEHOLDER_CUSTOMER_ID = 'change-me-recording-customer-id';
 const PLACEHOLDER_CUSTOMER_SECRET = 'change-me-recording-customer-secret';
 const REQUEST_TIMEOUT_MS = 15_000;
+const ALLOCATION_RETRY_LIMIT = 4;
+const ACQUIRE_BASE_DELAY_MS = 3_000;
+const ACQUIRE_MAX_DELAY_MS = 12_000;
+const RETRY_AFTER_SECONDS = '15';
 
 export type RecordingControlState = {
   resourceId: string;
@@ -66,7 +71,12 @@ export type RecordingAutomationResult = {
   status: RecordingAutomationStatus;
   /** Short, non-sensitive reason for `skipped` / `failed`. */
   reason?: string;
+  /** Correlation ID sent to Agora in `x-request-id`; safe for support tickets. */
   requestId?: string;
+  /** Agora's own request ID from the response body, when provided. */
+  agoraRequestId?: string;
+  /** Explicit machine-readable error for retryable Agora failures. */
+  error?: { code: string; retryable: boolean };
 };
 
 export type StartRecordingOptions = {
@@ -154,18 +164,28 @@ function basicAuthValue(): string {
   ).toString('base64');
 }
 
-function safeReason(text: string): string | undefined {
+type AgoraErrorBody = { reason?: string; agoraRequestId?: string };
+
+function safeAgoraError(text: string): AgoraErrorBody {
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const record = parsed as Record<string, unknown>;
+    let reason: string | undefined;
     for (const key of ['reason', 'message', 'error'] as const) {
       const value = record[key];
-      if (typeof value === 'string') return value.slice(0, 300);
+      if (typeof value === 'string') {
+        reason = value.slice(0, 300);
+        break;
+      }
     }
-    return undefined;
+    const responseRequestId = record.requestId;
+    return {
+      ...(reason ? { reason } : {}),
+      ...(typeof responseRequestId === 'string' ? { agoraRequestId: responseRequestId } : {}),
+    };
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -191,10 +211,10 @@ async function callAgora<T extends Record<string, unknown>>(
   } catch (error) {
     const timedOut = error instanceof Error && error.name === 'TimeoutError';
     throw new HttpError(
-      502,
-      'AGORA_RECORDING_UNAVAILABLE',
+      timedOut ? 504 : 502,
+      timedOut ? 'CLOUD_RECORDING_REQUEST_TIMEOUT' : 'AGORA_RECORDING_UNAVAILABLE',
       timedOut ? 'Agora Cloud Recording request timed out' : 'Agora Cloud Recording request failed',
-      { requestId },
+      { requestId, correlationId: requestId },
     );
   }
 
@@ -208,11 +228,17 @@ async function callAgora<T extends Record<string, unknown>>(
   }
 
   if (!response.ok) {
+    const errorBody = safeAgoraError(text);
     throw new HttpError(
       502,
       'AGORA_RECORDING_ERROR',
-      `Agora Cloud Recording ${method} failed (${response.status})`,
-      { requestId, status: response.status, reason: safeReason(text) },
+      `Agora Cloud Recording ${method} ${path} failed (${response.status})`,
+      {
+        requestId,
+        correlationId: requestId,
+        status: response.status,
+        ...errorBody,
+      },
     );
   }
 
@@ -232,6 +258,135 @@ async function callAgora<T extends Record<string, unknown>>(
     });
   }
   return { data: parsed as T, requestId };
+}
+
+/** Agora documents these as transient acquire failures; retry with bounded jittered backoff. */
+const ACQUIRE_RETRY_REASONS = new Set(['allocate_timeout', 'Failed to allocate worker']);
+
+type AcquireLogContext = {
+  channel: string;
+  uid: string;
+  host: string;
+  region?: string;
+};
+
+function agoraFailureDetails(error: unknown): Record<string, unknown> {
+  if (!(error instanceof HttpError)) return {};
+  const details: unknown = error.details;
+  if (!details || typeof details !== 'object' || Array.isArray(details)) return {};
+  return { ...(details as Record<string, unknown>) };
+}
+
+function allocationUnavailable(details: Record<string, unknown>): HttpError {
+  return new HttpError(
+    503,
+    'CLOUD_RECORDING_ALLOCATION_TIMEOUT',
+    'Cloud recording allocation unavailable',
+    { ...details, retryable: true },
+    { 'Retry-After': RETRY_AFTER_SECONDS },
+  );
+}
+
+function retryDelay(attempt: number): number {
+  const ceiling = Math.min(ACQUIRE_BASE_DELAY_MS * 2 ** attempt, ACQUIRE_MAX_DELAY_MS);
+  // 50–100% jitter avoids synchronized retry storms while keeping a bounded wait.
+  return Math.round(ceiling * (0.5 + Math.random() * 0.5));
+}
+
+async function withAgoraRetry<T>(
+  context: AcquireLogContext,
+  fn: (correlationId: string) => Promise<T>,
+): Promise<T> {
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= ALLOCATION_RETRY_LIMIT; attempt += 1) {
+    const correlationId = randomUUID();
+    const startedAt = new Date().toISOString();
+    const started = Date.now();
+    logger.info(
+      {
+        event: 'agora_acquire_attempt',
+        attempt,
+        startedAt,
+        channel: context.channel,
+        uid: context.uid,
+        host: context.host,
+        region: context.region,
+        correlationId,
+      },
+      'Agora acquire attempt',
+    );
+
+    try {
+      const result = await fn(correlationId);
+      logger.info(
+        {
+          event: 'agora_acquire_succeeded',
+          attempt,
+          finishedAt: new Date().toISOString(),
+          durationMs: Date.now() - started,
+          channel: context.channel,
+          uid: context.uid,
+          host: context.host,
+          region: context.region,
+          correlationId,
+        },
+        'Agora acquire succeeded',
+      );
+      return result;
+    } catch (error) {
+      lastError = error;
+      const details = agoraFailureDetails(error);
+      const reason = typeof details.reason === 'string' ? details.reason : undefined;
+      logger.warn(
+        {
+          event: 'agora_acquire_failed',
+          attempt,
+          finishedAt: new Date().toISOString(),
+          durationMs: Date.now() - started,
+          channel: context.channel,
+          uid: context.uid,
+          host: context.host,
+          region: context.region,
+          correlationId,
+          agoraRequestId: details.agoraRequestId,
+          status: details.status,
+          reason,
+        },
+        'Agora acquire failed',
+      );
+
+      const retryable = Boolean(reason && ACQUIRE_RETRY_REASONS.has(reason));
+      if (!retryable || attempt === ALLOCATION_RETRY_LIMIT) {
+        if (retryable) {
+          throw allocationUnavailable({
+            ...details,
+            correlationId,
+            attempts: attempt,
+            startedAt,
+            finishedAt: new Date().toISOString(),
+          });
+        }
+        throw error;
+      }
+
+      const delay = retryDelay(attempt - 1);
+      logger.info(
+        {
+          event: 'agora_acquire_retry_scheduled',
+          attempt,
+          delayMs: delay,
+          channel: context.channel,
+          uid: context.uid,
+          host: context.host,
+          region: context.region,
+          correlationId,
+        },
+        'Scheduling Agora acquire retry',
+      );
+      await new Promise((resolve) => setTimeout(resolve, delay));
+    }
+  }
+  throw lastError;
 }
 
 function requiredString(value: unknown, field: string, requestId: string): string {
@@ -329,30 +484,43 @@ async function performStart(
   if (prepared.active) return { status: 'already_active', state: prepared.active };
 
   const uid = agoraUid(prepared.session.instructorId);
-  const acquire = await callAgora<{ resourceId?: unknown }>(
-    'POST',
-    `${appPath()}/acquire`,
-    requestId,
-    {
-      cname: prepared.session.agoraChannel,
-      uid: String(uid),
-      clientRequest: { resourceExpiredHour: 24 },
-    },
-  );
-  const resourceId = requiredString(acquire.data.resourceId, 'resourceId', requestId);
-
-  const clientRequest: Record<string, unknown> = {
+  const token = recordingToken(prepared.session.agoraChannel, uid);
+  // Agora requires acquire.startParameter and start.clientRequest to carry the
+  // same values; sending both also improves availability and load balancing.
+  // The clients join in live-broadcasting mode, so channelType must be 1.
+  const recordingParameters: Record<string, unknown> = {
+    ...(token ? { token } : {}),
     storageConfig: storageConfig(),
     recordingConfig: {
-      channelType: 0,
+      channelType: 1,
       streamTypes: 2,
       audioProfile: 1,
-      videoStreamType: 1,
-      maxVideoUser: 4,
+      videoStreamType: 0,
+      maxIdleTime: 30,
     },
+    recordingFileConfig: { avFileType: ['hls', 'mp4'] },
   };
-  const token = recordingToken(prepared.session.agoraChannel, uid);
-  if (token) clientRequest.token = token;
+  const acquireClientRequest: Record<string, unknown> = {
+    scene: 0,
+    resourceExpiredHour: 24,
+    startParameter: recordingParameters,
+  };
+  const region = env.AGORA_RECORDING_SERVICE_REGION;
+  if (region) acquireClientRequest.region = region;
+  const channel = prepared.session.agoraChannel;
+  const recordingUid = String(uid);
+  const acquire = await withAgoraRetry(
+    { channel, uid: recordingUid, host: apiBaseUrl(), ...(region ? { region } : {}) },
+    (correlationId) =>
+      callAgora<{ resourceId?: unknown }>('POST', `${appPath()}/acquire`, correlationId, {
+        cname: channel,
+        uid: recordingUid,
+        clientRequest: acquireClientRequest,
+      }),
+  );
+  const resourceId = requiredString(acquire.data.resourceId, 'resourceId', acquire.requestId);
+
+  const clientRequest: Record<string, unknown> = { ...recordingParameters };
   if (options.callbackUrl) {
     clientRequest.callback = {
       url: options.callbackUrl,
@@ -500,17 +668,31 @@ async function loadAutomationContext(sessionId: string) {
   });
 }
 
+const RETRYABLE_AUTOMATION_ERRORS = new Set([
+  'CLOUD_RECORDING_ALLOCATION_TIMEOUT',
+  'CLOUD_RECORDING_REQUEST_TIMEOUT',
+]);
+
 function safeAutomationFailure(error: unknown): RecordingAutomationResult {
   if (error instanceof HttpError) {
     const details: unknown = error.details;
-    const requestId =
+    const record =
       typeof details === 'object' && details !== null && !Array.isArray(details)
-        ? (details as Record<string, unknown>).requestId
-        : undefined;
+        ? (details as Record<string, unknown>)
+        : {};
+    const requestId = record.requestId;
+    const agoraRequestId = record.agoraRequestId;
+    const providerReason = typeof record.reason === 'string' ? record.reason : undefined;
+    const retryable = RETRYABLE_AUTOMATION_ERRORS.has(error.code);
     return {
       status: 'failed',
-      reason: `${error.code}: ${error.message}`.slice(0, 300),
+      reason: `${error.code}: ${error.message}${providerReason ? `: ${providerReason}` : ''}`.slice(
+        0,
+        300,
+      ),
       ...(typeof requestId === 'string' ? { requestId } : {}),
+      ...(typeof agoraRequestId === 'string' ? { agoraRequestId } : {}),
+      ...(retryable ? { error: { code: error.code, retryable: true } } : {}),
     };
   }
   return { status: 'failed', reason: 'UNEXPECTED_ERROR' };
@@ -532,6 +714,8 @@ async function auditAutomation(
         status: result.status,
         ...(result.reason ? { reason: result.reason } : {}),
         ...(result.requestId ? { requestId: result.requestId } : {}),
+        ...(result.agoraRequestId ? { agoraRequestId: result.agoraRequestId } : {}),
+        ...(result.error ? { errorCode: result.error.code } : {}),
       },
     }),
   );

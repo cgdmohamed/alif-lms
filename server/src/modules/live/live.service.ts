@@ -561,39 +561,115 @@ function header(headers: CallbackContext['headers'], name: string): string | und
   return Array.isArray(value) ? value[0] : value;
 }
 
-function verifyAgoraSignature(ctx: CallbackContext): void {
-  const provided = header(ctx.headers, 'x-agora-callback-signature');
-  if (!provided) throw unauthorized('توقيع الـ webhook مفقود');
+type CallbackRecord = Record<string, unknown>;
 
-  const payload = ctx.rawBody ?? Buffer.from(JSON.stringify(ctx.body));
-  const expected = createHmac('sha256', env.AGORA_RECORDING_CALLBACK_SECRET)
-    .update(payload)
-    .digest();
+function asRecord(value: unknown): CallbackRecord | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as CallbackRecord)
+    : undefined;
+}
 
-  // Agora sends base64; hex is accepted too for dashboard variants.
-  const base64 = Buffer.from(provided, 'base64');
+function asRecordArray(value: unknown): CallbackRecord[] {
+  return Array.isArray(value)
+    ? value
+        .map((item) => asRecord(item))
+        .filter((item): item is CallbackRecord => Boolean(item))
+    : [];
+}
+
+function asText(value: unknown): string | undefined {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  return undefined;
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' ? value : undefined;
+}
+
+function signatureMatches(provided: string, expected: Buffer, allowBase64 = false): boolean {
   const hex = Buffer.from(provided, 'hex');
-  const valid =
-    (base64.length === expected.length && timingSafeEqual(base64, expected)) ||
-    (hex.length === expected.length && timingSafeEqual(hex, expected));
-  if (!valid) throw unauthorized('توقيع الـ webhook غير صالح');
+  if (hex.length === expected.length && timingSafeEqual(hex, expected)) return true;
+  if (!allowBase64) return false;
+  const base64 = Buffer.from(provided, 'base64');
+  return base64.length === expected.length && timingSafeEqual(base64, expected);
+}
+
+function verifyAgoraSignature(ctx: CallbackContext): void {
+  const payload = ctx.rawBody ?? Buffer.from(JSON.stringify(ctx.body));
+
+  // Agora Notifications sends Agora-Signature-V2 (HMAC-SHA256, hex).
+  const v2 = header(ctx.headers, 'agora-signature-v2');
+  // Older/custom senders used a flat callback with this header (base64 or hex).
+  const legacy = header(ctx.headers, 'x-agora-callback-signature');
+  const v1 = header(ctx.headers, 'agora-signature');
+  if (!v2 && !legacy && !v1) throw unauthorized('توقيع الـ webhook مفقود');
+
+  // Each Agora Console webhook has its own Signing Secret. RTC product test
+  // events are signed with a different secret than Cloud Recording events.
+  const secrets = [
+    env.AGORA_RECORDING_CALLBACK_SECRET,
+    ...(env.AGORA_RTC_CALLBACK_SECRET ? [env.AGORA_RTC_CALLBACK_SECRET] : []),
+  ];
+  for (const secret of secrets) {
+    const sha256 = createHmac('sha256', secret).update(payload).digest();
+    if (v2 && signatureMatches(v2, sha256, true)) return;
+    if (legacy && signatureMatches(legacy, sha256, true)) return;
+    if (v1) {
+      const sha1 = createHmac('sha1', secret).update(payload).digest();
+      if (signatureMatches(v1, sha1)) return;
+    }
+  }
+  throw unauthorized('توقيع الـ webhook غير صالح');
+}
+
+type NormalizedCallback = {
+  channelName?: string;
+  sid?: string;
+  uid?: string;
+  eventType?: string;
+  code?: number;
+  filename?: string;
+  noticeId?: string;
+};
+
+/** Accepts both Agora's Notifications envelope and the legacy flat callback. */
+function normalizeRecordingCallback(body: RecordingCallbackPayload): NormalizedCallback {
+  const nested = asRecord(body.payload);
+  const details = asRecord(nested?.details);
+  const files = body.fileList ?? asRecordArray(details?.fileList);
+  const filenames = files
+    .map((file) => asText(file.filename ?? file.fileName))
+    .filter((value): value is string => Boolean(value));
+
+  return {
+    channelName: body.channelName ?? asText(nested?.cname),
+    sid: body.sid ?? asText(nested?.sid),
+    uid: asText(body.uid ?? nested?.uid),
+    eventType: asText(body.eventType),
+    code: body.code ?? asNumber(details?.status),
+    // Prefer an MP4 when Agora reports both MP4 and M3U8 files.
+    filename: filenames.find((name) => /\.mp4$/i.test(name)) ?? filenames[0],
+    noticeId: body.noticeId ?? asText(nested?.sequence),
+  };
 }
 
 /** Verified Agora callback → idempotent LiveRecordingEvent → Lesson(LIVE_RECORDING). */
 export async function handleRecordingCallback(ctx: CallbackContext) {
   verifyAgoraSignature(ctx);
 
-  const body = ctx.body;
-  const filename = body.fileList?.find((file) => file.filename)?.filename;
+  const normalized = normalizeRecordingCallback(ctx.body);
   const eventKey = createHash('sha256')
     .update(
       [
         header(ctx.headers, 'x-agora-callback-stream-id') ?? '',
-        body.sid ?? '',
-        body.uid ?? '',
-        body.eventType ?? '',
-        body.code ?? '',
-        filename ?? '',
+        normalized.noticeId ?? '',
+        normalized.channelName ?? '',
+        normalized.sid ?? '',
+        normalized.uid ?? '',
+        normalized.eventType ?? '',
+        normalized.code ?? '',
+        normalized.filename ?? '',
       ].join('|'),
     )
     .digest('hex');
@@ -605,22 +681,24 @@ export async function handleRecordingCallback(ctx: CallbackContext) {
     const event = await tx.liveRecordingEvent.create({
       data: {
         eventKey,
-        sid: body.sid,
-        channel: body.channelName,
-        eventType: body.eventType,
-        payload: body as unknown as Prisma.InputJsonValue,
+        sid: normalized.sid,
+        channel: normalized.channelName,
+        eventType: normalized.eventType,
+        payload: ctx.body as unknown as Prisma.InputJsonValue,
       },
     });
 
+    const type = normalized.eventType ?? '';
     const isComplete =
-      body.eventType === 'file_list' ||
-      (body.eventType === 'recording_status' && body.code === 2);
-    if (!isComplete || !filename || !body.channelName) {
+      type === 'file_list' ||
+      type === '31' ||
+      ((type === 'recording_status' || type === '3') && normalized.code === 2);
+    if (!isComplete || !normalized.filename || !normalized.channelName) {
       return { status: 'ignored' as const, eventId: event.id };
     }
 
     const session = await tx.liveSession.findFirst({
-      where: { agoraChannel: body.channelName },
+      where: { agoraChannel: normalized.channelName },
     });
     if (!session) return { status: 'ignored' as const, eventId: event.id, reason: 'unknown channel' };
 
@@ -634,7 +712,7 @@ export async function handleRecordingCallback(ctx: CallbackContext) {
     }
 
     const duplicateLesson = await tx.lesson.findFirst({
-      where: { moduleId: module.id, videoKey: filename },
+      where: { moduleId: module.id, videoKey: normalized.filename },
     });
     if (duplicateLesson) return { status: 'duplicate' as const, lessonId: duplicateLesson.id };
 
@@ -644,7 +722,7 @@ export async function handleRecordingCallback(ctx: CallbackContext) {
         moduleId: module.id,
         title: `تسجيل الجلسة ${session.scheduledAt.toISOString().slice(0, 16).replace('T', ' ')}`,
         type: 'LIVE_RECORDING',
-        videoKey: filename,
+        videoKey: normalized.filename,
         liveSessionId: session.id,
         order: lessonCount,
       },
@@ -652,7 +730,7 @@ export async function handleRecordingCallback(ctx: CallbackContext) {
 
     await tx.liveSession.update({
       where: { id: session.id },
-      data: { recordingKey: filename },
+      data: { recordingKey: normalized.filename },
     });
     await writeAudit(tx, {
       actorId: session.instructorId,
@@ -660,7 +738,7 @@ export async function handleRecordingCallback(ctx: CallbackContext) {
       action: 'LIVE_RECORDING_ATTACHED',
       targetType: 'Lesson',
       targetId: lesson.id,
-      metadata: { videoKey: filename },
+      metadata: { videoKey: normalized.filename },
     });
 
     return {

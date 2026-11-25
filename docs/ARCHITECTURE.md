@@ -98,10 +98,12 @@ admin-web (مدير المنصة / أدمن المدرسة)     mobile (طالب
 - كل استجابة لقاء تمرّ عبر `toPublicLiveSession`: تُحذف `agoraChannel` و`recordingKey` ويُضاف `hasRecording`. مشاهدة اللقاء على الويب تمرّ عبر `GET /live/sessions/:id/playback`: السيرفر يتحقق من الصلاحية، ثم يستبدل `{channel}` أو `{recordingKey}` في قوالب الـ CDN ويُعيد رابطاً ومعلومات النوع فقط. لا تُرسَل القناة أو مفتاح التسجيل أو التوكن إلى المشغّل، ولا تُضبط القوالب إلا في `server/.env`. غياب القالب يعيد `url: null` وتظهر رسالة عربية بدل رابط فارغ.
 - تفاصيل الدورة في الموبايل تجلب لقاءات الدورة من `GET /live/sessions?courseId=`: عدّاد تنازلي للقادمة، زر انضمام للجاري يمرّ عبر نقطة التوكن، وسجل تسجيلات منتهية يعرض التاريخ وزر تشغيل يطلب المصدر من `/playback`. لا تُنشأ لقاءات وهمية داخل الوحدات.
 - Cloud Recording:
-  - `POST /live/recordings/callback` عام (بدون JWT)، لكنه يتحقق من HMAC-SHA256 على **البايتات الخام** للجسم باستخدام `AGORA_RECORDING_CALLBACK_SECRET` (يقبل base64 أو hex).
+  - `GET /live/recordings/callback` عام ويعيد `200 {"status":"ok"}` لينجح فحص عنوان URL من كونسول Agora، دون معالجة أي حدث.
+  - `POST /live/recordings/callback` عام (بدون JWT)، لكنه يتحقق من توقيع Agora على **البايتات الخام** للجسم باستخدام `AGORA_RECORDING_CALLBACK_SECRET`، أو `AGORA_RTC_CALLBACK_SECRET` إن وُجد (لكل webhook في الكونسول سره الخاص). الترويسة `Agora-Signature-V2` (HMAC-SHA256 hex) هي الأساس، مع دعم `Agora-Signature` (HMAC-SHA1) و`X-Agora-Callback-Signature` للتوافق. أحداث RTC (`productId: 1`) تُستقبل وتُهمَل؛ يقرأ حدث `uploaded` رقم 31 من `payload.details.fileList[].fileName` ويختار ملف MP4 عند وجوده.
   - `LiveRecordingEvent` يمنع تكرار معالجة نفس الحدث (idempotency).
   - عند اكتمال التسجيل يُنشأ درس من نوع `LIVE_RECORDING` داخل وحدة `تسجيلات اللقاءات`، ويُحدَّث `LiveSession.recordingKey`، ويُربط الدرس باللقاء عبر `Lesson.liveSessionId` لتُحلّ روابط تشغيله لاحقاً دون كشف اسم الملف الخام.
   - بدء/إيقاف/استعلام التسجيل متاح من الخادم عبر `POST /live/sessions/:id/recording/start` و`stop` و`GET .../status`؛ يستدعي Agora Cloud Recording REST ويحفظ `resourceId/sid` في `LiveRecordingEvent`.
+  - يرسل `acquire` القيم `scene: 0` و`startParameter` المطابقة تماماً لـ `start.clientRequest` (التوكن والتخزين وإعدادات التسجيل والملفات)، وفق توثيق Agora لتحسين التوفر. `recordingConfig.channelType` يساوي `1` ليطابق وضع البث المباشر في عملاء الويب والجوال، و`avFileType` يساوي `["hls","mp4"]` لتوليد MP4 إلى جانب HLS. لا تُطبع هذه القيم في السجلات.
   - التسجيل تلقائي لكل اللقاءات: `POST /live/sessions/:id/start` يستدعي بدء التسجيل، و`POST /live/sessions/:id/end` يوقف أي تسجيل نشط. تُعاد نتيجة التشغيل في حقل `recording` ضمن الاستجابة (`started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`). يُخزَّن وسم التحكم `recording:control:<sessionId>` في `LiveRecordingEvent`، وأي فشل من Agora يُسجَّل ولا يُفشل بدء اللقاء أو إنهائه. أزرار البدء/الإيقاف اليدوية تبقى كحل طوارئ.
   - التسجيل التلقائي يتطلب `AGORA_RECORDING_CALLBACK_URL` عاماً يمكن لـ Agora الوصول إليه؛ غيابه يُنتج `skipped` مع سبب واضح بدلاً من تعطيل اللقاء.
   - دمج SDK الأصلي `react-native-agora` وتهيئة `expo-dev-client` وEAS أصبحا في المستودع؛ الموبايل ينضم تلقائياً بالتوكن القادم من السيرفر مع تجديد تلقائي، ولا توجد حقول لإدخال أو نسخ أي توكن أو معرّف.
@@ -147,10 +149,12 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 | `AGORA_APP_ID` / `AGORA_APP_CERTIFICATE` | بيانات Agora الحقيقية (تُضبط محلياً في `.env` ولا تُلتزم في المستودع) |
 | `AGORA_TOKEN_TTL` | عمر توكن الغرفة بالثواني |
 | `AGORA_RECORDING_CALLBACK_SECRET` | سر توقيع webhook التسجيل |
+| `AGORA_RTC_CALLBACK_SECRET` | اختياري؛ سر توقيع webhook منتج RTC؛ أحداثه تُستقبل وتُهمَل |
 | `AGORA_RECORDING_CUSTOMER_ID` / `AGORA_RECORDING_CUSTOMER_SECRET` | بيانات Cloud Recording REST (placeholders افتراضياً) |
 | `AGORA_RECORDING_STORAGE_CONFIG` | كائن JSON الخاص بمزوّد التخزين؛ لا يُستخدم فعلياً بدون إعدادات حقيقية |
 | `AGORA_RECORDING_CALLBACK_URL` | اختياري؛ عنوان HTTPS عام يتجاوز العنوان المستنتج من الطلب (مهم خلف بروكسي) |
 | `AGORA_RECORDING_REGION` | اختياري؛ مضيف REST إقليمي بدلاً من `api.agora.io` |
+| `AGORA_RECORDING_SERVICE_REGION` | اختياري؛ منطقة خدمة التسجيل في Agora (`CN`/`AP`/`EU`/`NA`) ويجب أن تطابق منطقة التخزين |
 | `LIVE_PLAYBACK_URL_TEMPLATE` | اختياري؛ قالب HLS عام للبث الحي، مع `{channel}` كعنصر نائب |
 | `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` | اختياري؛ قالب تسجيل عام، مع `{recordingKey}` كعنصر نائب |
 
