@@ -329,7 +329,11 @@ export function MembersPage({
         </div>
       )}
 
-      {schoolId && <AssignmentsPanel schoolId={schoolId} />}
+      {schoolId && (
+        <div id="assignments-manager" className="scroll-mt-4">
+          <AssignmentsPanel schoolId={schoolId} />
+        </div>
+      )}
 
       {modal === 'class' && (
         <Modal title="صف جديد" onClose={() => setModal(null)}>

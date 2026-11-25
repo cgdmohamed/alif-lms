@@ -8,6 +8,7 @@ import {
   Plus,
   ReceiptText,
   RefreshCw,
+  Settings2,
   UserCog,
   UsersRound,
   Wallet,
@@ -225,6 +226,8 @@ export function School360Page({
         : initialAction === 'import-students'
           ? 'import'
           : null;
+  const [activeTab, setActiveTab] = useState(initialTab);
+  const [focusAssignments, setFocusAssignments] = useState(false);
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -296,6 +299,17 @@ export function School360Page({
     void loadMembers();
   }, [loadMembers]);
 
+  useEffect(() => {
+    if (!focusAssignments || activeTab !== 'members') return;
+    const frame = requestAnimationFrame(() => {
+      document
+        .getElementById('assignments-manager')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      setFocusAssignments(false);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [activeTab, focusAssignments]);
+
   const changeMemberPageSize = (size: number) => {
     setMemberPageSize(size);
     setStaffPage(1);
@@ -304,6 +318,11 @@ export function School360Page({
   const refreshAfterMemberChange = () => {
     void load();
     void loadMembers();
+  };
+
+  const openAssignmentsManager = () => {
+    setActiveTab('members');
+    setFocusAssignments(true);
   };
 
   const openEdit = () => {
@@ -470,7 +489,7 @@ export function School360Page({
       ) : loading && !profile ? (
         <Empty>جارٍ تحميل الملف...</Empty>
       ) : profile ? (
-        <Tabs defaultValue={initialTab}>
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
             <TabsTrigger value="overview">نظرة عامة</TabsTrigger>
             <TabsTrigger value="staff">الفريق المدرسي</TabsTrigger>
@@ -583,7 +602,16 @@ export function School360Page({
               )}
             </Card>
 
-            <Card title="الإسنادات" subtitle="إسنادات الدورات للصفوف أو للطلاب مباشرة">
+            <Card
+              title="آخر الإسنادات"
+              subtitle="معاينة للقراءة لأحدث 50 إسناداً. لإضافة إسناد أو تعديله أو حذفه، استخدم إدارة الإسنادات في تبويب الطلاب والصفوف."
+              actions={
+                <Button type="button" size="sm" variant="outline" onClick={openAssignmentsManager}>
+                  <Settings2 className="size-4" aria-hidden />
+                  إدارة الإسنادات
+                </Button>
+              }
+            >
               {profile.assignments.length === 0 ? (
                 <Empty>لا توجد إسنادات.</Empty>
               ) : (
