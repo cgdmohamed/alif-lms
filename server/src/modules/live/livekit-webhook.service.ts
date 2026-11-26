@@ -5,6 +5,7 @@ import { logger } from '../../middleware/logger.js';
 import { notifyRecordingReady } from '../notifications/notification.events.js';
 import { badRequest, unauthorized } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
+import { recordingRetentionExpiry } from './live-playback.service.js';
 import { webhookReceiver } from './livekit.service.js';
 
 const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
@@ -263,10 +264,17 @@ async function processEgressEvent(
           egressId: info.egressId,
           roomName: info.roomName,
           status,
+          // Association chain: egress -> session -> school/course group -> lesson.
+          sessionId: session.id,
+          schoolId: session.schoolId,
+          courseId: session.courseId,
           ...(info.startedAt ? { startedAt: info.startedAt } : {}),
           ...(statusRank(status) >= statusRank('EGRESS_ENDING') ? { stoppedAt: info.endedAt ?? new Date().toISOString() } : {}),
           ...(recordingKey ? { recordingKey } : {}),
           ...(info.error ? { error: info.error.slice(0, 300) } : {}),
+          ...(recordingKey
+            ? { retentionUntil: recordingRetentionExpiry().toISOString() }
+            : {}),
         };
         await tx.liveRecordingEvent.upsert({
           where: { eventKey: controlKey },

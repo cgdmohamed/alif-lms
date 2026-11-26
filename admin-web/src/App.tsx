@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { SearchSelection, TrainerSearchHit } from './api/types';
+import type { LiveSession, SearchSelection, TrainerSearchHit } from './api/types';
 import { useAuth } from './auth/AuthProvider';
 import { notificationDeepLink } from './notifications/deepLink';
 import {
@@ -16,6 +16,7 @@ import { BillingPage } from './pages/BillingPage';
 import { CourseDetailsPage } from './pages/CourseDetailsPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LivePage } from './pages/LivePage';
+import { LiveSessionPage } from './pages/LiveSessionPage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { School360Page } from './pages/School360Page';
@@ -25,6 +26,7 @@ import { Student360Page } from './pages/Student360Page';
 /** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
   | { kind: 'account'; origin: TabKey }
+  | { kind: 'live'; sessionId: string; origin: TabKey }
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
   | {
       kind: 'school';
@@ -123,6 +125,18 @@ export default function App() {
   };
   const popProfile = () => setProfiles((previous) => previous.slice(0, -1));
 
+  // The live studio owns the full viewport; the admin layout and sessions table stay hidden.
+  if (profile?.kind === 'live') {
+    return (
+      <LiveSessionPage
+        key={profile.sessionId}
+        sessionId={profile.sessionId}
+        backLabel={TAB_LABELS[profile.origin]}
+        onBack={popProfile}
+      />
+    );
+  }
+
   const openStudent = (id: string, studentMembershipId: string, origin: TabKey = 'schools') => {
     setProfiles((previous) => [
       ...previous,
@@ -163,6 +177,10 @@ export default function App() {
   const openCourse = (id: string) => {
     setPendingAction(null);
     setProfiles((previous) => [...previous, { kind: 'course', courseId: id, origin: 'library' }]);
+  };
+  const openLive = (session: LiveSession) => {
+    setPendingAction(null);
+    setProfiles([{ kind: 'live', sessionId: session.id, origin: 'live' }]);
   };
   const openAccount = () => {
     setPendingAction(null);
@@ -308,6 +326,7 @@ export default function App() {
           courseId={profile.courseId}
           backLabel={backLabel(profiles.length - 1)}
           onBack={popProfile}
+          onOpenSession={openLive}
         />
       ) : profile?.kind === 'student' ? (
         <Student360Page
@@ -357,7 +376,11 @@ export default function App() {
             />
           )}
           {current === 'live' && (
-            <LivePage initialAction={pendingAction} onActionConsumed={clearAction} />
+            <LivePage
+              initialAction={pendingAction}
+              onActionConsumed={clearAction}
+              onManage={openLive}
+            />
           )}
         </>
       )}

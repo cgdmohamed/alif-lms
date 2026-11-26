@@ -299,6 +299,29 @@ export async function removeParticipant(
   return { count: result.count };
 }
 
+/** Moderator-only attendance list. Device-scoped identity values stay server-side. */
+export async function listAttendance(sessionId: string, auth: AuthContext) {
+  const session = await getSession(sessionId, auth);
+  await assertCanModerate(session, auth);
+  return withSystem(async (tx) => {
+    const rows = await tx.liveAttendance.findMany({
+      where: { sessionId },
+      include: { user: { select: { name: true } } },
+      orderBy: { joinedAt: 'asc' },
+      take: 200,
+    });
+    return rows.map((row) => ({
+      userId: row.userId,
+      name: row.user.name,
+      role: row.role,
+      joinedAt: row.joinedAt.toISOString(),
+      lastSeenAt: row.lastSeenAt.toISOString(),
+      leftAt: row.leftAt?.toISOString() ?? null,
+      removedAt: row.removedAt?.toISOString() ?? null,
+    }));
+  });
+}
+
 export async function sessionSummary(sessionId: string, auth: AuthContext) {
   const session = await getSession(sessionId, auth);
   await assertCanModerate(session, auth);

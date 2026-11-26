@@ -57,4 +57,42 @@ describe('LiveKit env schema', () => {
       }),
     ).toThrow(/EGRESS_S3_ACCESS_KEY/);
   });
+
+  it('uses the low-bandwidth Room Composite and 30-day retention defaults', () => {
+    const parsed = envSchema.parse({ ...process.env, NODE_ENV: 'test' });
+
+    expect(parsed.LIVE_EGRESS_RESOLUTION).toBe('640x360');
+    expect(parsed.LIVE_EGRESS_FPS).toBe(15);
+    expect(parsed.LIVE_EGRESS_VIDEO_BITRATE_KBPS).toBe(600);
+    expect(parsed.LIVE_EGRESS_AUDIO_BITRATE_KBPS).toBe(64);
+    expect(parsed.LIVE_EGRESS_FORMAT).toBe('MP4');
+    expect(parsed.LIVE_EGRESS_LAYOUT).toBe('speaker');
+    expect(parsed.LIVE_RECORDING_RETENTION_DAYS).toBe(30);
+    expect(parsed.LIVE_PLAYBACK_URL_TTL_SECONDS).toBe(3600);
+  });
+
+  it('accepts an overridden recording profile', () => {
+    const parsed = envSchema.parse({
+      ...process.env,
+      NODE_ENV: 'test',
+      LIVE_EGRESS_RESOLUTION: '1280x720',
+      LIVE_EGRESS_FPS: 30,
+      LIVE_EGRESS_VIDEO_BITRATE_KBPS: 2500,
+      LIVE_EGRESS_AUDIO_BITRATE_KBPS: 128,
+      LIVE_EGRESS_LAYOUT: 'grid',
+      LIVE_RECORDING_RETENTION_DAYS: 7,
+    });
+
+    expect(parsed.LIVE_EGRESS_RESOLUTION).toBe('1280x720');
+    expect(parsed.LIVE_EGRESS_FPS).toBe(30);
+    expect(parsed.LIVE_EGRESS_VIDEO_BITRATE_KBPS).toBe(2500);
+    expect(parsed.LIVE_EGRESS_LAYOUT).toBe('grid');
+    expect(parsed.LIVE_RECORDING_RETENTION_DAYS).toBe(7);
+  });
+
+  it('rejects a malformed recording resolution', () => {
+    expect(() =>
+      envSchema.parse({ ...process.env, LIVE_EGRESS_RESOLUTION: '640*360' }),
+    ).toThrow(/LIVE_EGRESS_RESOLUTION/);
+  });
 });

@@ -503,6 +503,39 @@ export type LiveKitToken = {
   credentialsConfigured: boolean;
 };
 
+/** Moderator-facing participation data; no LiveKit identity or token is exposed. */
+export type LiveParticipantRole = 'HOST' | 'COHOST' | 'LEARNER';
+export type LiveQuestionStatus = 'PENDING' | 'ANSWERED' | 'HIDDEN' | 'REMOVED';
+
+export type LiveQuestion = {
+  id: string;
+  body: string;
+  status: LiveQuestionStatus;
+  answer: string | null;
+  createdAt: string;
+  answeredAt: string | null;
+  author: { name: string };
+  isMine: boolean;
+};
+
+export type LiveHand = { userId: string; name: string; raisedAt: string };
+
+export type LiveAttendanceEntry = {
+  userId: string;
+  name: string;
+  role: LiveParticipantRole;
+  joinedAt: string;
+  lastSeenAt: string;
+  leftAt: string | null;
+  removedAt: string | null;
+};
+
+export type LiveSessionSummary = {
+  participants: Array<{ role: LiveParticipantRole; count: number }>;
+  questions: Array<{ status: LiveQuestionStatus; count: number }>;
+  openHands: number;
+};
+
 /** Server-resolved stream source for the secure web player; no manual IDs or tokens. */
 export type LivePlaybackSource = {
   url: string | null;

@@ -38,6 +38,7 @@ import { Textarea as ShadcnTextarea } from '@/components/ui/textarea';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 
 export { Tabs, TabsList, TabsTrigger, TabsContent };
+export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './ui/tooltip';
 
 export const Button = ShadcnButton;
 export const Input = ShadcnInput;

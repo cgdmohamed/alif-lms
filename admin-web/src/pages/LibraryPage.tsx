@@ -24,6 +24,7 @@ import type {
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { CourseCover } from '../components/CourseCover';
+import { CourseRecordingsPanel } from '../components/CourseRecordingsPanel';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { ActionsMenu, Badge, Button, Card, CategoryPicker, CoverUpload, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
@@ -868,10 +869,15 @@ export function LibraryPage({
         >
           {!detail ? (
             <Empty>لم يتم اختيار دورة.</Empty>
-          ) : detail.modules.length === 0 ? (
-            <Empty>لا توجد وحدات في هذه الدورة.</Empty>
           ) : (
-            <SortableList<CourseModule>
+            <>
+              <div className="mb-4">
+                <CourseRecordingsPanel courseId={detail.id} />
+              </div>
+              {detail.modules.length === 0 ? (
+                <Empty>لا توجد وحدات في هذه الدورة.</Empty>
+              ) : (
+                <SortableList<CourseModule>
               items={detail.modules}
               getKey={(module) => module.id}
               onReorder={reorderModules}
@@ -1096,7 +1102,9 @@ export function LibraryPage({
                 </div>
                 );
               }}
-            />
+                />
+              )}
+            </>
           )}
         </Card>
       </div>

@@ -33,4 +33,14 @@ export type IconName =
   | 'trophy'
   | 'list'
   | 'offline'
-  | 'circle';
+  | 'circle'
+  | 'mic'
+  | 'micOff'
+  | 'cameraOff'
+  | 'hand'
+  | 'question'
+  | 'fullscreen'
+  | 'minimize'
+  | 'leave'
+  | 'users'
+  | 'signal';

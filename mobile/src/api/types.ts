@@ -244,6 +244,8 @@ export type LiveSession = {
   deliverySource: LiveDeliverySource;
   deliveryException: boolean;
   scheduledAt: string;
+  startedAt?: string;
+  endedAt?: string;
   status: LiveSessionStatus;
   /** State only: room names and recording keys stay server-side. */
   hasRecording: boolean;

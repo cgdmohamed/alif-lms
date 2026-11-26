@@ -3,9 +3,16 @@ import './videojs-controls.css';
 import '@videojs/react/i18n/locales/ar/register';
 import { HlsJsVideo } from '@videojs/react/media/hlsjs-video';
 import { Video, VideoPlayer as VjsPlayer, VideoSkin } from '@videojs/react/video';
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
-import { StyleSheet, View } from 'react-native';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type ReactElement,
+} from 'react';
 import { Banner } from '../components/ui';
+import { playbackExpiresAt, playbackSourceIdentity } from './playbackSource';
 
 export type VideoPlayerProps = {
   src: string;
@@ -28,13 +35,12 @@ const POSTER_SVG = `
 </svg>`;
 const POSTER = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(POSTER_SVG)}`;
 
-const localStyles = StyleSheet.create({
-  container: {
-    width: '100%',
-    overflow: 'hidden',
-    borderRadius: 12,
-  },
-});
+const wrapperStyle: CSSProperties = {
+  width: '100%',
+  overflow: 'hidden',
+  borderRadius: 12,
+  backgroundColor: '#000',
+};
 
 function safeUrl(value: string): URL | null {
   try {
@@ -46,15 +52,31 @@ function safeUrl(value: string): URL | null {
 }
 
 /** Video.js web player with a poster and a real retry surface for media errors. */
-export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): ReactElement {
+export const VideoPlayer = memo(function VideoPlayer({
+  src,
+  live = false,
+  title,
+}: VideoPlayerProps): ReactElement {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
-  const url = safeUrl(src);
+  const [stableSrc, setStableSrc] = useState(src);
+  const sourceKey = playbackSourceIdentity(src);
+  const url = safeUrl(stableSrc);
+
+  // A refreshed signature for the same object must not replace the player src.
+  useEffect(() => {
+    setStableSrc((current) => {
+      if (playbackSourceIdentity(current) !== playbackSourceIdentity(src)) return src;
+      const expiresAt = playbackExpiresAt(current);
+      if (expiresAt !== null && expiresAt <= Date.now()) return src;
+      return current;
+    });
+  }, [src]);
 
   useEffect(() => {
     setFailed(false);
     setAttempt(0);
-  }, [src]);
+  }, [sourceKey]);
 
   const retry = useCallback(() => {
     setFailed(false);
@@ -63,12 +85,12 @@ export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): Rea
 
   if (!url) {
     return (
-      <View style={localStyles.container}>
+      <div dir="ltr" className="alif-video-player" style={wrapperStyle}>
         <Banner
           tone="warning"
           message="رابط الفيديو غير متاح حالياً. حدّث الدورة أو تواصل مع المعلم."
         />
-      </View>
+      </div>
     );
   }
 
@@ -81,9 +103,15 @@ export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): Rea
     muted: live,
     onError: () => setFailed(true),
   };
+  const playerKey = `${sourceKey ?? url.toString()}:${attempt}`;
 
   return (
-    <View style={localStyles.container} accessibilityLabel={title ?? 'مشغّل الفيديو'}>
+    <div
+      dir="ltr"
+      className="alif-video-player"
+      style={wrapperStyle}
+      aria-label={title ?? 'مشغّل الفيديو'}
+    >
       {failed ? (
         <Banner
           tone="error"
@@ -92,7 +120,7 @@ export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): Rea
           onAction={retry}
         />
       ) : (
-        <VjsPlayer key={attempt} title={title ?? 'فيديو الدرس'}>
+        <VjsPlayer key={playerKey} title={title ?? 'فيديو الدرس'}>
           <VideoSkin style={{ width: '100%', aspectRatio: '16 / 9' }}>
             {isHls ? (
               <HlsJsVideo {...shared} streamType={live ? 'live' : undefined} />
@@ -102,6 +130,6 @@ export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): Rea
           </VideoSkin>
         </VjsPlayer>
       )}
-    </View>
+    </div>
   );
-}
+});

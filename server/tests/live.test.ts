@@ -2,11 +2,17 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { Course, License, School, User } from '@prisma/client';
 import { AccessToken } from 'livekit-server-sdk';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
 import { env } from '../src/env.js';
-import { createSession, issueRtcToken, listPlatformInstructors } from '../src/modules/live/live.service.js';
+import {
+  createSession,
+  getPlaybackSource,
+  issueRtcToken,
+  listPlatformInstructors,
+} from '../src/modules/live/live.service.js';
+import { verifyPlaybackSignature } from '../src/modules/live/live-playback.service.js';
 import type { AuthContext } from '../src/types/auth.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -665,5 +671,97 @@ describe('LiveKit recording webhook', () => {
     expect(attendance?.identity).toBe(identity);
     expect(attendance?.deviceId).toBe('phone-1');
     expect(attendance?.leftAt).toBeNull();
+  });
+});
+
+describe('live playback authorization', () => {
+  const DAY_MS = 86_400_000;
+  const original = {
+    template: env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE,
+    secret: env.LIVE_PLAYBACK_SIGNING_SECRET,
+    retention: env.LIVE_RECORDING_RETENTION_DAYS,
+    accessKey: env.EGRESS_S3_ACCESS_KEY,
+    secretKey: env.EGRESS_S3_SECRET_ACCESS_KEY,
+    bucket: env.EGRESS_S3_BUCKET,
+    region: env.EGRESS_S3_REGION,
+    endpoint: env.EGRESS_S3_ENDPOINT,
+  };
+
+  beforeEach(() => {
+    env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE =
+      'https://cdn.example.invalid/recordings/{recordingKey}.mp4';
+    env.LIVE_PLAYBACK_SIGNING_SECRET = 'playback-signing-secret-for-live-tests';
+    env.LIVE_RECORDING_RETENTION_DAYS = 30;
+    env.EGRESS_S3_ACCESS_KEY = undefined;
+    env.EGRESS_S3_SECRET_ACCESS_KEY = undefined;
+    env.EGRESS_S3_BUCKET = 'test-recordings';
+    env.EGRESS_S3_REGION = 'us-east-1';
+    env.EGRESS_S3_ENDPOINT = undefined;
+  });
+
+  afterEach(() => {
+    env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE = original.template;
+    env.LIVE_PLAYBACK_SIGNING_SECRET = original.secret;
+    env.LIVE_RECORDING_RETENTION_DAYS = original.retention;
+    env.EGRESS_S3_ACCESS_KEY = original.accessKey;
+    env.EGRESS_S3_SECRET_ACCESS_KEY = original.secretKey;
+    env.EGRESS_S3_BUCKET = original.bucket;
+    env.EGRESS_S3_REGION = original.region;
+    env.EGRESS_S3_ENDPOINT = original.endpoint;
+  });
+
+  async function makeRecordedSession(daysAgo: number) {
+    const session = await makeSession({
+      school: schoolA,
+      course: courseA,
+      instructor: platformInstructor,
+      source: 'PLATFORM',
+      scheduledAt: new Date(Date.now() - daysAgo * DAY_MS),
+    });
+    const recordingKey = `live-recordings/${session.id}/${unique}.mp4`;
+    await withSystem((tx) =>
+      tx.liveSession.update({ where: { id: session.id }, data: { recordingKey } }),
+    );
+    return { session, recordingKey };
+  }
+
+  it('returns a signed recording URL for a session inside the retention window', async () => {
+    const { session } = await makeRecordedSession(2);
+
+    const source = await getPlaybackSource(session.id, authOf(owner));
+
+    expect(source.kind).toBe('RECORDING');
+    expect(source.url).toContain('signature=');
+    expect(verifyPlaybackSignature(source.url!)).toBe(true);
+  });
+
+  it('prefers a short-lived S3 presigned URL when credentials are configured', async () => {
+    const { session, recordingKey } = await makeRecordedSession(3);
+    env.EGRESS_S3_ACCESS_KEY = 'test-access-key';
+    env.EGRESS_S3_SECRET_ACCESS_KEY = 'test-secret-key';
+
+    const source = await getPlaybackSource(session.id, authOf(owner));
+    const parsed = new URL(source.url!);
+
+    expect(source.kind).toBe('RECORDING');
+    expect(source.mimeType).toBe('video/mp4');
+    expect(parsed.hostname).toContain('test-recordings');
+    expect(parsed.pathname).toContain(`/${recordingKey}`);
+    expect(parsed.searchParams.get('X-Amz-Signature')).toBeTruthy();
+    expect(parsed.searchParams.get('X-Amz-Expires')).toBe(
+      String(env.LIVE_PLAYBACK_URL_TTL_SECONDS),
+    );
+    expect(parsed.searchParams.has('signature')).toBe(false);
+    expect(source.url).not.toContain('test-secret-key');
+  });
+
+  it('hides a recording once it passes the retention window', async () => {
+    const { session } = await makeRecordedSession(40);
+
+    expect(await getPlaybackSource(session.id, authOf(owner))).toEqual({
+      url: null,
+      kind: null,
+      mimeType: null,
+    });
   });
 });

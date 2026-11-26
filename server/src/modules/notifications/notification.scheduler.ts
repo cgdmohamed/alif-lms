@@ -8,6 +8,7 @@ import {
   notifyLicenseStatusChanged,
   notifyLiveSessionStarting,
 } from './notification.events.js';
+import { cleanupExpiredRecordings } from '../live/recording-retention.service.js';
 import { cleanupExpiredNotifications } from './notification.service.js';
 
 const MINUTE = 60 * 1000;
@@ -116,6 +117,7 @@ export async function scanNotificationWindows() {
 
     if (Date.now() - lastCleanup > DAY) {
       await cleanupExpiredNotifications().catch(() => undefined);
+      await cleanupExpiredRecordings().catch(() => undefined);
       lastCleanup = Date.now();
     }
   } catch (error) {

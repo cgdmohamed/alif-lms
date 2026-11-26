@@ -149,11 +149,14 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 | `LIVEKIT_WEBHOOK_SECRET` | اختياري؛ للتحقق من توقيع webhook، وإلا يُستخدم `LIVEKIT_API_SECRET` |
 | `LIVEKIT_TOKEN_TTL` | عمر توكن الغرفة بالثواني (الافتراضي 600) |
 | `LIVEKIT_EGRESS_STATUS_TIMEOUT_MS` / `LIVEKIT_EGRESS_RETRY_AFTER_SECONDS` | مهلة انتظار قبول Egress وقيمة `Retry-After` عند امتلاء السعة |
+| `LIVE_EGRESS_RESOLUTION` / `LIVE_EGRESS_FPS` / `LIVE_EGRESS_VIDEO_BITRATE_KBPS` / `LIVE_EGRESS_AUDIO_BITRATE_KBPS` / `LIVE_EGRESS_FORMAT` / `LIVE_EGRESS_LAYOUT` | بروفايل Room Composite؛ الافتراضي `640x360` و15 fps و600 kbps فيديو و64 kbps صوت وMP4 وتخطيط `speaker`، مع التقاط الصوت والصورة ومشاركة الشاشة معاً |
+| `LIVE_RECORDING_RETENTION_DAYS` | مدة صلاحية التسجيل للمشاهدة (افتراضي 30 يوماً)؛ تطابق سياسة حفظ S3، وبعدها تُنظَّف المراجع من قاعدة البيانات |
 | `EGRESS_S3_BUCKET` / `EGRESS_S3_REGION` / `EGRESS_S3_KEY_PREFIX` | وجهة ملفات التسجيل؛ يُفضَّل دور IAM على عامل Egress. اترك `EGRESS_S3_KEY_PREFIX` فارغاً إذا كان `storage.prefix` مضبوطاً في `egress.yaml` حتى لا يتكرر البادئة |
-| `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` | اختياري؛ للتطوير المحلي/مناطق S3 المتوافقة فقط، وليس للإنتاج |
+| `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` | اختياري؛ للتطوير المحلي/مناطق S3 المتوافقة فقط. تُستخدم أيضاً لإصدار روابط تشغيل `S3 Presigned GET` قصيرة الأجل من `/playback` |
 | `EGRESS_S3_ENDPOINT` | اختياري؛ نقطة S3 متوافقة بدلاً من AWS S3 |
 | `LIVE_PLAYBACK_URL_TEMPLATE` | اختياري؛ قالب HLS/CDN عام للبث الحي، مع `{roomName}` كعنصر نائب |
 | `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` | اختياري؛ قالب تسجيل عام، مع `{recordingKey}` كعنصر نائب |
+| `LIVE_PLAYBACK_SIGNING_SECRET` / `LIVE_PLAYBACK_URL_TTL_SECONDS` | سر توقيع HMAC لروابط البث/القوالب وعمر الروابط القصير (افتراضي 3600 ثانية)؛ على الـ CDN التحقق من `expires` و`signature`. تُحدد هذه القيمة أيضاً عمر رابط S3 Presigned |
 
 > ملاحظة على Windows: أوقف أي عملية تستخدم المنفذ 4000 قبل `npx prisma generate` لتفادي قفل `query_engine-windows.dll`.
 
@@ -165,5 +168,6 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 - المدارس والمكتبة والفوترة.
 - ملفات 360: تجميع بيانات الطالب والمدرسة، الصلاحيات لكل دور، عزل المدارس، وإخفاء المفاتيح والتوكنات الخام.
 - اللقاءات: نمط التسليم والاستثناء، أدوار المحاضرين، الترخيص، توقيع الـ webhook وتوليد درس التسجيل مرة واحدة، والتسجيل التلقائي عند بدء/إنهاء اللقاء مع بقاء التحكم اليدوي، وتتبّع الحضور عند الانضمام والمغادرة.
+- التسجيل: بروفايل Egress ومنع طلبات البدء المكررة، توقيع روابط التشغيل وانتهاؤها، حظر التسجيلات خارج مدة الحفظ، وتنظيف مراجعها يومياً.
 
 الاختبار الفعلي مع خادم LiveKit وعامل Egress اختياري وخارج `npm test`: `npm run test:livekit:preflight` ثم `ALIF_LIVEKIT_E2E=1 npm run test:livekit` من `server/`. التفاصيل في `docs/LIVEKIT_TESTING.md`.

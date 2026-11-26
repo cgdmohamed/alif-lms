@@ -1,29 +1,41 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, formatDate, getLiveSessionToken } from '../api/client';
 import type { LivePlaybackSource, LiveSession, RtcToken } from '../api/types';
-import { RtcVideoView } from '../rtc/RtcVideoView';
-import { useLiveKitRoom, type RtcStatus } from '../rtc/useLiveKitRoom';
+import { useAuth } from '../auth/AuthProvider';
+import { Icon } from '../components/Icon';
 import { LiveInteractionPanel } from '../components/LiveInteractionPanel';
-import { AppButton, Badge, Banner } from '../components/ui';
-import { colors, styles } from '../theme';
+import { AppButton, IconButton } from '../components/ui';
+import { RtcVideoView } from '../rtc/RtcVideoView';
+import { useLiveKitRoom, type RtcQuality, type RtcStatus } from '../rtc/useLiveKitRoom';
+import { colors, fontSize, radius, space } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
-
-const STATUS_TEXT: Record<RtcStatus, string> = {
-  connecting: 'جارٍ تجهيز الاتصال باللقاء...',
-  connected: 'تم الاتصال باللقاء.',
-  reconnecting: 'جارٍ إعادة الاتصال باللقاء...',
-  refreshing: 'جارٍ تحديث بيانات الاتصال تلقائياً...',
-  error: 'تعذر الاتصال باللقاء. تحقق من الشبكة وحاول مرة أخرى.',
-  left: 'تم مغادرة اللقاء.',
-  unsupported: 'الاتصال الصوتي والمرئي غير متاح لهذا اللقاء حالياً.',
-};
+import { stablePlaybackUrl } from '../video/playbackSource';
 
 type Credentials = {
   serverUrl: string;
   token: string;
   expiresAt: string;
   canPublish: boolean;
+};
+
+type Sheet = 'none' | 'questions' | 'participants' | 'info' | 'recording';
+
+const QUALITY_TEXT: Record<RtcQuality, string> = {
+  excellent: 'ممتاز',
+  good: 'جيد',
+  poor: 'ضعيف',
+  lost: 'منقطع',
+  unknown: '',
 };
 
 function credentialsFrom(token: RtcToken): Credentials {
@@ -35,42 +47,212 @@ function credentialsFrom(token: RtcToken): Credentials {
   };
 }
 
+function elapsedText(milliseconds: number): string {
+  const total = Math.max(0, Math.floor(milliseconds / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+function waitingText(status: RtcStatus, canPublish: boolean): string {
+  if (status === 'connecting') return 'جارٍ الاتصال باللقاء…';
+  if (status === 'reconnecting' || status === 'refreshing') return 'جارٍ إعادة الاتصال…';
+  if (status === 'error' || status === 'left' || status === 'unsupported') {
+    return 'انقطع الاتصال باللقاء';
+  }
+  return canPublish ? 'بثك جاهز — في انتظار المشاركين' : 'في انتظار بدء بث المحاضر';
+}
+
 const localStyles = StyleSheet.create({
-  room: { gap: 12 },
-  video: {
-    width: '100%',
-    height: 220,
-    borderRadius: 12,
-    overflow: 'hidden',
-    backgroundColor: colors.text,
+  room: { flex: 1, backgroundColor: '#080b10' },
+  stage: { flex: 1, backgroundColor: '#080b10' },
+  stageVideo: { position: 'absolute', inset: 0 },
+  stageTap: { position: 'absolute', inset: 0 },
+  topBar: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingHorizontal: space.md,
+    paddingBottom: space.md,
   },
-  videoLabel: { marginBottom: -6 },
-  controls: { flexDirection: 'row', gap: 10 },
-  fallback: {
-    backgroundColor: colors.surface,
-    borderRadius: 12,
+  topShade: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 110,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  topContent: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  titleBlock: { flex: 1, gap: 2 },
+  title: { color: '#fff', fontSize: fontSize.body, fontWeight: '700', textAlign: 'right' },
+  meta: { color: 'rgba(255,255,255,0.75)', fontSize: fontSize.tiny, textAlign: 'right' },
+  livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    backgroundColor: 'rgba(220,38,38,0.9)',
+    borderRadius: radius.pill,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+  },
+  liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
+  liveText: { color: '#fff', fontSize: fontSize.tiny, fontWeight: '700' },
+  quality: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  qualityText: { color: '#fff', fontSize: fontSize.tiny },
+  elapsed: { color: '#fff', fontSize: fontSize.tiny, fontVariant: ['tabular-nums'] },
+  topAction: {
+    minWidth: 40,
+    minHeight: 40,
+    borderRadius: radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.14)',
+  },
+  waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl },
+  waitingIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.1)',
+  },
+  waitingText: { color: 'rgba(255,255,255,0.85)', fontSize: fontSize.body, textAlign: 'center' },
+  waitingSubText: { color: 'rgba(255,255,255,0.65)', fontSize: fontSize.tiny, textAlign: 'center' },
+  endedActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm },
+  watchButton: {
+    borderRadius: radius.sm,
     borderWidth: 1,
-    borderColor: colors.border,
-    padding: 16,
-    gap: 12,
+    borderColor: 'rgba(255,255,255,0.4)',
+    paddingHorizontal: space.lg,
+    paddingVertical: space.sm,
   },
+  watchText: { color: '#fff', fontSize: fontSize.tiny, fontWeight: '600' },
+  pip: {
+    position: 'absolute',
+    bottom: 96,
+    left: space.md,
+    width: 116,
+    height: 84,
+    borderRadius: radius.sm,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.35)',
+    backgroundColor: '#1f2937',
+  },
+  pipVideo: { width: '100%', height: '100%' },
+  controlsShade: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 130,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+  },
+  controls: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-around',
+    gap: space.xs,
+    paddingHorizontal: space.sm,
+    paddingBottom: space.md,
+  },
+  control: { alignItems: 'center', justifyContent: 'center', gap: 3, minWidth: 46, minHeight: 52 },
+  controlIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  controlIconOn: { backgroundColor: '#fff' },
+  controlIconDanger: { backgroundColor: colors.danger },
+  controlLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 11, textAlign: 'center' },
+  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
+  sheet: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    maxHeight: '78%',
+    backgroundColor: colors.surface,
+    borderTopLeftRadius: radius.lg,
+    borderTopRightRadius: radius.lg,
+    paddingHorizontal: space.lg,
+    paddingBottom: space.lg,
+  },
+  sheetHandle: {
+    alignSelf: 'center',
+    width: 44,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: colors.border,
+    marginVertical: space.sm,
+  },
+  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm },
+  sheetTitle: { color: colors.text, fontSize: fontSize.section, fontWeight: '700', textAlign: 'right' },
+  sheetBody: { maxHeight: 420 },
+  infoRow: { paddingVertical: space.sm, borderBottomWidth: 1, borderColor: colors.border, gap: 2 },
+  infoLabel: { color: colors.muted, fontSize: fontSize.tiny, textAlign: 'right' },
+  infoValue: { color: colors.text, fontSize: fontSize.body, textAlign: 'right' },
+  participantCard: {
+    backgroundColor: colors.primaryLight,
+    borderRadius: radius.md,
+    padding: space.lg,
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  participantCount: { color: colors.primary, fontSize: 34, fontWeight: '700' },
 });
 
-/** One live notice at a time: exact-copy priority replaces stacked banners. */
-function currentNotice(
-  status: RtcStatus,
-  error: string,
-  refreshing: boolean,
-): { tone: 'error' | 'success' | 'warning' | 'info'; text: string } | null {
-  if (error) return { tone: 'error', text: STATUS_TEXT.error };
-  if (refreshing) return { tone: 'warning', text: STATUS_TEXT.refreshing };
-  if (status === 'error') return { tone: 'error', text: STATUS_TEXT.error };
-  if (status === 'left') return { tone: 'info', text: STATUS_TEXT.left };
-  if (status === 'connected') return { tone: 'success', text: STATUS_TEXT.connected };
-  if (status === 'connecting' || status === 'reconnecting' || status === 'unsupported') {
-    return { tone: 'warning', text: STATUS_TEXT[status] };
-  }
-  return null;
+function Control({
+  icon,
+  label,
+  active = false,
+  danger = false,
+  disabled = false,
+  onPress,
+}: {
+  icon: Parameters<typeof Icon>[0]['name'];
+  label: string;
+  active?: boolean;
+  danger?: boolean;
+  disabled?: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [localStyles.control, pressed && { opacity: 0.7 }, disabled && { opacity: 0.4 }]}
+    >
+      <View
+        style={[
+          localStyles.controlIcon,
+          active && localStyles.controlIconOn,
+          danger && localStyles.controlIconDanger,
+        ]}
+      >
+        <Icon name={icon} size={21} color="#fff" />
+      </View>
+      <Text style={localStyles.controlLabel}>{label}</Text>
+    </Pressable>
+  );
 }
 
 export function LiveRoomScreen({
@@ -82,23 +264,33 @@ export function LiveRoomScreen({
   token: RtcToken;
   onLeave?: () => void;
 }) {
+  const insets = useSafeAreaInsets();
+  const { me } = useAuth();
+  const { width, height } = useWindowDimensions();
+  const landscape = width > height;
+
   const [credentials, setCredentials] = useState(() => credentialsFrom(token));
   const [role, setRole] = useState(token.role);
   const [participantRole, setParticipantRole] = useState(token.participantRole);
   const [credentialsConfigured, setCredentialsConfigured] = useState(token.credentialsConfigured);
   const [status, setStatus] = useState<RtcStatus>('connecting');
-  const [error, setError] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [sessionState, setSessionState] = useState(session);
+  const [sheet, setSheet] = useState<Sheet>('none');
+  const [chromeHidden, setChromeHidden] = useState(false);
+  const [handRaised, setHandRaised] = useState(false);
+  const [handBusy, setHandBusy] = useState(false);
+  const [tick, setTick] = useState(0);
   const tokenRef = useRef(token);
 
+  const sessionEnded = sessionState.status === 'ENDED' || sessionState.status === 'CANCELLED';
+
   const handleStatusChange = useCallback((next: RtcStatus) => setStatus(next), []);
-  const handleError = useCallback((message: string) => setError(message), []);
-  const rtc = useLiveKitRoom({ onStatusChange: handleStatusChange, onError: handleError });
+  const rtc = useLiveKitRoom({ onStatusChange: handleStatusChange });
   const { connect, disconnect } = rtc;
 
-  // A new token from the parent (deep link or fresh join) replaces the local copy.
   useEffect(() => {
     if (tokenRef.current === token) return;
     tokenRef.current = token;
@@ -111,9 +303,9 @@ export function LiveRoomScreen({
   useEffect(() => {
     if (!credentialsConfigured) {
       setStatus('unsupported');
-      setError('');
       return;
     }
+    if (sessionEnded) return;
     void connect({
       serverUrl: credentials.serverUrl,
       token: credentials.token,
@@ -122,11 +314,37 @@ export function LiveRoomScreen({
     return () => {
       void disconnect();
     };
-  }, [credentials, credentialsConfigured, connect, disconnect]);
+  }, [credentials, credentialsConfigured, connect, disconnect, sessionEnded]);
 
-  // Refresh before expiry with the same device-scoped endpoint, then reconnect.
+  // The room prop is captured at join time; refresh it so a session started
+  // afterwards stops showing the stale "upcoming" status.
   useEffect(() => {
-    if (!credentialsConfigured) return;
+    let active = true;
+    const load = () => {
+      api<LiveSession>(`/live/sessions/${session.id}`)
+        .then((next) => {
+          if (active) setSessionState(next);
+        })
+        .catch(() => undefined);
+    };
+    load();
+    // Poll faster while live so an ended session is reflected within seconds,
+    // then slow down again once the terminal status is known.
+    const timer = setInterval(load, sessionState.status === 'LIVE' ? 3_000 : 10_000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [session.id, sessionState.status]);
+
+  useEffect(() => {
+    if (sessionEnded) {
+      void disconnect();
+    }
+  }, [sessionEnded, disconnect]);
+
+  useEffect(() => {
+    if (!credentialsConfigured || sessionEnded) return;
     let cancelled = false;
     const expiresAt = Date.parse(credentials.expiresAt);
     const delay = Number.isFinite(expiresAt)
@@ -143,11 +361,8 @@ export function LiveRoomScreen({
           setRole(next.role);
           setParticipantRole(next.participantRole);
           setCredentialsConfigured(next.credentialsConfigured);
-          setError('');
         } catch {
-          if (cancelled) return;
-          setError('تعذر تحديث بيانات الاتصال تلقائياً. ستتم إعادة المحاولة.');
-          setRetryTick((value) => value + 1);
+          if (!cancelled) setRetryTick((value) => value + 1);
         } finally {
           if (!cancelled) setRefreshing(false);
         }
@@ -157,129 +372,330 @@ export function LiveRoomScreen({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [credentials.expiresAt, credentialsConfigured, session.id, retryTick]);
+  }, [credentials.expiresAt, credentialsConfigured, session.id, sessionEnded, retryTick]);
 
   useEffect(() => {
-    if (credentialsConfigured && status !== 'error') return;
+    if (credentialsConfigured && status !== 'error' && status !== 'left') return;
     let active = true;
     api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`)
       .then((source) => {
-        if (active) setPlaybackUrl(source.url);
+        if (active) {
+          setPlaybackUrl((current) => stablePlaybackUrl(current, source.url));
+        }
       })
-      .catch(() => {
-        if (active) setPlaybackUrl(null);
-      });
+      .catch(() => undefined);
     return () => {
       active = false;
     };
   }, [credentialsConfigured, session.id, status]);
 
-  const notice = currentNotice(status, error, refreshing);
-  const showFallback = !credentialsConfigured || status === 'error';
+  useEffect(() => {
+    const timer = setInterval(() => setTick((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const elapsed = useMemo(() => {
+    void tick;
+    const started = sessionState.startedAt ? Date.parse(sessionState.startedAt) : NaN;
+    return Number.isFinite(started) ? elapsedText(Date.now() - started) : '--:--';
+  }, [sessionState.startedAt, tick]);
+
+  const stageTrack = rtc.screenShareTrack ?? rtc.remoteVideoTracks[0] ?? rtc.localVideoTrack;
+  const showLocalPip = Boolean(
+    rtc.localVideoTrack && stageTrack && rtc.localVideoTrack !== stageTrack && rtc.canPublish,
+  );
+
+  const closeSheet = useCallback(() => setSheet('none'), []);
+  const leave = useCallback(() => {
+    onLeave?.();
+  }, [onLeave]);
+
+  // Playback URLs are short-lived, so request a fresh one when the learner
+  // actually opens the recording instead of reusing the URL fetched at exit.
+  const openRecording = useCallback(async () => {
+    try {
+      const source = await api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`);
+      setPlaybackUrl((current) => stablePlaybackUrl(current, source.url));
+      setSheet('recording');
+    } catch {
+      setSheet('info');
+    }
+  }, [session.id]);
+
+  // The toolbar hand must reach the server; the admin panel reads this row.
+  const toggleHand = useCallback(async () => {
+    if (handBusy) return;
+    const next = !handRaised;
+    setHandBusy(true);
+    try {
+      await api(`/live/sessions/${session.id}/hands`, { method: next ? 'POST' : 'DELETE' });
+      setHandRaised(next);
+    } catch {
+      setHandRaised((current) => current);
+    } finally {
+      setHandBusy(false);
+    }
+  }, [handBusy, handRaised, session.id]);
+
+  const canModerate = participantRole !== 'LEARNER' || me?.globalRole === 'PLATFORM_OWNER';
+  const liveNow = !sessionEnded && (sessionState.status === 'LIVE' || rtc.status === 'connected');
+  const pipStyle = landscape
+    ? { width: 160, height: 92, bottom: insets.bottom + 90 }
+    : { width: 116, height: 84, bottom: insets.bottom + 90 };
+  const topPadding = insets.top + space.sm;
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.container}
-      keyboardShouldPersistTaps="handled"
-    >
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <Text style={styles.sectionTitle}>معلومات اللقاء</Text>
-          <Badge status={session.status} icon />
-        </View>
-        <Text style={styles.muted}>تخصص: {session.school?.name ?? '—'}</Text>
-        <Text style={styles.muted}>المدرس: {session.instructor?.name ?? '—'}</Text>
-        <Text style={styles.muted}>
-          الموعد: {formatDate(session.scheduledAt)} · الدور:{' '}
-          {role === 'publisher' ? 'محاضر' : 'مشاهد'}
-        </Text>
-        <Text style={styles.tiny}>
-          المصدر: {session.deliverySource === 'PLATFORM' ? 'مدرسو المنصة' : 'معلمو المدرسة'}
-          {session.deliveryException ? ' · استثناء' : ''}
-        </Text>
+    <View style={localStyles.room}>
+      <View style={localStyles.stage}>
+        {sessionEnded ? (
+          <View style={localStyles.waiting}>
+            <View style={localStyles.waitingIcon}>
+              <Icon name="offline" size={32} color="rgba(255,255,255,0.8)" />
+            </View>
+            <Text style={localStyles.waitingText}>انتهى اللقاء</Text>
+            <Text style={localStyles.waitingSubText}>
+              {playbackUrl
+                ? 'تم حفظ التسجيل ويمكنك مشاهدته الآن.'
+                : 'تم إنهاء البث المباشر. سيكون التسجيل متاحاً قريباً.'}
+            </Text>
+            <View style={localStyles.endedActions}>
+              {playbackUrl ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="مشاهدة التسجيل"
+                  onPress={() => void openRecording()}
+                  style={localStyles.watchButton}
+                >
+                  <Text style={localStyles.watchText}>مشاهدة التسجيل</Text>
+                </Pressable>
+              ) : null}
+              {onLeave ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="العودة"
+                  onPress={leave}
+                  style={localStyles.watchButton}
+                >
+                  <Text style={localStyles.watchText}>العودة</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ) : stageTrack ? (
+          <RtcVideoView track={stageTrack} style={localStyles.stageVideo} />
+        ) : (
+          <View style={localStyles.waiting}>
+            <View style={localStyles.waitingIcon}>
+              <Icon
+                name={status === 'error' || status === 'left' ? 'offline' : 'live'}
+                size={32}
+                color="rgba(255,255,255,0.8)"
+              />
+            </View>
+            <Text style={localStyles.waitingText}>
+              {waitingText(status, rtc.canPublish)}
+            </Text>
+            {playbackUrl && (status === 'error' || status === 'left') ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="مشاهدة البث المتاح"
+                onPress={() => void openRecording()}
+                style={localStyles.watchButton}
+              >
+                <Text style={localStyles.watchText}>مشاهدة البث المتاح</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        )}
+
+        <Pressable style={localStyles.stageTap} onPress={() => chromeHidden && setChromeHidden(false)} />
+
+        {showLocalPip && rtc.localVideoTrack ? (
+          <View style={[localStyles.pip, pipStyle]}>
+            <RtcVideoView track={rtc.localVideoTrack} style={localStyles.pipVideo} />
+          </View>
+        ) : null}
+
+        {!chromeHidden ? (
+          <>
+            <View style={localStyles.topShade} />
+            <View style={[localStyles.topBar, { paddingTop: topPadding }]}>
+              <View style={localStyles.topContent}>
+                {onLeave ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="مغادرة اللقاء"
+                    onPress={leave}
+                    style={localStyles.topAction}
+                  >
+                    <Icon name="back" size={20} color="#fff" />
+                  </Pressable>
+                ) : null}
+                <View style={localStyles.titleBlock}>
+                  <Text numberOfLines={1} style={localStyles.title}>
+                    {sessionState.course?.title ?? 'لقاء مباشر'}
+                  </Text>
+                  <Text style={localStyles.meta}>
+                    {role === 'publisher' ? 'محاضر' : 'مشاهد'} · {rtc.participantCount} مشارك
+                    {refreshing ? ' · جارٍ التحديث…' : ''}
+                  </Text>
+                </View>
+                <View style={[localStyles.livePill, !liveNow && { backgroundColor: 'rgba(255,255,255,0.18)' }]}>
+                  <View style={[localStyles.liveDot, sessionEnded && { backgroundColor: 'rgba(255,255,255,0.55)' }]} />
+                  <Text style={localStyles.liveText}>
+                    {sessionEnded ? 'انتهى' : liveNow ? 'مباشر' : 'قريباً'}
+                  </Text>
+                </View>
+                {QUALITY_TEXT[rtc.quality] ? (
+                  <View style={localStyles.quality}>
+                    <Icon name="signal" size={14} color="#fff" />
+                    <Text style={localStyles.qualityText}>{QUALITY_TEXT[rtc.quality]}</Text>
+                  </View>
+                ) : null}
+                <Text style={localStyles.elapsed}>{elapsed}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="معلومات اللقاء"
+                  onPress={() => setSheet('info')}
+                  style={localStyles.topAction}
+                >
+                  <Icon name="info" size={20} color="#fff" />
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={localStyles.controlsShade} />
+            <View style={[localStyles.controls, { paddingBottom: insets.bottom + space.sm }]}>
+              {sessionEnded ? (
+                <Control icon="leave" label="العودة" danger onPress={leave} />
+              ) : (
+                <>
+                  {rtc.canPublish ? (
+                    <>
+                      <Control
+                        icon={rtc.micEnabled ? 'mic' : 'micOff'}
+                        label="مايك"
+                        onPress={() => void rtc.toggleMic()}
+                      />
+                      <Control
+                        icon={rtc.cameraEnabled ? 'video' : 'cameraOff'}
+                        label="كاميرا"
+                        active={rtc.cameraEnabled}
+                        onPress={() => void rtc.toggleCamera()}
+                      />
+                    </>
+                  ) : null}
+                  <Control
+                    icon="hand"
+                    label={handRaised ? 'إنزال اليد' : 'رفع اليد'}
+                    active={handRaised}
+                    disabled={handBusy}
+                    onPress={() => void toggleHand()}
+                  />
+                  <Control
+                    icon="question"
+                    label="الأسئلة"
+                    onPress={() => setSheet('questions')}
+                  />
+                  <Control
+                    icon="users"
+                    label="المشاركون"
+                    onPress={() => setSheet('participants')}
+                  />
+                  <Control
+                    icon="fullscreen"
+                    label="ملء الشاشة"
+                    onPress={() => setChromeHidden(true)}
+                  />
+                  <Control icon="leave" label="مغادرة" danger onPress={leave} />
+                </>
+              )}
+            </View>
+          </>
+        ) : null}
       </View>
 
-      {!credentialsConfigured ? (
-        <Banner
-          tone="warning"
-          message="التسجيل والبث غير متاحين حالياً. تواصل مع مسؤول المنصة إذا احتجت إلى التسجيل."
-        />
-      ) : null}
-
-      {notice ? (
-        <Banner
-          tone={notice.tone}
-          message={notice.text}
-          technical={error || undefined}
-        />
-      ) : null}
-
-      {showFallback ? (
-        <View style={localStyles.fallback}>
-          <Text style={styles.text}>
-            تعذر الانضمام إلى اللقاء المباشر. يمكنك متابعة البث المتاح من هنا.
-          </Text>
-          {playbackUrl ? (
-            <VideoPlayer src={playbackUrl} live title="البث المباشر" />
-          ) : (
-            <Text style={styles.muted}>لا يوجد رابط مشاهدة مضبوط لهذا اللقاء.</Text>
-          )}
-        </View>
-      ) : (
-        <View style={localStyles.room}>
-          {rtc.canPublish ? (
-            <>
+      <Modal
+        visible={sheet !== 'none'}
+        transparent
+        animationType="slide"
+        onRequestClose={closeSheet}
+        statusBarTranslucent
+      >
+        <Pressable style={localStyles.sheetBackdrop} onPress={closeSheet} />
+        <View style={[localStyles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
+          <View style={localStyles.sheetHandle} />
+          <View style={localStyles.sheetHeader}>
+            <Text style={localStyles.sheetTitle}>
+              {sheet === 'questions'
+                ? 'الأسئلة والمشاركة'
+                : sheet === 'participants'
+                  ? 'المشاركون'
+                  : sheet === 'recording'
+                    ? 'تسجيل اللقاء'
+                    : 'معلومات اللقاء'}
+            </Text>
+            <IconButton icon="close" label="إغلاق" onPress={closeSheet} tone="muted" />
+          </View>
+          <ScrollView style={localStyles.sheetBody}>
+            {sheet === 'questions' ? (
+              <LiveInteractionPanel
+                sessionId={session.id}
+                canModerate={canModerate}
+                onRemoved={leave}
+                embedded
+              />
+            ) : null}
+            {sheet === 'participants' ? (
+              <View style={localStyles.participantCard}>
+                <Icon name="users" size={28} color={colors.primary} />
+                <Text style={localStyles.participantCount}>{rtc.participantCount}</Text>
+                <Text style={localStyles.infoValue}>
+                  {rtc.canPublish ? 'أنت المحاضر' : 'أنت مشاهد'} · جودة الاتصال:{' '}
+                  {QUALITY_TEXT[rtc.quality] || 'غير معروفة'}
+                </Text>
+              </View>
+            ) : null}
+            {sheet === 'recording' && playbackUrl ? (
+              <VideoPlayer src={playbackUrl} title={sessionState.course?.title ?? 'اللقاء'} />
+            ) : null}
+            {sheet === 'info' ? (
               <View>
-                <Text style={[styles.tiny, localStyles.videoLabel]}>بثك المباشر</Text>
-                <RtcVideoView track={rtc.localVideoTrack} style={localStyles.video} />
+                <View style={localStyles.infoRow}>
+                  <Text style={localStyles.infoLabel}>الحالة</Text>
+                  <Text style={localStyles.infoValue}>
+                    {sessionEnded ? 'انتهى اللقاء' : liveNow ? 'مباشر' : 'قريباً'}
+                  </Text>
+                </View>
+                <View style={localStyles.infoRow}>
+                  <Text style={localStyles.infoLabel}>المادة</Text>
+                  <Text style={localStyles.infoValue}>{sessionState.course?.title ?? '—'}</Text>
+                </View>
+                <View style={localStyles.infoRow}>
+                  <Text style={localStyles.infoLabel}>المدرس</Text>
+                  <Text style={localStyles.infoValue}>{sessionState.instructor?.name ?? '—'}</Text>
+                </View>
+                <View style={localStyles.infoRow}>
+                  <Text style={localStyles.infoLabel}>المدرسة</Text>
+                  <Text style={localStyles.infoValue}>{sessionState.school?.name ?? '—'}</Text>
+                </View>
+                <View style={localStyles.infoRow}>
+                  <Text style={localStyles.infoLabel}>الموعد</Text>
+                  <Text style={localStyles.infoValue}>{formatDate(sessionState.scheduledAt)}</Text>
+                </View>
+                {playbackUrl ? (
+                  <AppButton
+                    label="مشاهدة التسجيل"
+                    icon="play"
+                    variant="secondary"
+                    onPress={() => void openRecording()}
+                  />
+                ) : null}
               </View>
-              <View style={localStyles.controls}>
-                <AppButton
-                  label={rtc.micEnabled ? 'إيقاف الميكروفون' : 'تشغيل الميكروفون'}
-                  variant="secondary"
-                  onPress={() => void rtc.toggleMic()}
-                />
-                <AppButton
-                  label={rtc.cameraEnabled ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'}
-                  variant="secondary"
-                  onPress={() => void rtc.toggleCamera()}
-                />
-              </View>
-            </>
-          ) : (
-            <View style={styles.bannerWarning}>
-              <Text style={styles.bannerWarningText}>
-                أنت مشاهد في هذا اللقاء. يمكنك متابعة البث من المشاركين أدناه.
-              </Text>
-            </View>
-          )}
-
-          {rtc.remoteVideoTracks.length > 0 ? (
-            <Text style={styles.tiny}>المشاركون في اللقاء ({rtc.remoteVideoTracks.length})</Text>
-          ) : null}
-          {rtc.remoteVideoTracks.map((track, index) => (
-            <View key={`remote-${index}`}>
-              <Text style={[styles.tiny, localStyles.videoLabel]}>مشارك في اللقاء</Text>
-              <RtcVideoView track={track} style={localStyles.video} />
-            </View>
-          ))}
+            ) : null}
+          </ScrollView>
         </View>
-      )}
-
-      <Text style={styles.tiny}>
-        تُدار بيانات الاتصال وتُجدَّد تلقائياً من السيرفر، ولا حاجة لإدخال أي بيانات يدوياً.
-      </Text>
-
-      <LiveInteractionPanel
-        sessionId={session.id}
-        canModerate={participantRole !== 'LEARNER'}
-        onRemoved={onLeave}
-      />
-
-      {onLeave ? (
-        <AppButton label="مغادرة اللقاء" variant="danger" icon="close" onPress={onLeave} />
-      ) : null}
-    </ScrollView>
+      </Modal>
+    </View>
   );
 }

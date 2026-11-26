@@ -4,17 +4,16 @@ import {
   RoomEvent,
   Track,
   createLocalAudioTrack,
+  createLocalScreenTracks,
   createLocalVideoTrack,
   type LocalAudioTrack,
   type LocalTrack,
   type LocalVideoTrack,
   type RemoteVideoTrack,
 } from 'livekit-client';
-import { Mic, MicOff, PhoneOff, Video, VideoOff } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { formatDate } from '../api/client';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LiveKitToken } from '../api/types';
-import { Badge, Button, ErrorBanner } from './ui';
+import { LiveStudioStage } from './LiveStudioStage';
 
 type HostStatus = 'connecting' | 'connected' | 'reconnecting' | 'refreshing' | 'error' | 'left';
 
@@ -32,6 +31,25 @@ const STATUS_LABELS: Record<HostStatus, string> = {
 const REFRESH_LEAD_MS = 60_000;
 const MIN_REFRESH_DELAY_MS = 5_000;
 const RETRY_DELAY_MS = 15_000;
+
+/** Media controls and connection state shared with the studio sidebar. */
+export type LiveHostState = {
+  status: HostStatus;
+  statusLabel: string;
+  notice: string | null;
+  deviceWarning: string | null;
+  micEnabled: boolean;
+  micAvailable: boolean;
+  cameraEnabled: boolean;
+  cameraAvailable: boolean;
+  screenEnabled: boolean;
+  expiresAt: string;
+  active: boolean;
+  toggleMic: () => void;
+  toggleCamera: () => void;
+  toggleScreen: () => void;
+  stopBroadcast: () => void;
+};
 
 function RemoteVideoTile({ track }: { track: RemoteVideoTrack }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -60,32 +78,54 @@ export function LiveKitHostRoom({
   token,
   refreshToken,
   onClose,
+  toolbarActions,
+  stageNotice,
+  onStateChange,
 }: {
   token: LiveKitToken;
   refreshToken: () => Promise<LiveKitToken>;
   onClose: () => void;
+  /** Extra toolbar buttons, such as recording, injected by the studio page. */
+  toolbarActions?: ReactNode;
+  /** Contextual notice rendered inside the stage instead of a page-wide banner. */
+  stageNotice?: ReactNode;
+  /** Publishes non-sensitive connection state so the settings dialog can render diagnostics. */
+  onStateChange?: (state: LiveHostState | null) => void;
 }) {
   const [status, setStatus] = useState<HostStatus>('connecting');
   const [notice, setNotice] = useState<string | null>(null);
   const [deviceWarning, setDeviceWarning] = useState<string | null>(null);
   const [micEnabled, setMicEnabled] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
+  const [screenEnabled, setScreenEnabled] = useState(false);
   const [remoteTiles, setRemoteTiles] = useState<RemoteTile[]>([]);
   const [expiresAt, setExpiresAt] = useState(token.expiresAt);
 
   const roomRef = useRef<Room | null>(null);
   const audioTrackRef = useRef<LocalAudioTrack | null>(null);
   const videoTrackRef = useRef<LocalVideoTrack | null>(null);
+  const screenTrackRef = useRef<LocalVideoTrack | null>(null);
   const localVideoRef = useRef<HTMLDivElement | null>(null);
   const remoteAudioRef = useRef<HTMLDivElement | null>(null);
   const nextTileIdRef = useRef(1);
   const expiresAtRef = useRef(Date.parse(token.expiresAt) || Number.MAX_SAFE_INTEGER);
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshFnRef = useRef<() => Promise<void>>(async () => {});
+  const refreshTokenRef = useRef(refreshToken);
+  const onCloseRef = useRef(onClose);
+  const onStateChangeRef = useRef(onStateChange);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const refreshingRef = useRef(false);
   const mountedRef = useRef(true);
   const stoppedRef = useRef(false);
+
+  // Keep mutable props out of memoized state; inline callbacks from a parent
+  // must not create a new state object and drive an infinite update loop.
+  useEffect(() => {
+    refreshTokenRef.current = refreshToken;
+    onCloseRef.current = onClose;
+    onStateChangeRef.current = onStateChange;
+  }, [refreshToken, onClose, onStateChange]);
 
   const clearRefreshTimer = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -96,13 +136,14 @@ export function LiveKitHostRoom({
 
   const playLocalVideo = useCallback(() => {
     const node = localVideoRef.current;
-    const track = videoTrackRef.current;
+    const track = screenTrackRef.current ?? videoTrackRef.current;
     if (!node || !track) return;
     try {
       const element = track.attach();
       element.autoplay = true;
       element.setAttribute('playsinline', '');
       element.muted = true;
+      element.className = 'h-full w-full object-contain';
       node.replaceChildren(element);
     } catch {
       // Preview is optional; publishing is unaffected.
@@ -148,11 +189,30 @@ export function LiveKitHostRoom({
     playLocalVideo();
   }, [ensureLocalTracks, playLocalVideo]);
 
+  const stopScreenShare = useCallback(async () => {
+    const track = screenTrackRef.current;
+    if (!track) return;
+    screenTrackRef.current = null;
+    setScreenEnabled(false);
+    try {
+      roomRef.current?.localParticipant.unpublishTrack(track);
+    } catch {
+      // Unpublish is best-effort; the local track is always stopped below.
+    }
+    try {
+      track.stop();
+    } catch {
+      // The browser may already have ended the capture.
+    }
+    playLocalVideo();
+  }, [playLocalVideo]);
+
   const closeRoom = useCallback(async (room: Room | null) => {
     clearRefreshTimer();
     const shouldUpdate = mountedRef.current;
     const audioTrack = audioTrackRef.current;
     const videoTrack = videoTrackRef.current;
+    const screenTrack = screenTrackRef.current;
 
     if (room) {
       try {
@@ -163,8 +223,9 @@ export function LiveKitHostRoom({
     }
     if (audioTrackRef.current === audioTrack) audioTrackRef.current = null;
     if (videoTrackRef.current === videoTrack) videoTrackRef.current = null;
+    if (screenTrackRef.current === screenTrack) screenTrackRef.current = null;
     if (remoteAudioRef.current) remoteAudioRef.current.replaceChildren();
-    for (const track of [audioTrack, videoTrack]) {
+    for (const track of [audioTrack, videoTrack, screenTrack]) {
       try {
         track?.stop();
       } catch {
@@ -183,6 +244,7 @@ export function LiveKitHostRoom({
     if (shouldUpdate) {
       setMicEnabled(false);
       setCameraEnabled(false);
+      setScreenEnabled(false);
       setRemoteTiles([]);
       setStatus('left');
     }
@@ -213,7 +275,7 @@ export function LiveKitHostRoom({
 
       try {
         setStatus('refreshing');
-        const next = await refreshToken();
+        const next = await refreshTokenRef.current();
         if (!mountedRef.current || stoppedRef.current || !roomRef.current) return;
 
         expiresAtRef.current = Date.parse(next.expiresAt) || Number.MAX_SAFE_INTEGER;
@@ -222,6 +284,7 @@ export function LiveKitHostRoom({
         if (!next.canPublish || next.role !== 'publisher') {
           audioTrackRef.current?.mute().catch(() => {});
           videoTrackRef.current?.mute().catch(() => {});
+          await stopScreenShare();
           setMicEnabled(false);
           setCameraEnabled(false);
           setNotice('تم تغيير دورك إلى مشاهد؛ توقف البث.');
@@ -257,7 +320,7 @@ export function LiveKitHostRoom({
     } finally {
       refreshInFlightRef.current = null;
     }
-  }, [clearRefreshTimer, publishLocalTracks, refreshToken, scheduleRefresh]);
+  }, [clearRefreshTimer, publishLocalTracks, scheduleRefresh, stopScreenShare]);
 
   useEffect(() => {
     refreshFnRef.current = refreshSession;
@@ -329,6 +392,7 @@ export function LiveKitHostRoom({
     room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
       if (publication.source === Track.Source.Camera) setCameraEnabled(false);
       if (publication.source === Track.Source.Microphone) setMicEnabled(false);
+      if (publication.source === Track.Source.ScreenShare) setScreenEnabled(false);
     });
 
     const join = async () => {
@@ -361,9 +425,9 @@ export function LiveKitHostRoom({
 
   useEffect(() => {
     playLocalVideo();
-  }, [cameraEnabled, playLocalVideo]);
+  }, [cameraEnabled, playLocalVideo, screenEnabled]);
 
-  const toggleMic = async () => {
+  const toggleMic = useCallback(async () => {
     const track = audioTrackRef.current;
     if (!track) return;
     const next = !micEnabled;
@@ -374,9 +438,9 @@ export function LiveKitHostRoom({
     } catch {
       setNotice('تعذر تغيير حالة المايك على هذا الجهاز.');
     }
-  };
+  }, [micEnabled]);
 
-  const toggleCamera = async () => {
+  const toggleCamera = useCallback(async () => {
     const track = videoTrackRef.current;
     if (!track) return;
     const next = !cameraEnabled;
@@ -388,69 +452,104 @@ export function LiveKitHostRoom({
     } catch {
       setNotice('تعذر تغيير حالة الكاميرا على هذا الجهاز.');
     }
-  };
+  }, [cameraEnabled, playLocalVideo]);
 
-  const stopBroadcast = async () => {
+  const toggleScreen = useCallback(async () => {
+    const room = roomRef.current;
+    if (!room) return;
+    if (screenTrackRef.current) {
+      await stopScreenShare();
+      return;
+    }
+    try {
+      const tracks = await createLocalScreenTracks({ audio: false });
+      const track = tracks.find(
+        (candidate): candidate is LocalVideoTrack => candidate.kind === Track.Kind.Video,
+      );
+      if (!track) throw new Error('No screen video track');
+      await room.localParticipant.publishTrack(track, { source: Track.Source.ScreenShare });
+      screenTrackRef.current = track;
+      setScreenEnabled(true);
+      track.mediaStreamTrack.addEventListener('ended', () => {
+        void stopScreenShare();
+      });
+      playLocalVideo();
+    } catch {
+      setNotice('تعذر بدء مشاركة الشاشة على هذا الجهاز.');
+    }
+  }, [playLocalVideo, stopScreenShare]);
+
+  const stopBroadcast = useCallback(async () => {
     stoppedRef.current = true;
     await leaveRoom();
-    onClose();
-  };
+    onCloseRef.current();
+  }, [leaveRoom]);
 
   const active = status !== 'left' && status !== 'error';
+  const state = useMemo<LiveHostState>(
+    () => ({
+      status,
+      statusLabel: STATUS_LABELS[status],
+      notice,
+      deviceWarning,
+      micEnabled,
+      micAvailable: micEnabled || Boolean(audioTrackRef.current),
+      cameraEnabled,
+      cameraAvailable: cameraEnabled || Boolean(videoTrackRef.current),
+      screenEnabled,
+      expiresAt,
+      active,
+      toggleMic: () => void toggleMic(),
+      toggleCamera: () => void toggleCamera(),
+      toggleScreen: () => void toggleScreen(),
+      stopBroadcast: () => void stopBroadcast(),
+    }),
+    [
+      active,
+      cameraEnabled,
+      deviceWarning,
+      expiresAt,
+      micEnabled,
+      notice,
+      screenEnabled,
+      status,
+      stopBroadcast,
+      toggleCamera,
+      toggleMic,
+      toggleScreen,
+    ],
+  );
+
+  useEffect(() => {
+    onStateChangeRef.current?.(state);
+  }, [state]);
+
+  useEffect(() => () => onStateChangeRef.current?.(null), []);
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Badge tone={status === 'connected' ? 'success' : status === 'error' ? 'danger' : 'info'}>
-          {STATUS_LABELS[status]}
-        </Badge>
-        <span className="text-xs text-muted-foreground">
-          ينتهي الاتصال في {formatDate(expiresAt)}
-        </span>
-      </div>
-
-      {notice && <ErrorBanner error={notice} />}
-      {deviceWarning && (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-800">
-          {deviceWarning}
-        </p>
+    <LiveStudioStage actions={toolbarActions} host={state} stageNotice={stageNotice}>
+      <div
+        ref={localVideoRef}
+        className="absolute inset-0 [&_video]:h-full [&_video]:w-full [&_video]:object-contain"
+      />
+      {!screenEnabled && !cameraEnabled && (
+        <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-white/70">
+          لا توجد كاميرا أو مشاركة شاشة حالياً
+        </div>
       )}
-
-      <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-black">
-        <div ref={localVideoRef} className="absolute inset-0" />
-        {!cameraEnabled && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-white/70">
-            لا توجد كاميرا محلية
-          </div>
-        )}
-      </div>
-
       {remoteTiles.length > 0 && (
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="absolute bottom-3 start-3 flex max-w-[70%] gap-2 overflow-x-auto">
           {remoteTiles.map((tile, index) => (
-            <div key={tile.id} className="space-y-1">
+            <div key={tile.id} className="w-28 shrink-0 space-y-1">
               <RemoteVideoTile track={tile.track} />
-              <span className="block text-center text-xs text-muted-foreground">مشارك {index + 1}</span>
+              <span className="block text-center text-[11px] text-white/80">
+                مشارك {index + 1}
+              </span>
             </div>
           ))}
         </div>
       )}
       <div ref={remoteAudioRef} className="hidden" aria-hidden />
-
-      <div className="flex flex-wrap gap-2">
-        <Button type="button" variant={micEnabled ? 'secondary' : 'outline'} onClick={() => void toggleMic()} disabled={!audioTrackRef.current || !active}>
-          {micEnabled ? <Mic className="size-4" aria-hidden /> : <MicOff className="size-4" aria-hidden />}
-          {micEnabled ? 'إيقاف المايك' : 'تشغيل المايك'}
-        </Button>
-        <Button type="button" variant={cameraEnabled ? 'secondary' : 'outline'} onClick={() => void toggleCamera()} disabled={!videoTrackRef.current || !active}>
-          {cameraEnabled ? <Video className="size-4" aria-hidden /> : <VideoOff className="size-4" aria-hidden />}
-          {cameraEnabled ? 'إيقاف الكاميرا' : 'تشغيل الكاميرا'}
-        </Button>
-        <Button type="button" variant="destructive" onClick={() => void stopBroadcast()}>
-          <PhoneOff className="size-4" aria-hidden />
-          إيقاف البث
-        </Button>
-      </div>
-    </div>
+    </LiveStudioStage>
   );
 }

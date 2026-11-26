@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ConnectionState, Room, RoomEvent, Track, type VideoTrack } from 'livekit-client';
+import {
+  ConnectionQuality,
+  ConnectionState,
+  LogLevel,
+  Room,
+  RoomEvent,
+  Track,
+  setLogLevel,
+  type VideoTrack,
+} from 'livekit-client';
 
 export type RtcStatus =
   | 'connecting'
@@ -9,6 +18,8 @@ export type RtcStatus =
   | 'error'
   | 'left'
   | 'unsupported';
+
+export type RtcQuality = 'excellent' | 'good' | 'poor' | 'lost' | 'unknown';
 
 export type LiveKitConnection = {
   /** WSS URL issued by the server; never assembled on the device. */
@@ -31,6 +42,21 @@ const MESSAGE = {
   cameraOff: 'تعذر إيقاف الكاميرا.',
 } as const;
 
+function qualityLabel(value: ConnectionQuality): RtcQuality {
+  switch (value) {
+    case ConnectionQuality.Excellent:
+      return 'excellent';
+    case ConnectionQuality.Good:
+      return 'good';
+    case ConnectionQuality.Poor:
+      return 'poor';
+    case ConnectionQuality.Lost:
+      return 'lost';
+    default:
+      return 'unknown';
+  }
+}
+
 /**
  * Room lifecycle for both platforms. Media setup happens after `connect`, and
  * only when the server token allows publishing; students stay subscribe-only.
@@ -51,6 +77,9 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const [localVideoTrack, setLocalVideoTrack] = useState<VideoTrack | null>(null);
   const [remoteVideoTracks, setRemoteVideoTracks] = useState<VideoTrack[]>([]);
+  const [screenShareTrack, setScreenShareTrack] = useState<VideoTrack | null>(null);
+  const [participantCount, setParticipantCount] = useState(0);
+  const [quality, setQuality] = useState<RtcQuality>('unknown');
 
   useEffect(() => {
     onStatusChangeRef.current = options.onStatusChange;
@@ -88,6 +117,9 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
     setCameraEnabled(false);
     setLocalVideoTrack(null);
     setRemoteVideoTracks([]);
+    setScreenShareTrack(null);
+    setParticipantCount(0);
+    setQuality('unknown');
   }, []);
 
   const syncTracks = useCallback((room: Room) => {
@@ -100,16 +132,24 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
       publishing ? (local.getTrackPublication(Track.Source.Camera)?.videoTrack ?? null) : null,
     );
 
-    // Only track objects leave the hook: no participant name, identity or SID.
-    const remote: VideoTrack[] = [];
+    // Only opaque track objects leave the hook: no participant name, identity or SID.
+    const cameras: VideoTrack[] = [];
+    let shared: VideoTrack | null = null;
     room.remoteParticipants.forEach((participant) => {
       participant.getTrackPublications().forEach((publication) => {
-        if (publication.source !== Track.Source.Camera) return;
         const track = publication.videoTrack;
-        if (track) remote.push(track);
+        if (!track || publication.isMuted) return;
+        if (publication.source === Track.Source.ScreenShare) {
+          shared ??= track;
+        } else if (publication.source === Track.Source.Camera) {
+          cameras.push(track);
+        }
       });
     });
-    setRemoteVideoTracks(remote);
+    setScreenShareTrack(shared);
+    setRemoteVideoTracks(cameras);
+    setParticipantCount(room.remoteParticipants.size + 1);
+    setQuality(qualityLabel(room.localParticipant.connectionQuality));
   }, []);
 
   const teardown = useCallback(async () => {
@@ -132,12 +172,16 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
       await teardown();
       if (generation !== generationRef.current || !mountedRef.current) return;
 
+      // Warn level keeps short-lived join tokens out of Metro/device logs.
+      // The SDK exposes this as a module-level setting, not a Room option.
+      setLogLevel(LogLevel.warn);
       const room = new Room({ adaptiveStream: true, dynacast: true });
       roomRef.current = room;
 
       room.on(RoomEvent.ConnectionStateChanged, (state) => {
         if (generation !== generationRef.current) return;
         if (state === ConnectionState.Connected) {
+          syncTracks(room);
           reportStatus('connected');
         } else if (
           state === ConnectionState.Reconnecting ||
@@ -153,7 +197,10 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
         if (generation === generationRef.current) reportStatus('reconnecting');
       });
       room.on(RoomEvent.Reconnected, () => {
-        if (generation === generationRef.current) reportStatus('connected');
+        if (generation === generationRef.current) {
+          syncTracks(room);
+          reportStatus('connected');
+        }
       });
       room.on(RoomEvent.Disconnected, () => {
         if (generation !== generationRef.current) return;
@@ -169,10 +216,15 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
       };
       room.on(RoomEvent.TrackSubscribed, onTracksChanged);
       room.on(RoomEvent.TrackUnsubscribed, onTracksChanged);
+      room.on(RoomEvent.TrackMuted, onTracksChanged);
+      room.on(RoomEvent.TrackUnmuted, onTracksChanged);
       room.on(RoomEvent.LocalTrackPublished, onTracksChanged);
       room.on(RoomEvent.LocalTrackUnpublished, onTracksChanged);
       room.on(RoomEvent.ParticipantConnected, onTracksChanged);
       room.on(RoomEvent.ParticipantDisconnected, onTracksChanged);
+      room.on(RoomEvent.ConnectionQualityChanged, (next) => {
+        if (generation === generationRef.current) setQuality(qualityLabel(next));
+      });
 
       reportStatus('connecting');
       clearError();
@@ -254,6 +306,9 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
     cameraEnabled,
     localVideoTrack,
     remoteVideoTracks,
+    screenShareTrack,
+    participantCount,
+    quality,
     connect,
     disconnect,
     toggleMic,

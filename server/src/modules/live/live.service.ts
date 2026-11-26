@@ -28,6 +28,11 @@ import type {
   ListLiveSessionsInput,
 } from './live.schemas.js';
 import { createParticipantToken, livekitConfigured, participantIdentity } from './livekit.service.js';
+import {
+  isRecordingWithinRetention,
+  presignRecordingUrl,
+  stableSignedPlaybackUrl,
+} from './live-playback.service.js';
 import { paginate, pageSkipTake } from '../../utils/pagination.js';
 import {
   notifyLiveSessionCreated,
@@ -372,15 +377,28 @@ export async function getPlaybackSource(
       '{roomName}',
       encodeURIComponent(session.roomName),
     );
-    return { url, kind: 'LIVE', mimeType: playbackMimeType(url) };
+    const signed = stableSignedPlaybackUrl(url);
+    return { url: signed, kind: 'LIVE', mimeType: playbackMimeType(signed) };
   }
 
-  if (!session.recordingKey || !env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE) return empty;
+  if (!session.recordingKey) return empty;
+  const recordingAt = session.endedAt ?? session.startedAt ?? session.scheduledAt;
+  if (!isRecordingWithinRetention(recordingAt)) return empty;
+
+  // Presigned S3 access is the primary path when the app owns read credentials.
+  // A signing failure must not break playback if an edge template is configured.
+  const presigned = await presignRecordingUrl(session.recordingKey).catch(() => null);
+  if (presigned) {
+    return { url: presigned, kind: 'RECORDING', mimeType: playbackMimeType(presigned) };
+  }
+
+  if (!env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE) return empty;
   const url = env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE.replaceAll(
     '{recordingKey}',
     encodeURIComponent(session.recordingKey),
   );
-  return { url, kind: 'RECORDING', mimeType: playbackMimeType(url) };
+  const signed = stableSignedPlaybackUrl(url);
+  return { url: signed, kind: 'RECORDING', mimeType: playbackMimeType(signed) };
 }
 
 export async function setSessionStatus(id: string, status: LiveSessionStatus, auth: AuthContext) {

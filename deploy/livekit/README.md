@@ -17,6 +17,7 @@ No real secrets, keys, bucket names, or public hostnames are stored here. Every 
 | `livekit-keys.example.yaml` | Optional `key_file` variant for LiveKit API keys |
 | `iam-policy.example.json` | Minimum scoped S3 IAM policy for recordings |
 | `s3-lifecycle.example.json` | Example retention/lifecycle rule for old recordings |
+| `s3-cors.example.json` | Browser playback CORS rule for admin/mobile origins |
 
 ## Quick start (local/dev)
 
@@ -89,9 +90,22 @@ EGRESS_S3_KEY_PREFIX=
 # EGRESS_S3_ACCESS_KEY=change-me-dev-access-key
 # EGRESS_S3_SECRET_ACCESS_KEY=change-me-dev-secret-key
 
+# Room Composite profile: audio, video and screen share are always captured.
+LIVE_EGRESS_RESOLUTION=640x360
+LIVE_EGRESS_FPS=15
+LIVE_EGRESS_VIDEO_BITRATE_KBPS=600
+LIVE_EGRESS_AUDIO_BITRATE_KBPS=64
+LIVE_EGRESS_FORMAT=MP4
+LIVE_EGRESS_LAYOUT=speaker
+
 # Safe playback templates; server substitutes placeholders and authorizes first.
 LIVE_PLAYBACK_URL_TEMPLATE=https://cdn.example.invalid/live/{roomName}/index.m3u8
 LIVE_RECORDING_PLAYBACK_URL_TEMPLATE=https://cdn.example.invalid/{recordingKey}
+# Edge/CDN must verify these short-lived HMAC parameters with the same secret.
+LIVE_PLAYBACK_SIGNING_SECRET=change-me-playback-signing-secret-at-least-16-chars
+LIVE_PLAYBACK_URL_TTL_SECONDS=3600
+# Match Expiration.Days in s3-lifecycle.example.json; old URLs are hidden.
+LIVE_RECORDING_RETENTION_DAYS=30
 ```
 
 Important:
@@ -100,6 +114,8 @@ Important:
 - `LIVEKIT_WEBHOOK_SECRET` is **not** a second independent secret here. If you change LiveKit's webhook signing key, change app verification consistently; otherwise leave it equal to `LIVEKIT_API_SECRET`.
 - If `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` are set on the app server, the app sends static S3 credentials with each Egress request. That is **dev-only**. Keep them unset in production so the IAM role on Egress is used.
 - Keep `EGRESS_S3_BUCKET`, `EGRESS_S3_REGION`, and the prefix aligned between the app server, `.env`, and `egress.yaml`.
+- The app signs playback URLs with `LIVE_PLAYBACK_SIGNING_SECRET` (or `JWT_ACCESS_SECRET` when omitted). The HMAC input is `alif-playback-v1|<origin><path><remaining query>|expires=<epoch seconds>`; configure your CDN/edge to recompute it from the URL and reject requests whose `expires` has passed or whose `signature` does not match. Otherwise a leaked URL stays usable.
+- `LIVE_RECORDING_RETENTION_DAYS` must match the lifecycle expiration below. The daily cleanup only removes database references; it does not delete S3 objects.
 
 ## S3 credentials and IAM
 
@@ -122,9 +138,29 @@ Dev/local only:
 - Uncomment `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` in `.env` (they are passed only to the Egress container via `env_file`).
 - For S3-compatible storage (MinIO, R2, etc.), also set `endpoint` and `force_path_style: true` in `egress.yaml`. Never use the dev keys in production or commit them.
 
+## Browser playback / CORS
+
+Presigned GETs are already authorized by their SigV4 query string; browsers do **not** send an `Authorization` header to S3. A signed range request returning `206` proves the signature and IAM read permission are valid, but the response still needs CORS headers when the player requests cross-origin media.
+
+`s3-cors.example.json` is a starting point for the recordings bucket. Replace the origins with your real admin/web/mobile hosts, then apply it with an account that has `s3:PutBucketCORS`:
+
+```bash
+aws s3api put-bucket-cors \
+  --bucket change-me-recordings-bucket \
+  --cors-configuration file://s3-cors.example.json
+```
+
+Verify it with:
+
+```bash
+aws s3api get-bucket-cors --bucket change-me-recordings-bucket
+```
+
+A browser range request should then include `Access-Control-Allow-Origin` and expose `Content-Range`. Keep `AllowedMethods` to `GET`/`HEAD`; do not grant write CORS to browser origins.
+
 ## Old recordings / lifecycle
 
-- `s3-lifecycle.example.json` is a starting point: transition to `STANDARD_IA` after 30 days, expire after 365 days, and abort incomplete multipart uploads after 1 day. Adjust to your retention policy.
+- `s3-lifecycle.example.json` is a starting point: expire recordings after 30 days (matching `LIVE_RECORDING_RETENTION_DAYS`) and abort incomplete multipart uploads after 1 day. Adjust both values together if you change the retention policy.
 - Scope the lifecycle rule with `Filter.Prefix` to `live-recordings/` (or your chosen prefix).
 - If bucket versioning is enabled, add `NoncurrentVersionExpiration` (and `NoncurrentVersionTransitions` if desired).
 - When objects expire or are deleted, also clean up stale `Lesson.videoKey` / `LiveSession.recordingKey` references so playback links do not point to missing files. Do this through the app's data layer, not by editing client config.
@@ -149,6 +185,7 @@ cp .env.example .env
 docker compose config            # parses compose + .env interpolation
 python -m json.tool iam-policy.example.json >/dev/null
 python -m json.tool s3-lifecycle.example.json >/dev/null
+python -m json.tool s3-cors.example.json >/dev/null
 ```
 
 `livekit-server.yaml` and `egress.yaml` are intentionally inspected as plain YAML; no packages are installed by this reference.

@@ -506,9 +506,12 @@
 }
 ```
 
-- `kind` يساوي `LIVE` لللقاءات الجارية، أو `RECORDING` عند وجود تسجيل مكتمل، أو `null` عندما لا يوجد مصدر.
+- `kind` يساوي `LIVE` لللقاءات الجارية، أو `RECORDING` عند وجود تسجيل مكتمل ضمن مدة الحفظ، أو `null` عندما لا يوجد مصدر.
 - `mimeType` يُشتق من امتداد الرابط، ويدعم HLS وDASH وMP4 وWebM وMOV.
-- إذا لم تُضبط قوالب `LIVE_PLAYBACK_URL_TEMPLATE` / `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` على السيرفر، يعيد Endpoint القيم `null` وتعرض الواجهة تنبيهاً بدلاً من رابط فارغ.
+- روابط `LIVE` تُوقَّع بـ HMAC قصير الأجل عبر `expires` و`signature`؛ يجب على الـ CDN/الحد التحقق من المعاملين بنفس `LIVE_PLAYBACK_SIGNING_SECRET` (أو `JWT_ACCESS_SECRET` إن لم يُضبط) قبل خدمة الملف. المدخل الموقّع هو `alif-playback-v1|<origin><path><بقية الاستعلام>|expires=<epoch seconds>`، أي أن الـ edge يستطيع إعادة حسابه من الرابط نفسه دون استعلام قاعدة بيانات.
+- روابط `RECORDING` تُفضَّل بصيغة **S3 Presigned GET** عند ضبط `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` على السيرفر؛ السيرفر يفحص الصلاحية أولاً ثم يُصدر رابطاً موقعاً بـ SigV4 ينتهي بعد `LIVE_PLAYBACK_URL_TTL_SECONDS` (افتراضي 3600). إن لم تتوفر بيانات S3، يُستخدم قالب `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` مع توقيع HMAC نفسه.
+- التسجيلات الأقدم من `LIVE_RECORDING_RETENTION_DAYS` (افتراضي 30) تُخفى حتى لو بقي مفتاحها في قاعدة البيانات؛ تنظيف يومي يمسح المراجع القديمة، وتُحذف الملفات فعلياً عبر سياسة دورة حياة S3.
+- إذا لم تُضبط بيانات S3 ولا قوالب `LIVE_PLAYBACK_URL_TEMPLATE` / `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` على السيرفر، يعيد Endpoint القيم `null` وتعرض الواجهة تنبيهاً بدلاً من رابط فارغ.
 - قوالب التشغيل تُضبط في `server/.env` ويجب أن تكون روابط `https` في الإنتاج؛ `{roomName}` و`{recordingKey}` عناصر نائبة يُستبدلها السيرفر فقط.
 
 ### `POST /live/sessions/:id/start` و `POST /live/sessions/:id/end`
@@ -530,6 +533,8 @@
 ```
 
 الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason` (مثل `LIVEKIT_CREDENTIALS_NOT_CONFIGURED`)، وعند فشل قابل لإعادة المحاولة يظهر `recording.error` مثل `{"code":"EGRESS_LIMIT_REACHED","retryable":true}`. التسجيل هنا **best-effort**: اللقاء يبدأ بنجاح ويُعاد HTTP 200 حتى لو تعذّر بدء Egress، لأن التسجيل ميزة مستقلة عن بدء الحصة. أما `POST /live/sessions/:id/recording/start` اليدوي فالتسجيل هو هدف العملية نفسها؛ لذلك يعيد HTTP 503 مع `Retry-After` و`error.code = EGRESS_LIMIT_REACHED` عند امتلاء سعة العمال، وHTTP 504 مع `EGRESS_REQUEST_TIMEOUT` عند انتهاء مهلة الانتظار، وHTTP 502 مع `EGRESS_UNAVAILABLE` للأخطاء العامة. لا يُفشل إنهاء اللقاء بسبب Egress. يحتاج التسجيل إلى عنوان webhook عام HTTPS مسجّل في LiveKit؛ غياب بيانات LiveKit يُنتج `skipped` بدلاً من تعطيل اللقاء.
+
+التسجيل يستخدم `RoomCompositeEgress` واحداً للصوت والصورة ومشاركة الشاشة معاً (بلا `audioOnly` أو `videoOnly`)، بتخطيط `speaker` افتراضياً. البروفايل الابتدائي للاختبار `640x360` و15 إطاراً و600 kbps فيديو و64 kbps صوت وMP4، وكلها قابلة للتعديل عبر `LIVE_EGRESS_RESOLUTION` و`LIVE_EGRESS_FPS` و`LIVE_EGRESS_VIDEO_BITRATE_KBPS` و`LIVE_EGRESS_AUDIO_BITRATE_KBPS` و`LIVE_EGRESS_FORMAT` و`LIVE_EGRESS_LAYOUT`. أي سجل تحكم غير مكتمل (بلا `stoppedAt`) يمنع طلب بدء ثانياً، حتى لو كانت حالته `EGRESS_COMPLETE`؛ بعد إيقاف صريح يُختم `stoppedAt` ويسمح بجلسة تسجيل جديدة.
 
 ### `POST /live/sessions/:id/token`
 
@@ -589,7 +594,7 @@
 { "status": "processed" | "duplicate" | "ignored", "event": "...", "egressId": "...", "eventId": "uuid" }
 ```
 
-- أحداث `egressInfo` تُطابق الجلسة عبر `roomName`، وتُخزَّن في `LiveRecordingEvent` بمفتاح تجزئة `sha256` من `egressId` و`status` و`event` لمنع التكرار (idempotency). عند `EGRESS_COMPLETE` يُنشأ درس `type: "LIVE_RECORDING"` مرتبط بـ `liveSessionId`، ويُحدَّث `recordingKey`/`hasRecording`؛ اسم ملف Egress يبقى داخلياً وتشغيله عبر `/playback`.
+- أحداث `egressInfo` تُطابق الجلسة عبر `roomName`، وتُخزَّن في `LiveRecordingEvent` بمفتاح تجزئة `sha256` من `egressId` و`status` و`event` لمنع التكرار (idempotency). حالة التحكم في `recording:control:<sessionId>` تحمل سلسلة الربط `sessionId` و`schoolId` و`courseId` و`retentionUntil` للتدقيق والتنظيف. عند `EGRESS_COMPLETE` يُنشأ درس `type: "LIVE_RECORDING"` مرتبط بـ `liveSessionId`، ويُحدَّث `recordingKey`/`hasRecording`؛ اسم ملف Egress يبقى داخلياً وتشغيله عبر `/playback`.
 - أحداث `participant_joined` / `participant_left` تُحدّث `LiveAttendance` من سمات التوكن (`userId` و`sessionId` و`deviceId` و`participantRole`)؛ لا تُستخدم أحداث وهمية لمنح صلاحية.
 - الأحداث غير المدعومة تعود بـ `ignored` دون إنشاء درس. لا توجد نقطة `GET` للتحقق من هذا الـ webhook.
 

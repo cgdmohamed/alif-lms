@@ -1,129 +1,15 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Activity, Eye, Play, Plus, Radio, Square } from 'lucide-react';
-import { api, ApiError, formatDate, formatTime } from '../api/client';
+import { Plus, Settings2 } from 'lucide-react';
+import { api, formatDate, formatTime } from '../api/client';
+import { canManageLiveSession } from '../api/live';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LiveKitToken, LivePlaybackSource, LiveSession, Member, Paginated, PlatformInstructor, RecordingAutomationResult, RecordingStartResult, RecordingStatusResult, RecordingStopResult } from '../api/types';
-import { statusInfo } from '../i18n/status';
+import type { LiveDeliverySource, LiveSession, Member, Paginated, PlatformInstructor } from '../api/types';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
-import { VideoPlayer } from '../components/VideoPlayer';
-import { LiveKitHostRoom } from '../components/LiveKitHostRoom';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
-import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
-import { TechnicalDetails, TechnicalJson } from '../components/TechnicalDetails';
-
-const RECORDING_TITLES = {
-  start: 'بدء التسجيل',
-  stop: 'إيقاف التسجيل',
-  status: 'حالة التسجيل',
-} as const;
-
-type RecordingAction = keyof typeof RECORDING_TITLES;
-
-const AUTOMATION_REASON_LABELS: Record<string, string> = {
-  LIVEKIT_CREDENTIALS_NOT_CONFIGURED: 'إعدادات التسجيل غير مكتملة على الخادم',
-  EGRESS_UNAVAILABLE: 'خدمة التسجيل غير متاحة حالياً',
-  EGRESS_LIMIT_REACHED: 'سعة التسجيل غير متاحة؛ أعد المحاولة لاحقاً',
-  EGRESS_REQUEST_TIMEOUT: 'انتهت مهلة طلب التسجيل',
-  SESSION_NOT_FOUND: 'اللقاء غير موجود',
-  UNEXPECTED_ERROR: 'حدث خطأ غير متوقع',
-};
-
-function automationReasonText(reason?: string): string {
-  if (!reason) return '';
-  const code = reason.split(':')[0]?.trim() ?? reason;
-  return AUTOMATION_REASON_LABELS[code] ?? 'لم يوضح الخادم السبب';
-}
-
-function recordingAutomationNote(recording?: RecordingAutomationResult): string | null {
-  if (!recording) return null;
-  if (recording.status !== 'skipped' && recording.status !== 'failed') return null;
-  const outcome = statusInfo(recording.status, 'recording').label;
-  const reason = automationReasonText(recording.reason);
-  return reason ? `${outcome} — ${reason}` : outcome;
-}
-
-const RECORDING_UNAVAILABLE_NOTE = 'التسجيل غير متاح حالياً. تواصل مع مسؤول المنصة.';
-
-function recordingOutcome(status: string | null): string {
-  if (!status) return 'اكتمل الطلب.';
-  const label = statusInfo(status, 'recording').label;
-  return label === status ? 'اكتمل الطلب.' : label;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-const DEVICE_ID_KEY = 'alif.admin.device-id';
-let cachedDeviceId: string | null = null;
-
-/** Stable per-browser id so repeated joins/renewals resolve to the same participant. */
-function browserDeviceId(): string {
-  if (cachedDeviceId) return cachedDeviceId;
-  try {
-    const stored = localStorage.getItem(DEVICE_ID_KEY);
-    if (stored) {
-      cachedDeviceId = stored;
-      return stored;
-    }
-  } catch {
-    // Storage may be unavailable; keep the id stable for this page session.
-  }
-  const generated = globalThis.crypto?.randomUUID?.() ?? `browser-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  cachedDeviceId = generated;
-  try {
-    localStorage.setItem(DEVICE_ID_KEY, generated);
-  } catch {
-    // Storage may be unavailable; the in-memory id still covers this page session.
-  }
-  return generated;
-}
-
-function requestJoinToken(sessionId: string): Promise<LiveKitToken> {
-  return api<LiveKitToken>(`/live/sessions/${sessionId}/token`, {
-    method: 'POST',
-    body: { deviceId: browserDeviceId() },
-  });
-}
-
-function readErrorPayload(err: unknown): Record<string, unknown> {
-  if (err instanceof ApiError) {
-    return {
-      code: err.code,
-      message: err.message,
-      ...(err.details === undefined ? {} : { details: err.details }),
-    };
-  }
-  return { message: errorText(err) };
-}
-
-/** Looks only at error-ish fields so arbitrary provider payloads do not trigger a false note. */
-function configErrorText(value: unknown): string | null {
-  if (typeof value === 'string') return value;
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const found = configErrorText(item);
-      if (found) return found;
-    }
-    return null;
-  }
-  if (!isRecord(value)) return null;
-  for (const key of ['code', 'message', 'reason', 'error', 'details'] as const) {
-    if (!(key in value)) continue;
-    const found = configErrorText(value[key]);
-    if (found) return found;
-  }
-  return null;
-}
-
-function isConfigError(value: unknown): boolean {
-  const text = configErrorText(value);
-  return text !== null && /RECORDING|STORAGE_CONFIG|CONFIGURATION|configur|إعدادات|تكوين/i.test(text);
-}
 
 type FormState = {
   schoolId: string;
@@ -134,7 +20,11 @@ type FormState = {
   deliveryException: boolean;
 };
 
-export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
+type LivePageProps = PageActionProps & {
+  onManage?: (session: LiveSession) => void;
+};
+
+export function LivePage({ initialAction, onActionConsumed, onManage }: LivePageProps) {
   const { me, session: authSession } = useAuth();
   const { schools } = useSchoolOptions();
   const { courses } = useCourseOptions();
@@ -158,20 +48,10 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
   const [platformInstructors, setPlatformInstructors] = useState<PlatformInstructor[]>([]);
   const [instructorsError, setInstructorsError] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
-  const [token, setToken] = useState<LiveKitToken | null>(null);
-  const [hostRoom, setHostRoom] = useState<{ session: LiveSession; token: LiveKitToken } | null>(null);
-  const [playback, setPlayback] = useState<{ title: string; source: LivePlaybackSource } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createError, setCreateError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [statusBusy, setStatusBusy] = useState(false);
-  const [pendingStatus, setPendingStatus] = useState<{
-    session: LiveSession;
-    action: 'start' | 'end';
-  } | null>(null);
-  const [recordingBusy, setRecordingBusy] = useState<string | null>(null);
-  const [recordingView, setRecordingView] = useState<{ title: string; result: unknown } | null>(null);
   const [form, setForm] = useState<FormState>({
     schoolId: '',
     courseId: '',
@@ -292,122 +172,6 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialAction, onActionConsumed]);
 
-  const changeStatus = async () => {
-    if (!pendingStatus) return;
-    const { session, action } = pendingStatus;
-    setStatusBusy(true);
-    try {
-      const updated = await api<LiveSession>(`/live/sessions/${session.id}/${action}`, {
-        method: 'POST',
-      });
-      setError(null);
-      const actionNotice = action === 'start' ? 'تم بدء اللقاء' : 'تم إنهاء اللقاء';
-      const recordingNote = recordingAutomationNote(updated.recording);
-      setNotice(recordingNote ? `${actionNotice} — ${recordingNote}` : actionNotice);
-      setPendingStatus(null);
-      load();
-      loadCalendar();
-    } catch (err) {
-      setError(errorText(err));
-    } finally {
-      setStatusBusy(false);
-    }
-  };
-
-  const getToken = async (session: LiveSession) => {
-    try {
-      setToken(await requestJoinToken(session.id));
-      setError(null);
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
-
-  const startHost = async (session: LiveSession) => {
-    setError(null);
-    try {
-      const next = await requestJoinToken(session.id);
-      if (next.role !== 'publisher' || !next.canPublish) {
-        setNotice('البث مقتصر على المحاضر المُسند لهذا اللقاء.');
-        return;
-      }
-      if (!next.credentialsConfigured || !next.serverUrl || !next.token) {
-        setError('بيانات الانضمام غير مكتملة حالياً. تواصل مع مسؤول المنصة.');
-        return;
-      }
-      setHostRoom({ session, token: next });
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
-
-  const watchSession = async (session: LiveSession) => {
-    try {
-      const source = await api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`);
-      if (!source.url) {
-        setNotice('لم يتم ضبط رابط المشاهدة لهذا اللقاء على السيرفر بعد.');
-        setPlayback(null);
-        return;
-      }
-      setPlayback({
-        title: session.course?.title ?? 'لقاء مباشر',
-        source,
-      });
-      setError(null);
-    } catch (err) {
-      setError(errorText(err));
-    }
-  };
-
-  /** Mirrors recording-control.service.ts loadSession(); the server still enforces auth. */
-  const canManage = (session: LiveSession): boolean => {
-    if (me) {
-      return (
-        me.globalRole === 'PLATFORM_OWNER' ||
-        me.id === session.instructorId ||
-        me.memberships.some(
-          (membership) =>
-            membership.schoolId === session.schoolId && membership.role === 'SCHOOL_ADMIN',
-        )
-      );
-    }
-    return (
-      authSession?.user.globalRole === 'PLATFORM_OWNER' ||
-      authSession?.user.id === session.instructorId ||
-      (authSession?.user.schoolId === session.schoolId &&
-        authSession?.user.schoolRole === 'SCHOOL_ADMIN')
-    );
-  };
-
-  const runRecordingAction = async (session: LiveSession, action: RecordingAction) => {
-    setRecordingBusy(`${session.id}:${action}`);
-    setError(null);
-    try {
-      const result = await api<RecordingStartResult | RecordingStopResult | RecordingStatusResult>(
-        `/live/sessions/${session.id}/recording/${action}`,
-        { method: action === 'status' ? 'GET' : 'POST' },
-      );
-      setRecordingView({ title: RECORDING_TITLES[action], result });
-    } catch (err) {
-      setRecordingView({
-        title: RECORDING_TITLES[action],
-        result: { error: readErrorPayload(err) },
-      });
-    } finally {
-      setRecordingBusy(null);
-    }
-  };
-
-  // Treat any unexpected payload shape as an empty object so the modal cannot crash.
-  const resultData = recordingView && isRecord(recordingView.result) ? recordingView.result : null;
-  const recordingStatus =
-    resultData && typeof resultData.status === 'string' ? resultData.status : null;
-  const credentialsConfigured =
-    resultData && typeof resultData.credentialsConfigured === 'boolean'
-      ? resultData.credentialsConfigured
-      : null;
-  const configError = recordingView ? isConfigError(recordingView.result) : false;
-
   const sessions = result.items;
   const sortedSessions = useMemo(
     () => [...calendarResult.items].sort((a, b) => new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime()),
@@ -455,51 +219,26 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
           {session.instructor?.name ?? '—'}
           {session.school ? ` · ${session.school.name}` : ''}
         </p>
+        <div className="mt-1 flex items-center gap-1 text-xs">
+          <span className="muted">التسجيل:</span>
+          <Badge tone={session.hasRecording ? 'success' : 'neutral'}>
+            {session.hasRecording ? 'متوفر' : 'غير متوفر'}
+          </Badge>
+        </div>
       </div>
-      <div className="row wrap">
-        {session.status === 'SCHEDULED' && (
+      {onManage && canManageLiveSession(session, me, authSession) ? (
+        <div className="row wrap">
           <Button
             type="button"
             size="sm"
-            onClick={() => setPendingStatus({ session, action: 'start' })}
+            variant="outline"
+            onClick={() => onManage(session)}
           >
-            بدء
+            <Settings2 className="size-4" aria-hidden />
+            إدارة اللقاء
           </Button>
-        )}
-        {session.status === 'LIVE' && (
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => setPendingStatus({ session, action: 'end' })}
-          >
-            إنهاء
-          </Button>
-        )}
-        {(session.status === 'LIVE' || session.status === 'ENDED') && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            title="مشاهدة"
-            aria-label="مشاهدة"
-            onClick={() => void watchSession(session)}
-          >
-            <Eye className="size-4" aria-hidden />
-          </Button>
-        )}
-        {session.status === 'LIVE' && canManage(session) && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            title="بث مباشر"
-            aria-label="بث مباشر"
-            onClick={() => void startHost(session)}
-          >
-            <Radio className="size-4" aria-hidden />
-          </Button>
-        )}
-      </div>
+        </div>
+      ) : null}
     </div>
   );
 
@@ -570,6 +309,7 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
                   <TableHead>المصدر</TableHead>
                   <TableHead>الموعد</TableHead>
                   <TableHead>الحالة</TableHead>
+                  <TableHead>التسجيل</TableHead>
                   <TableHead></TableHead>
                 </TableRow>
               </TableHeader>
@@ -590,94 +330,26 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
                     <TableCell>{formatDate(session.scheduledAt)}</TableCell>
                     <TableCell><StatusBadge status={session.status} domain="live" /></TableCell>
                     <TableCell>
-                      <div className="row wrap">
-                        {(session.status === 'SCHEDULED' || session.status === 'LIVE') && (
-                          <>
-                            {session.status === 'SCHEDULED' && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => setPendingStatus({ session, action: 'start' })}
-                              >
-                                بدء
-                              </Button>
-                            )}
-                            {session.status === 'LIVE' && (
-                              <Button
-                                type="button"
-                                size="sm"
-                                onClick={() => setPendingStatus({ session, action: 'end' })}
-                              >
-                                إنهاء
-                              </Button>
-                            )}
-                            <Button type="button" variant="ghost" size="sm" onClick={() => void getToken(session)}>
-                              توكن الانضمام
-                            </Button>
-                            {session.status === 'LIVE' && canManage(session) && (
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="icon"
-                                title="بث مباشر"
-                                aria-label="بث مباشر"
-                                onClick={() => void startHost(session)}
-                              >
-                                <Radio className="size-4" aria-hidden />
-                              </Button>
-                            )}
-                          </>
-                        )}
-                        {(session.status === 'LIVE' || session.status === 'ENDED') && (
+                      <Badge tone={session.hasRecording ? 'success' : 'neutral'}>
+                        {session.hasRecording ? 'متوفر' : 'غير متوفر'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      {onManage && canManageLiveSession(session, me, authSession) ? (
+                        <div className="row wrap">
                           <Button
                             type="button"
-                            variant="ghost"
-                            size="icon"
-                            title="مشاهدة"
-                            aria-label="مشاهدة"
-                            onClick={() => void watchSession(session)}
+                            size="sm"
+                            variant="outline"
+                            onClick={() => onManage(session)}
                           >
-                            <Eye className="size-4" aria-hidden />
+                            <Settings2 className="size-4" aria-hidden />
+                            إدارة اللقاء
                           </Button>
-                        )}
-                        {canManage(session) && (
-                          <>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              title="بدء التسجيل"
-                              aria-label="بدء التسجيل"
-                              disabled={recordingBusy !== null}
-                              onClick={() => void runRecordingAction(session, 'start')}
-                            >
-                              <Play className="size-4" aria-hidden />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              title="إيقاف التسجيل"
-                              aria-label="إيقاف التسجيل"
-                              disabled={recordingBusy !== null}
-                              onClick={() => void runRecordingAction(session, 'stop')}
-                            >
-                              <Square className="size-4" aria-hidden />
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon"
-                              title="حالة التسجيل"
-                              aria-label="حالة التسجيل"
-                              disabled={recordingBusy !== null}
-                              onClick={() => void runRecordingAction(session, 'status')}
-                            >
-                              <Activity className="size-4" aria-hidden />
-                            </Button>
-                          </>
-                        )}
-                      </div>
+                        </div>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}
@@ -878,109 +550,6 @@ export function LivePage({ initialAction, onActionConsumed }: PageActionProps) {
           </form>
         </Modal>
       )}
-
-      {token && (
-        <Modal title="بيانات الانضمام" onClose={() => setToken(null)}>
-          {!token.credentialsConfigured && (
-            <ErrorBanner error="بيانات الانضمام غير مكتملة حالياً. تواصل مع مسؤول المنصة." />
-          )}
-          <div className="kv-list">
-            <div><span className="muted">الدور</span><strong>{token.canPublish ? 'محاضر' : 'مشاهد'}</strong></div>
-            <div><span className="muted">ينتهي في</span><strong>{formatDate(token.expiresAt)}</strong></div>
-          </div>
-          <p className="muted">
-            يتم تسليم بيانات الدخول إلى التطبيق تلقائياً من الخادم ولا تظهر هنا؛ لا حاجة لإدخال أو نسخ أي توكن أو معرّف يدوياً.
-          </p>
-          <div className="form-actions">
-            <Button type="button" variant="ghost" onClick={() => setToken(null)}>
-              إغلاق
-            </Button>
-          </div>
-        </Modal>
-      )}
-
-      {hostRoom && (
-        <Modal
-          title={`البث المباشر — ${hostRoom.session.course?.title ?? 'لقاء'}`}
-          onClose={() => setHostRoom(null)}
-          wide
-        >
-          <LiveKitHostRoom
-            token={hostRoom.token}
-            refreshToken={() => requestJoinToken(hostRoom.session.id)}
-            onClose={() => setHostRoom(null)}
-          />
-        </Modal>
-      )}
-
-      {playback?.source.url && (
-        <Modal
-          title={playback.source.kind === 'LIVE' ? 'مشاهدة البث المباشر' : 'مشاهدة تسجيل اللقاء'}
-          onClose={() => setPlayback(null)}
-          wide
-        >
-          <VideoPlayer
-            src={playback.source.url}
-            live={playback.source.kind === 'LIVE'}
-            title={playback.title}
-          />
-          <div className="form-actions">
-            <Button type="button" variant="ghost" onClick={() => setPlayback(null)}>
-              إغلاق
-            </Button>
-          </div>
-        </Modal>
-      )}
-
-      {recordingView && (
-        <Modal title={recordingView.title} onClose={() => setRecordingView(null)} wide>
-          <div className="space-y-3">
-            <div className="row wrap">
-              {recordingStatus ? (
-                <StatusBadge status={recordingStatus} domain="recording" showIcon />
-              ) : null}
-            </div>
-            <p className="text-sm leading-6 text-muted-foreground">
-              {recordingOutcome(recordingStatus)}
-            </p>
-            {credentialsConfigured === false || configError ? (
-              <ErrorBanner error={RECORDING_UNAVAILABLE_NOTE} />
-            ) : null}
-            <TechnicalDetails>
-              {credentialsConfigured !== null ? (
-                <p className="text-xs text-muted-foreground">
-                  {credentialsConfigured
-                    ? 'إعدادات التسجيل مكتملة.'
-                    : 'إعدادات التسجيل غير مكتملة.'}
-                </p>
-              ) : null}
-              <TechnicalJson value={recordingView.result} />
-            </TechnicalDetails>
-          </div>
-          <div className="form-actions">
-            <Button type="button" variant="ghost" onClick={() => setRecordingView(null)}>
-              إغلاق
-            </Button>
-          </div>
-        </Modal>
-      )}
-
-      <ConfirmDialog
-        open={Boolean(pendingStatus)}
-        onOpenChange={(open) => {
-          if (!open) setPendingStatus(null);
-        }}
-        title={pendingStatus?.action === 'end' ? 'إنهاء اللقاء' : 'بدء اللقاء'}
-        description={
-          pendingStatus
-            ? `سيتم ${pendingStatus.action === 'end' ? 'إنهاء' : 'بدء'} اللقاء «${pendingStatus.session.course?.title ?? 'لقاء'}»، وسيُحدَّث ما يراه المشاركون.`
-            : undefined
-        }
-        confirmLabel={pendingStatus?.action === 'end' ? 'إنهاء اللقاء' : 'بدء اللقاء'}
-        destructive={pendingStatus?.action === 'end'}
-        busy={statusBusy}
-        onConfirm={() => void changeStatus()}
-      />
     </div>
   );
 }

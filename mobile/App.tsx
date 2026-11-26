@@ -262,6 +262,7 @@ function Navigator() {
 
   const tabs = visibleMobileTabs(me, session);
   const student = isStudentSession(me, session);
+  const inRoom = route.key === 'room';
   const activeTab: MobileTabKey = tabs.includes(route.key as MobileTabKey)
     ? (route.key as MobileTabKey)
     : tabs[0];
@@ -283,23 +284,25 @@ function Navigator() {
   return (
     <View style={styles.screen}>
       <StatusBar barStyle="light-content" />
-      <View style={[styles.header, { paddingTop: insets.top }]}>
-        {stacked ? (
-          <IconButton
-            icon="back"
-            label="رجوع"
-            hint="العودة إلى الشاشة السابقة"
-            light
-            onPress={route.key === 'room' ? leaveRoom : back}
-            style={{ backgroundColor: 'rgba(255,255,255,0.14)', borderColor: 'rgba(255,255,255,0.4)' }}
-          />
-        ) : (
-          <Text style={styles.tiny}>منصة ألف</Text>
-        )}
-        <Text ref={headerRef} style={styles.headerTitle} accessible accessibilityRole="header">
-          {headerTitle}
-        </Text>
-      </View>
+      {!inRoom ? (
+        <View style={[styles.header, { paddingTop: insets.top }]}>
+          {stacked ? (
+            <IconButton
+              icon="back"
+              label="رجوع"
+              hint="العودة إلى الشاشة السابقة"
+              light
+              onPress={back}
+              style={{ backgroundColor: 'rgba(255,255,255,0.14)', borderColor: 'rgba(255,255,255,0.4)' }}
+            />
+          ) : (
+            <Text style={styles.tiny}>منصة ألف</Text>
+          )}
+          <Text ref={headerRef} style={styles.headerTitle} accessible accessibilityRole="header">
+            {headerTitle}
+          </Text>
+        </View>
+      ) : null}
 
       <View style={{ flex: 1 }}>
         {route.key === 'courses' && (
@@ -349,7 +352,7 @@ function Navigator() {
         {route.key === 'profile' && <ProfileScreen />}
       </View>
 
-      {!stacked ? (
+      {!inRoom && !stacked ? (
         <TabBar
           tabs={tabs}
           active={activeTab}

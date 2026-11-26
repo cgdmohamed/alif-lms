@@ -43,10 +43,13 @@ export function LiveInteractionPanel({
   sessionId,
   canModerate,
   onRemoved,
+  embedded = false,
 }: {
   sessionId: string;
   canModerate: boolean;
   onRemoved?: () => void;
+  /** Render bare content for a meeting bottom sheet without its own section header. */
+  embedded?: boolean;
 }) {
   const [questions, setQuestions] = useState<LiveQuestion[]>([]);
   const [hands, setHands] = useState<LiveHand[]>([]);
@@ -176,11 +179,8 @@ export function LiveInteractionPanel({
     }
   };
 
-  return (
-    <CollapsibleSection
-      title="الأسئلة والمشاركة"
-      count={questions.filter((question) => question.status === 'PENDING').length}
-    >
+  const content = (
+    <>
       <View style={localStyles.form}>
         {summary ? (
           <Text style={styles.tiny}>
@@ -298,6 +298,17 @@ export function LiveInteractionPanel({
         onConfirm={() => void confirmRemoval()}
         onCancel={() => setPendingRemoval(null)}
       />
+    </>
+  );
+
+  return embedded ? (
+    content
+  ) : (
+    <CollapsibleSection
+      title="الأسئلة والمشاركة"
+      count={questions.filter((question) => question.status === 'PENDING').length}
+    >
+      {content}
     </CollapsibleSection>
   );
 }

@@ -42,6 +42,7 @@ import {
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { colors, minTouch, radius, space, styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
+import { stablePlaybackUrl } from '../video/playbackSource';
 
 type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
 type CourseModule = CourseDetail['modules'][number];
@@ -220,7 +221,13 @@ export function CourseDetailScreen({
     try {
       const source = await api<LivePlaybackSource>(`/live/sessions/${sessionId}/playback`);
       if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
-      setPlayback((current) => ({ ...current, [sessionId]: source }));
+      setPlayback((current) => ({
+        ...current,
+        [sessionId]: {
+          ...source,
+          url: stablePlaybackUrl(current[sessionId]?.url ?? null, source.url) ?? source.url,
+        },
+      }));
       setActiveRecording(sessionId);
       setError(null);
       setSuccess('');

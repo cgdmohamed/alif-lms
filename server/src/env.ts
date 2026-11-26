@@ -49,8 +49,23 @@ export const envSchema = z.object({
   LIVEKIT_WEBHOOK_SECRET: z.string().min(1).optional(),
   LIVEKIT_TOKEN_TTL: z.coerce.number().int().positive().default(600),
   /** Bounded wait for an Egress worker to accept a recording request. */
-  LIVEKIT_EGRESS_STATUS_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  LIVEKIT_EGRESS_STATUS_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   LIVEKIT_EGRESS_RETRY_AFTER_SECONDS: z.coerce.number().int().positive().default(15),
+  /** Room Composite profile. Defaults to the low-bandwidth initial testing profile. */
+  LIVE_EGRESS_RESOLUTION: z
+    .string()
+    .regex(/^\d{2,4}x\d{2,4}$/i, 'LIVE_EGRESS_RESOLUTION must look like 640x360')
+    .default('640x360'),
+  LIVE_EGRESS_FPS: z.coerce.number().int().min(1).max(60).default(15),
+  LIVE_EGRESS_VIDEO_BITRATE_KBPS: z.coerce.number().int().positive().default(600),
+  LIVE_EGRESS_AUDIO_BITRATE_KBPS: z.coerce.number().int().positive().default(64),
+  LIVE_EGRESS_FORMAT: z.enum(['MP4']).default('MP4'),
+  LIVE_EGRESS_LAYOUT: z.string().min(1).default('speaker'),
+  /** Recordings stay playable for this many days; S3 lifecycle must match. */
+  LIVE_RECORDING_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
+  /** HMAC secret for short-lived signed playback URLs; defaults to JWT_ACCESS_SECRET. */
+  LIVE_PLAYBACK_SIGNING_SECRET: z.string().min(16).optional(),
+  LIVE_PLAYBACK_URL_TTL_SECONDS: z.coerce.number().int().positive().default(3600),
   /** S3 bucket where the self-hosted Egress worker writes recordings. */
   EGRESS_S3_BUCKET: z.string().min(1).default('change-me-recordings-bucket'),
   EGRESS_S3_REGION: z.string().min(1).default('us-east-1'),

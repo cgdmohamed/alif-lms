@@ -17,3 +17,15 @@
   scale: none !important;
   filter: none !important;
 }
+
+/*
+ * The Arabic app shell sets RTL on an ancestor. Video.js matches `[dir="rtl"] *`
+ * and reverses control rows even inside our LTR player wrapper, so undo that
+ * reversal scoped to the wrapper.
+ */
+.alif-video-player .media-skin .video-controls-center,
+.alif-video-player .media-skin .video-controls-content,
+.alif-video-player .media-skin .video-controls-primary,
+.alif-video-player .media-skin .video-controls-secondary {
+  flex-direction: row !important;
+}

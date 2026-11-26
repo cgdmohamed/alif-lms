@@ -6,14 +6,8 @@
       "Filter": {
         "Prefix": "live-recordings/"
       },
-      "Transitions": [
-        {
-          "Days": 30,
-          "StorageClass": "STANDARD_IA"
-        }
-      ],
       "Expiration": {
-        "Days": 365
+        "Days": 30
       },
       "AbortIncompleteMultipartUpload": {
         "DaysAfterInitiation": 1

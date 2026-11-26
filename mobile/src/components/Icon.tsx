@@ -38,6 +38,16 @@ const VECTOR_ICONS: Record<IconName, IoniconsName> = {
   list: 'list-outline',
   offline: 'cloud-offline-outline',
   circle: 'ellipse-outline',
+  mic: 'mic-outline',
+  micOff: 'mic-off-outline',
+  cameraOff: 'videocam-off-outline',
+  hand: 'hand-left-outline',
+  question: 'help-circle-outline',
+  fullscreen: 'expand-outline',
+  minimize: 'contract-outline',
+  leave: 'exit-outline',
+  users: 'people-outline',
+  signal: 'cellular-outline',
 };
 
 export function Icon({

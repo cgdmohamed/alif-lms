@@ -1,0 +1,11 @@
+/*
+ * Video.js reverses some control rows whenever any ancestor has dir="rtl".
+ * The player chrome itself is laid out for LTR, so keep our player rows in
+ * their intended order even inside the RTL admin shell.
+ */
+.alif-video-player .media-skin .video-controls-center,
+.alif-video-player .media-skin .video-controls-content,
+.alif-video-player .media-skin .video-controls-primary,
+.alif-video-player .media-skin .video-controls-secondary {
+  flex-direction: row !important;
+}

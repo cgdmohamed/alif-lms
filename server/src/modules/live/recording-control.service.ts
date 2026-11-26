@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import type { LiveSession, Prisma } from '@prisma/client';
 import {
   EgressClient,
-  EgressStatus,
   EncodedFileOutput,
   EncodedFileType,
+  EncodingOptions,
   S3Upload,
 } from 'livekit-server-sdk';
 import { withDb, withSystem, type Tx } from '../../db.js';
@@ -120,18 +120,10 @@ function statusName(status: number | string | undefined): EgressStatusName {
   return 'EGRESS_UNKNOWN' as EgressStatusName;
 }
 
-function statusValue(status: EgressStatusName): number {
-  const index = STATUS_NAMES.indexOf(status);
-  return index < 0 ? EgressStatus.EGRESS_STARTING : index;
-}
-
 function isPendingStatus(status: EgressStatusName): boolean {
-  const value = statusValue(status);
-  return (
-    value === EgressStatus.EGRESS_STARTING ||
-    value === EgressStatus.EGRESS_ACTIVE ||
-    value === EgressStatus.EGRESS_ENDING
-  );
+  // Only STARTING means the worker has not accepted the job yet. ACTIVE and
+  // ENDING are already accepted; waiting for them made healthy starts time out.
+  return status === 'EGRESS_STARTING' || status === ('EGRESS_UNKNOWN' as EgressStatusName);
 }
 
 function publicState(state: RecordingControlState): PublicRecordingState {
@@ -216,12 +208,25 @@ function s3Upload(): S3Upload | undefined {
 
 function fileOutput(sessionId: string): EncodedFileOutput {
   const prefix = env.EGRESS_S3_KEY_PREFIX.replace(/^\/+|\/+$/g, '');
-  const filepath = `${prefix ? `${prefix}/` : ''}${sessionId}/${randomUUID()}.mp4`;
+  const extension = env.LIVE_EGRESS_FORMAT.toLowerCase();
+  const filepath = `${prefix ? `${prefix}/` : ''}${sessionId}/${randomUUID()}.${extension}`;
   const upload = s3Upload();
   return new EncodedFileOutput({
     filepath,
     fileType: EncodedFileType.MP4,
     ...(upload ? { output: { case: 's3' as const, value: upload } } : {}),
+  });
+}
+
+/** Env-driven Room Composite encoding; audio, video and screen shares stay enabled. */
+function encodingOptions(): EncodingOptions {
+  const [width, height] = env.LIVE_EGRESS_RESOLUTION.toLowerCase().split('x').map(Number);
+  return new EncodingOptions({
+    width,
+    height,
+    framerate: env.LIVE_EGRESS_FPS,
+    videoBitrate: env.LIVE_EGRESS_VIDEO_BITRATE_KBPS,
+    audioBitrate: env.LIVE_EGRESS_AUDIO_BITRATE_KBPS,
   });
 }
 
@@ -272,16 +277,15 @@ async function waitForAcceptance(
   egressId: string,
   initial: EgressInfoLike,
   requestId: string,
-): Promise<void> {
+  deadline: number,
+): Promise<EgressInfoLike> {
   let current = initial;
-  const deadline = Date.now() + env.LIVEKIT_EGRESS_STATUS_TIMEOUT_MS;
 
   while (isPendingStatus(statusName(current.status))) {
     if (Date.now() >= deadline) {
-      throw new HttpError(504, 'EGRESS_REQUEST_TIMEOUT', 'Egress request timed out', {
-        requestId,
-        retryable: true,
-      });
+      // LiveKit already issued an egress id. A slow worker may still become
+      // ACTIVE later, and signed webhooks remain authoritative for final state.
+      return current;
     }
     await sleep(Math.min(500, Math.max(1, deadline - Date.now())));
     const listed = await client.listEgress({ egressId }).catch((error) => {
@@ -307,6 +311,7 @@ async function waitForAcceptance(
       { 'Retry-After': RETRY_AFTER_SECONDS },
     );
   }
+  return current;
 }
 
 async function persistState(
@@ -353,26 +358,40 @@ async function performStart(
     const row = await readControlRow(tx, sessionId);
     return row ? parseState(row.payload) : null;
   });
-  if (existing && !existing.stoppedAt && isPendingStatus(existing.status)) {
+  // Any unfinished control record blocks a second request. Completed/failed
+  // records are only reusable after an explicit stop, which stamps stoppedAt.
+  if (existing && !existing.stoppedAt) {
     return { status: 'already_active', state: publicState(existing), requestId };
   }
 
+  const client = egressClient();
+  const deadline = Date.now() + env.LIVEKIT_EGRESS_STATUS_TIMEOUT_MS;
   let started: EgressInfoLike;
   try {
-    started = await egressClient().startRoomCompositeEgress(session.roomName, fileOutput(sessionId), {
-      layout: 'grid',
-    });
+    // Room Composite captures every published track (camera, microphone and
+    // screen share) without audioOnly/videoOnly filters.
+    started = await client.startRoomCompositeEgress(
+      session.roomName,
+      fileOutput(sessionId),
+      { layout: env.LIVE_EGRESS_LAYOUT, encodingOptions: encodingOptions() },
+    );
   } catch (error) {
     throw egressFailure(error, requestId);
   }
   if (!started.egressId) {
     throw new HttpError(502, 'EGRESS_UNAVAILABLE', 'Egress did not return an ID', { requestId });
   }
-  await waitForAcceptance(egressClient(), started.egressId, started, requestId);
+  const accepted = await waitForAcceptance(
+    client,
+    started.egressId,
+    started,
+    requestId,
+    deadline,
+  );
 
   const state: RecordingControlState = {
     egressId: started.egressId,
-    status: statusName(started.status),
+    status: statusName(accepted.status),
     startedAt: new Date().toISOString(),
     requestId,
   };

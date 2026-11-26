@@ -18,6 +18,7 @@ import {
   askQuestion,
   clearHand,
   listHands,
+  listAttendance,
   listQuestions,
   moderateQuestion,
   removeParticipant,
@@ -227,6 +228,14 @@ liveRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await removeParticipant(req.params.id, req.params.userId, req.auth, req.body));
+  }),
+);
+
+liveRouter.get(
+  '/sessions/:id/attendance',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await listAttendance(req.params.id, req.auth));
   }),
 );
 

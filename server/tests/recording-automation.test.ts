@@ -95,6 +95,67 @@ describe('LiveKit Egress control', () => {
     expect(mocks.start).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the env-driven speaker layout and low-bandwidth encoding profile', async () => {
+    mocks.start.mockResolvedValue({ egressId: 'eg-profile', status: 3 });
+
+    await startRecording(session.id, auth);
+
+    const [roomName, output, options] = mocks.start.mock.calls[0] as [string, any, any];
+    expect(roomName).toBe(session.roomName);
+    expect(output.filepath).toMatch(new RegExp(`^${session.id}/[0-9a-f-]+\\.mp4$`));
+    expect(options.layout).toBe('speaker');
+    expect(options.encodingOptions).toMatchObject({
+      width: 640,
+      height: 360,
+      framerate: 15,
+      videoBitrate: 600,
+      audioBitrate: 64,
+    });
+  });
+
+  it('does not start a second Egress while a control record is unfinished', async () => {
+    controlRow = {
+      payload: {
+        egressId: 'eg-existing',
+        status: 'EGRESS_ACTIVE',
+        startedAt: new Date().toISOString(),
+      },
+    };
+
+    const result = await startRecording(session.id, auth);
+
+    expect(result.status).toBe('already_active');
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it('treats a completed record without a stop as still active', async () => {
+    controlRow = {
+      payload: {
+        egressId: 'eg-complete',
+        status: 'EGRESS_COMPLETE',
+        startedAt: new Date().toISOString(),
+      },
+    };
+
+    expect((await startRecording(session.id, auth)).status).toBe('already_active');
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+
+  it('allows a new recording after an explicit stop stamps the old one', async () => {
+    controlRow = {
+      payload: {
+        egressId: 'eg-old',
+        status: 'EGRESS_COMPLETE',
+        startedAt: new Date().toISOString(),
+        stoppedAt: new Date().toISOString(),
+      },
+    };
+    mocks.start.mockResolvedValue({ egressId: 'eg-new', status: 3 });
+
+    expect((await startRecording(session.id, auth)).status).toBe('started');
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+  });
+
   it('maps Egress capacity failures to a retryable 503', async () => {
     mocks.start.mockRejectedValue(new Error('EGRESS_LIMIT_REACHED'));
 

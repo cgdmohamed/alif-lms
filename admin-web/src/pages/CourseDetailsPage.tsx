@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock3, Send } from 'lucide-react';
 import { api, formatDate } from '../api/client';
-import type { Course, CourseAccess, CourseAccessRequest } from '../api/types';
+import type { Course, CourseAccess, CourseAccessRequest, LiveSession } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { CourseCover } from '../components/CourseCover';
+import { CourseRecordingsPanel } from '../components/CourseRecordingsPanel';
 import {
   Badge,
   Button,
@@ -26,10 +27,12 @@ export function CourseDetailsPage({
   courseId,
   backLabel,
   onBack,
+  onOpenSession,
 }: {
   courseId: string;
   backLabel: string;
   onBack: () => void;
+  onOpenSession?: (session: LiveSession) => void;
 }) {
   const { me } = useAuth();
   // Only school admins may list or create access requests; teachers and
@@ -178,6 +181,8 @@ export function CourseDetailsPage({
               </dl>
             </div>
           </Card>
+
+          <CourseRecordingsPanel courseId={courseId} onOpenSession={onOpenSession} />
 
           <Card title="حالة الوصول" subtitle="تُحدَّث الحالة بعد مراجعة مدير المنصة للطلب">
             {hasAccess ? (

@@ -1,4 +1,4 @@
-import { useCallback, useState, type ReactElement } from 'react';
+import { memo, useCallback, useState, type ReactElement } from 'react';
 import { Linking, Text, View } from 'react-native';
 import { AppButton, Banner } from '../components/ui';
 import { styles } from '../theme';
@@ -10,7 +10,11 @@ export type VideoPlayerProps = {
 };
 
 /** Native builds keep LiveKit RTC for live sessions and hand recordings to the device player. */
-export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): ReactElement {
+export const VideoPlayer = memo(function VideoPlayer({
+  src,
+  live = false,
+  title,
+}: VideoPlayerProps): ReactElement {
   const [failed, setFailed] = useState(false);
 
   const openExternally = useCallback(async () => {
@@ -55,4 +59,4 @@ export function VideoPlayer({ src, live = false, title }: VideoPlayerProps): Rea
       ) : null}
     </View>
   );
-}
+});

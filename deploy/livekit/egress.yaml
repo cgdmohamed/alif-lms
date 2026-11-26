@@ -22,7 +22,8 @@ storage:
   # request filepath does not add a second prefix. Never set both.
   prefix: live-recordings
   s3:
-    bucket: change-me-recordings-bucket
+    # Dev-only local bucket; replace with a real bucket for recording tests.
+    bucket: alif-local-recordings
     region: us-east-1
     # Intentionally omitted: access_key / secret / session_token.
     # DEV ONLY example (do NOT commit real values):

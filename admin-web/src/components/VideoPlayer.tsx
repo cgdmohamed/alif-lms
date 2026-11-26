@@ -1,4 +1,6 @@
+import { memo } from 'react';
 import '@videojs/react/video/skin.css';
+import './video-player.css';
 import '@videojs/react/i18n/locales/ar/register';
 import { HlsJsVideo } from '@videojs/react/media/hlsjs-video';
 import { Video, VideoPlayer as VjsPlayer, VideoSkin } from '@videojs/react/video';
@@ -21,12 +23,19 @@ function safeUrl(value: string): URL | null {
 }
 
 /** Reusable Video.js player for uploaded, external, live, and recorded streams. */
-export function VideoPlayer({ src, live = false, title, poster, className }: VideoPlayerProps) {
+export const VideoPlayer = memo(function VideoPlayer({
+  src,
+  live = false,
+  title,
+  poster,
+  className,
+}: VideoPlayerProps) {
   const url = safeUrl(src);
   if (!url) {
     return <p className="muted tiny">رابط الفيديو غير صالح.</p>;
   }
 
+  const wrapperClass = ['alif-video-player', className].filter(Boolean).join(' ');
   const isHls = url.pathname.toLowerCase().endsWith('.m3u8');
   const shared = {
     src: url.toString(),
@@ -37,7 +46,7 @@ export function VideoPlayer({ src, live = false, title, poster, className }: Vid
   };
 
   return (
-    <div dir="ltr" className={className} aria-label={title ?? 'مشغّل الفيديو'}>
+    <div dir="ltr" className={wrapperClass} aria-label={title ?? 'مشغّل الفيديو'}>
       <VjsPlayer title={title ?? 'فيديو الدرس'}>
         <VideoSkin style={{ width: '100%', aspectRatio: '16 / 9' }}>
           {isHls ? (
@@ -49,4 +58,4 @@ export function VideoPlayer({ src, live = false, title, poster, className }: Vid
       </VjsPlayer>
     </div>
   );
-}
+});

@@ -20,8 +20,11 @@
 | Redis مشترك | خدمة Redis مشتركة بين خادم LiveKit وعامل Egress لتنسيق الغرف والوظائف؛ ليست سراً في التطبيق ولا تُعرض في الواجهة |
 | عامل Egress منفصل | نشر `livekit-egress` كخدمة منفصلة عن خادم LiveKit وعن الـ API، مع إمكانية الوصول إلى الغرف ووجهة التخزين |
 | `EGRESS_S3_BUCKET` / `EGRESS_S3_REGION` | حاوية S3 (أو متوافقة مع S3 عبر `EGRESS_S3_ENDPOINT`) ومنطقة صحيحة يكتب إليها Egress ملفات MP4 |
-| بيانات S3 | يُفضَّل **دور IAM** على عامل Egress في الإنتاج؛ المتغيران `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` مخصصّان للتطوير المحلي/بيئات S3 المتوافقة فقط، ويُتركان فارغين في الإنتاج |
-| قوالب التشغيل | `LIVE_PLAYBACK_URL_TEMPLATE` بعنصر `{roomName}` و`LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` بعنصر `{recordingKey}`؛ روابط HTTPS/CDN عامة. غيابهما لا يمنع التسجيل لكنه يلغي فحص رابط التشغيل |
+| بيانات S3 | يُفضَّل **دور IAM** على عامل Egress في الإنتاج؛ المتغيران `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` مخصصّان للتطوير المحلي/بيئات S3 المتوافقة فقط، ويستخدمان أيضاً لإصدار روابط `S3 Presigned GET` من `/playback`. تحتاج الصلاحيات `PutObject`/`AbortMultipartUpload` للكتابة و`GetObject` للتحقق والتشغيل |
+| قوالب التشغيل | `LIVE_PLAYBACK_URL_TEMPLATE` بعنصر `{roomName}` و`LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` بعنصر `{recordingKey}`؛ روابط HTTPS/CDN عامة. تُستخدم كبديل للتسجيلات عند غياب بيانات S3 على السيرفر. غيابهما لا يمنع التسجيل لكنه يلغي فحص رابط التشغيل البديل |
+| توقيع التشغيل | `LIVE_PLAYBACK_SIGNING_SECRET` (أو `JWT_ACCESS_SECRET`) و`LIVE_PLAYBACK_URL_TTL_SECONDS`؛ على الـ CDN/الحد التحقق من `expires` و`signature` بنفس السر قبل خدمة الملف. القيمة الأخيرة تحدد أيضاً عمر رابط S3 Presigned |
+| بروفايل Egress | `LIVE_EGRESS_RESOLUTION` و`LIVE_EGRESS_FPS` و`LIVE_EGRESS_VIDEO_BITRATE_KBPS` و`LIVE_EGRESS_AUDIO_BITRATE_KBPS` و`LIVE_EGRESS_FORMAT` و`LIVE_EGRESS_LAYOUT`؛ الافتراضي `640x360` / 15 fps / 600 kbps / 64 kbps / MP4 / `speaker` |
+| مدة الحفظ | `LIVE_RECORDING_RETENTION_DAYS` افتراضي 30 يوماً؛ يجب أن يطابق `Expiration.Days` في `deploy/livekit/s3-lifecycle.example.json`، وبعده تُخفى روابط التشغيل ويُنظَّف مفتاح التسجيل من قاعدة البيانات |
 | الموبايل | اختبار الانضمام الصوتي/المرئي يحتاج **EAS development build** (لا يعمل داخل Expo Go لأن وحدة LiveKit أصلية)؛ نسخة الويب تعمل دون وحدة أصلية |
 
 > لا تُطبع البيانات الحساسة في السجلات: السيرفر يحجب ترويسات `Authorization` و`Cookie` وتوقيع الـ webhook، ولا يُعيد مفاتيح API أو السر أو مسارات S3 الخام في أي استجابة.
@@ -51,7 +54,7 @@ ALIF_LIVEKIT_E2E=1 npm run test:livekit
 3. إصدار توكن غرفة من الخادم بصلاحيات صريحة (`roomName`، `roomJoin`، `canPublish` حسب الدور، `canSubscribe: true`، `canPublishData: false`) وصلاحية قصيرة (الافتراضي 600 ثانية) مع `expiresAt`؛ هوية المشارك `alif:<sessionId>:<userId>:<deviceId>`.
 4. رفض webhook غير موقّع، والتحقق من معالجة webhook موقّع على البايتات الخام.
 5. بدء جلسة / إيقافها مع بدء Egress وإيقافه فعلياً، واستلام حدث اكتمال التسجيل، وإنشاء درس `LIVE_RECORDING` مرتبط بالجلسة مرة واحدة (idempotency) مع `hasRecording`.
-6. فحص رابط التشغيل فقط إذا كانت قوالب CDN مضبوطة.
+6. فحص رابط التشغيل فقط إذا كانت قوالب CDN مضبوطة، مع التحقق من توقيع `expires` / `signature` ومن إخفاء التسجيلات خارج نافذة الحفظ.
 
 ## ما لا يمكن إثباته من Node وحده
 
