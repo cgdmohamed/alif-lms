@@ -58,6 +58,8 @@ export type LiveHostState = {
   toggleScreen: () => void;
   toggleWhiteboard: () => void;
   stopBroadcast: () => void;
+  /** Hides the current contextual notice, including device permission warnings. */
+  dismissNotice: () => void;
 };
 
 function RemoteVideoTile({ track }: { track: RemoteVideoTrack }) {
@@ -670,6 +672,11 @@ export function LiveKitHostRoom({
     onCloseRef.current();
   }, [leaveRoom]);
 
+  const dismissNotice = useCallback(() => {
+    setNotice(null);
+    setDeviceWarning(null);
+  }, []);
+
   const active = status !== 'left' && status !== 'error';
   const state = useMemo<LiveHostState>(
     () => ({
@@ -690,11 +697,13 @@ export function LiveKitHostRoom({
       toggleScreen: () => void toggleScreen(),
       toggleWhiteboard: () => void toggleWhiteboard(),
       stopBroadcast: () => void stopBroadcast(),
+      dismissNotice,
     }),
     [
       active,
       cameraEnabled,
       deviceWarning,
+      dismissNotice,
       expiresAt,
       micEnabled,
       notice,

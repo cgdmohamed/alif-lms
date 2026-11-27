@@ -373,6 +373,7 @@ export function LiveSessionPage({
       onDismiss={() => {
         setError('');
         setNotice('');
+        hostState?.dismissNotice();
       }}
     />
   );
