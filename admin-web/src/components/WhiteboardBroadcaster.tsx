@@ -32,6 +32,12 @@ export function WhiteboardBroadcaster({
   const apiRef = useRef<ExcalidrawImperativeAPI | null>(null);
   const dirtyRef = useRef(false);
   const paintingRef = useRef(false);
+  // Excalidraw rewrites <html dir/lang> for its own language. Capture the admin
+  // shell values before its mount effect so leaving the studio can restore them.
+  const documentAttrsRef = useRef({
+    dir: document.documentElement.getAttribute('dir'),
+    lang: document.documentElement.getAttribute('lang'),
+  });
   const [ready, setReady] = useState(false);
 
   const paint = useCallback(async () => {
@@ -40,20 +46,36 @@ export function WhiteboardBroadcaster({
     if (!canvas || !api) return;
 
     // exportToCanvas reuses the scene, not the editor's on-screen size, so a
-    // hidden editor still produces a full-resolution frame.
+    // hidden editor still exports correctly. The export canvas is content-sized;
+    // centering it on the broadcast frame
+    // keeps what the teacher draws in the middle of the editor in the middle of
+    // the recording, independently of the editor's on-screen dimensions.
     const rendered = await exportToCanvas({
       elements: api.getSceneElements(),
       appState: api.getAppState(),
       files: api.getFiles(),
       exportPadding: 0,
       exportWithDarkMode: false,
-      getDimensions: () => ({ width: WHITEBOARD_WIDTH, height: WHITEBOARD_HEIGHT }),
     });
     const context = canvas.getContext('2d');
     if (!context) return;
     context.fillStyle = '#ffffff';
     context.fillRect(0, 0, WHITEBOARD_WIDTH, WHITEBOARD_HEIGHT);
-    context.drawImage(rendered, 0, 0);
+    if (!rendered.width || !rendered.height) return;
+    const scale = Math.min(
+      1,
+      WHITEBOARD_WIDTH / rendered.width,
+      WHITEBOARD_HEIGHT / rendered.height,
+    );
+    const width = rendered.width * scale;
+    const height = rendered.height * scale;
+    context.drawImage(
+      rendered,
+      (WHITEBOARD_WIDTH - width) / 2,
+      (WHITEBOARD_HEIGHT - height) / 2,
+      width,
+      height,
+    );
   }, [canvasRef]);
 
   const flush = useCallback(async () => {
@@ -84,6 +106,18 @@ export function WhiteboardBroadcaster({
     return () => clearInterval(timer);
   }, [active, ready, flush]);
 
+  useEffect(
+    () => () => {
+      const html = document.documentElement;
+      const { dir, lang } = documentAttrsRef.current;
+      if (dir === null) html.removeAttribute('dir');
+      else html.setAttribute('dir', dir);
+      if (lang === null) html.removeAttribute('lang');
+      else html.setAttribute('lang', lang);
+    },
+    [],
+  );
+
   const clearBoard = useCallback(() => {
     apiRef.current?.resetScene();
     dirtyRef.current = true;
@@ -98,6 +132,7 @@ export function WhiteboardBroadcaster({
             setReady(true);
           }}
           onChange={handleChange}
+          langCode="ar-SA"
           initialData={{ appState: { viewBackgroundColor: '#ffffff' } }}
           UIOptions={{ canvasActions: { loadScene: false, saveToActiveFile: false, export: false } }}
         />

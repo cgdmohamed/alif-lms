@@ -358,8 +358,9 @@ async function performStart(
     const row = await readControlRow(tx, sessionId);
     return row ? parseState(row.payload) : null;
   });
-  // Any unfinished control record blocks a second request. Completed/failed
-  // records are only reusable after an explicit stop, which stamps stoppedAt.
+  // Any unfinished control record blocks a second request. An explicit stop
+  // stamps stoppedAt and closes the segment; a later start creates a new
+  // Egress job and a new MP4 rather than resuming or overwriting the old file.
   if (existing && !existing.stoppedAt) {
     return { status: 'already_active', state: publicState(existing), requestId };
   }
