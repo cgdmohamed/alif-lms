@@ -1,0 +1,282 @@
+import { useRef, useState, type ReactElement } from 'react';
+import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  emptyAnswer,
+  type ActivityAnswer,
+  type ActivityConfig,
+  type ActivityKind,
+} from '@alif/activities';
+import { api } from '../api/client';
+import { createRequestId } from '../api/deviceId';
+import type { ActivityResult, Lesson } from '../api/types';
+import { colors, fontSize, minTouch, radius, space } from '../theme';
+import { AppButton } from './ui/AppButton';
+import { Banner } from './ui/Banner';
+import { SelectableOption } from './ui/SelectableOption';
+
+const KIND_LABELS: Record<ActivityKind, string> = {
+  SINGLE_CHOICE: 'اختر الإجابة الصحيحة',
+  MULTIPLE_CHOICE: 'اختر كل الإجابات الصحيحة',
+  TRUE_FALSE: 'صح أم خطأ',
+  CROSSWORD: 'الكلمات المتقاطعة',
+  WORD_SEARCH: 'ابحث عن الكلمات',
+  MATCHING: 'طابق بين العناصر',
+  ORDERING: 'رتّب العناصر',
+  FILL_IN_THE_BLANKS: 'املأ الفراغات',
+  POLL: 'شارك برأيك',
+  OPEN: 'إجابة مفتوحة',
+};
+
+function updateAnswer(
+  answer: ActivityAnswer,
+  patch: Partial<ActivityAnswer>,
+): ActivityAnswer {
+  return { ...answer, ...patch } as ActivityAnswer;
+}
+
+/** One generic renderer for every shared activity kind; no per-kind screens. */
+export function ActivityPlayer({ lesson }: { lesson: Lesson }): ReactElement | null {
+  const config = lesson.activityConfig as ActivityConfig | undefined;
+  const [answer, setAnswer] = useState<ActivityAnswer>(() =>
+    config ? emptyAnswer(config.kind) : { kind: 'OPEN', text: '' },
+  );
+  const [result, setResult] = useState<ActivityResult | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const requestKey = useRef(createRequestId());
+
+  if (!config) return null;
+
+  function patch(patchValue: Partial<ActivityAnswer>) {
+    setAnswer((current) => updateAnswer(current, patchValue));
+  }
+
+  async function submit() {
+    setBusy(true);
+    setError(null);
+    try {
+      setResult(
+        await api<ActivityResult>(`/activities/lessons/${lesson.id}/submit`, {
+          method: 'POST',
+          body: { answer, mode: 'PRACTICE', idempotencyKey: requestKey.current },
+        }),
+      );
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'تعذر إرسال النشاط');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  let fields = null;
+  if (config.kind === 'SINGLE_CHOICE' || config.kind === 'POLL') {
+    const selected =
+      answer.kind === 'SINGLE_CHOICE'
+        ? answer.choiceIndex
+        : answer.kind === 'POLL'
+          ? answer.optionIndex
+          : null;
+    fields = config.options.map((option, index) => (
+      <SelectableOption
+        key={index}
+        label={option}
+        selected={selected === index}
+        onPress={() =>
+          patch(
+            config.kind === 'POLL'
+              ? { kind: 'POLL', optionIndex: index }
+              : { kind: 'SINGLE_CHOICE', choiceIndex: index },
+          )
+        }
+      />
+    ));
+  } else if (config.kind === 'MULTIPLE_CHOICE' && answer.kind === 'MULTIPLE_CHOICE') {
+    fields = config.options.map((option, index) => (
+      <SelectableOption
+        key={index}
+        role="button"
+        label={option}
+        selected={answer.choiceIndexes.includes(index)}
+        onPress={() =>
+          patch({
+            choiceIndexes: answer.choiceIndexes.includes(index)
+              ? answer.choiceIndexes.filter((value) => value !== index)
+              : [...answer.choiceIndexes, index],
+          })
+        }
+      />
+    ));
+  } else if (config.kind === 'TRUE_FALSE') {
+    fields = [
+      { label: 'صح', value: true },
+      { label: 'خطأ', value: false },
+    ].map((choice) => (
+      <SelectableOption
+        key={choice.label}
+        label={choice.label}
+        selected={answer.kind === 'TRUE_FALSE' && answer.value === choice.value}
+        onPress={() => patch({ kind: 'TRUE_FALSE', value: choice.value })}
+      />
+    ));
+  } else if (config.kind === 'CROSSWORD' && answer.kind === 'CROSSWORD') {
+    fields = config.clues.map((clue) => (
+      <View key={clue.id} style={localStyles.field}>
+        <Text style={localStyles.label}>
+          {clue.clue || `كلمة ${clue.length} أحرف`}
+        </Text>
+        <TextInput
+          style={localStyles.input}
+          accessibilityLabel={clue.clue || `الكلمة ${clue.id}`}
+          value={answer.entries[clue.id] ?? ''}
+          onChangeText={(value) =>
+            patch({ entries: { ...answer.entries, [clue.id]: value } })
+          }
+        />
+      </View>
+    ));
+  } else if (config.kind === 'WORD_SEARCH' && answer.kind === 'WORD_SEARCH') {
+    fields = (
+      <>
+        <View style={localStyles.grid}>
+          {config.grid.map((row, rowIndex) => (
+            <Text key={rowIndex} style={localStyles.gridRow}>
+              {row.join(' ')}
+            </Text>
+          ))}
+        </View>
+        {config.targets.map((target) => (
+          <SelectableOption
+            key={target.id}
+            role="button"
+            label={target.label}
+            selected={answer.selectedWordIds.includes(target.id)}
+            onPress={() =>
+              patch({
+                selectedWordIds: answer.selectedWordIds.includes(target.id)
+                  ? answer.selectedWordIds.filter((id) => id !== target.id)
+                  : [...answer.selectedWordIds, target.id],
+              })
+            }
+          />
+        ))}
+      </>
+    );
+  } else if (config.kind === 'MATCHING' && answer.kind === 'MATCHING') {
+    fields = config.left.map((left) => (
+      <View key={left} style={localStyles.field}>
+        <Text style={localStyles.label}>{left}</Text>
+        <TextInput
+          style={localStyles.input}
+          accessibilityLabel={`ما يقابل ${left}`}
+          placeholder={config.right.join(' / ')}
+          value={answer.pairs[left] ?? ''}
+          onChangeText={(value) => patch({ pairs: { ...answer.pairs, [left]: value } })}
+        />
+      </View>
+    ));
+  } else if (config.kind === 'ORDERING' && answer.kind === 'ORDERING') {
+    fields = config.items.map((item, index) => (
+      <View key={`${item}-${index}`} style={localStyles.field}>
+        <Text style={localStyles.label}>{index + 1}</Text>
+        <TextInput
+          style={localStyles.input}
+          accessibilityLabel={`العنصر رقم ${index + 1}`}
+          value={answer.orderedIds[index] ?? ''}
+          onChangeText={(value) => {
+            const ordered = [...answer.orderedIds];
+            ordered[index] = value;
+            patch({ orderedIds: ordered });
+          }}
+        />
+      </View>
+    ));
+  } else if (config.kind === 'FILL_IN_THE_BLANKS' && answer.kind === 'FILL_IN_THE_BLANKS') {
+    fields = config.blankIds.map((id) => (
+      <View key={id} style={localStyles.field}>
+        <Text style={localStyles.label}>فراغ {id}</Text>
+        <TextInput
+          style={localStyles.input}
+          accessibilityLabel={`الفراغ ${id}`}
+          value={answer.blanks[id] ?? ''}
+          onChangeText={(value) => patch({ blanks: { ...answer.blanks, [id]: value } })}
+        />
+      </View>
+    ));
+  } else if (config.kind === 'OPEN' && answer.kind === 'OPEN') {
+    fields = (
+      <TextInput
+        style={[localStyles.input, localStyles.multiline]}
+        accessibilityLabel="إجابتك"
+        multiline
+        value={answer.text}
+        onChangeText={(value) => patch({ text: value })}
+      />
+    );
+  }
+
+  const statusMessage = result
+    ? result.resultStatus === 'PENDING'
+      ? `تم التسجيل — في انتظار التصحيح (${result.maxScore} نقطة)`
+      : result.resultStatus === 'POLL'
+        ? 'تم تسجيل رأيك'
+        : `النتيجة: ${result.correctItems} من ${result.totalItems} صحيح (${result.scorePercent ?? 0}٪)`
+    : null;
+
+  return (
+    <View style={localStyles.card}>
+      <Text style={localStyles.title}>{KIND_LABELS[config.kind]}</Text>
+      <ScrollView nestedScrollEnabled style={localStyles.fields}>
+        {fields}
+      </ScrollView>
+      {error ? <Banner tone="error" message={error} /> : null}
+      {statusMessage ? <Banner tone="success" message={statusMessage} /> : null}
+      <AppButton label="إرسال" icon="send" busy={busy} onPress={() => void submit()} />
+      {result ? (
+        <AppButton
+          label="محاولة جديدة"
+          variant="quiet"
+          onPress={() => {
+            requestKey.current = createRequestId();
+            setResult(null);
+            setAnswer(config ? emptyAnswer(config.kind) : { kind: 'OPEN', text: '' });
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
+
+const localStyles = StyleSheet.create({
+  card: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    padding: space.md,
+    marginBottom: space.md,
+    gap: space.sm,
+  },
+  title: { color: colors.text, fontSize: fontSize.section, fontWeight: '700' },
+  fields: { maxHeight: 320 },
+  field: { gap: 4, marginBottom: space.sm },
+  label: { color: colors.text, fontSize: fontSize.body },
+  input: {
+    minHeight: minTouch,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.sm,
+    color: colors.text,
+    textAlign: 'right',
+  },
+  multiline: { minHeight: 120 },
+  grid: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.sm,
+    padding: space.sm,
+    marginBottom: space.sm,
+  },
+  gridRow: { color: colors.text, fontSize: fontSize.body, letterSpacing: 2 },
+});

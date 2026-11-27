@@ -131,7 +131,12 @@ describe('shared activity engine', () => {
       ['x', 'y', 'z'],
     ];
     const crossword = gradeActivity(
-      { ...base, kind: 'CROSSWORD', grid },
+      {
+        ...base,
+        kind: 'CROSSWORD',
+        grid,
+        clues: [{ id: 'e1', clue: 'كلمة', length: 3 }],
+      },
       {
         kind: 'CROSSWORD',
         entries: [{ id: 'e1', answer: 'abc', start: { row: 0, col: 0 }, direction: 'ACROSS' }],
@@ -142,7 +147,12 @@ describe('shared activity engine', () => {
     expect(crossword.items[0]).toMatchObject({ itemId: 'e1', correct: true });
 
     const wordSearch = gradeActivity(
-      { ...base, kind: 'WORD_SEARCH', grid },
+      {
+        ...base,
+        kind: 'WORD_SEARCH',
+        grid,
+        targets: [{ id: 'w1', label: 'abc' }],
+      },
       {
         kind: 'WORD_SEARCH',
         words: [{ id: 'w1', value: 'abc', start: { row: 0, col: 0 }, direction: 'ACROSS' }],
@@ -268,6 +278,48 @@ describe('activity authoring and persistence', () => {
 
     const raw = await withSystem((tx) => tx.lesson.findUniqueOrThrow({ where: { id: lessonId } }));
     expect(toPublicLesson(raw)).not.toHaveProperty('answerSpec');
+  });
+
+  it('publishes crossword clues and word-search targets without positions or answers', async () => {
+    const crossword = activityDefinitionSchema.parse({
+      config: {
+        ...base,
+        kind: 'CROSSWORD',
+        grid: [
+          ['a', 'b'],
+          ['x', 'y'],
+        ],
+        clues: [{ id: 'e1', clue: 'كلمة', length: 2 }],
+      },
+      answerSpec: {
+        kind: 'CROSSWORD',
+        entries: [{ id: 'e1', answer: 'ab', start: { row: 0, col: 0 }, direction: 'ACROSS' }],
+      },
+    });
+    expect(crossword.config.kind).toBe('CROSSWORD');
+
+    const invalidClue = activityDefinitionSchema.safeParse({
+      ...crossword,
+      config: { ...crossword.config, clues: [{ id: 'e1', clue: 'كلمة', length: 3 }] },
+    });
+    expect(invalidClue.success).toBe(false);
+
+    const wordSearch = activityDefinitionSchema.parse({
+      config: {
+        ...base,
+        kind: 'WORD_SEARCH',
+        grid: [
+          ['a', 'b'],
+          ['x', 'y'],
+        ],
+        targets: [{ id: 'w1', label: 'ab' }],
+      },
+      answerSpec: {
+        kind: 'WORD_SEARCH',
+        words: [{ id: 'w1', value: 'ab', start: { row: 0, col: 0 }, direction: 'ACROSS' }],
+      },
+    });
+    expect(wordSearch.config.kind).toBe('WORD_SEARCH');
   });
 
   it('freezes definitions and answer specs into the run', async () => {

@@ -23,6 +23,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
+import { ActivityDefinitionEditor } from '../components/ActivityDefinitionEditor';
 import { CourseCover } from '../components/CourseCover';
 import { CourseRecordingsPanel } from '../components/CourseRecordingsPanel';
 import { RichTextEditor } from '../components/RichTextEditor';
@@ -122,6 +123,7 @@ export function LibraryPage({
   const [gradePoints, setGradePoints] = useState('');
   const [gradeFeedback, setGradeFeedback] = useState('');
   const [attachmentLesson, setAttachmentLesson] = useState<CourseLesson | null>(null);
+  const [activityLesson, setActivityLesson] = useState<CourseLesson | null>(null);
   const [attachmentPage, setAttachmentPage] = useState(1);
   const [attachmentResult, setAttachmentResult] = useState<Paginated<LessonAttachment>>({
     items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
@@ -1012,6 +1014,14 @@ export function LibraryPage({
                                   <Button
                                     type="button"
                                     variant="ghost"
+                                    size="sm"
+                                    onClick={() => setActivityLesson(lesson)}
+                                  >
+                                    {lesson.activityKind ? 'تعديل النشاط' : 'نشاط تفاعلي'}
+                                  </Button>
+                                  <Button
+                                    type="button"
+                                    variant="ghost"
                                     size="icon-sm"
                                     aria-label={`تعديل الدرس ${lesson.title}`}
                                     title="تعديل الدرس"
@@ -1754,6 +1764,18 @@ export function LibraryPage({
           />
         </Modal>
       )}
+
+      {activityLesson ? (
+        <ActivityDefinitionEditor
+          lessonId={activityLesson.id}
+          lessonTitle={activityLesson.title}
+          onClose={() => setActivityLesson(null)}
+          onSaved={() => {
+            setActivityLesson(null);
+            afterChange('تم حفظ تعريف النشاط');
+          }}
+        />
+      ) : null}
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

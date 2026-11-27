@@ -18,8 +18,8 @@ export type ActivityConfig =
   | (BaseConfig & { kind: 'SINGLE_CHOICE'; options: string[] })
   | (BaseConfig & { kind: 'MULTIPLE_CHOICE'; options: string[] })
   | (BaseConfig & { kind: 'TRUE_FALSE' })
-  | (BaseConfig & { kind: 'CROSSWORD'; grid: string[][] })
-  | (BaseConfig & { kind: 'WORD_SEARCH'; grid: string[][] })
+  | (BaseConfig & { kind: 'CROSSWORD'; grid: string[][]; clues: CrosswordClue[] })
+  | (BaseConfig & { kind: 'WORD_SEARCH'; grid: string[][]; targets: WordSearchTarget[] })
   | (BaseConfig & { kind: 'MATCHING'; left: string[]; right: string[] })
   | (BaseConfig & { kind: 'ORDERING'; items: string[] })
   | (BaseConfig & { kind: 'FILL_IN_THE_BLANKS'; blankIds: string[] })
@@ -45,6 +45,18 @@ export interface FillBlank {
   id: string;
   acceptedAnswers: string[];
   hint?: string;
+}
+
+/** Safe public prompts: they describe the task without revealing positions. */
+export interface CrosswordClue {
+  id: string;
+  clue: string;
+  length: number;
+}
+
+export interface WordSearchTarget {
+  id: string;
+  label: string;
 }
 
 /** Private authoring data. Never serialize this to a learner. */

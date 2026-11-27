@@ -38,6 +38,12 @@ const gridSchema = z
     'شبكة النشاط كبيرة جداً',
   );
 const directionSchema = z.enum(['ACROSS', 'DOWN', 'DIAGONAL_DOWN', 'DIAGONAL_UP']);
+const clueSchema = z.object({
+  id,
+  clue: z.string().trim().max(500),
+  length: z.number().int().positive().max(ACTIVITY_LIMITS.maxAnswerLength),
+});
+const targetSchema = z.object({ id, label: text });
 const positionSchema = z.object({
   row: z.number().int().min(0).max(ACTIVITY_LIMITS.maxGridRows - 1),
   col: z.number().int().min(0).max(ACTIVITY_LIMITS.maxGridColumns - 1),
@@ -47,8 +53,18 @@ export const activityConfigSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('SINGLE_CHOICE'), ...baseConfig, options }),
   z.object({ kind: z.literal('MULTIPLE_CHOICE'), ...baseConfig, options }),
   z.object({ kind: z.literal('TRUE_FALSE'), ...baseConfig }),
-  z.object({ kind: z.literal('CROSSWORD'), ...baseConfig, grid: gridSchema }),
-  z.object({ kind: z.literal('WORD_SEARCH'), ...baseConfig, grid: gridSchema }),
+  z.object({
+    kind: z.literal('CROSSWORD'),
+    ...baseConfig,
+    grid: gridSchema,
+    clues: z.array(clueSchema).min(1).max(50),
+  }),
+  z.object({
+    kind: z.literal('WORD_SEARCH'),
+    ...baseConfig,
+    grid: gridSchema,
+    targets: z.array(targetSchema).min(1).max(50),
+  }),
   z.object({ kind: z.literal('MATCHING'), ...baseConfig, left: options, right: options }),
   z.object({ kind: z.literal('ORDERING'), ...baseConfig, items: options }),
   z.object({ kind: z.literal('FILL_IN_THE_BLANKS'), ...baseConfig, blankIds: z.array(id).min(1).max(ACTIVITY_LIMITS.maxOptions) }),
@@ -234,6 +250,18 @@ export function assertConfigSpecMatch(config: ActivityConfig, spec: ActivityAnsw
       ) {
         throw new Error('ACTIVITY_ENTRY_OUTSIDE_GRID');
       }
+      if (
+        !sameSet(
+          config.clues.map((clue) => clue.id),
+          ids,
+        ) ||
+        config.clues.some((clue) => {
+          const entry = spec.entries.find((item) => item.id === clue.id);
+          return !entry || entry.answer.length !== clue.length;
+        })
+      ) {
+        throw new Error('ACTIVITY_CLUES_MISMATCH');
+      }
       break;
     }
     case 'WORD_SEARCH': {
@@ -246,6 +274,14 @@ export function assertConfigSpecMatch(config: ActivityConfig, spec: ActivityAnsw
         )
       ) {
         throw new Error('ACTIVITY_ENTRY_OUTSIDE_GRID');
+      }
+      if (
+        !sameSet(
+          config.targets.map((target) => target.id),
+          ids,
+        )
+      ) {
+        throw new Error('ACTIVITY_TARGETS_MISMATCH');
       }
       break;
     }

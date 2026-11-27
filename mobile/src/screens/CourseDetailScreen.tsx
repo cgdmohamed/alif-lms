@@ -27,6 +27,7 @@ import type {
   Submission,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { ActivityPlayer } from '../components/ActivityPlayer';
 import { LessonContent } from '../components/LessonContent';
 import { Icon } from '../components/Icon';
 import type { IconName } from '../components/icons';
@@ -645,7 +646,10 @@ export function CourseDetailScreen({
               </>
             ) : null}
 
-            {lesson.kind === 'QUIZ' ? (
+            {lesson.activityKind && lesson.activityConfig ? (
+              <ActivityPlayer lesson={lesson} />
+            ) : null}
+            {!lesson.activityKind && lesson.kind === 'QUIZ' ? (
               <View style={styles.card}>
                 <LessonContent html={lesson.content} />
                 {lesson.questions.length === 0 ? (

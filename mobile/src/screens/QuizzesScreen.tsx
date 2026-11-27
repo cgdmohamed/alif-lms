@@ -67,7 +67,9 @@ export function QuizzesScreen({
           style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
         >
           <View style={styles.row}>
-            <Badge label={`${quiz.questionCount} أسئلة`} />
+            <Badge
+              label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`}
+            />
             <Text style={styles.sectionTitle}>{quiz.title}</Text>
           </View>
           <Text style={styles.muted}>{quiz.courseTitle}</Text>

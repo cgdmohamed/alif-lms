@@ -192,6 +192,26 @@ export type Submission = {
 export type Module = { id: string; title: string; order: number; lessons: Lesson[] };
 export type CourseDetail = Course & { modules: Module[] };
 
+export type ActivityResult = {
+  runId: string;
+  mode: 'QUIZ' | 'PRACTICE' | 'LIVE';
+  resultStatus: 'GRADED' | 'PENDING' | 'POLL' | 'UNANSWERED' | 'INVALID';
+  score: number;
+  maxScore: number;
+  scorePercent: number | null;
+  totalItems: number;
+  answeredItems: number;
+  correctItems: number;
+  items: Array<{
+    ordinal: number;
+    correct: boolean;
+    pointsEarned: number;
+    pointsPossible: number;
+    status: string;
+  }>;
+  completedAt?: string;
+};
+
 export type QuizResult = {
   runId?: string;
   mode?: 'QUIZ' | 'PRACTICE' | 'LIVE';

@@ -21,9 +21,11 @@ export type ActivityConfig = (BaseConfig & {
 }) | (BaseConfig & {
     kind: 'CROSSWORD';
     grid: string[][];
+    clues: CrosswordClue[];
 }) | (BaseConfig & {
     kind: 'WORD_SEARCH';
     grid: string[][];
+    targets: WordSearchTarget[];
 }) | (BaseConfig & {
     kind: 'MATCHING';
     left: string[];
@@ -57,6 +59,16 @@ export interface FillBlank {
     id: string;
     acceptedAnswers: string[];
     hint?: string;
+}
+/** Safe public prompts: they describe the task without revealing positions. */
+export interface CrosswordClue {
+    id: string;
+    clue: string;
+    length: number;
+}
+export interface WordSearchTarget {
+    id: string;
+    label: string;
 }
 /** Private authoring data. Never serialize this to a learner. */
 export type ActivityAnswerSpec = {
