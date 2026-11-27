@@ -1,12 +1,17 @@
+import { randomUUID } from 'node:crypto';
 import {
+  ActivityResultStatus,
   CourseStatus,
+  ExecutionMode,
   LessonKind,
   LessonType,
   LicenseStatus,
   MembershipRole,
   type CourseCoverType,
   type Lesson,
+  type Prisma,
 } from '@prisma/client';
+import type { ActivityAnswer } from '@alif/activities';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import {
   assertCourseContentAccess,
@@ -232,11 +237,97 @@ export async function getCourse(courseId: string, ctx: DbContext) {
   });
 }
 
+/** Stable context for a client retry key; live/group executions add their own scope. */
+export function activityContextKey(input: {
+  lessonId: string;
+  mode: ExecutionMode;
+  liveSessionId?: string;
+  groupKey?: string;
+}): string {
+  return [input.lessonId, input.mode, input.liveSessionId ?? '', input.groupKey ?? ''].join('|');
+}
+
+async function markLessonComplete(
+  tx: Tx,
+  input: {
+    schoolId: string;
+    studentId: string;
+    courseId: string;
+    lessonId: string;
+    runId: string;
+    mode: ExecutionMode;
+  },
+) {
+  await tx.lessonCompletion.upsert({
+    where: {
+      schoolId_studentId_lessonId: {
+        schoolId: input.schoolId,
+        studentId: input.studentId,
+        lessonId: input.lessonId,
+      },
+    },
+    create: {
+      schoolId: input.schoolId,
+      studentId: input.studentId,
+      courseId: input.courseId,
+      lessonId: input.lessonId,
+      sourceRunId: input.runId,
+      mode: input.mode,
+    },
+    // The first completion timestamp is historical data and is never rewritten.
+    update: { sourceRunId: input.runId, mode: input.mode },
+  });
+
+  const [totalLessons, completedLessons] = await Promise.all([
+    tx.lesson.count({ where: { module: { courseId: input.courseId } } }),
+    tx.lessonCompletion.count({
+      where: {
+        schoolId: input.schoolId,
+        studentId: input.studentId,
+        courseId: input.courseId,
+      },
+    }),
+  ]);
+  await tx.progress.upsert({
+    where: {
+      schoolId_studentId_courseId: {
+        schoolId: input.schoolId,
+        studentId: input.studentId,
+        courseId: input.courseId,
+      },
+    },
+    create: {
+      schoolId: input.schoolId,
+      studentId: input.studentId,
+      courseId: input.courseId,
+      totalLessons,
+      completedLessons,
+      pct: totalLessons ? Math.round((completedLessons / totalLessons) * 100) : 0,
+    },
+    update: {
+      totalLessons,
+      completedLessons,
+      pct: totalLessons ? Math.min(100, Math.round((completedLessons / totalLessons) * 100)) : 0,
+    },
+  });
+}
+
 /**
- * Grades a lesson quiz on the server so correct answers are never shipped to clients.
- * The course must be published and the caller's school must hold an active license.
+ * Grades a lesson quiz on the server and persists one immutable AttemptRun plus
+ * one Attempt per answer. Correct answers are frozen in the run snapshot, not
+ * in every answer row, and are never shipped to clients.
  */
 export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: DbContext) {
+  if (!ctx.userId || !ctx.schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
+  const mode = input.mode ?? ExecutionMode.PRACTICE;
+  if (mode === ExecutionMode.LIVE) {
+    throw badRequest('تنفيذ نشاط الللايف يتم من جلسة البث المباشر');
+  }
+  const schoolId = ctx.schoolId;
+  const studentId = ctx.userId;
+  const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
+  const contextKey = activityContextKey({ lessonId, mode });
+
   return withDb(ctx, async (tx) => {
     const lesson = await tx.lesson.findUnique({
       where: { id: lessonId },
@@ -250,25 +341,138 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
       throw forbidden('هذا الدرس غير متاح');
     }
     await assertCourseContentAccess(tx, ctx, lesson.module.course.id);
+    if (input.answers.length !== lesson.questions.length) {
+      throw badRequest('عدد الإجابات لا يطابق عدد الأسئلة');
+    }
 
-    const results = lesson.questions.map((question, index) => ({
-      questionId: question.id,
-      correct: input.answers[index] === question.correctIndex,
-    }));
-    const correctAnswers = results.filter((result) => result.correct).length;
-    const totalQuestions = results.length;
+    const existing = await tx.attemptRun.findUnique({
+      where: {
+        schoolId_studentId_contextKey_idempotencyKey: { schoolId, studentId, contextKey, idempotencyKey },
+      },
+      include: { attempts: { orderBy: { ordinal: 'asc' } } },
+    });
+    if (existing) {
+      return {
+        runId: existing.id,
+        mode: existing.mode,
+        totalQuestions: existing.attempts.length,
+        correctAnswers: existing.attempts.filter((attempt) => attempt.isCorrect).length,
+        totalPoints: existing.maxScore,
+        earnedPoints: existing.score,
+        scorePercent: existing.scorePercent ?? 0,
+        results: existing.attempts.map((attempt) => attempt.isCorrect),
+        resultStatus: existing.resultStatus,
+        completedAt: existing.completedAt,
+      };
+    }
+
+    const definitionSnapshot = {
+      schemaVersion: 1,
+      lessonId,
+      title: lesson.title,
+      kind: 'QUIZ_LESSON',
+      questions: lesson.questions.map((question) => ({
+        id: question.id,
+        order: question.order,
+        prompt: question.prompt,
+        options: question.options,
+        points: question.points,
+        activityKind: 'SINGLE_CHOICE',
+        // Optional skill mapping; populated when question definitions carry it.
+        skillCodes: [],
+      })),
+    } as unknown as Prisma.InputJsonValue;
+    const answerSpecSnapshot = {
+      schemaVersion: 1,
+      questions: lesson.questions.map((question) => ({
+        id: question.id,
+        activityKind: 'SINGLE_CHOICE',
+        correctIndex: question.correctIndex,
+        points: question.points,
+      })),
+    } as unknown as Prisma.InputJsonValue;
+
+    const results = lesson.questions.map((question, index) => {
+      const choice = input.answers[index];
+      return {
+        question,
+        choice,
+        correct: choice >= 0 && choice === question.correctIndex,
+      };
+    });
     const totalPoints = lesson.questions.reduce((sum, question) => sum + question.points, 0);
-    const earnedPoints = lesson.questions.reduce(
-      (sum, question, index) => sum + (results[index]?.correct ? question.points : 0),
+    const earnedPoints = results.reduce(
+      (sum, result) => sum + (result.correct ? result.question.points : 0),
       0,
     );
+    const completedAt = new Date();
+
+    const run = await tx.attemptRun.create({
+      data: {
+        schoolId,
+        studentId,
+        courseId: lesson.module.course.id,
+        lessonId,
+        mode,
+        contextKey,
+        idempotencyKey,
+        definitionSnapshot,
+        answerSpecSnapshot,
+        score: earnedPoints,
+        maxScore: totalPoints,
+        scorePercent: totalPoints === 0 ? 100 : Math.round((earnedPoints / totalPoints) * 100),
+        resultStatus: ActivityResultStatus.GRADED,
+        completedAt,
+      },
+      select: { id: true },
+    });
+
+    await tx.attempt.createMany({
+      data: results.map((result, ordinal) => {
+        const answer: ActivityAnswer = {
+          kind: 'SINGLE_CHOICE',
+          choiceIndex: result.choice < 0 ? null : result.choice,
+        };
+        const points = result.correct ? result.question.points : 0;
+        return {
+          schoolId,
+          studentId,
+          lessonId,
+          questionId: result.question.id,
+          runId: run.id,
+          ordinal,
+          answer: answer as unknown as Prisma.InputJsonValue,
+          answerIndex: result.choice,
+          isCorrect: result.correct,
+          score: points,
+          pointsEarned: points,
+          pointsPossible: result.question.points,
+          resultStatus:
+            result.choice < 0 ? ActivityResultStatus.UNANSWERED : ActivityResultStatus.GRADED,
+        };
+      }),
+    });
+
+    await markLessonComplete(tx, {
+      schoolId,
+      studentId,
+      courseId: lesson.module.course.id,
+      lessonId,
+      runId: run.id,
+      mode,
+    });
+
     return {
-      totalQuestions,
-      correctAnswers,
+      runId: run.id,
+      mode,
+      totalQuestions: lesson.questions.length,
+      correctAnswers: results.filter((result) => result.correct).length,
       totalPoints,
       earnedPoints,
       scorePercent: totalPoints === 0 ? 100 : Math.round((earnedPoints / totalPoints) * 100),
       results: results.map((result) => result.correct),
+      resultStatus: ActivityResultStatus.GRADED,
+      completedAt,
     };
   });
 }

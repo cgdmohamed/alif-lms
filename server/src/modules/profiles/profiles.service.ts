@@ -81,6 +81,7 @@ export async function getStudentProfile(
               module: { select: { courseId: true, course: { select: { title: true } } } },
             },
           },
+          run: { select: { courseId: true, mode: true } },
         },
         orderBy: { attemptedAt: 'desc' },
         take: 300,
@@ -131,7 +132,9 @@ export async function getStudentProfile(
 
     const attemptsByCourse = new Map<string, { count: number; correct: number; score: number }>();
     for (const attempt of attempts) {
-      const courseId = attempt.lesson.module.courseId;
+      // New runs keep the course id even if the source lesson was later removed.
+      const courseId = attempt.run?.courseId ?? attempt.lesson?.module.courseId;
+      if (!courseId) continue;
       const stats = attemptsByCourse.get(courseId) ?? { count: 0, correct: 0, score: 0 };
       stats.count += 1;
       stats.correct += attempt.isCorrect ? 1 : 0;
@@ -208,7 +211,7 @@ export async function getStudentProfile(
       ...attempts.slice(0, 5).map((item) => ({
         at: item.attemptedAt,
         type: 'ATTEMPT' as const,
-        label: `إجابة على ${item.lesson.title} — ${item.isCorrect ? 'صحيحة' : 'خاطئة'}`,
+        label: `إجابة على ${item.lesson?.title ?? 'نشاط محفوظ'} — ${item.isCorrect ? 'صحيحة' : 'خاطئة'}`,
       })),
       ...submissions.slice(0, 5).map((item) => ({
         at: item.submittedAt,

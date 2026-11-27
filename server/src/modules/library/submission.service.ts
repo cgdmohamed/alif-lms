@@ -9,6 +9,7 @@ import {
   notifySubmissionGraded,
   notifySubmissionSubmitted,
 } from '../notifications/notification.events.js';
+import { assertGrader, assertGradeWithinMax } from './grading.js';
 
 function requireStudentContext(ctx: DbContext): { userId: string; schoolId: string } {
   if (!ctx.userId || !ctx.schoolId) {
@@ -173,15 +174,13 @@ export async function createSubmission(
 /** Teachers and platform staff grade submissions from their own tenant scope. */
 export async function gradeSubmission(submissionId: string, input: GradeSubmissionInput, ctx: DbContext) {
   const updated = await withDb(ctx, async (tx) => {
-    if (!isTeacher(ctx)) throw forbidden('هذا الإجراء للمعلم أو مدير المدرسة فقط');
+    assertGrader(ctx);
     const submission = await tx.submission.findUnique({
       where: { id: submissionId },
       include: { lesson: { select: { maxPoints: true, title: true } } },
     });
     if (!submission) throw notFound('التسليم غير موجود');
-    if (submission.lesson.maxPoints !== null && input.points > submission.lesson.maxPoints) {
-      throw badRequest('الدرجة تتجاوز الحد الأعلى للتكليف');
-    }
+    assertGradeWithinMax(input.points, submission.lesson.maxPoints);
     const graded = await tx.submission.update({
       where: { id: submissionId },
       data: {

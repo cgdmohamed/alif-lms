@@ -15,6 +15,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 import { downloadAttachment } from '../api/attachments';
 import { api, apiForm, formatDate, getLiveSessionToken, resolveVideoUrl } from '../api/client';
+import { createRequestId } from '../api/deviceId';
 import type {
   CourseAccess,
   CourseDetail,
@@ -287,10 +288,14 @@ export function CourseDetailScreen({
     setSubmitting(true);
     setError(null);
     setSuccess('');
+    const idempotencyKey = createRequestId();
     try {
       const graded = await api<QuizResult>(`/library/lessons/${lesson.id}/quiz/submit`, {
         method: 'POST',
-        body: { answers: lesson.questions.map((question) => answers[question.id] ?? -1) },
+        body: {
+          answers: lesson.questions.map((question) => answers[question.id] ?? -1),
+          idempotencyKey,
+        },
       });
       setResult(graded);
       setPendingQuiz(null);

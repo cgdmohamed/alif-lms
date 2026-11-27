@@ -23,6 +23,7 @@ import {
   createLessonSchema,
   createModuleSchema,
   createQuestionSchema,
+  gradeActivityRunSchema,
   createSubmissionSchema,
   gradeSubmissionSchema,
   listCoursesQuerySchema,
@@ -74,6 +75,7 @@ import {
   gradeSubmission,
   listAssignmentSubmissions,
 } from './submission.service.js';
+import { gradeActivityRun } from './attempt-run.service.js';
 import { MEDIA_KEY_PATTERN, mediaDirPath, videoUpload } from './video-upload.js';
 import { coverTypeForFilename, coverUpload } from './cover-upload.js';
 import { ATTACHMENT_KEY_PATTERN, attachmentUpload } from './lesson-attachment-upload.js';
@@ -231,6 +233,15 @@ libraryRouter.patch(
   validate(gradeSubmissionSchema),
   asyncHandler(async (req, res) => {
     res.json(await gradeSubmission(req.params.id, req.body, dbContext(req)));
+  }),
+);
+
+/** Open/non-auto-graded activity runs use the same grading controls as assignments. */
+libraryRouter.patch(
+  '/attempt-runs/:id/grade',
+  validate(gradeActivityRunSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await gradeActivityRun(req.params.id, req.body, dbContext(req)));
   }),
 );
 

@@ -190,6 +190,10 @@ export type Module = { id: string; title: string; order: number; lessons: Lesson
 export type CourseDetail = Course & { modules: Module[] };
 
 export type QuizResult = {
+  runId?: string;
+  mode?: 'QUIZ' | 'PRACTICE' | 'LIVE';
+  resultStatus?: 'GRADED' | 'PENDING' | 'POLL' | 'UNANSWERED' | 'INVALID';
+  completedAt?: string;
   totalQuestions: number;
   correctAnswers: number;
   totalPoints: number;

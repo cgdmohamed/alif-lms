@@ -1,6 +1,8 @@
 import {
+  ActivityResultStatus,
   CourseAccessRequestStatus,
   CourseStatus,
+  ExecutionMode,
   LessonKind,
   LessonType,
   SubmissionStatus,
@@ -154,8 +156,26 @@ export const reorderLessonsSchema = z.object({
   orderedIds: z.array(z.string().uuid()).min(1).max(500),
 });
 
+/**
+ * -1 means unanswered. The server still requires one entry per question and
+ * checks every index against the frozen definition, never against client data.
+ */
 export const submitQuizSchema = z.object({
-  answers: z.array(z.number().int().nonnegative()).max(200),
+  answers: z.array(z.number().int().min(-1).max(999)).max(200),
+  /** Client-generated retry key, scoped by the server to student + lesson + mode. */
+  idempotencyKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(128)
+    .regex(/^[A-Za-z0-9._:-]+$/, 'مفتاح محاولة غير صالح')
+    .optional(),
+  mode: z.nativeEnum(ExecutionMode).optional(),
+});
+
+/** Grading for open/non-auto-graded activity runs reuses assignment grade limits. */
+export const gradeActivityRunSchema = gradeSubmissionSchema.omit({ status: true }).extend({
+  status: z.nativeEnum(ActivityResultStatus).default(ActivityResultStatus.GRADED),
 });
 
 /** Shared paging query for list responses (courses, submissions, attachments). */
@@ -196,5 +216,6 @@ export type ReorderLessonsInput = z.infer<typeof reorderLessonsSchema>;
 export type SubmitQuizInput = z.infer<typeof submitQuizSchema>;
 export type CreateSubmissionInput = z.infer<typeof createSubmissionSchema>;
 export type GradeSubmissionInput = z.infer<typeof gradeSubmissionSchema>;
+export type GradeActivityRunInput = z.infer<typeof gradeActivityRunSchema>;
 export type CourseAccessRequestInput = z.infer<typeof courseAccessRequestSchema>;
 export type ResolveAccessRequestInput = z.infer<typeof resolveAccessRequestSchema>;

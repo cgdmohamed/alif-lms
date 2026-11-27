@@ -3,9 +3,16 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const DEVICE_ID_KEY = 'alif.mobile.deviceId';
 let cachedId: string | null = null;
 
-function createDeviceId(): string {
+function createRequestId(): string {
   const uuid = globalThis.crypto?.randomUUID?.();
-  return uuid ?? `mobile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  return uuid ?? `req-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Short-lived key for retry-safe write requests; not persisted as identity. */
+export { createRequestId };
+
+function createDeviceId(): string {
+  return createRequestId().replace(/^req-/, 'mobile-');
 }
 
 /**
