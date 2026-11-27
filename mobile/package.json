@@ -14,6 +14,7 @@
     "build:production": "npx eas-cli build --profile production --platform all"
   },
   "dependencies": {
+    "@alif/activities": "file:../shared/activities",
     "@config-plugins/react-native-webrtc": "^15.0.2",
     "@expo/metro-runtime": "~58.0.17",
     "@expo/vector-icons": "^15.0.2",
