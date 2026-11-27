@@ -1,3 +1,10 @@
+import type {
+  ActivityConfig,
+  ActivityKind,
+  LiveActivitySummary,
+  ParticipantMode,
+} from '@alif/activities';
+
 export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
@@ -531,6 +538,28 @@ export type LiveAttendanceEntry = {
   lastSeenAt: string;
   leftAt: string | null;
   removedAt: string | null;
+  /** Device-scoped connection periods recorded from LiveKit webhooks. */
+  intervals: Array<{ joinedAt: string; leftAt: string | null }>;
+};
+
+export type LiveActivityLessonOption = {
+  lessonId: string;
+  title: string;
+  kind: string;
+};
+
+export type LiveActivityLaunchView = {
+  sessionId: string;
+  lessonId: string;
+  launchId: string;
+  kind: ActivityKind;
+  mode: 'LIVE';
+  participantMode: ParticipantMode;
+  launchedAt: string;
+  closedAt: string | null;
+  title: string;
+  config: ActivityConfig;
+  summary: LiveActivitySummary;
 };
 
 export type LiveSessionSummary = {

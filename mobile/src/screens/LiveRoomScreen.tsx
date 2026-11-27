@@ -10,12 +10,21 @@ import {
   type TextStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { LIVE_ACTIVITY_EVENT } from '@alif/activities';
 import { api, formatDate, getLiveSessionToken } from '../api/client';
-import type { LivePlaybackSource, LiveSession, RtcToken } from '../api/types';
+import type {
+  LiveActivityLaunchView,
+  LivePlaybackSource,
+  LiveSession,
+  RealtimeEvent,
+  RtcToken,
+} from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { ActivityPlayer } from '../components/ActivityPlayer';
 import { Icon } from '../components/Icon';
 import { LiveInteractionPanel } from '../components/LiveInteractionPanel';
 import { AppButton, IconButton } from '../components/ui';
+import { subscribeLiveActivity } from '../live/liveActivityEvents';
 import { RtcVideoView } from '../rtc/RtcVideoView';
 import { useLiveKitRoom, type RtcQuality, type RtcStatus } from '../rtc/useLiveKitRoom';
 import { colors, fontSize, radius, space } from '../theme';
@@ -28,7 +37,7 @@ type Credentials = {
   canPublish: boolean;
 };
 
-type Sheet = 'none' | 'questions' | 'participants' | 'info' | 'recording';
+type Sheet = 'none' | 'questions' | 'participants' | 'info' | 'recording' | 'activity';
 
 const QUALITY_TEXT: Record<RtcQuality, string> = {
   excellent: 'ممتاز',
@@ -297,10 +306,63 @@ export function LiveRoomScreen({
   const [retryTick, setRetryTick] = useState(0);
   const [sessionState, setSessionState] = useState(session);
   const [sheet, setSheet] = useState<Sheet>('none');
+  const [liveActivity, setLiveActivity] = useState<LiveActivityLaunchView | null>(null);
   const [chromeHidden, setChromeHidden] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
   const [handBusy, setHandBusy] = useState(false);
   const tokenRef = useRef(token);
+
+  // One /ws connection belongs to the app shell; this room only listens for
+  // signaling scoped to its own session and refetches public details via REST.
+  useEffect(() => {
+    let active = true;
+    const refresh = async () => {
+      try {
+        const current = await api<LiveActivityLaunchView | null>(
+          `/live/sessions/${session.id}/activities/current`,
+        );
+        if (!active) return;
+        setLiveActivity(current);
+        if (current && !current.closedAt) setSheet('activity');
+      } catch {
+        // A missed refresh is retried on the next event; no private data is cached.
+      }
+    };
+    void refresh();
+    const unsubscribe = subscribeLiveActivity((event: RealtimeEvent) => {
+      const data = event.data as { sessionId?: unknown; launchId?: unknown };
+      if (data?.sessionId !== session.id) return;
+      if (event.type === LIVE_ACTIVITY_EVENT.SUMMARY && data.launchId) {
+        const summary = event.data as Partial<LiveActivityLaunchView['summary']>;
+        if (
+          typeof summary.submissionCount !== 'number' ||
+          typeof summary.gradedCount !== 'number' ||
+          typeof summary.correctCount !== 'number'
+        ) {
+          void refresh();
+          return;
+        }
+        setLiveActivity((current) =>
+          current && current.launchId === data.launchId
+            ? {
+                ...current,
+                summary: {
+                  submissionCount: summary.submissionCount as number,
+                  gradedCount: summary.gradedCount as number,
+                  correctCount: summary.correctCount as number,
+                },
+              }
+            : current,
+        );
+        return;
+      }
+      void refresh();
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [session.id]);
 
   const sessionEnded = sessionState.status === 'ENDED' || sessionState.status === 'CANCELLED';
 
@@ -602,6 +664,13 @@ export function LiveRoomScreen({
                     </>
                   ) : null}
                   <Control
+                    icon="quiz"
+                    label="النشاط"
+                    active={Boolean(liveActivity && !liveActivity.closedAt && sheet === 'activity')}
+                    disabled={!liveActivity || Boolean(liveActivity.closedAt)}
+                    onPress={() => setSheet('activity')}
+                  />
+                  <Control
                     icon="hand"
                     label={handRaised ? 'إنزال اليد' : 'رفع اليد'}
                     active={handRaised}
@@ -649,7 +718,9 @@ export function LiveRoomScreen({
                   ? 'المشاركون'
                   : sheet === 'recording'
                     ? 'تسجيل اللقاء'
-                    : 'معلومات اللقاء'}
+                    : sheet === 'activity'
+                      ? 'النشاط المباشر'
+                      : 'معلومات اللقاء'}
             </Text>
             <IconButton icon="close" label="إغلاق" onPress={closeSheet} tone="muted" />
           </View>
@@ -661,6 +732,9 @@ export function LiveRoomScreen({
                 onRemoved={leave}
                 embedded
               />
+            ) : null}
+            {sheet === 'activity' && liveActivity ? (
+              <ActivityPlayer key={liveActivity.launchId} liveLaunch={liveActivity} />
             ) : null}
             {sheet === 'participants' ? (
               <View style={localStyles.participantCard}>

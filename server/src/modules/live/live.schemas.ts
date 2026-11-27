@@ -48,6 +48,17 @@ export const removeParticipantSchema = z.object({
 });
 
 /** A stable per-device value; the server combines it with session/user IDs. */
+export const launchLiveActivitySchema = z.object({
+  lessonId: z.string().uuid(),
+  groupKey: z
+    .string()
+    .trim()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9._:-]+$/, 'مجموعة غير صالحة')
+    .optional(),
+});
+
 export const tokenRequestSchema = z.object({
   deviceId: z
     .string()
@@ -65,3 +76,4 @@ export type ListQuestionsInput = z.infer<typeof listQuestionsSchema>;
 export type ModerateQuestionInput = z.infer<typeof moderateQuestionSchema>;
 export type RemoveParticipantInput = z.infer<typeof removeParticipantSchema>;
 export type TokenRequestInput = z.infer<typeof tokenRequestSchema>;
+export type LaunchLiveActivityInput = z.infer<typeof launchLiveActivitySchema>;

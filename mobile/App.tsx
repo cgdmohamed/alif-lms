@@ -26,6 +26,7 @@ import type {
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
 import { ErrorBoundary, IconButton } from './src/components/ui';
 import { TabBar, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
+import { forwardLiveActivityEvent } from './src/live/liveActivityEvents';
 import {
   asRecord,
   notificationIdFromData,
@@ -178,6 +179,7 @@ function Navigator() {
   const handleRealtime = useCallback(
     (event: RealtimeEvent) => {
       const data = asRecord(event.data);
+      forwardLiveActivityEvent(event);
       if (event.type === 'notification:unread-count') {
         const count = data?.count;
         if (typeof count === 'number' && Number.isFinite(count)) {

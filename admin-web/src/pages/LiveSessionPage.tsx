@@ -13,6 +13,8 @@ import {
 import { api, formatDate } from '../api/client';
 import { canManageLiveSession, requestJoinToken } from '../api/live';
 import type {
+  LiveActivityLaunchView,
+  LiveActivityLessonOption,
   LiveKitToken,
   LivePlaybackSource,
   LiveSession,
@@ -91,6 +93,10 @@ export function LiveSessionPage({
   const [tokenInfo, setTokenInfo] = useState<LiveKitToken | null>(null);
   const [playback, setPlayback] = useState<LivePlaybackSource | null>(null);
   const [recordingView, setRecordingView] = useState<{ title: string; result: unknown } | null>(null);
+  const [activityLessons, setActivityLessons] = useState<LiveActivityLessonOption[]>([]);
+  const [liveActivity, setLiveActivity] = useState<LiveActivityLaunchView | null>(null);
+  const [activityError, setActivityError] = useState<string | null>(null);
+  const [activityBusy, setActivityBusy] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsLoading, setSettingsLoading] = useState(false);
   const autoJoinedRef = useRef('');
@@ -160,6 +166,58 @@ export function LiveSessionPage({
     setPlayback(source);
     return source;
   }, [sessionId]);
+
+  const refreshLiveActivity = useCallback(async () => {
+    if (!currentSessionId) return;
+    const [lessons, current] = await Promise.all([
+      api<LiveActivityLessonOption[]>(`/live/sessions/${currentSessionId}/activities/lessons`),
+      api<LiveActivityLaunchView | null>(`/live/sessions/${currentSessionId}/activities/current`),
+    ]);
+    setActivityLessons(lessons);
+    setLiveActivity(current);
+  }, [currentSessionId]);
+
+  useEffect(() => {
+    if (!canManage || session?.status !== 'LIVE') return;
+    void refreshLiveActivity().catch((err) => setActivityError(errorText(err)));
+  }, [canManage, refreshLiveActivity, session?.status]);
+
+  const launchActivity = useCallback(
+    async (lessonId: string) => {
+      if (!currentSessionId) return;
+      setActivityBusy(true);
+      setActivityError(null);
+      try {
+        setLiveActivity(
+          await api<LiveActivityLaunchView>(`/live/sessions/${currentSessionId}/activities`, {
+            method: 'POST',
+            body: { lessonId },
+          }),
+        );
+        setNotice('تم إطلاق النشاط على شاشة البث');
+      } catch (err) {
+        setActivityError(errorText(err));
+      } finally {
+        setActivityBusy(false);
+      }
+    },
+    [currentSessionId],
+  );
+
+  const closeActivity = useCallback(async () => {
+    if (!currentSessionId) return;
+    setActivityBusy(true);
+    setActivityError(null);
+    try {
+      await api(`/live/sessions/${currentSessionId}/activities/current`, { method: 'DELETE' });
+      setLiveActivity(null);
+      setNotice('تم إنهاء النشاط');
+    } catch (err) {
+      setActivityError(errorText(err));
+    } finally {
+      setActivityBusy(false);
+    }
+  }, [currentSessionId]);
 
   // Join as soon as the class is live. The server grants publisher only to the
   // assigned instructor; everyone else falls back to the playback source.
@@ -465,6 +523,15 @@ export function LiveSessionPage({
                   toolbarActions={recordingControl}
                   stageNotice={stageNotice}
                   onStateChange={handleHostStateChange}
+                  activity={
+                    liveActivity && !liveActivity.closedAt
+                      ? {
+                          launchId: liveActivity.launchId,
+                          title: liveActivity.title,
+                          config: liveActivity.config,
+                        }
+                      : null
+                  }
                 />
               ) : (
                 <LiveStudioStage
@@ -506,7 +573,17 @@ export function LiveSessionPage({
             </div>
 
             <aside dir="rtl" className="min-h-0 min-w-0 border-t bg-card lg:border-s lg:border-t-0">
-              <LiveStudioSidebar session={session} canManage={canManage} busy={busy} />
+              <LiveStudioSidebar
+                session={session}
+                canManage={canManage}
+                busy={busy}
+                activityLessons={activityLessons}
+                liveActivity={liveActivity}
+                onLaunchActivity={(lessonId) => void launchActivity(lessonId)}
+                onCloseActivity={() => void closeActivity()}
+                activityBusy={activityBusy}
+                activityError={activityError}
+              />
             </aside>
           </div>
         ) : null}

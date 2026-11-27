@@ -25,6 +25,11 @@ import {
   type ActivitySubmitInput,
 } from './activity.schemas.js';
 import { AnswerKindMismatchError, gradeActivity } from './activity-engine.js';
+import {
+  assertLiveParticipant,
+  broadcastLiveActivitySummary,
+  getLiveLaunchForSubmission,
+} from '../live/live-activity.service.js';
 
 /** Number of independently scoreable items, used when a lesson has no maxPoints. */
 function gradableItemCount(config: ActivityConfig, spec: ActivityAnswerSpec): number {
@@ -128,17 +133,43 @@ function toActivityResult(run: {
  * specs are frozen into the run at launch, so later author edits cannot change
  * historical results.
  */
-export function submitActivity(lessonId: string, input: ActivitySubmitInput, ctx: DbContext) {
+export async function submitActivity(lessonId: string, input: ActivitySubmitInput, ctx: DbContext) {
   if (!ctx.userId || !ctx.schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
   const schoolId = ctx.schoolId;
   const studentId = ctx.userId;
-  const mode: ExecutionMode =
-    input.mode === ExecutionMode.QUIZ ? ExecutionMode.QUIZ : ExecutionMode.PRACTICE;
-  const contextKey = activityContextKey({ lessonId, mode, groupKey: input.groupKey });
+  // Direct service calls (and existing tests) rely on the schema default too.
+  const mode = input.mode ?? ExecutionMode.PRACTICE;
+  const liveSessionId = input.liveSessionId;
+  const launchId = input.launchId;
+  if (mode === ExecutionMode.LIVE && (!liveSessionId || !launchId)) {
+    throw badRequest('بيانات تنفيذ نشاط البث المباشر غير مكتملة');
+  }
+
+  // LIVE grading uses the definition frozen at launch, never the mutable lesson.
+  const frozen = mode === ExecutionMode.LIVE
+    ? await getLiveLaunchForSubmission({ launchId: launchId!, lessonId, sessionId: liveSessionId! })
+    : null;
+  if (frozen) await assertLiveParticipant(liveSessionId!, studentId);
+  const frozenGroupKey =
+    frozen && frozen.launch.groupContext && typeof frozen.launch.groupContext === 'object'
+      ? (frozen.launch.groupContext as { groupKey?: string }).groupKey
+      : undefined;
+  if (frozenGroupKey && input.groupKey !== frozenGroupKey) {
+    throw badRequest('مفتاح المجموعة لا يطابق نشاط البث المباشر');
+  }
+
+  const contextKey = activityContextKey({
+    lessonId,
+    mode,
+    liveSessionId,
+    launchId,
+    groupKey: input.groupKey,
+  });
   const idempotencyKey = input.idempotencyKey?.trim() || randomUUID();
   const answer: ActivityAnswer = activityAnswerSchema.parse(input.answer);
+  let broadcastLaunchId: string | null = null;
 
-  return withDb(ctx, async (tx) => {
+  const result = await withDb(ctx, async (tx) => {
     const lesson = await tx.lesson.findUnique({
       where: { id: lessonId },
       include: {
@@ -146,7 +177,7 @@ export function submitActivity(lessonId: string, input: ActivitySubmitInput, ctx
       },
     });
     if (!lesson) throw notFound('الدرس غير موجود');
-    if (!lesson.activityKind || !lesson.activityConfig || !lesson.answerSpec) {
+    if (!frozen && (!lesson.activityKind || !lesson.activityConfig || !lesson.answerSpec)) {
       throw badRequest('لم يُعرّف هذا النشاط بعد');
     }
     if (!ctx.isPlatform && lesson.module.course.status !== CourseStatus.PUBLISHED) {
@@ -154,9 +185,9 @@ export function submitActivity(lessonId: string, input: ActivitySubmitInput, ctx
     }
     await assertCourseContentAccess(tx, ctx, lesson.module.course.id);
 
-    const config = activityConfigSchema.parse(lesson.activityConfig);
-    const spec = activityAnswerSpecSchema.parse(lesson.answerSpec);
-    assertConfigSpecMatch(config, spec);
+    const config = frozen?.config ?? activityConfigSchema.parse(lesson.activityConfig);
+    const spec = frozen?.answerSpec ?? activityAnswerSpecSchema.parse(lesson.answerSpec);
+    if (!frozen) assertConfigSpecMatch(config, spec);
     const maxScore =
       lesson.maxPoints ??
       (ACTIVITY_CAPABILITIES[config.kind].autoGradable
@@ -172,6 +203,7 @@ export function submitActivity(lessonId: string, input: ActivitySubmitInput, ctx
       include: { attempts: { orderBy: { ordinal: 'asc' } } },
     });
     if (existing) return toActivityResult(existing);
+    if (launchId) broadcastLaunchId = launchId;
 
     let grade;
     try {
@@ -191,8 +223,19 @@ export function submitActivity(lessonId: string, input: ActivitySubmitInput, ctx
         courseId: lesson.module.course.id,
         lessonId,
         mode,
+        liveSessionId,
+        liveLaunchId: launchId,
         participantMode: config.participantMode,
-        groupContext: input.groupKey ? { groupKey: input.groupKey } : undefined,
+        groupContext: frozen
+          ? {
+              launchId,
+              groupKey: frozenGroupKey ?? input.groupKey,
+              participantMode: config.participantMode,
+              frozenAt: frozen.launch.launchedAt.toISOString(),
+            }
+          : input.groupKey
+            ? { groupKey: input.groupKey }
+            : undefined,
         contextKey,
         idempotencyKey,
         definitionSnapshot: {
@@ -260,4 +303,9 @@ export function submitActivity(lessonId: string, input: ActivitySubmitInput, ctx
       completedAt,
     };
   });
+
+  if (broadcastLaunchId) {
+    await broadcastLiveActivitySummary(broadcastLaunchId).catch(() => undefined);
+  }
+  return result;
 }

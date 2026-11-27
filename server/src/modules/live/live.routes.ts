@@ -6,8 +6,15 @@ import { badRequest, unauthorized } from '../../utils/http-error.js';
 import { autoStartRecording, autoStopRecording } from './recording-control.service.js';
 import { handleLiveKitWebhook } from './livekit-webhook.service.js';
 import {
+  closeLiveActivity,
+  getCurrentLiveActivity,
+  launchLiveActivity,
+  listLiveActivityLessons,
+} from './live-activity.service.js';
+import {
   askQuestionSchema,
   createLiveSessionSchema,
+  launchLiveActivitySchema,
   listLiveSessionsSchema,
   listQuestionsSchema,
   moderateQuestionSchema,
@@ -26,6 +33,7 @@ import {
   setHandRaised,
 } from './live-interaction.service.js';
 import {
+  assertCanManage,
   createSession,
   getPlaybackSource,
   getSession,
@@ -156,6 +164,45 @@ liveRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await leaveLiveParticipant(req.params.id, req.auth));
+  }),
+);
+
+// ------------------------ Live activities -----------------------------------
+
+/** Host-only picker of defined activities belonging to this session's course. */
+liveRouter.get(
+  '/sessions/:id/activities/lessons',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    const session = await getSession(req.params.id, req.auth);
+    assertCanManage(req.auth, session);
+    res.json(await listLiveActivityLessons(session));
+  }),
+);
+
+/** Host launches (or replaces) the current activity; learners receive a /ws event. */
+liveRouter.post(
+  '/sessions/:id/activities',
+  validate(launchLiveActivitySchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.status(201).json(await launchLiveActivity(req.params.id, req.body, req.auth));
+  }),
+);
+
+liveRouter.get(
+  '/sessions/:id/activities/current',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await getCurrentLiveActivity(req.params.id, req.auth));
+  }),
+);
+
+liveRouter.delete(
+  '/sessions/:id/activities/current',
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await closeLiveActivity(req.params.id, req.auth));
   }),
 );
 

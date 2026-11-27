@@ -337,7 +337,9 @@ export type ActivityDefinitionInput = z.infer<typeof activityDefinitionSchema>;
 
 export const activitySubmitSchema = z.object({
   answer: activityAnswerSchema,
-  mode: z.enum(['QUIZ', 'PRACTICE']).default('PRACTICE'),
+  mode: z.enum(['QUIZ', 'PRACTICE', 'LIVE']).default('PRACTICE'),
+  liveSessionId: z.string().uuid().optional(),
+  launchId: z.string().uuid().optional(),
   idempotencyKey: z
     .string()
     .trim()

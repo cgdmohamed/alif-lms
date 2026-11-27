@@ -3,6 +3,7 @@ import {
   Check,
   EyeOff,
   Hand,
+  ListChecks,
   MessageCircle,
   Send,
   Trash2,
@@ -10,7 +11,11 @@ import {
   Users,
 } from 'lucide-react';
 import { formatTime } from '../api/client';
-import type { LiveSession } from '../api/types';
+import type {
+  LiveActivityLaunchView,
+  LiveActivityLessonOption,
+  LiveSession,
+} from '../api/types';
 import {
   Badge,
   Button,
@@ -94,10 +99,22 @@ export function LiveStudioSidebar({
   session,
   canManage,
   busy,
+  activityLessons = [],
+  liveActivity = null,
+  onLaunchActivity,
+  onCloseActivity,
+  activityBusy = false,
+  activityError = null,
 }: {
   session: LiveSession;
   canManage: boolean;
   busy: string | null;
+  activityLessons?: LiveActivityLessonOption[];
+  liveActivity?: LiveActivityLaunchView | null;
+  onLaunchActivity?: (lessonId: string) => void;
+  onCloseActivity?: () => void;
+  activityBusy?: boolean;
+  activityError?: string | null;
 }) {
   const participation = useLiveParticipation(session.id, canManage);
   const {
@@ -128,6 +145,13 @@ export function LiveStudioSidebar({
     <Tabs defaultValue="participants" dir="rtl" className="flex h-full min-h-0 w-full flex-col gap-0">
       <TabsList className="flex h-16 w-full max-w-none flex-nowrap items-stretch justify-between gap-0 rounded-none border-b bg-card p-1">
         <TabButton value="participants" icon={Users} label="المشاركون" hint="المشاركون" disabled={!canManage} />
+        <TabButton
+          value="activities"
+          icon={ListChecks}
+          label="الأنشطة"
+          hint="الأنشطة المباشرة"
+          disabled={!canManage || !onLaunchActivity}
+        />
         <TabButton
           value="hands"
           icon={Hand}
@@ -175,7 +199,8 @@ export function LiveStudioSidebar({
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-medium">{entry.name}</p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {ROLE_LABELS[entry.role] ?? entry.role} · {formatTime(entry.joinedAt)}
+                      {ROLE_LABELS[entry.role] ?? entry.role} · {formatTime(entry.joinedAt)} ·{' '}
+                      {entry.intervals.length} اتصال
                     </p>
                   </div>
                   <Badge
@@ -351,6 +376,65 @@ export function LiveStudioSidebar({
                 </li>
               );
             })}
+          </ul>
+        )}
+      </TabsContent>
+
+      <TabsContent value="activities" className={TAB_CONTENT_CLASS}>
+        <div className="mb-3 space-y-2">
+          {activityError ? <ErrorBanner error={activityError} /> : null}
+          {liveActivity && !liveActivity.closedAt ? (
+            <div className="rounded-xl bg-primary/10 p-3 text-sm">
+              <p className="font-semibold text-primary">{liveActivity.title}</p>
+              <p className="mt-1 text-xs text-muted-foreground">
+                الإرسال: {liveActivity.summary.submissionCount} · التصحيح:{' '}
+                {liveActivity.summary.gradedCount} · الإجابات الصحيحة:{' '}
+                {liveActivity.summary.correctCount}
+              </p>
+              {onCloseActivity ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="mt-2"
+                  disabled={activityBusy}
+                  onClick={onCloseActivity}
+                >
+                  إنهاء النشاط
+                </Button>
+              ) : null}
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">
+              اختر نشاطاً من أنشطة المادة لإطلاقه على شاشة البث.
+            </p>
+          )}
+        </div>
+        {activityLessons.length === 0 ? (
+          <Empty>لا توجد أنشطة معرّفة لهذه المادة</Empty>
+        ) : (
+          <ul className="space-y-2">
+            {activityLessons.map((lesson) => (
+              <li
+                key={lesson.lessonId}
+                className="flex items-center justify-between gap-2 rounded-xl bg-muted/30 p-2.5"
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-sm font-medium">{lesson.title}</p>
+                  <p className="text-xs text-muted-foreground" dir="ltr">
+                    {lesson.kind}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={activityBusy || !onLaunchActivity}
+                  onClick={() => onLaunchActivity?.(lesson.lessonId)}
+                >
+                  إطلاق
+                </Button>
+              </li>
+            ))}
           </ul>
         )}
       </TabsContent>

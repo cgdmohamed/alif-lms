@@ -217,6 +217,8 @@ model User {
   auditLogs            AuditLog[]             @relation("AuditActor")
   taughtLiveSessions   LiveSession[]          @relation("LiveInstructor")
   liveAttendance       LiveAttendance[]
+  liveAttendanceIntervals LiveAttendanceInterval[]
+  liveActivityLaunches LiveActivityLaunch[]   @relation("LiveActivityLauncher")
   liveQuestions        LiveQuestion[]         @relation("LiveQuestionAuthor")
   liveHandRaises       LiveHandRaise[]        @relation("LiveHandRaiseUser")
   moderationActions    LiveModerationAction[] @relation("LiveModerationActor")
@@ -276,6 +278,8 @@ model School {
   assignments       Assignment[]
   liveSessions      LiveSession[]
   liveAttendance    LiveAttendance[]
+  liveAttendanceIntervals LiveAttendanceInterval[]
+  liveActivityLaunches LiveActivityLaunch[]
   liveQuestions     LiveQuestion[]
   liveHandRaises    LiveHandRaise[]
   moderationActions LiveModerationAction[]
@@ -449,6 +453,7 @@ model Lesson {
   attempts          Attempt[]
   attemptRuns       AttemptRun[]
   lessonCompletions LessonCompletion[]
+  liveActivityLaunches LiveActivityLaunch[]
   submissions       Submission[]
   attachments       LessonAttachment[]
 
@@ -650,6 +655,7 @@ model AttemptRun {
   courseId           String               @db.Uuid
   lessonId           String?              @db.Uuid
   liveSessionId      String?              @db.Uuid
+  liveLaunchId       String?              @db.Uuid
   mode               ExecutionMode
   participantMode    ParticipantMode      @default(INDIVIDUAL)
   /**
@@ -679,6 +685,7 @@ model AttemptRun {
   course      Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
   lesson      Lesson?            @relation(fields: [lessonId], references: [id], onDelete: SetNull)
   liveSession LiveSession?       @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)
+  liveLaunch  LiveActivityLaunch? @relation(fields: [liveLaunchId], references: [id], onDelete: SetNull)
   grader      User?              @relation("AttemptRunGrader", fields: [gradedById], references: [id], onDelete: SetNull)
   attempts    Attempt[]
   completions LessonCompletion[]
@@ -688,6 +695,7 @@ model AttemptRun {
   @@index([courseId, mode, startedAt])
   @@index([lessonId, mode, startedAt])
   @@index([liveSessionId, startedAt])
+  @@index([liveLaunchId, startedAt])
 }
 
 model Attempt {
@@ -789,6 +797,8 @@ model LiveSession {
   lessons           Lesson[]
   attemptRuns       AttemptRun[]
   attendance        LiveAttendance[]
+  attendanceIntervals LiveAttendanceInterval[]
+  activityLaunches  LiveActivityLaunch[]
   questions         LiveQuestion[]
   handRaises        LiveHandRaise[]
   moderationActions LiveModerationAction[]
@@ -825,6 +835,58 @@ model LiveAttendance {
   @@index([schoolId, userId, joinedAt])
   @@index([sessionId, leftAt])
   @@index([sessionId, identity])
+}
+
+/**
+ * Device-scoped connection periods. LiveAttendance stays one summary row per
+ * participant; these rows record each real LiveKit join/left pair from webhooks.
+ */
+model LiveAttendanceInterval {
+  id         String              @id @default(uuid()) @db.Uuid
+  schoolId   String              @db.Uuid
+  sessionId  String              @db.Uuid
+  userId     String              @db.Uuid
+  role       LiveParticipantRole @default(LEARNER)
+  identity   String
+  deviceId   String?
+  joinedAt   DateTime            @default(now())
+  lastSeenAt DateTime            @default(now())
+  leftAt     DateTime?
+
+  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, userId, joinedAt])
+  @@index([sessionId, userId, joinedAt])
+  @@index([sessionId, identity, leftAt])
+}
+
+/**
+ * One live activity execution. Public config and private answer spec are frozen
+ * here at launch so later lesson edits cannot change a live result.
+ */
+model LiveActivityLaunch {
+  id             String          @id @default(uuid()) @db.Uuid
+  schoolId       String          @db.Uuid
+  sessionId      String          @db.Uuid
+  lessonId       String          @db.Uuid
+  launchedById   String          @db.Uuid
+  config         Json
+  answerSpec     Json
+  participantMode ParticipantMode
+  groupContext   Json?
+  launchedAt     DateTime        @default(now())
+  closedAt       DateTime?
+
+  school     School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session    LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  lesson     Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  launchedBy User        @relation("LiveActivityLauncher", fields: [launchedById], references: [id], onDelete: Cascade)
+  runs       AttemptRun[]
+
+  @@index([schoolId, sessionId, launchedAt])
+  @@index([sessionId, closedAt])
 }
 
 /// One row per processed LiveKit Egress webhook/control event (idempotency ledger).

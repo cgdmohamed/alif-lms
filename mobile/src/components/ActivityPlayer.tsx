@@ -8,7 +8,7 @@ import {
 } from '@alif/activities';
 import { api } from '../api/client';
 import { createRequestId } from '../api/deviceId';
-import type { ActivityResult, Lesson } from '../api/types';
+import type { ActivityResult, Lesson, LiveActivityLaunchView } from '../api/types';
 import { colors, fontSize, minTouch, radius, space } from '../theme';
 import { AppButton } from './ui/AppButton';
 import { Banner } from './ui/Banner';
@@ -34,9 +34,19 @@ function updateAnswer(
   return { ...answer, ...patch } as ActivityAnswer;
 }
 
-/** One generic renderer for every shared activity kind; no per-kind screens. */
-export function ActivityPlayer({ lesson }: { lesson: Lesson }): ReactElement | null {
-  const config = lesson.activityConfig as ActivityConfig | undefined;
+/**
+ * One generic renderer for every shared activity kind. The same component
+ * serves QUIZ/PRACTICE and live launches; live submissions use the snapshot
+ * frozen on the server at launch time.
+ */
+export function ActivityPlayer({
+  lesson,
+  liveLaunch,
+}: {
+  lesson?: Lesson;
+  liveLaunch?: LiveActivityLaunchView;
+}): ReactElement | null {
+  const config = (liveLaunch?.config ?? lesson?.activityConfig) as ActivityConfig | undefined;
   const [answer, setAnswer] = useState<ActivityAnswer>(() =>
     config ? emptyAnswer(config.kind) : { kind: 'OPEN', text: '' },
   );
@@ -56,10 +66,22 @@ export function ActivityPlayer({ lesson }: { lesson: Lesson }): ReactElement | n
     setError(null);
     try {
       setResult(
-        await api<ActivityResult>(`/activities/lessons/${lesson.id}/submit`, {
-          method: 'POST',
-          body: { answer, mode: 'PRACTICE', idempotencyKey: requestKey.current },
-        }),
+        await api<ActivityResult>(
+          `/activities/lessons/${liveLaunch?.lessonId ?? lesson?.id}/submit`,
+          {
+            method: 'POST',
+            body: liveLaunch
+              ? {
+                  answer,
+                  mode: 'LIVE',
+                  liveSessionId: liveLaunch.sessionId,
+                  launchId: liveLaunch.launchId,
+                  groupKey: liveLaunch.groupKey,
+                  idempotencyKey: requestKey.current,
+                }
+              : { answer, mode: 'PRACTICE', idempotencyKey: requestKey.current },
+          },
+        ),
       );
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر إرسال النشاط');
@@ -224,7 +246,10 @@ export function ActivityPlayer({ lesson }: { lesson: Lesson }): ReactElement | n
 
   return (
     <View style={localStyles.card}>
-      <Text style={localStyles.title}>{KIND_LABELS[config.kind]}</Text>
+      {liveLaunch?.title ? (
+        <Text style={localStyles.title}>{liveLaunch.title}</Text>
+      ) : null}
+      <Text style={localStyles.kind}>{KIND_LABELS[config.kind]}</Text>
       <ScrollView nestedScrollEnabled style={localStyles.fields}>
         {fields}
       </ScrollView>
@@ -257,6 +282,7 @@ const localStyles = StyleSheet.create({
     gap: space.sm,
   },
   title: { color: colors.text, fontSize: fontSize.section, fontWeight: '700' },
+  kind: { color: colors.muted, fontSize: fontSize.tiny },
   fields: { maxHeight: 320 },
   field: { gap: 4, marginBottom: space.sm },
   label: { color: colors.text, fontSize: fontSize.body },

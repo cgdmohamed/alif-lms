@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { LiveParticipantRole, Prisma } from '@prisma/client';
-import { withSystem } from '../../db.js';
+import { withSystem, type Tx } from '../../db.js';
 import { logger } from '../../middleware/logger.js';
 import { notifyRecordingReady } from '../notifications/notification.events.js';
 import { badRequest, unauthorized } from '../../utils/http-error.js';
@@ -183,6 +183,52 @@ function roleFromText(value: string | undefined): LiveParticipantRole {
   return 'LEARNER';
 }
 
+/** Device-scoped connection periods; the LiveAttendance summary stays one row per user. */
+export async function recordAttendanceInterval(
+  tx: Tx,
+  event: 'joined' | 'left',
+  input: {
+    sessionId: string;
+    schoolId: string;
+    userId: string;
+    identity: string;
+    role: LiveParticipantRole;
+    deviceId?: string;
+  },
+): Promise<void> {
+  const now = new Date();
+  if (event === 'joined') {
+    const open = await tx.liveAttendanceInterval.findFirst({
+      where: { sessionId: input.sessionId, identity: input.identity, leftAt: null },
+      select: { id: true },
+    });
+    if (open) {
+      await tx.liveAttendanceInterval.update({
+        where: { id: open.id },
+        data: { lastSeenAt: now, role: input.role, deviceId: input.deviceId },
+      });
+      return;
+    }
+    await tx.liveAttendanceInterval.create({
+      data: {
+        schoolId: input.schoolId,
+        sessionId: input.sessionId,
+        userId: input.userId,
+        identity: input.identity,
+        role: input.role,
+        deviceId: input.deviceId,
+        joinedAt: now,
+        lastSeenAt: now,
+      },
+    });
+    return;
+  }
+  await tx.liveAttendanceInterval.updateMany({
+    where: { sessionId: input.sessionId, identity: input.identity, leftAt: null },
+    data: { leftAt: now, lastSeenAt: now },
+  });
+}
+
 async function processParticipantEvent(
   event: string,
   participant: ParticipantInfo | undefined,
@@ -204,6 +250,7 @@ async function processParticipantEvent(
       select: { id: true, schoolId: true },
     });
     if (!session) return;
+    const role = roleFromText(attributes.participantRole);
 
     if (event === 'participant_joined') {
       await tx.liveAttendance.upsert({
@@ -212,8 +259,8 @@ async function processParticipantEvent(
           sessionId: session.id,
           schoolId: session.schoolId,
           userId,
-          role: roleFromText(attributes.participantRole),
-          identity: participant.identity,
+          role,
+          identity: participant.identity!,
           deviceId: attributes.deviceId,
           lastSeenAt: new Date(),
           leftAt: null,
@@ -221,15 +268,31 @@ async function processParticipantEvent(
         update: {
           lastSeenAt: new Date(),
           leftAt: null,
-          identity: participant.identity,
+          identity: participant.identity!,
           deviceId: attributes.deviceId,
-          role: roleFromText(attributes.participantRole),
+          role,
         },
+      });
+      await recordAttendanceInterval(tx, 'joined', {
+        sessionId: session.id,
+        schoolId: session.schoolId,
+        userId,
+        identity: participant.identity!,
+        role,
+        deviceId: attributes.deviceId,
       });
     } else {
       await tx.liveAttendance.updateMany({
         where: { sessionId: session.id, userId, leftAt: null },
         data: { leftAt: new Date() },
+      });
+      await recordAttendanceInterval(tx, 'left', {
+        sessionId: session.id,
+        schoolId: session.schoolId,
+        userId,
+        identity: participant.identity!,
+        role,
+        deviceId: attributes.deviceId,
       });
     }
   });

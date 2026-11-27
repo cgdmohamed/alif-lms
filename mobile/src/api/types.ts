@@ -1,3 +1,5 @@
+import type { ActivityConfig, LiveActivityInfo } from '@alif/activities';
+
 export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
@@ -280,6 +282,17 @@ export type LiveSession = {
   course?: { id: string; title: string };
   instructor?: { id: string; name: string };
   school?: { id: string; name: string };
+};
+
+export type LiveActivityLaunchView = LiveActivityInfo & {
+  title: string;
+  config: ActivityConfig;
+  closedAt: string | null;
+  summary: {
+    submissionCount: number;
+    gradedCount: number;
+    correctCount: number;
+  };
 };
 
 export type LivePlaybackSource = {

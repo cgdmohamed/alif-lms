@@ -97,7 +97,7 @@ export function liveDbContext(auth: AuthContext): DbContext {
   return { userId: auth.userId, schoolId: auth.schoolId, isPlatform: false };
 }
 
-function assertCanManage(auth: AuthContext, session: LiveSession): void {
+export function assertCanManage(auth: AuthContext, session: LiveSession): void {
   if (auth.globalRole === 'PLATFORM_OWNER' || auth.userId === session.instructorId) return;
   if (auth.schoolId === session.schoolId && auth.schoolRole === 'SCHOOL_ADMIN') return;
   throw forbidden('فقط المحاضر المُسند أو أدمن المدرسة يمكنه إدارة الجلسة');

@@ -242,9 +242,14 @@ export function activityContextKey(input: {
   lessonId: string;
   mode: ExecutionMode;
   liveSessionId?: string;
+  launchId?: string;
   groupKey?: string;
 }): string {
-  return [input.lessonId, input.mode, input.liveSessionId ?? '', input.groupKey ?? ''].join('|');
+  const parts = [input.lessonId, input.mode, input.liveSessionId ?? ''];
+  // Older keys stay byte-identical when no launch is supplied.
+  if (input.launchId) parts.push(input.launchId);
+  parts.push(input.groupKey ?? '');
+  return parts.join('|');
 }
 
 /** Shared by quiz and activity submissions so completion is computed in one place. */

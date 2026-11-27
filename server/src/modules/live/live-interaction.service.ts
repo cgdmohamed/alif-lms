@@ -304,12 +304,29 @@ export async function listAttendance(sessionId: string, auth: AuthContext) {
   const session = await getSession(sessionId, auth);
   await assertCanModerate(session, auth);
   return withSystem(async (tx) => {
-    const rows = await tx.liveAttendance.findMany({
-      where: { sessionId },
-      include: { user: { select: { name: true } } },
-      orderBy: { joinedAt: 'asc' },
-      take: 200,
-    });
+    const [rows, intervals] = await Promise.all([
+      tx.liveAttendance.findMany({
+        where: { sessionId },
+        include: { user: { select: { name: true } } },
+        orderBy: { joinedAt: 'asc' },
+        take: 200,
+      }),
+      tx.liveAttendanceInterval.findMany({
+        where: { sessionId },
+        select: { userId: true, joinedAt: true, leftAt: true },
+        orderBy: { joinedAt: 'asc' },
+        take: 1000,
+      }),
+    ]);
+    const byUser = new Map<string, Array<{ joinedAt: string; leftAt: string | null }>>();
+    for (const interval of intervals) {
+      const list = byUser.get(interval.userId) ?? [];
+      list.push({
+        joinedAt: interval.joinedAt.toISOString(),
+        leftAt: interval.leftAt?.toISOString() ?? null,
+      });
+      byUser.set(interval.userId, list);
+    }
     return rows.map((row) => ({
       userId: row.userId,
       name: row.user.name,
@@ -318,6 +335,7 @@ export async function listAttendance(sessionId: string, auth: AuthContext) {
       lastSeenAt: row.lastSeenAt.toISOString(),
       leftAt: row.leftAt?.toISOString() ?? null,
       removedAt: row.removedAt?.toISOString() ?? null,
+      intervals: byUser.get(row.userId) ?? [],
     }));
   });
 }
