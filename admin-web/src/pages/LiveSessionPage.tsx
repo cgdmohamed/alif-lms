@@ -291,7 +291,8 @@ export function LiveSessionPage({
       aria-label={recordingLabel}
       aria-pressed={recordingActive}
       className={
-        'h-11 gap-2 px-3 text-sm ' + (recordingActive ? 'text-destructive' : '')
+        'h-16 flex-col gap-1 px-2 text-[11px] leading-none ' +
+        (recordingActive ? 'text-destructive' : '')
       }
       disabled={!canManage || session?.status !== 'LIVE' || busy !== null}
       onClick={() => void runRecording(recordingActive ? 'stop' : 'start')}
