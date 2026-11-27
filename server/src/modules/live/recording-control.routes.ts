@@ -7,6 +7,7 @@ import { unauthorized } from '../../utils/http-error.js';
 import {
   pauseRecording,
   queryRecording,
+  retryRecordingFinalization,
   resumeRecording,
   startRecording,
   stopRecording,
@@ -51,6 +52,15 @@ recordingControlRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await stopRecording(req.params.id, req.auth));
+  }),
+);
+
+recordingControlRouter.post(
+  '/sessions/:id/recording/retry',
+  validate(sessionParamsSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await retryRecordingFinalization(req.params.id, req.auth));
   }),
 );
 

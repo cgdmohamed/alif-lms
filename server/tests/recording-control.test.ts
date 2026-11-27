@@ -6,6 +6,7 @@ vi.mock('../src/modules/live/recording-control.service.js', () => ({
   startRecording: vi.fn(),
   pauseRecording: vi.fn(),
   resumeRecording: vi.fn(),
+  retryRecordingFinalization: vi.fn(),
   stopRecording: vi.fn(),
   queryRecording: vi.fn(),
 }));
@@ -73,6 +74,8 @@ describe('LiveKit env schema', () => {
     expect(parsed.LIVE_RECORDING_FFMPEG_PATH).toBe('ffmpeg');
     expect(parsed.LIVE_RECORDING_FFPROBE_PATH).toBe('ffprobe');
     expect(parsed.LIVE_RECORDING_MERGE_TIMEOUT_MS).toBe(600_000);
+    expect(parsed.LIVE_RECORDING_MERGE_CONCURRENCY).toBe(1);
+    expect(parsed.LIVE_RECORDING_ALLOW_REENCODE).toBe(false);
     expect(parsed.LIVE_PLAYBACK_URL_TTL_SECONDS).toBe(3600);
   });
 
@@ -93,6 +96,20 @@ describe('LiveKit env schema', () => {
     expect(parsed.LIVE_EGRESS_VIDEO_BITRATE_KBPS).toBe(2500);
     expect(parsed.LIVE_EGRESS_LAYOUT).toBe('grid');
     expect(parsed.LIVE_RECORDING_RETENTION_DAYS).toBe(7);
+  });
+
+  it('accepts an explicit re-encode opt-in and bounded merge concurrency', () => {
+    const parsed = envSchema.parse({
+      ...process.env,
+      NODE_ENV: 'test',
+      LIVE_RECORDING_ALLOW_REENCODE: 'true',
+      LIVE_RECORDING_MERGE_CONCURRENCY: '3',
+    });
+    expect(parsed.LIVE_RECORDING_ALLOW_REENCODE).toBe(true);
+    expect(parsed.LIVE_RECORDING_MERGE_CONCURRENCY).toBe(3);
+    expect(() =>
+      envSchema.parse({ ...process.env, LIVE_RECORDING_MERGE_CONCURRENCY: '99' }),
+    ).toThrow(/LIVE_RECORDING_MERGE_CONCURRENCY/);
   });
 
   it('rejects a malformed recording resolution', () => {

@@ -51,7 +51,9 @@ import type { AuthContext } from '../src/types/auth.js';
 import {
   applyEgressEvent,
   pauseRecording,
+  recoverPendingRecordingFinalizations,
   resumeRecording,
+  retryRecordingFinalization,
   startRecording,
   stopRecording,
   tryFinalizeRecording,
@@ -85,6 +87,10 @@ const fakeTx = {
   liveRecordingEvent: {
     findUnique: async ({ where }: { where: { eventKey: string } }) =>
       where.eventKey.startsWith('recording:control:') ? controlRow : null,
+    findMany: async () =>
+      controlRow
+        ? [{ eventKey: `recording:control:${session.id}`, payload: controlRow.payload }]
+        : [],
     upsert: async (args: {
       create: Row;
       update: Row;
@@ -254,5 +260,74 @@ describe('recording pause/resume segments', () => {
         recordingKey: 'old.mp4',
       }),
     ).toBeNull();
+  });
+
+  it('refuses to publish when any segment failed instead of merging only the good ones', async () => {
+    await startRecording(session.id, auth);
+    await pauseRecording(session.id, auth);
+    mocks.start.mockResolvedValueOnce({ egressId: 'eg-2', status: 1 });
+    await resumeRecording(session.id, auth);
+    await stopRecording(session.id, auth);
+
+    const first = applyEgressEvent(controlRow!.payload, {
+      egressId: 'eg-1',
+      status: 'EGRESS_COMPLETE',
+      recordingKey: 'live-recordings/segment-1.mp4',
+    })!;
+    controlRow = { ...controlRow!, payload: first.state };
+    const second = applyEgressEvent(controlRow!.payload, {
+      egressId: 'eg-2',
+      status: 'EGRESS_FAILED',
+    })!;
+    controlRow = { ...controlRow!, payload: second.state };
+
+    const finalized = await tryFinalizeRecording(session.id);
+
+    expect(finalized).toMatchObject({ status: 'failed', reason: 'INCOMPLETE_SEGMENTS' });
+    expect(mocks.merge).not.toHaveBeenCalled();
+    expect(lessons).toHaveLength(0);
+    expect(sessionRow.recordingKey).toBeUndefined();
+  });
+
+  it('requeues a failed merge without starting a new Egress segment', async () => {
+    await startRecording(session.id, auth);
+    await stopRecording(session.id, auth);
+    const applied = applyEgressEvent(controlRow!.payload, {
+      egressId: 'eg-1',
+      status: 'EGRESS_COMPLETE',
+      recordingKey: 'live-recordings/segment-1.mp4',
+    })!;
+    controlRow = { ...controlRow!, payload: applied.state };
+
+    mocks.merge.mockRejectedValueOnce(new Error('transient S3 error'));
+    expect((await tryFinalizeRecording(session.id)).status).toBe('failed');
+    const retried = await retryRecordingFinalization(session.id, auth);
+    expect(retried.status).toBe('retrying');
+    expect(controlRow!.payload.phase).toBe('FINALIZING');
+    expect(mocks.start).toHaveBeenCalledTimes(1);
+
+    // Retry schedules finalization in the background; the chained call waits for it.
+    await tryFinalizeRecording(session.id);
+    expect(controlRow!.payload.phase).toBe('FINALIZED');
+    expect(lessons).toHaveLength(1);
+    expect(sessionRow.recordingKey).toBe('live-recordings/final.mp4');
+  });
+
+  it('recovers a finalization left pending by a restart', async () => {
+    await startRecording(session.id, auth);
+    await stopRecording(session.id, auth);
+    const applied = applyEgressEvent(controlRow!.payload, {
+      egressId: 'eg-1',
+      status: 'EGRESS_COMPLETE',
+      recordingKey: 'live-recordings/segment-1.mp4',
+    })!;
+    controlRow = { ...controlRow!, payload: applied.state };
+    expect(controlRow!.payload.phase).toBe('FINALIZING');
+
+    await recoverPendingRecordingFinalizations();
+
+    expect(mocks.merge).toHaveBeenCalledTimes(1);
+    expect(lessons).toHaveLength(1);
+    expect(controlRow!.payload.phase).toBe('FINALIZED');
   });
 });

@@ -852,15 +852,19 @@ async function performFinalize(sessionId: string): Promise<FinalizeRecordingResu
     return { status: 'waiting' };
   }
 
-  const keys = state.segments
-    .filter((segment) => segment.status === 'EGRESS_COMPLETE' && segment.recordingKey)
+  // Never publish a partial MP4. A missing key or a failed segment means the
+  // recording is incomplete, even when other segments succeeded.
+  const incomplete = state.segments.some(
+    (segment) => segment.status !== 'EGRESS_COMPLETE' || !segment.recordingKey,
+  );
+  if (incomplete || !state.segments.length) {
+    await markFinalizationFailed(sessionId, state, 'INCOMPLETE_SEGMENTS');
+    return { status: 'failed', reason: 'INCOMPLETE_SEGMENTS' };
+  }
+
+  const keys = [...state.segments]
     .sort((a, b) => a.ordinal - b.ordinal)
     .map((segment) => segment.recordingKey!);
-
-  if (!keys.length) {
-    await markFinalizationFailed(sessionId, state, 'NO_COMPLETED_SEGMENTS');
-    return { status: 'failed', reason: 'NO_COMPLETED_SEGMENTS' };
-  }
   if (!recordingMergeConfigured()) {
     await markFinalizationFailed(sessionId, state, 'MERGE_S3_NOT_CONFIGURED');
     return { status: 'failed', reason: 'MERGE_S3_NOT_CONFIGURED' };
@@ -972,6 +976,76 @@ export async function tryFinalizeRecording(sessionId: string): Promise<FinalizeR
     if (finalizeChains.get(sessionId) === created) finalizeChains.delete(sessionId);
   });
   return created;
+}
+
+/**
+ * Restart recovery: persisted control rows are the source of truth. Any session
+ * left in FINALIZING is submitted through the same guarded finalization path.
+ */
+export async function recoverPendingRecordingFinalizations(): Promise<void> {
+  const rows = await withSystem((tx) =>
+    tx.liveRecordingEvent.findMany({
+      where: { eventType: CONTROL_EVENT_TYPE },
+      select: { eventKey: true, payload: true },
+    }),
+  );
+  const pending = rows.flatMap((row) => {
+    const state = parseState(row.payload);
+    if (state?.phase !== 'FINALIZING') return [];
+    const prefix = `${controlKey('')}`;
+    if (!row.eventKey.startsWith(prefix)) return [];
+    const sessionId = row.eventKey.slice(prefix.length);
+    return sessionId ? [sessionId] : [];
+  });
+
+  for (const sessionId of pending) {
+    try {
+      const result = await tryFinalizeRecording(sessionId);
+      logger.info(
+        { event: 'recording_finalization_recovery', sessionId, status: result.status },
+        'Recovered pending recording finalization',
+      );
+    } catch (error) {
+      logger.warn(
+        { event: 'recording_finalization_recovery_failed', sessionId, message: (error as Error).message },
+        'Could not recover recording finalization',
+      );
+    }
+  }
+}
+
+export type RecordingRetryResult = {
+  status: 'retrying' | 'not_failed';
+  state: PublicRecordingState;
+  requestId: string;
+};
+
+/** Re-queues a failed merge for the same host; no new Egress segment is started. */
+export async function retryRecordingFinalization(
+  sessionId: string,
+  auth: AuthContext,
+): Promise<RecordingRetryResult> {
+  const requestId = randomUUID();
+  const result = (await withLock(transitionLocks, sessionId, async () => {
+    const session = await authorizeSession(sessionId, auth);
+    const state = await readStateOrThrow(sessionId);
+    if (state.phase !== 'FAILED') {
+      return { status: 'not_failed' as const, state: publicState(state), requestId };
+    }
+    const now = new Date().toISOString();
+    const retried: RecordingControlState = {
+      ...state,
+      phase: 'FINALIZING',
+      finalizeRequestedAt: now,
+      requestId,
+      error: undefined,
+    };
+    await persistState(session, retried);
+    return { status: 'retrying' as const, state: publicState(retried), requestId };
+  })) as RecordingRetryResult;
+
+  if (result.status === 'retrying') await scheduleFinalization(sessionId);
+  return result;
 }
 
 /**

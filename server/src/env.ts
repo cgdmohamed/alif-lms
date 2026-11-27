@@ -76,6 +76,13 @@ export const envSchema = z.object({
   LIVE_RECORDING_FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
   LIVE_RECORDING_FFPROBE_PATH: z.string().min(1).default('ffprobe'),
   LIVE_RECORDING_MERGE_TIMEOUT_MS: z.coerce.number().int().positive().default(600_000),
+  /** Global merge limit. FFmpeg and S3 bandwidth are shared process resources. */
+  LIVE_RECORDING_MERGE_CONCURRENCY: z.coerce.number().int().min(1).max(8).default(1),
+  /** Re-encode fallback is an explicit opt-in; incompatible segments fail closed by default. */
+  LIVE_RECORDING_ALLOW_REENCODE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   /** Scratch directory for downloaded segments; defaults to the OS temp folder. */
   LIVE_RECORDING_MERGE_DIR: z.string().optional(),
   /** Recordings stay playable for this many days; S3 lifecycle must match. */
