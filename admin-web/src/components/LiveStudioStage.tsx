@@ -1,11 +1,9 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { type ReactNode } from 'react';
 import {
   CircleAlert,
   CircleCheck,
-  Maximize2,
   Mic,
   MicOff,
-  Minimize2,
   Presentation,
   Radio,
   ScreenShare,
@@ -129,36 +127,13 @@ export function StudioNotice({
 
 /** Persistent bottom toolbar; the stage above it is the only area that broadcasts. */
 export function LiveStudioToolbar({
-  stageRef,
   host,
   actions,
 }: {
-  stageRef: RefObject<HTMLDivElement | null>;
   host: LiveHostState | null;
   actions?: ReactNode;
 }) {
-  const [fullscreen, setFullscreen] = useState(false);
-
-  useEffect(() => {
-    const sync = () => setFullscreen(document.fullscreenElement === stageRef.current);
-    document.addEventListener('fullscreenchange', sync);
-    sync();
-    return () => document.removeEventListener('fullscreenchange', sync);
-  }, [stageRef]);
-
-  const toggleFullscreen = async () => {
-    const node = stageRef.current;
-    if (!node) return;
-    try {
-      if (document.fullscreenElement === node) await document.exitFullscreen();
-      else await node.requestFullscreen();
-    } catch {
-      // The browser can reject fullscreen; the room stays usable without it.
-    }
-  };
-
   const ready = Boolean(host?.active);
-  const fullscreenLabel = fullscreen ? 'الخروج من ملء الشاشة' : 'ملء الشاشة';
 
   return (
     <div className="shrink-0 rounded-2xl border bg-card/95 p-2 shadow-sm backdrop-blur">
@@ -204,12 +179,6 @@ export function LiveStudioToolbar({
             onClick={host?.toggleWhiteboard}
           />
           {actions}
-          <ControlButton
-            label={fullscreenLabel}
-            icon={fullscreen ? Minimize2 : Maximize2}
-            on={fullscreen}
-            onClick={() => void toggleFullscreen()}
-          />
         </div>
 
         <div aria-hidden />
@@ -232,11 +201,9 @@ export function LiveStudioStage({
   stageNotice?: ReactNode;
   label?: string;
 }) {
-  const stageRef = useRef<HTMLDivElement>(null);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 lg:p-4">
       <section
-        ref={stageRef}
         dir="rtl"
         className="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-neutral-950 shadow-[0_18px_50px_rgba(0,0,0,0.35)] ring-1 ring-black/10"
         aria-label={label}
@@ -244,7 +211,7 @@ export function LiveStudioStage({
         {stageNotice}
         {children}
       </section>
-      <LiveStudioToolbar stageRef={stageRef} host={host} actions={actions} />
+      <LiveStudioToolbar host={host} actions={actions} />
     </div>
   );
 }
