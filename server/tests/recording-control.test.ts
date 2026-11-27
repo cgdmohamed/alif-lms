@@ -58,13 +58,13 @@ describe('LiveKit env schema', () => {
     ).toThrow(/EGRESS_S3_ACCESS_KEY/);
   });
 
-  it('uses the low-bandwidth Room Composite and 30-day retention defaults', () => {
+  it('uses the 1080p Room Composite and 30-day retention defaults', () => {
     const parsed = envSchema.parse({ ...process.env, NODE_ENV: 'test' });
 
-    expect(parsed.LIVE_EGRESS_RESOLUTION).toBe('640x360');
+    expect(parsed.LIVE_EGRESS_RESOLUTION).toBe('1920x1080');
     expect(parsed.LIVE_EGRESS_FPS).toBe(15);
-    expect(parsed.LIVE_EGRESS_VIDEO_BITRATE_KBPS).toBe(600);
-    expect(parsed.LIVE_EGRESS_AUDIO_BITRATE_KBPS).toBe(64);
+    expect(parsed.LIVE_EGRESS_VIDEO_BITRATE_KBPS).toBe(2500);
+    expect(parsed.LIVE_EGRESS_AUDIO_BITRATE_KBPS).toBe(128);
     expect(parsed.LIVE_EGRESS_FORMAT).toBe('MP4');
     expect(parsed.LIVE_EGRESS_LAYOUT).toBe('speaker');
     expect(parsed.LIVE_RECORDING_RETENTION_DAYS).toBe(30);

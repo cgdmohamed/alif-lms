@@ -51,14 +51,14 @@ export const envSchema = z.object({
   /** Bounded wait for an Egress worker to accept a recording request. */
   LIVEKIT_EGRESS_STATUS_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   LIVEKIT_EGRESS_RETRY_AFTER_SECONDS: z.coerce.number().int().positive().default(15),
-  /** Room Composite profile. Defaults to the low-bandwidth initial testing profile. */
+  /** Room Composite profile. Defaults to the 1080p studio profile. */
   LIVE_EGRESS_RESOLUTION: z
     .string()
-    .regex(/^\d{2,4}x\d{2,4}$/i, 'LIVE_EGRESS_RESOLUTION must look like 640x360')
-    .default('640x360'),
+    .regex(/^\d{2,4}x\d{2,4}$/i, 'LIVE_EGRESS_RESOLUTION must look like 1920x1080')
+    .default('1920x1080'),
   LIVE_EGRESS_FPS: z.coerce.number().int().min(1).max(60).default(15),
-  LIVE_EGRESS_VIDEO_BITRATE_KBPS: z.coerce.number().int().positive().default(600),
-  LIVE_EGRESS_AUDIO_BITRATE_KBPS: z.coerce.number().int().positive().default(64),
+  LIVE_EGRESS_VIDEO_BITRATE_KBPS: z.coerce.number().int().positive().default(2500),
+  LIVE_EGRESS_AUDIO_BITRATE_KBPS: z.coerce.number().int().positive().default(128),
   LIVE_EGRESS_FORMAT: z.enum(['MP4']).default('MP4'),
   /**
    * Room Composite's `speaker` and `grid` templates promote a ScreenShare

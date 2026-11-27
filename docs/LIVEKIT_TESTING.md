@@ -23,7 +23,7 @@
 | بيانات S3 | يُفضَّل **دور IAM** على عامل Egress في الإنتاج؛ المتغيران `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` مخصصّان للتطوير المحلي/بيئات S3 المتوافقة فقط، ويستخدمان أيضاً لإصدار روابط `S3 Presigned GET` من `/playback`. تحتاج الصلاحيات `PutObject`/`AbortMultipartUpload` للكتابة و`GetObject` للتحقق والتشغيل |
 | قوالب التشغيل | `LIVE_PLAYBACK_URL_TEMPLATE` بعنصر `{roomName}` و`LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` بعنصر `{recordingKey}`؛ روابط HTTPS/CDN عامة. تُستخدم كبديل للتسجيلات عند غياب بيانات S3 على السيرفر. غيابهما لا يمنع التسجيل لكنه يلغي فحص رابط التشغيل البديل |
 | توقيع التشغيل | `LIVE_PLAYBACK_SIGNING_SECRET` (أو `JWT_ACCESS_SECRET`) و`LIVE_PLAYBACK_URL_TTL_SECONDS`؛ على الـ CDN/الحد التحقق من `expires` و`signature` بنفس السر قبل خدمة الملف. القيمة الأخيرة تحدد أيضاً عمر رابط S3 Presigned |
-| بروفايل Egress | `LIVE_EGRESS_RESOLUTION` و`LIVE_EGRESS_FPS` و`LIVE_EGRESS_VIDEO_BITRATE_KBPS` و`LIVE_EGRESS_AUDIO_BITRATE_KBPS` و`LIVE_EGRESS_FORMAT` و`LIVE_EGRESS_LAYOUT`؛ الافتراضي `640x360` / 15 fps / 600 kbps / 64 kbps / MP4 / `speaker` |
+| بروفايل Egress | `LIVE_EGRESS_RESOLUTION` و`LIVE_EGRESS_FPS` و`LIVE_EGRESS_VIDEO_BITRATE_KBPS` و`LIVE_EGRESS_AUDIO_BITRATE_KBPS` و`LIVE_EGRESS_FORMAT` و`LIVE_EGRESS_LAYOUT`؛ الافتراضي `1920x1080` / 15 fps / 2500 kbps / 128 kbps / MP4 / `speaker` |
 | مدة الحفظ | `LIVE_RECORDING_RETENTION_DAYS` افتراضي 30 يوماً؛ يجب أن يطابق `Expiration.Days` في `deploy/livekit/s3-lifecycle.example.json`، وبعده تُخفى روابط التشغيل ويُنظَّف مفتاح التسجيل من قاعدة البيانات |
 | الموبايل | اختبار الانضمام الصوتي/المرئي يحتاج **EAS development build** (لا يعمل داخل Expo Go لأن وحدة LiveKit أصلية)؛ نسخة الويب تعمل دون وحدة أصلية |
 

@@ -93,10 +93,10 @@ EGRESS_S3_KEY_PREFIX=
 # Room Composite profile: audio, camera and screen share (including the
 # whiteboard canvas track) are captured in one continuous MP4. speaker/grid
 # promote the ScreenShare track to the main tile; single-speaker is rejected.
-LIVE_EGRESS_RESOLUTION=640x360
+LIVE_EGRESS_RESOLUTION=1920x1080
 LIVE_EGRESS_FPS=15
-LIVE_EGRESS_VIDEO_BITRATE_KBPS=600
-LIVE_EGRESS_AUDIO_BITRATE_KBPS=64
+LIVE_EGRESS_VIDEO_BITRATE_KBPS=2500
+LIVE_EGRESS_AUDIO_BITRATE_KBPS=128
 LIVE_EGRESS_FORMAT=MP4
 LIVE_EGRESS_LAYOUT=speaker
 

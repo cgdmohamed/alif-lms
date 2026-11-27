@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- رُفع بروفايل تسجيل Room Composite الافتراضي إلى 1920×1080 و15 إطاراً و2500 kbps فيديو و128 kbps صوت بدل بروفايل الاختبار 640×360 و600/64 kbps، حتى لا تُخفَّض دقة سبورة 1920×1080 في MP4 النهائي. القيم تظل قابلة للتعديل عبر متغيرات `LIVE_EGRESS_*`.
+
 - استُبدل تكامل Agora السابق **بالكامل** بتكامل **LiveKit مستضاف ذاتياً**: غرفة `roomName` مولّدة تلقائياً، هوية مشارك `alif:<sessionId>:<userId>:<deviceId>` لكل جهاز، وتوكنات قصيرة موقّعة على السيرفر (TTL افتراضي 600 ثانية) يُجدَّدها العميل ويعيد الاتصال قبل `expiresAt`. استجابة التوكن تحمل الحقول الآمنة فقط: `serverUrl` و`token` و`expiresAt` و`role` و`participantRole` و`canPublish` و`canSubscribe` و`credentialsConfigured`؛ والصلاحيات صريحة (`roomJoin`، `canPublish`، `canSubscribe`، `canPublishData: false`، `canUpdateOwnMetadata: false`). المضيف/المحاضر (ومدير المنصة إن كان المحاضر المُسند) ينشر، وطاقم المدرسة والطلاب يشتركون فقط. المفاتيح وسر الـ webhook لا تصل إلى الواجهة.
 
 - نقلت التسجيل إلى عامل **Egress منفصل** مع Redis مشترك، يكتب MP4 إلى S3 (دور IAM مُفضَّل في الإنتاج؛ `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` للتطوير المحلي فقط) مع قوالب CDN للمشاهدة. الـ webhook العام `/api/v1/live/recordings/webhook` يتحقق من التوقيع على الجسم الخام بـ `sha256`/`Authorization`؛ أحداث Egress تُخزَّن في `LiveRecordingEvent` بمفتاح تجزئة لمنع التكرار وتُنشئ درس `LIVE_RECORDING` مرتبطاً بالجلسة. بدء/إيقاف/حالة التسجيل متاحة عبر `recording/start` و`recording/stop` و`recording/status` مع أخطاء `EGRESS_LIMIT_REACHED` و`EGRESS_REQUEST_TIMEOUT` و`EGRESS_UNAVAILABLE`، والتسجيل التلقائي يبقى best-effort ولا يُفشل بدء اللقاء أو إنهاءه.

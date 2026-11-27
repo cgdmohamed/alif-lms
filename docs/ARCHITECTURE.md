@@ -150,7 +150,7 @@ cd mobile && npm install && npx expo start   # http://localhost:19006
 | `LIVEKIT_WEBHOOK_SECRET` | اختياري؛ للتحقق من توقيع webhook، وإلا يُستخدم `LIVEKIT_API_SECRET` |
 | `LIVEKIT_TOKEN_TTL` | عمر توكن الغرفة بالثواني (الافتراضي 600) |
 | `LIVEKIT_EGRESS_STATUS_TIMEOUT_MS` / `LIVEKIT_EGRESS_RETRY_AFTER_SECONDS` | مهلة انتظار قبول Egress وقيمة `Retry-After` عند امتلاء السعة |
-| `LIVE_EGRESS_RESOLUTION` / `LIVE_EGRESS_FPS` / `LIVE_EGRESS_VIDEO_BITRATE_KBPS` / `LIVE_EGRESS_AUDIO_BITRATE_KBPS` / `LIVE_EGRESS_FORMAT` / `LIVE_EGRESS_LAYOUT` | بروفايل Room Composite؛ الافتراضي `640x360` و15 fps و600 kbps فيديو و64 kbps صوت وMP4 وتخطيط `speaker`، مع التقاط الصوت والصورة ومشاركة الشاشة معاً |
+| `LIVE_EGRESS_RESOLUTION` / `LIVE_EGRESS_FPS` / `LIVE_EGRESS_VIDEO_BITRATE_KBPS` / `LIVE_EGRESS_AUDIO_BITRATE_KBPS` / `LIVE_EGRESS_FORMAT` / `LIVE_EGRESS_LAYOUT` | بروفايل Room Composite؛ الافتراضي `1920x1080` و15 fps و2500 kbps فيديو و128 kbps صوت وMP4 وتخطيط `speaker`، مع التقاط الصوت والصورة ومشاركة الشاشة معاً |
 | `LIVE_RECORDING_RETENTION_DAYS` | مدة صلاحية التسجيل للمشاهدة (افتراضي 30 يوماً)؛ تطابق سياسة حفظ S3، وبعدها تُنظَّف المراجع من قاعدة البيانات |
 | `EGRESS_S3_BUCKET` / `EGRESS_S3_REGION` / `EGRESS_S3_KEY_PREFIX` | وجهة ملفات التسجيل؛ يُفضَّل دور IAM على عامل Egress. اترك `EGRESS_S3_KEY_PREFIX` فارغاً إذا كان `storage.prefix` مضبوطاً في `egress.yaml` حتى لا يتكرر البادئة |
 | `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` | اختياري؛ للتطوير المحلي/مناطق S3 المتوافقة فقط. تُستخدم أيضاً لإصدار روابط تشغيل `S3 Presigned GET` قصيرة الأجل من `/playback` |

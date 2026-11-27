@@ -95,7 +95,7 @@ describe('LiveKit Egress control', () => {
     expect(mocks.start).toHaveBeenCalledTimes(1);
   });
 
-  it('uses the env-driven speaker layout and low-bandwidth encoding profile', async () => {
+  it('uses the env-driven speaker layout and 1080p encoding profile', async () => {
     mocks.start.mockResolvedValue({ egressId: 'eg-profile', status: 3 });
 
     await startRecording(session.id, auth);
@@ -105,11 +105,11 @@ describe('LiveKit Egress control', () => {
     expect(output.filepath).toMatch(new RegExp(`^${session.id}/[0-9a-f-]+\\.mp4$`));
     expect(options.layout).toBe('speaker');
     expect(options.encodingOptions).toMatchObject({
-      width: 640,
-      height: 360,
+      width: 1920,
+      height: 1080,
       framerate: 15,
-      videoBitrate: 600,
-      audioBitrate: 64,
+      videoBitrate: 2500,
+      audioBitrate: 128,
     });
   });
 
