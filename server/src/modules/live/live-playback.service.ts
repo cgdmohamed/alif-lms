@@ -71,15 +71,23 @@ export function signPlaybackUrl(url: string, now = Date.now()): string {
 }
 
 /** HMAC playback URLs are cached too, for the same no-reload reason as S3 URLs. */
-export function stableSignedPlaybackUrl(url: string, now = Date.now()): string {
+export function stableSignedPlaybackUrl(
+  url: string,
+  now = Date.now(),
+  forceRefresh = false,
+): string {
   const secretFingerprint = createHmac('sha256', signingSecret())
     .update('playback-url-cache')
     .digest('hex')
     .slice(0, 16);
   const cacheKey = `hmac|${secretFingerprint}|${url}`;
-  const cached = cachedSignedUrl(cacheKey, now);
-  if (cached) return cached;
-  return rememberSignedUrl(cacheKey, signPlaybackUrl(url, now), now);
+  if (!forceRefresh) {
+    const cached = cachedSignedUrl(cacheKey, now);
+    if (cached) return cached;
+  }
+  const signed = signPlaybackUrl(url, now);
+  rememberSignedUrl(cacheKey, signed, now);
+  return signed;
 }
 
 /** Constant-time check used by CDN-compatible verifiers and tests. */
@@ -117,7 +125,10 @@ export function s3PresigningConfigured(): boolean {
  * read credentials. The CDN template/HMAC path remains the fallback for setups
  * that terminate playback access at the edge instead.
  */
-export async function presignRecordingUrl(recordingKey: string): Promise<string | null> {
+export async function presignRecordingUrl(
+  recordingKey: string,
+  forceRefresh = false,
+): Promise<string | null> {
   if (!s3PresigningConfigured()) return null;
   const key = recordingKey.replace(/^\/+/, '');
   if (!key) return null;
@@ -130,7 +141,7 @@ export async function presignRecordingUrl(recordingKey: string): Promise<string 
     env.EGRESS_S3_ACCESS_KEY ?? '',
     key,
   ].join('|');
-  const cached = cachedSignedUrl(cacheKey);
+  const cached = forceRefresh ? null : cachedSignedUrl(cacheKey);
   if (cached) return cached;
 
   const client = new S3Client({

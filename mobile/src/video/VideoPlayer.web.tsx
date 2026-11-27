@@ -10,14 +10,16 @@ import {
   useState,
   type CSSProperties,
   type ReactElement,
+  type SyntheticEvent,
 } from 'react';
 import { Banner } from '../components/ui';
-import { playbackExpiresAt, playbackSourceIdentity } from './playbackSource';
 
 export type VideoPlayerProps = {
   src: string;
   live?: boolean;
   title?: string;
+  /** Requests a freshly authorized URL; the player remounts only on explicit retry. */
+  onRetry?: () => void | Promise<void>;
 };
 
 /** Branded RTL-friendly poster; avoids an empty black box before media loads. */
@@ -34,6 +36,9 @@ const POSTER_SVG = `
   <path d="M302 148 L358 180 L302 212 Z" fill="#ffffff"/>
 </svg>`;
 const POSTER = `data:image/svg+xml;charset=UTF-8,${encodeURIComponent(POSTER_SVG)}`;
+const DEV =
+  typeof globalThis !== 'undefined' &&
+  Boolean((globalThis as typeof globalThis & { __DEV__?: boolean }).__DEV__);
 
 const wrapperStyle: CSSProperties = {
   width: '100%',
@@ -41,6 +46,8 @@ const wrapperStyle: CSSProperties = {
   borderRadius: 12,
   backgroundColor: '#000',
 };
+
+type MediaEvent = SyntheticEvent<HTMLVideoElement, Event>;
 
 function safeUrl(value: string): URL | null {
   try {
@@ -51,37 +58,75 @@ function safeUrl(value: string): URL | null {
   }
 }
 
-/** Video.js web player with a poster and a real retry surface for media errors. */
+function mediaState(video: HTMLVideoElement): Record<string, unknown> {
+  const buffered: number[][] = [];
+  for (let index = 0; index < video.buffered.length; index += 1) {
+    buffered.push([
+      Number(video.buffered.start(index).toFixed(2)),
+      Number(video.buffered.end(index).toFixed(2)),
+    ]);
+  }
+  return {
+    errorCode: video.error?.code ?? null,
+    networkState: video.networkState,
+    readyState: video.readyState,
+    currentTime: Number(video.currentTime.toFixed(2)),
+    duration: Number.isFinite(video.duration) ? Number(video.duration.toFixed(2)) : null,
+    paused: video.paused,
+    buffered,
+  };
+}
+
+/** Video.js web player matching the dashboard, with dev-only media diagnostics. */
 export const VideoPlayer = memo(function VideoPlayer({
   src,
   live = false,
   title,
+  onRetry,
 }: VideoPlayerProps): ReactElement {
-  const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState(false);
-  const [stableSrc, setStableSrc] = useState(src);
-  const sourceKey = playbackSourceIdentity(src);
-  const url = safeUrl(stableSrc);
+  const [attempt, setAttempt] = useState(0);
+  const url = safeUrl(src);
 
-  // A refreshed signature for the same object must not replace the player src.
   useEffect(() => {
-    setStableSrc((current) => {
-      if (playbackSourceIdentity(current) !== playbackSourceIdentity(src)) return src;
-      const expiresAt = playbackExpiresAt(current);
-      if (expiresAt !== null && expiresAt <= Date.now()) return src;
-      return current;
-    });
+    setFailed(false);
   }, [src]);
 
-  useEffect(() => {
-    setFailed(false);
-    setAttempt(0);
-  }, [sourceKey]);
+  const logMedia = useCallback((name: string, event: MediaEvent) => {
+    if (!DEV) return;
+    // Never log currentSrc: signed URL query parameters must stay out of logs.
+    console.info(`[alif-video] ${name}`, JSON.stringify(mediaState(event.currentTarget)));
+  }, []);
 
-  const retry = useCallback(() => {
+  const onError = useCallback(
+    (event: MediaEvent) => {
+      logMedia('error', event);
+      setFailed(true);
+    },
+    [logMedia],
+  );
+  const onLoadStart = useCallback((event: MediaEvent) => logMedia('loadstart', event), [logMedia]);
+  const onLoadedMetadata = useCallback(
+    (event: MediaEvent) => logMedia('loadedmetadata', event),
+    [logMedia],
+  );
+  const onCanPlay = useCallback((event: MediaEvent) => logMedia('canplay', event), [logMedia]);
+  const onPlaying = useCallback((event: MediaEvent) => logMedia('playing', event), [logMedia]);
+  const onWaiting = useCallback((event: MediaEvent) => logMedia('waiting', event), [logMedia]);
+  const onStalled = useCallback((event: MediaEvent) => logMedia('stalled', event), [logMedia]);
+  const onSuspend = useCallback((event: MediaEvent) => logMedia('suspend', event), [logMedia]);
+  const onAbort = useCallback((event: MediaEvent) => logMedia('abort', event), [logMedia]);
+  const onPause = useCallback((event: MediaEvent) => logMedia('pause', event), [logMedia]);
+
+  const retry = useCallback(async () => {
     setFailed(false);
     setAttempt((value) => value + 1);
-  }, []);
+    try {
+      await onRetry?.();
+    } catch {
+      // The caller reports API failures; this banner only covers media errors.
+    }
+  }, [onRetry]);
 
   if (!url) {
     return (
@@ -96,14 +141,26 @@ export const VideoPlayer = memo(function VideoPlayer({
 
   const isHls = url.pathname.toLowerCase().endsWith('.m3u8');
   const shared = {
-    src: url.toString(),
+    // Preserve the signed URL exactly as returned by the authorized API.
+    src,
     poster: POSTER,
     playsInline: true,
     autoPlay: live,
     muted: live,
-    onError: () => setFailed(true),
+    // Keep playback on this screen: no PiP or remote/cast handoff.
+    disablePictureInPicture: true,
+    disableRemotePlayback: true,
+    onError,
+    onLoadStart,
+    onLoadedMetadata,
+    onCanPlay,
+    onPlaying,
+    onWaiting,
+    onStalled,
+    onSuspend,
+    onAbort,
+    onPause,
   };
-  const playerKey = `${sourceKey ?? url.toString()}:${attempt}`;
 
   return (
     <div
@@ -117,10 +174,10 @@ export const VideoPlayer = memo(function VideoPlayer({
           tone="error"
           message="تعذّر تشغيل الفيديو. تحقق من اتصالك ثم أعد المحاولة."
           actionLabel="إعادة المحاولة"
-          onAction={retry}
+          onAction={() => void retry()}
         />
       ) : (
-        <VjsPlayer key={playerKey} title={title ?? 'فيديو الدرس'}>
+        <VjsPlayer key={attempt} title={title ?? 'فيديو الدرس'}>
           <VideoSkin style={{ width: '100%', aspectRatio: '16 / 9' }}>
             {isHls ? (
               <HlsJsVideo {...shared} streamType={live ? 'live' : undefined} />

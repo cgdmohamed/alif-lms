@@ -348,7 +348,15 @@ export function LiveKitHostRoom({
       };
     }
 
-    const room = new Room({ adaptiveStream: true, dynacast: true });
+    const room = new Room({
+      adaptiveStream: true,
+      dynacast: true,
+      audioCaptureDefaults: {
+        autoGainControl: true,
+        echoCancellation: true,
+        noiseSuppression: true,
+      },
+    });
     roomRef.current = room;
     setStatus('connecting');
 

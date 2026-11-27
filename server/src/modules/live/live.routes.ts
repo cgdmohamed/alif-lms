@@ -103,7 +103,8 @@ liveRouter.get(
   '/sessions/:id/playback',
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    res.json(await getPlaybackSource(req.params.id, req.auth));
+    const refresh = req.query.refresh === '1' || req.query.refresh === 'true';
+    res.json(await getPlaybackSource(req.params.id, req.auth, refresh));
   }),
 );
 

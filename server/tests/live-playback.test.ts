@@ -87,6 +87,15 @@ describe('signed playback URLs', () => {
 
     expect(stableSignedPlaybackUrl(source)).toBe(stableSignedPlaybackUrl(source));
   });
+
+  it('replaces the cached URL when retry explicitly requests a refresh', () => {
+    const source = 'https://cdn.example.invalid/live/retry-room.m3u8';
+    const first = stableSignedPlaybackUrl(source, NOW);
+    const refreshed = stableSignedPlaybackUrl(source, NOW + 60_000, true);
+
+    expect(refreshed).not.toBe(first);
+    expect(stableSignedPlaybackUrl(source, NOW + 120_000)).toBe(refreshed);
+  });
 });
 
 describe('S3 presigned playback URLs', () => {

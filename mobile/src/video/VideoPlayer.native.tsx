@@ -1,5 +1,6 @@
-import { memo, useCallback, useState, type ReactElement } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
+import { memo, useCallback, useEffect, useState, type ReactElement } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 import { AppButton, Banner } from '../components/ui';
 import { styles } from '../theme';
 
@@ -7,24 +8,48 @@ export type VideoPlayerProps = {
   src: string;
   live?: boolean;
   title?: string;
+  /** Requests a freshly authorized URL before replaying after a media error. */
+  onRetry?: () => void | Promise<void>;
 };
 
-/** Native builds keep LiveKit RTC for live sessions and hand recordings to the device player. */
+const videoStyles = StyleSheet.create({
+  surface: {
+    width: '100%',
+    aspectRatio: 16 / 9,
+    overflow: 'hidden',
+    borderRadius: 12,
+    backgroundColor: '#000',
+  },
+});
+
+/** Native builds keep LiveKit RTC for live sessions and embed recordings in-app. */
 export const VideoPlayer = memo(function VideoPlayer({
   src,
   live = false,
   title,
+  onRetry,
 }: VideoPlayerProps): ReactElement {
   const [failed, setFailed] = useState(false);
+  const player = useVideoPlayer(live ? null : src, (instance) => {
+    instance.loop = false;
+    instance.play();
+  });
 
-  const openExternally = useCallback(async () => {
+  useEffect(() => {
+    const subscription = player.addListener('statusChange', ({ status }) => {
+      if (status === 'error') setFailed(true);
+    });
+    return () => subscription.remove();
+  }, [player]);
+
+  const retry = useCallback(async () => {
     setFailed(false);
     try {
-      await Linking.openURL(src);
+      await onRetry?.();
     } catch {
       setFailed(true);
     }
-  }, [src]);
+  }, [onRetry]);
 
   if (live) {
     return (
@@ -38,23 +63,26 @@ export const VideoPlayer = memo(function VideoPlayer({
 
   return (
     <View style={styles.card} accessibilityLabel={title ? `تسجيل ${title}` : 'تسجيل الدرس'}>
-      <Text style={styles.text}>
-        {title
-          ? `لمشاهدة «${title}»، سيفتح التسجيل في تطبيق الفيديو على جهازك.`
-          : 'سيفتح التسجيل في تطبيق الفيديو على جهازك.'}
-      </Text>
-      <AppButton
-        label="فتح في مشغّل الجهاز"
-        icon="play"
-        hint="يغادر التطبيق إلى مشغّل الفيديو الافتراضي"
-        onPress={() => void openExternally()}
+      <VideoView
+        player={player}
+        style={videoStyles.surface}
+        nativeControls
+        contentFit="contain"
       />
       {failed ? (
         <Banner
           tone="error"
-          message="تعذّر فتح مشغّل الجهاز. تحقق من الرابط ثم أعد المحاولة."
+          message="تعذّر تشغيل التسجيل. تحقق من اتصالك ثم أعد المحاولة."
           actionLabel="إعادة المحاولة"
-          onAction={() => void openExternally()}
+          onAction={() => void retry()}
+        />
+      ) : null}
+      {onRetry ? (
+        <AppButton
+          label="تحديث رابط التسجيل"
+          variant="quiet"
+          icon="refresh"
+          onPress={() => void retry()}
         />
       ) : null}
     </View>

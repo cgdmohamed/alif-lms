@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   Modal,
   Pressable,
@@ -7,6 +7,7 @@ import {
   Text,
   useWindowDimensions,
   View,
+  type TextStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api, formatDate, getLiveSessionToken } from '../api/client';
@@ -19,7 +20,6 @@ import { RtcVideoView } from '../rtc/RtcVideoView';
 import { useLiveKitRoom, type RtcQuality, type RtcStatus } from '../rtc/useLiveKitRoom';
 import { colors, fontSize, radius, space } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
-import { stablePlaybackUrl } from '../video/playbackSource';
 
 type Credentials = {
   serverUrl: string;
@@ -54,6 +54,24 @@ function elapsedText(milliseconds: number): string {
   const seconds = total % 60;
   const pad = (value: number) => String(value).padStart(2, '0');
   return hours > 0 ? `${pad(hours)}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+/** Keeps the one-second clock local so the recording modal is not re-rendered by it. */
+function ElapsedText({
+  startedAt,
+  style,
+}: {
+  startedAt?: string | null;
+  style?: TextStyle;
+}): ReactElement {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => setTick((value) => value + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  void tick;
+  const started = startedAt ? Date.parse(startedAt) : NaN;
+  return <Text style={style}>{Number.isFinite(started) ? elapsedText(Date.now() - started) : '--:--'}</Text>;
 }
 
 function waitingText(status: RtcStatus, canPublish: boolean): string {
@@ -282,7 +300,6 @@ export function LiveRoomScreen({
   const [chromeHidden, setChromeHidden] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
   const [handBusy, setHandBusy] = useState(false);
-  const [tick, setTick] = useState(0);
   const tokenRef = useRef(token);
 
   const sessionEnded = sessionState.status === 'ENDED' || sessionState.status === 'CANCELLED';
@@ -379,26 +396,13 @@ export function LiveRoomScreen({
     let active = true;
     api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`)
       .then((source) => {
-        if (active) {
-          setPlaybackUrl((current) => stablePlaybackUrl(current, source.url));
-        }
+        if (active) setPlaybackUrl(source.url);
       })
       .catch(() => undefined);
     return () => {
       active = false;
     };
   }, [credentialsConfigured, session.id, status]);
-
-  useEffect(() => {
-    const timer = setInterval(() => setTick((value) => value + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
-  const elapsed = useMemo(() => {
-    void tick;
-    const started = sessionState.startedAt ? Date.parse(sessionState.startedAt) : NaN;
-    return Number.isFinite(started) ? elapsedText(Date.now() - started) : '--:--';
-  }, [sessionState.startedAt, tick]);
 
   const stageTrack = rtc.screenShareTrack ?? rtc.remoteVideoTracks[0] ?? rtc.localVideoTrack;
   const showLocalPip = Boolean(
@@ -415,12 +419,24 @@ export function LiveRoomScreen({
   const openRecording = useCallback(async () => {
     try {
       const source = await api<LivePlaybackSource>(`/live/sessions/${session.id}/playback`);
-      setPlaybackUrl((current) => stablePlaybackUrl(current, source.url));
+      setPlaybackUrl(source.url);
       setSheet('recording');
     } catch {
       setSheet('info');
     }
   }, [session.id]);
+
+  const refreshPlayback = useCallback(async () => {
+    try {
+      const source = await api<LivePlaybackSource>(
+        `/live/sessions/${session.id}/playback?refresh=1`,
+      );
+      setPlaybackUrl(source.url);
+    } catch {
+      // The embedded player keeps its last good URL and shows its own error banner.
+    }
+  }, [session.id]);
+  const retryPlayback = useCallback(() => void refreshPlayback(), [refreshPlayback]);
 
   // The toolbar hand must reach the server; the admin panel reads this row.
   const toggleHand = useCallback(async () => {
@@ -552,7 +568,7 @@ export function LiveRoomScreen({
                     <Text style={localStyles.qualityText}>{QUALITY_TEXT[rtc.quality]}</Text>
                   </View>
                 ) : null}
-                <Text style={localStyles.elapsed}>{elapsed}</Text>
+                <ElapsedText style={localStyles.elapsed} startedAt={sessionState.startedAt} />
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="معلومات اللقاء"
@@ -657,7 +673,11 @@ export function LiveRoomScreen({
               </View>
             ) : null}
             {sheet === 'recording' && playbackUrl ? (
-              <VideoPlayer src={playbackUrl} title={sessionState.course?.title ?? 'اللقاء'} />
+              <VideoPlayer
+                src={playbackUrl}
+                title={sessionState.course?.title ?? 'اللقاء'}
+                onRetry={retryPlayback}
+              />
             ) : null}
             {sheet === 'info' ? (
               <View>

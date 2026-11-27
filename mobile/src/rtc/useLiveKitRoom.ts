@@ -175,7 +175,15 @@ export function useLiveKitRoom(options: UseLiveKitRoomOptions = {}) {
       // Warn level keeps short-lived join tokens out of Metro/device logs.
       // The SDK exposes this as a module-level setting, not a Room option.
       setLogLevel(LogLevel.warn);
-      const room = new Room({ adaptiveStream: true, dynacast: true });
+      const room = new Room({
+        adaptiveStream: true,
+        dynacast: true,
+        audioCaptureDefaults: {
+          autoGainControl: true,
+          echoCancellation: true,
+          noiseSuppression: true,
+        },
+      });
       roomRef.current = room;
 
       room.on(RoomEvent.ConnectionStateChanged, (state) => {

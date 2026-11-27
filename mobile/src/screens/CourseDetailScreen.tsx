@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   findNodeHandle,
   FlatList,
@@ -42,7 +42,6 @@ import {
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { colors, minTouch, radius, space, styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
-import { stablePlaybackUrl } from '../video/playbackSource';
 
 type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
 type CourseModule = CourseDetail['modules'][number];
@@ -82,6 +81,16 @@ function countdownLabel(scheduledAt: string, now: number): string {
   if (minutes) parts.push(`${minutes} دقيقة`);
   if (!days && !hours) parts.push(`${seconds} ثانية`);
   return `يبدأ بعد ${parts.join(' و')}`;
+}
+
+/** Keeps the once-per-second countdown local so course re-renders never remount players. */
+function CountdownText({ scheduledAt }: { scheduledAt: string }): ReactElement {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <Text style={styles.tiny}>{countdownLabel(scheduledAt, now)}</Text>;
 }
 
 function lessonIcon(lesson: CourseLesson): IconName {
@@ -133,9 +142,14 @@ export function CourseDetailScreen({
   const [playback, setPlayback] = useState<Record<string, LivePlaybackSource>>({});
   const [activeRecording, setActiveRecording] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const listRef = useRef<FlatList<CourseModule>>(null);
   const inputRef = useRef<TextInputInstance>(null);
+  // Stable renderers keep FlatList from remounting mounted players when
+  // unrelated screen state changes; the refs always hold the latest closures.
+  const headerRef = useRef<() => ReactElement>(() => <></>);
+  const renderLessonRef = useRef<(lesson: CourseLesson) => ReactElement>(() => <></>);
+  const header = useCallback(() => headerRef.current(), []);
+  const renderLesson = useCallback((lesson: CourseLesson) => renderLessonRef.current(lesson), []);
 
   const load = useCallback(
     async (refresh = false) => {
@@ -179,11 +193,6 @@ export function CourseDetailScreen({
     void loadLive();
   }, [load, loadLive]);
 
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-
   // Quiz and assignment lists open the course at a specific content item.
   useEffect(() => {
     setOpenLesson(initialLessonId ?? null);
@@ -221,18 +230,27 @@ export function CourseDetailScreen({
     try {
       const source = await api<LivePlaybackSource>(`/live/sessions/${sessionId}/playback`);
       if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
-      setPlayback((current) => ({
-        ...current,
-        [sessionId]: {
-          ...source,
-          url: stablePlaybackUrl(current[sessionId]?.url ?? null, source.url) ?? source.url,
-        },
-      }));
+      setPlayback((current) => ({ ...current, [sessionId]: source }));
       setActiveRecording(sessionId);
       setError(null);
       setSuccess('');
     } catch (err) {
       fail(err, `تعذر تشغيل ${title}`);
+    }
+  };
+
+  const refreshRecording = async (sessionId: string, title: string) => {
+    try {
+      const source = await api<LivePlaybackSource>(
+        `/live/sessions/${sessionId}/playback?refresh=1`,
+      );
+      if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
+      setPlayback((current) => ({ ...current, [sessionId]: source }));
+      setActiveRecording(sessionId);
+      setError(null);
+      setSuccess('');
+    } catch (err) {
+      fail(err, `تعذر تحديث ${title}`);
     }
   };
 
@@ -365,6 +383,7 @@ export function CourseDetailScreen({
     );
   }
 
+  const now = Date.now();
   const upcomingSessions = liveSessions
     .filter(
       (session) =>
@@ -377,7 +396,7 @@ export function CourseDetailScreen({
     .filter((session) => session.status === 'ENDED' && session.hasRecording)
     .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
 
-  const header = () => (
+  headerRef.current = () => (
     <>
       {error ? <ErrorBanner error={error} fallback="تعذر إكمال الطلب" onRetry={() => void load()} /> : null}
       {success && !error ? (
@@ -409,7 +428,7 @@ export function CourseDetailScreen({
                   </View>
                   <Text style={styles.muted}>{formatDate(session.scheduledAt)}</Text>
                   <Text style={styles.tiny}>
-                    {session.status === 'LIVE' ? 'اللقاء جارٍ الآن' : countdownLabel(session.scheduledAt, now)}
+                    {session.status === 'LIVE' ? 'اللقاء جارٍ الآن' : <CountdownText scheduledAt={session.scheduledAt} />}
                   </Text>
                   <Text style={styles.tiny}>
                     المدرس: {session.instructor?.name ?? '—'} · تخصص:{' '}
@@ -465,7 +484,11 @@ export function CourseDetailScreen({
                     </View>
                     {/* Only the selected recording mounts a player. */}
                     {activeRecording === session.id && source?.url ? (
-                      <VideoPlayer src={source.url} title={recordingTitle} />
+                      <VideoPlayer
+                        src={source.url}
+                        title={recordingTitle}
+                        onRetry={() => void refreshRecording(session.id, recordingTitle)}
+                      />
                     ) : null}
                   </View>
                 );
@@ -487,7 +510,7 @@ export function CourseDetailScreen({
     </>
   );
 
-  const renderLesson = (lesson: CourseLesson) => {
+  renderLessonRef.current = (lesson: CourseLesson) => {
     const isOpen = openLesson === lesson.id;
     const videoUrl = lesson.kind === 'LESSON' ? resolveVideoUrl(lesson.videoUrl) : null;
     const submission = submissions[lesson.id];
@@ -548,9 +571,7 @@ export function CourseDetailScreen({
                     {linkedSession?.status === 'LIVE' && onJoinLive ? (
                       <AppButton label="انضم إلى اللقاء" icon="live" onPress={() => void joinLive(linkedSession)} />
                     ) : linkedSession ? (
-                      <Text style={styles.tiny}>
-                        {countdownLabel(linkedSession.scheduledAt, now)}
-                      </Text>
+                      <CountdownText scheduledAt={linkedSession.scheduledAt} />
                     ) : null}
                   </View>
                 ) : lesson.type === 'LIVE_RECORDING' ? (
@@ -568,8 +589,12 @@ export function CourseDetailScreen({
                         onPress={() => void playRecording(liveSessionId, lesson.title)}
                       />
                     ) : null}
-                    {recordingSource?.url ? (
-                      <VideoPlayer src={recordingSource.url} title={lesson.title} />
+                    {recordingSource?.url && liveSessionId ? (
+                      <VideoPlayer
+                        src={recordingSource.url}
+                        title={lesson.title}
+                        onRetry={() => void refreshRecording(liveSessionId, lesson.title)}
+                      />
                     ) : null}
                   </View>
                 ) : (
@@ -762,6 +787,23 @@ export function CourseDetailScreen({
         contentContainerStyle={styles.container}
         data={detail?.modules ?? []}
         keyExtractor={(module) => module.id}
+        extraData={{
+          error,
+          success,
+          detail,
+          allowed,
+          liveSessions,
+          playback,
+          activeRecording,
+          openLesson,
+          answers,
+          submissions,
+          result,
+          submissionText,
+          submissionFile,
+          downloading,
+          submitting,
+        }}
         keyboardShouldPersistTaps="handled"
         refreshControl={
           <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />

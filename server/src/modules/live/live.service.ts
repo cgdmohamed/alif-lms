@@ -367,6 +367,7 @@ function playbackMimeType(url: string): string {
 export async function getPlaybackSource(
   id: string,
   auth: AuthContext,
+  forceRefresh = false,
 ): Promise<LivePlaybackSource> {
   const session = await getSession(id, auth);
   const empty: LivePlaybackSource = { url: null, kind: null, mimeType: null };
@@ -377,7 +378,7 @@ export async function getPlaybackSource(
       '{roomName}',
       encodeURIComponent(session.roomName),
     );
-    const signed = stableSignedPlaybackUrl(url);
+    const signed = stableSignedPlaybackUrl(url, Date.now(), forceRefresh);
     return { url: signed, kind: 'LIVE', mimeType: playbackMimeType(signed) };
   }
 
@@ -387,7 +388,7 @@ export async function getPlaybackSource(
 
   // Presigned S3 access is the primary path when the app owns read credentials.
   // A signing failure must not break playback if an edge template is configured.
-  const presigned = await presignRecordingUrl(session.recordingKey).catch(() => null);
+  const presigned = await presignRecordingUrl(session.recordingKey, forceRefresh).catch(() => null);
   if (presigned) {
     return { url: presigned, kind: 'RECORDING', mimeType: playbackMimeType(presigned) };
   }
@@ -397,7 +398,7 @@ export async function getPlaybackSource(
     '{recordingKey}',
     encodeURIComponent(session.recordingKey),
   );
-  const signed = stableSignedPlaybackUrl(url);
+  const signed = stableSignedPlaybackUrl(url, Date.now(), forceRefresh);
   return { url: signed, kind: 'RECORDING', mimeType: playbackMimeType(signed) };
 }
 

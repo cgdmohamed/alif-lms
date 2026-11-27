@@ -29,3 +29,15 @@
 .alif-video-player .media-skin .video-controls-secondary {
   flex-direction: row !important;
 }
+
+/*
+ * PiP and remote playback (Chromecast/AirPlay) are disabled on the media
+ * element below; also remove the skin buttons so no dead controls remain.
+ */
+.alif-video-player .media-skin .media-pip-button,
+.alif-video-player .media-skin .media-cast-button,
+.alif-video-player .media-skin .media-airplay-button,
+.alif-video-player .media-skin .media-status-indicator-pip-enter-icon,
+.alif-video-player .media-skin .media-status-indicator-pip-exit-icon {
+  display: none !important;
+}
