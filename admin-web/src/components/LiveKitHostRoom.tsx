@@ -6,14 +6,15 @@ import {
   createLocalAudioTrack,
   createLocalScreenTracks,
   createLocalVideoTrack,
+  LocalVideoTrack,
   type LocalAudioTrack,
   type LocalTrack,
-  type LocalVideoTrack,
   type RemoteVideoTrack,
 } from 'livekit-client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { LiveKitToken } from '../api/types';
 import { LiveStudioStage } from './LiveStudioStage';
+import { WhiteboardBroadcaster, WHITEBOARD_FPS } from './WhiteboardBroadcaster';
 
 type HostStatus = 'connecting' | 'connected' | 'reconnecting' | 'refreshing' | 'error' | 'left';
 
@@ -32,6 +33,12 @@ const REFRESH_LEAD_MS = 60_000;
 const MIN_REFRESH_DELAY_MS = 5_000;
 const RETRY_DELAY_MS = 15_000;
 
+/** Static educational content: cap the rate and bitrate instead of using camera defaults. */
+const WHITEBOARD_PUBLISH_OPTIONS = {
+  source: Track.Source.ScreenShare,
+  videoEncoding: { maxBitrate: 1_200_000, maxFramerate: WHITEBOARD_FPS },
+} as const;
+
 /** Media controls and connection state shared with the studio sidebar. */
 export type LiveHostState = {
   status: HostStatus;
@@ -43,11 +50,13 @@ export type LiveHostState = {
   cameraEnabled: boolean;
   cameraAvailable: boolean;
   screenEnabled: boolean;
+  whiteboardEnabled: boolean;
   expiresAt: string;
   active: boolean;
   toggleMic: () => void;
   toggleCamera: () => void;
   toggleScreen: () => void;
+  toggleWhiteboard: () => void;
   stopBroadcast: () => void;
 };
 
@@ -98,6 +107,7 @@ export function LiveKitHostRoom({
   const [micEnabled, setMicEnabled] = useState(false);
   const [cameraEnabled, setCameraEnabled] = useState(false);
   const [screenEnabled, setScreenEnabled] = useState(false);
+  const [whiteboardEnabled, setWhiteboardEnabled] = useState(false);
   const [remoteTiles, setRemoteTiles] = useState<RemoteTile[]>([]);
   const [expiresAt, setExpiresAt] = useState(token.expiresAt);
 
@@ -105,6 +115,10 @@ export function LiveKitHostRoom({
   const audioTrackRef = useRef<LocalAudioTrack | null>(null);
   const videoTrackRef = useRef<LocalVideoTrack | null>(null);
   const screenTrackRef = useRef<LocalVideoTrack | null>(null);
+  const whiteboardTrackRef = useRef<LocalVideoTrack | null>(null);
+  const whiteboardStreamRef = useRef<MediaStream | null>(null);
+  const whiteboardCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const whiteboardEnabledRef = useRef(false);
   const localVideoRef = useRef<HTMLDivElement | null>(null);
   const remoteAudioRef = useRef<HTMLDivElement | null>(null);
   const nextTileIdRef = useRef(1);
@@ -112,6 +126,7 @@ export function LiveKitHostRoom({
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshFnRef = useRef<() => Promise<void>>(async () => {});
   const refreshTokenRef = useRef(refreshToken);
+  const tokenRef = useRef(token);
   const onCloseRef = useRef(onClose);
   const onStateChangeRef = useRef(onStateChange);
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
@@ -123,9 +138,10 @@ export function LiveKitHostRoom({
   // must not create a new state object and drive an infinite update loop.
   useEffect(() => {
     refreshTokenRef.current = refreshToken;
+    tokenRef.current = token;
     onCloseRef.current = onClose;
     onStateChangeRef.current = onStateChange;
-  }, [refreshToken, onClose, onStateChange]);
+  }, [refreshToken, token, onClose, onStateChange]);
 
   const clearRefreshTimer = useCallback(() => {
     if (refreshTimerRef.current !== null) {
@@ -137,7 +153,8 @@ export function LiveKitHostRoom({
   const playLocalVideo = useCallback(() => {
     const node = localVideoRef.current;
     const track = screenTrackRef.current ?? videoTrackRef.current;
-    if (!node || !track) return;
+    // The embedded editor itself is the preview while the whiteboard is on air.
+    if (!node || !track || whiteboardEnabledRef.current) return;
     try {
       const element = track.attach();
       element.autoplay = true;
@@ -207,12 +224,113 @@ export function LiveKitHostRoom({
     playLocalVideo();
   }, [playLocalVideo]);
 
+  const startWhiteboard = useCallback(async () => {
+    const room = roomRef.current;
+    const canvas = whiteboardCanvasRef.current;
+    const current = tokenRef.current;
+    // The server already limits publishing to the assigned instructor; keep an
+    // explicit client guard so a stale/downgraded token cannot start the board.
+    if (!room || !canvas || current.role !== 'publisher' || !current.canPublish) return;
+
+    const stream = canvas.captureStream(WHITEBOARD_FPS);
+    const mediaTrack = stream.getVideoTracks()[0];
+    if (!mediaTrack) throw new Error('No canvas video track');
+    // Text and line art stay crisp when the encoder is constrained for static content.
+    if ('contentHint' in mediaTrack) mediaTrack.contentHint = 'detail';
+    const track = new LocalVideoTrack(mediaTrack, undefined, true);
+    await room.localParticipant.publishTrack(track, WHITEBOARD_PUBLISH_OPTIONS);
+    whiteboardStreamRef.current = stream;
+    whiteboardTrackRef.current = track;
+    whiteboardEnabledRef.current = true;
+    setWhiteboardEnabled(true);
+    if (localVideoRef.current) localVideoRef.current.replaceChildren();
+  }, []);
+
+  const stopWhiteboard = useCallback(async () => {
+    const track = whiteboardTrackRef.current;
+    const stream = whiteboardStreamRef.current;
+    whiteboardTrackRef.current = null;
+    whiteboardStreamRef.current = null;
+    whiteboardEnabledRef.current = false;
+    if (!track && !stream) return;
+    setWhiteboardEnabled(false);
+    if (track) {
+      try {
+        roomRef.current?.localParticipant.unpublishTrack(track);
+      } catch {
+        // Unpublish is best-effort; the captured stream is always stopped below.
+      }
+      try {
+        track.stop();
+      } catch {
+        // The browser may already have ended the capture.
+      }
+    }
+    for (const mediaTrack of stream?.getTracks() ?? []) {
+      try {
+        mediaTrack.stop();
+      } catch {
+        // Cleanup is best-effort.
+      }
+    }
+    playLocalVideo();
+  }, [playLocalVideo]);
+
+  const restoreWhiteboard = useCallback(
+    async (room: Room) => {
+      if (!whiteboardEnabledRef.current) return;
+      const track = whiteboardTrackRef.current;
+      if (track && !track.isStopped) {
+        try {
+          await room.localParticipant.publishTrack(track, WHITEBOARD_PUBLISH_OPTIONS);
+          return;
+        } catch {
+          // Fall back to a fresh capture of the same canvas.
+        }
+      }
+      for (const mediaTrack of whiteboardStreamRef.current?.getTracks() ?? []) {
+        try {
+          mediaTrack.stop();
+        } catch {
+          // Cleanup is best-effort.
+        }
+      }
+      whiteboardStreamRef.current = null;
+      await startWhiteboard();
+    },
+    [startWhiteboard],
+  );
+
+  /** Token refresh disconnects with stopTracks=false, so the same capture can be republished. */
+  const restoreScreenShare = useCallback(
+    async (room: Room) => {
+      const track = screenTrackRef.current;
+      if (!track || whiteboardEnabledRef.current || track.isStopped) {
+        if (track) {
+          screenTrackRef.current = null;
+          setScreenEnabled(false);
+          playLocalVideo();
+        }
+        return;
+      }
+      try {
+        await room.localParticipant.publishTrack(track, { source: Track.Source.ScreenShare });
+      } catch {
+        await stopScreenShare();
+      }
+    },
+    [playLocalVideo, stopScreenShare],
+  );
+
   const closeRoom = useCallback(async (room: Room | null) => {
     clearRefreshTimer();
     const shouldUpdate = mountedRef.current;
     const audioTrack = audioTrackRef.current;
     const videoTrack = videoTrackRef.current;
     const screenTrack = screenTrackRef.current;
+    const whiteboardTrack = whiteboardTrackRef.current;
+    const whiteboardStream = whiteboardStreamRef.current;
+    whiteboardEnabledRef.current = false;
 
     if (room) {
       try {
@@ -224,10 +342,20 @@ export function LiveKitHostRoom({
     if (audioTrackRef.current === audioTrack) audioTrackRef.current = null;
     if (videoTrackRef.current === videoTrack) videoTrackRef.current = null;
     if (screenTrackRef.current === screenTrack) screenTrackRef.current = null;
+    if (whiteboardTrackRef.current === whiteboardTrack) whiteboardTrackRef.current = null;
+    if (whiteboardStreamRef.current === whiteboardStream) whiteboardStreamRef.current = null;
     if (remoteAudioRef.current) remoteAudioRef.current.replaceChildren();
-    for (const track of [audioTrack, videoTrack, screenTrack]) {
+    if (localVideoRef.current) localVideoRef.current.replaceChildren();
+    for (const track of [audioTrack, videoTrack, screenTrack, whiteboardTrack]) {
       try {
         track?.stop();
+      } catch {
+        // Cleanup is best-effort.
+      }
+    }
+    for (const mediaTrack of whiteboardStream?.getTracks() ?? []) {
+      try {
+        mediaTrack.stop();
       } catch {
         // Cleanup is best-effort.
       }
@@ -245,6 +373,7 @@ export function LiveKitHostRoom({
       setMicEnabled(false);
       setCameraEnabled(false);
       setScreenEnabled(false);
+      setWhiteboardEnabled(false);
       setRemoteTiles([]);
       setStatus('left');
     }
@@ -279,12 +408,14 @@ export function LiveKitHostRoom({
         if (!mountedRef.current || stoppedRef.current || !roomRef.current) return;
 
         expiresAtRef.current = Date.parse(next.expiresAt) || Number.MAX_SAFE_INTEGER;
+        tokenRef.current = next;
         setExpiresAt(next.expiresAt);
 
         if (!next.canPublish || next.role !== 'publisher') {
           audioTrackRef.current?.mute().catch(() => {});
           videoTrackRef.current?.mute().catch(() => {});
           await stopScreenShare();
+          await stopWhiteboard();
           setMicEnabled(false);
           setCameraEnabled(false);
           setNotice('تم تغيير دورك إلى مشاهد؛ توقف البث.');
@@ -299,6 +430,8 @@ export function LiveKitHostRoom({
         await room.connect(next.serverUrl, next.token);
         if (!mountedRef.current || stoppedRef.current || !roomRef.current) return;
         await publishLocalTracks(room);
+        await restoreScreenShare(room);
+        await restoreWhiteboard(room);
         setNotice(null);
         setStatus('connected');
         scheduleRefresh();
@@ -320,7 +453,15 @@ export function LiveKitHostRoom({
     } finally {
       refreshInFlightRef.current = null;
     }
-  }, [clearRefreshTimer, publishLocalTracks, scheduleRefresh, stopScreenShare]);
+  }, [
+    clearRefreshTimer,
+    publishLocalTracks,
+    restoreScreenShare,
+    restoreWhiteboard,
+    scheduleRefresh,
+    stopScreenShare,
+    stopWhiteboard,
+  ]);
 
   useEffect(() => {
     refreshFnRef.current = refreshSession;
@@ -398,9 +539,27 @@ export function LiveKitHostRoom({
       if (!cancelled) setDeviceWarning('تعذر الوصول إلى الكاميرا أو الميكروفون على هذا الجهاز.');
     });
     room.on(RoomEvent.LocalTrackUnpublished, (publication) => {
+      // A token refresh intentionally unpublishes everything before reconnecting.
+      if (cancelled || refreshingRef.current) return;
       if (publication.source === Track.Source.Camera) setCameraEnabled(false);
       if (publication.source === Track.Source.Microphone) setMicEnabled(false);
-      if (publication.source === Track.Source.ScreenShare) setScreenEnabled(false);
+      if (publication.source === Track.Source.ScreenShare) {
+        if (publication.track === screenTrackRef.current) setScreenEnabled(false);
+        if (publication.track === whiteboardTrackRef.current) {
+          const stream = whiteboardStreamRef.current;
+          whiteboardTrackRef.current = null;
+          whiteboardStreamRef.current = null;
+          whiteboardEnabledRef.current = false;
+          for (const mediaTrack of stream?.getTracks() ?? []) {
+            try {
+              mediaTrack.stop();
+            } catch {
+              // Cleanup is best-effort.
+            }
+          }
+          setWhiteboardEnabled(false);
+        }
+      }
     });
 
     const join = async () => {
@@ -469,6 +628,8 @@ export function LiveKitHostRoom({
       await stopScreenShare();
       return;
     }
+    // Only one ScreenShare publication is allowed per room.
+    await stopWhiteboard();
     try {
       const tracks = await createLocalScreenTracks({ audio: false });
       const track = tracks.find(
@@ -485,7 +646,23 @@ export function LiveKitHostRoom({
     } catch {
       setNotice('تعذر بدء مشاركة الشاشة على هذا الجهاز.');
     }
-  }, [playLocalVideo, stopScreenShare]);
+  }, [playLocalVideo, stopScreenShare, stopWhiteboard]);
+
+  const toggleWhiteboard = useCallback(async () => {
+    const room = roomRef.current;
+    const current = tokenRef.current;
+    if (!room || current.role !== 'publisher' || !current.canPublish) return;
+    if (whiteboardTrackRef.current) {
+      await stopWhiteboard();
+      return;
+    }
+    await stopScreenShare();
+    try {
+      await startWhiteboard();
+    } catch {
+      setNotice('تعذر بدء السبورة على هذا الجهاز.');
+    }
+  }, [startWhiteboard, stopScreenShare, stopWhiteboard]);
 
   const stopBroadcast = useCallback(async () => {
     stoppedRef.current = true;
@@ -505,11 +682,13 @@ export function LiveKitHostRoom({
       cameraEnabled,
       cameraAvailable: cameraEnabled || Boolean(videoTrackRef.current),
       screenEnabled,
+      whiteboardEnabled,
       expiresAt,
       active,
       toggleMic: () => void toggleMic(),
       toggleCamera: () => void toggleCamera(),
       toggleScreen: () => void toggleScreen(),
+      toggleWhiteboard: () => void toggleWhiteboard(),
       stopBroadcast: () => void stopBroadcast(),
     }),
     [
@@ -525,6 +704,8 @@ export function LiveKitHostRoom({
       toggleCamera,
       toggleMic,
       toggleScreen,
+      toggleWhiteboard,
+      whiteboardEnabled,
     ],
   );
 
@@ -538,11 +719,16 @@ export function LiveKitHostRoom({
     <LiveStudioStage actions={toolbarActions} host={state} stageNotice={stageNotice}>
       <div
         ref={localVideoRef}
-        className="absolute inset-0 [&_video]:h-full [&_video]:w-full [&_video]:object-contain"
+        className={
+          whiteboardEnabled
+            ? 'hidden'
+            : 'absolute inset-0 [&_video]:h-full [&_video]:w-full [&_video]:object-contain'
+        }
       />
-      {!screenEnabled && !cameraEnabled && (
+      <WhiteboardBroadcaster active={whiteboardEnabled} canvasRef={whiteboardCanvasRef} />
+      {!screenEnabled && !cameraEnabled && !whiteboardEnabled && (
         <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-white/70">
-          لا توجد كاميرا أو مشاركة شاشة حالياً
+          لا توجد كاميرا أو مشاركة شاشة أو سبورة حالياً
         </div>
       )}
       {remoteTiles.length > 0 && (

@@ -509,7 +509,7 @@
 - `kind` يساوي `LIVE` لللقاءات الجارية، أو `RECORDING` عند وجود تسجيل مكتمل ضمن مدة الحفظ، أو `null` عندما لا يوجد مصدر.
 - `mimeType` يُشتق من امتداد الرابط، ويدعم HLS وDASH وMP4 وWebM وMOV.
 - روابط `LIVE` تُوقَّع بـ HMAC قصير الأجل عبر `expires` و`signature`؛ يجب على الـ CDN/الحد التحقق من المعاملين بنفس `LIVE_PLAYBACK_SIGNING_SECRET` (أو `JWT_ACCESS_SECRET` إن لم يُضبط) قبل خدمة الملف. المدخل الموقّع هو `alif-playback-v1|<origin><path><بقية الاستعلام>|expires=<epoch seconds>`، أي أن الـ edge يستطيع إعادة حسابه من الرابط نفسه دون استعلام قاعدة بيانات.
-- روابط `RECORDING` تُفضَّل بصيغة **S3 Presigned GET** عند ضبط `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` على السيرفر؛ السيرفر يفحص الصلاحية أولاً ثم يُصدر رابطاً موقعاً بـ SigV4 ينتهي بعد `LIVE_PLAYBACK_URL_TTL_SECONDS` (افتراضي 3600). إن لم تتوفر بيانات S3، يُستخدم قالب `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` مع توقيع HMAC نفسه.
+- روابط `RECORDING` تُفضَّل بصيغة **S3 Presigned GET** عند ضبط `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` على السيرفر؛ السيرفر يفحص الصلاحية أولاً ثم يُصدر رابطاً موقعاً بـ SigV4 ينتهي بعد `LIVE_PLAYBACK_URL_TTL_SECONDS` (افتراضي 3600). إن لم تتوفر بيانات S3، يُستخدم قالب `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` مع توقيع HMAC نفسه. يُشتق `recordingKey` من مسار الكائن الفعلي في webhook Egress (`location`/`uri`) لا من `filename`؛ لذلك تُحفظ بادئة S3 التي يضيفها `egress.yaml` ويعمل الرابط الموقّع دون تكرار البادئة أو فقدانها.
 - التسجيلات الأقدم من `LIVE_RECORDING_RETENTION_DAYS` (افتراضي 30) تُخفى حتى لو بقي مفتاحها في قاعدة البيانات؛ تنظيف يومي يمسح المراجع القديمة، وتُحذف الملفات فعلياً عبر سياسة دورة حياة S3.
 - إذا لم تُضبط بيانات S3 ولا قوالب `LIVE_PLAYBACK_URL_TEMPLATE` / `LIVE_RECORDING_PLAYBACK_URL_TEMPLATE` على السيرفر، يعيد Endpoint القيم `null` وتعرض الواجهة تنبيهاً بدلاً من رابط فارغ.
 - قوالب التشغيل تُضبط في `server/.env` ويجب أن تكون روابط `https` في الإنتاج؛ `{roomName}` و`{recordingKey}` عناصر نائبة يُستبدلها السيرفر فقط.
@@ -555,7 +555,7 @@
 
 الحقول الآمنة هي `serverUrl` و`token` و`expiresAt` و`role` و`participantRole` و`canPublish` و`canSubscribe` و`credentialsConfigured` فقط. `serverUrl` هو عنوان LiveKit العام (`wss` في الإنتاج)؛ `credentialsConfigured = false` يعني أن بيانات الخادم لا تزال placeholders ويجب تحديثها في `.env`. التوكن مُوقَّع على السيرفر بصلاحية قصيرة (`LIVEKIT_TOKEN_TTL`، افتراضي 600 ثانية)؛ على العميل تجديده وإعادة الاتصال قبل `expiresAt`. لا توجد حقول لإدخال أو لصق أي توكن أو معرّف يدوياً.
 
-هوية المشارك `alif:<sessionId>:<userId>:<deviceId>` (حيث `deviceId` قيمة ثابتة للجهاز يرسلها العميل)، لكل جهاز مشارك مستقل. صلاحيات التوكن صريحة: `roomName` و`roomJoin: true` و`canPublish` و`canSubscribe: true` و`canPublishData: false` و`canUpdateOwnMetadata: false`؛ أي أن الأسئلة/المراسلة تمر عبر REST وقاعدة البيانات، **لا عبر قنوات بيانات LiveKit**. المضيف/المحاضر المُسند (ومدير المنصة إذا كان هو المحاضر المُسند) يحصل على `publisher` وينشر المايك والكاميرا؛ طاقم المدرسة (`COHOST`) والطلاب (`LEARNER`) يحصلون على `subscriber` ويشتركون فقط. في `NODE_ENV=development` فقط يُسمح بإصدار التوكن للقاءات `SCHEDULED` أو `ENDED` وللمستخدمين خارج نطاق ظهور اللقاء لتسهيل الاختبار؛ بوابة الترخيص/المقاعد/التعيين لا تُخفَّف.
+هوية المشارك `alif:<sessionId>:<userId>:<deviceId>` (حيث `deviceId` قيمة ثابتة للجهاز يرسلها العميل)، لكل جهاز مشارك مستقل. صلاحيات التوكن صريحة: `roomName` و`roomJoin: true` و`canPublish` و`canSubscribe: true` و`canPublishData: false` و`canUpdateOwnMetadata: false`؛ أي أن الأسئلة/المراسلة تمر عبر REST وقاعدة البيانات، **لا عبر قنوات بيانات LiveKit**. المضيف/المحاضر المُسند (ومدير المنصة إذا كان هو المحاضر المُسند) يحصل على `publisher` وينشر المايك والكاميرا، ويستبدل مصدر `ScreenShare` بين السبورة ومشاركة الشاشة عند الحاجة؛ طاقم المدرسة (`COHOST`) والطلاب (`LEARNER`) يحصلون على `subscriber` ويشتركون فقط. في `NODE_ENV=development` فقط يُسمح بإصدار التوكن للقاءات `SCHEDULED` أو `ENDED` وللمستخدمين خارج نطاق ظهور اللقاء لتسهيل الاختبار؛ بوابة الترخيص/المقاعد/التعيين لا تُخفَّف.
 
 إصدار الرمز يخضع لنفس بوابة الترخيص والمقاعد والتعيين المستخدمة في محتوى الدورة:
 
@@ -624,7 +624,7 @@
 | GET | `/live/sessions/:id/summary` | ملخص محدود بعدد المشاركين والأسئلة والأيدي حسب الدور والحالة |
 | POST | `/live/sessions/:id/attendance/leave` | ختم وقت المغادرة (والمسار القديم `/live/sessions/:id/leave` يعمل كبديل) |
 
-إزالة المشارك تضبط `removedAt` و`leftAt`، فتمنع تجديد التوكن وكل تفاعلات REST اللاحقة (استجابة `403`)، وتفصل **كل** الأجهزة المطابقة للهوية `alif:<sessionId>:<userId>:` أو سمة `userId` في الغرفة، وليس الجهاز الذي أرسل الطلب فقط. لا يمكن إزالة المحاضر المُسند. السبورة التعاونية (Excalidraw/Yjs) خارج نطاق الترحيل وموثّقة في `TODO.md`.
+إزالة المشارك تضبط `removedAt` و`leftAt`، فتمنع تجديد التوكن وكل تفاعلات REST اللاحقة (استجابة `403`)، وتفصل **كل** الأجهزة المطابقة للهوية `alif:<sessionId>:<userId>:` أو سمة `userId` في الغرفة، وليس الجهاز الذي أرسل الطلب فقط. لا يمكن إزالة المحاضر المُسند. السبورة في البث هي مصدر فيديو محلي من Excalidraw يُنشر على الغرفة كمسار `ScreenShare`؛ لا توجد نقطة API منفصلة لها ولا حالة تعاونية مشتركة.
 
 ---
 

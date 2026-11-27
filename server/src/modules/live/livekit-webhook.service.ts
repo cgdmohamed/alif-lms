@@ -136,22 +136,30 @@ function controlEventKey(sessionId: string): string {
   return `${CONTROL_PREFIX}${sessionId}`;
 }
 
-function recordingKeyFrom(results: EgressResult[]): string | undefined {
+export function recordingKeyFrom(results: EgressResult[]): string | undefined {
   for (const result of results) {
-    const raw = result.filename ?? result.location ?? result.uri;
-    if (!raw) continue;
-    let value = raw;
-    if (/^s3:\/\//i.test(value)) {
-      value = value.replace(/^s3:\/\/[^/]+\/?/i, '');
-    } else if (/^https?:\/\//i.test(value)) {
-      try {
-        value = new URL(value).pathname.replace(/^\/+/, '');
-      } catch {
-        continue;
+    // Egress owns the S3 key prefix. `filename` is the request filepath and can
+    // omit it; `location`/`uri` is the actual stored object URL and must win.
+    for (const raw of [result.location, result.uri, result.filename]) {
+      if (!raw) continue;
+      let value = raw;
+      if (/^s3:\/\//i.test(value)) {
+        value = value.replace(/^s3:\/\/[^/]+\/?/i, '');
+      } else if (/^https?:\/\//i.test(value)) {
+        try {
+          value = new URL(value).pathname.replace(/^\/+/, '');
+        } catch {
+          continue;
+        }
       }
+      value = value.replace(/^\/+/, '');
+      try {
+        value = decodeURIComponent(value);
+      } catch {
+        // Keep the raw path when it contains malformed escapes.
+      }
+      if (value) return value;
     }
-    value = value.replace(/^\/+/, '');
-    if (value) return value;
   }
   return undefined;
 }
@@ -260,7 +268,16 @@ async function processEgressEvent(
       if (statusRank(status) >= statusRank(currentStatus)) {
         const results = [...(info.fileResults ?? []), ...(info.file ? [info.file] : [])];
         const recordingKey = recordingKeyFrom(results);
+        // Preserve the control-state shape so /recording/status and /stop keep
+        // working after a webhook overwrites the same event row.
+        const currentPayload =
+          controlRow?.payload &&
+          typeof controlRow.payload === 'object' &&
+          !Array.isArray(controlRow.payload)
+            ? (controlRow.payload as Record<string, unknown>)
+            : {};
         const state: CallbackRecord = {
+          ...currentPayload,
           egressId: info.egressId,
           roomName: info.roomName,
           status,
@@ -268,7 +285,7 @@ async function processEgressEvent(
           sessionId: session.id,
           schoolId: session.schoolId,
           courseId: session.courseId,
-          ...(info.startedAt ? { startedAt: info.startedAt } : {}),
+          startedAt: info.startedAt ?? currentPayload.startedAt ?? new Date().toISOString(),
           ...(statusRank(status) >= statusRank('EGRESS_ENDING') ? { stoppedAt: info.endedAt ?? new Date().toISOString() } : {}),
           ...(recordingKey ? { recordingKey } : {}),
           ...(info.error ? { error: info.error.slice(0, 300) } : {}),

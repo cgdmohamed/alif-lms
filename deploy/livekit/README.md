@@ -90,7 +90,9 @@ EGRESS_S3_KEY_PREFIX=
 # EGRESS_S3_ACCESS_KEY=change-me-dev-access-key
 # EGRESS_S3_SECRET_ACCESS_KEY=change-me-dev-secret-key
 
-# Room Composite profile: audio, video and screen share are always captured.
+# Room Composite profile: audio, camera and screen share (including the
+# whiteboard canvas track) are captured in one continuous MP4. speaker/grid
+# promote the ScreenShare track to the main tile; single-speaker is rejected.
 LIVE_EGRESS_RESOLUTION=640x360
 LIVE_EGRESS_FPS=15
 LIVE_EGRESS_VIDEO_BITRATE_KBPS=600

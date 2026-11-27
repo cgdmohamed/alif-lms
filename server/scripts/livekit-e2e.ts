@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { AccessToken } from 'livekit-server-sdk';
+import { MembershipRole } from '@prisma/client';
+import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
@@ -155,7 +156,7 @@ function statusOf(
 ): void {
   ensure(
     response.status === expected,
-    `${label}: expected HTTP ${expected}, got ${response.status} (${errorCode(response.body)})`,
+    `${label}: expected HTTP ${expected}, got ${response.status} (${errorCode(response.body)}) ${JSON.stringify(response.body)}`,
   );
 }
 
@@ -233,6 +234,13 @@ async function createFixture(): Promise<CreatedFixture> {
         expiresAt: new Date(Date.now() + 86_400_000),
       },
     });
+    await tx.schoolMembership.create({
+      data: {
+        userId: instructor.id,
+        schoolId: school.id,
+        role: MembershipRole.SCHOOL_TEACHER,
+      },
+    });
     return { instructor, school, course, license };
   });
 
@@ -248,7 +256,12 @@ async function createFixture(): Promise<CreatedFixture> {
         deliveryException: false,
         visibleSchoolIds: [],
       },
-      { userId: base.instructor.id, globalRole: 'PLATFORM_INSTRUCTOR' },
+      {
+        userId: base.instructor.id,
+        globalRole: 'PLATFORM_INSTRUCTOR',
+        schoolId: base.school.id,
+        schoolRole: MembershipRole.SCHOOL_TEACHER,
+      },
     );
   } catch (error) {
     await cleanup({
@@ -325,10 +338,23 @@ async function run(): Promise<void> {
   const unique = randomUUID().slice(0, 8);
   const app = createApp();
   const fixture = await createFixture();
+  const rooms = new RoomServiceClient(
+    env.LIVEKIT_URL,
+    env.LIVEKIT_API_KEY,
+    env.LIVEKIT_API_SECRET,
+  );
   let authHeader: string | undefined;
   let stopAttempted = false;
 
   try {
+    await rooms.createRoom({
+      name: fixture.roomName,
+      emptyTimeout: 300,
+      departureTimeout: 30,
+      maxParticipants: 10,
+    });
+    console.log('PASS LiveKit room created for Egress');
+
     const login = await request(app)
       .post('/api/v1/auth/login')
       .send({ email: fixture.instructorEmail, password: fixture.password });
@@ -551,6 +577,7 @@ async function run(): Promise<void> {
         // Best-effort cleanup; DB rows are removed below regardless.
       }
     }
+    await rooms.deleteRoom(fixture.roomName).catch(() => undefined);
     await cleanup(fixture);
   }
 }

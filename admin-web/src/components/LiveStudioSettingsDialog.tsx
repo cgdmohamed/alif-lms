@@ -127,6 +127,7 @@ export function LiveStudioSettingsDialog({
           mic: { enabled: host.micEnabled, available: host.micAvailable },
           camera: { enabled: host.cameraEnabled, available: host.cameraAvailable },
           screen: host.screenEnabled,
+          whiteboard: host.whiteboardEnabled,
         }
       : null,
     access: tokenInfo

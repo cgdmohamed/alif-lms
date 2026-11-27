@@ -6,6 +6,7 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Presentation,
   Radio,
   ScreenShare,
   ScreenShareOff,
@@ -192,8 +193,15 @@ export function LiveStudioToolbar({
             label={host?.screenEnabled ? 'إيقاف المشاركة' : 'مشاركة الشاشة'}
             icon={host?.screenEnabled ? ScreenShareOff : ScreenShare}
             on={host?.screenEnabled}
-            disabled={!ready}
+            disabled={!ready || host?.whiteboardEnabled}
             onClick={host?.toggleScreen}
+          />
+          <ControlButton
+            label={host?.whiteboardEnabled ? 'إيقاف السبورة' : 'سبورة'}
+            icon={Presentation}
+            on={host?.whiteboardEnabled}
+            disabled={!ready || host?.screenEnabled}
+            onClick={host?.toggleWhiteboard}
           />
           {actions}
           <ControlButton

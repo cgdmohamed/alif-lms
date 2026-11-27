@@ -65,4 +65,4 @@ This roadmap records the work completed while replacing the earlier RTC integrat
 - Token responses expose only `serverUrl`, `token`, `expiresAt`, `role`, `participantRole`, `canPublish`, `canSubscribe`, `credentialsConfigured`; TTL defaults to 600 seconds and clients refresh/reconnect before `expiresAt`.
 - API paths stay `/api/v1/live/sessions/:id/token` and `/live/sessions/:id/attendance/leave`; changing them would break existing clients. No UI accepts manual tokens or IDs.
 - Webhooks are signed on the raw body and verified with `sha256`/`Authorization`; recordings land in S3 via Egress and become `LIVE_RECORDING` lessons idempotently.
-- The collaborative whiteboard (Excalidraw + Yjs) remains **out of scope** for this migration and is tracked in `TODO.md` only.
+- The whiteboard is a **broadcast video source**, not a collaborative system: Excalidraw is embedded in the host studio, rendered into a 1080p canvas and published through the same room as `Track.Source.ScreenShare`. No Yjs, collaboration server, WebView, or separate recording is involved.

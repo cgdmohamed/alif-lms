@@ -60,7 +60,15 @@ export const envSchema = z.object({
   LIVE_EGRESS_VIDEO_BITRATE_KBPS: z.coerce.number().int().positive().default(600),
   LIVE_EGRESS_AUDIO_BITRATE_KBPS: z.coerce.number().int().positive().default(64),
   LIVE_EGRESS_FORMAT: z.enum(['MP4']).default('MP4'),
-  LIVE_EGRESS_LAYOUT: z.string().min(1).default('speaker'),
+  /**
+   * Room Composite's `speaker` and `grid` templates promote a ScreenShare
+   * publication (camera, whiteboard or screen share) to the main recording tile.
+   * `single-speaker` would ignore it, so it is not allowed here.
+   */
+  LIVE_EGRESS_LAYOUT: z
+    .string()
+    .regex(/^(speaker|grid)(-light)?$/, 'LIVE_EGRESS_LAYOUT must be speaker or grid (optionally -light)')
+    .default('speaker'),
   /** Recordings stay playable for this many days; S3 lifecycle must match. */
   LIVE_RECORDING_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   /** HMAC secret for short-lived signed playback URLs; defaults to JWT_ACCESS_SECRET. */

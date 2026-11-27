@@ -32,7 +32,7 @@ npm run dev     # http://localhost:5173
 
 ## الإشعارات والإعداد
 
-- المتغيّر الوحيد المطلوب في `admin-web/.env` هو `VITE_API_URL`؛ منه تُشتقّ أيضاً وجهة WebSocket (`http` → `ws` و`https` → `wss` مع المسار `/ws`).
+- المتغيّر المطلوب في `admin-web/.env` هو `VITE_API_URL`؛ منه تُشتقّ أيضاً وجهة WebSocket (`http` → `ws` و`https` → `wss` مع المسار `/ws`). المتغيّر الاختياري `VITE_WHITEBOARD_FPS` يضبط معدل التقاط السبورة (10–15، الافتراضي 15).
 - الإشعارات على الويب تحتاج على **الخادم فقط** إلى `VAPID_PUBLIC_KEY` و`VAPID_PRIVATE_KEY` معاً و`VAPID_SUBJECT` اختيارياً. المفتاح الخاص لا يُرسل للمتصفح أبداً؛ الواجهة تجلب المفتاح العام من `/notifications/push/web-config` فقط، وبدون ضبط الخادم يظهر زر التفعيل كغير متاح بدلاً من إرسال اشتراك.
 
 ## ملاحظات
