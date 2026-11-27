@@ -518,7 +518,7 @@
 
 تغيير الحالة إلى `LIVE` / `ENDED` (للمحاضر المُسند أو أدمن المدرسة أو مدير المنصة فقط). في وضع التطوير المحلي (`NODE_ENV=development`) يمكن إعادة بدء لقاء منتهٍ؛ القاعدة نفسها مطبّقة في `production` و`test`.
 
-التسجيل تلقائي لكل اللقاءات: عند `start` يُبدأ Egress للغرفة، وعند `end` يُوقف أي تسجيل نشط؛ وعند اكتمال Egress يرسل العامل webhook موقّعاً فيُنشأ درس `LIVE_RECORDING`. الاستجابة تُعيد اللقاء مع حقل `recording`:
+التسجيل تلقائي لكل اللقاءات: عند `start` يُبدأ Egress للغرفة، وعند `end` يُوقف أي تسجيل نشط ويُبدأ دمج المقاطع؛ بعد وصول webhooks Egress النهائية واكتمال الدمج يُنشأ درس `LIVE_RECORDING` واحد. الاستجابة تُعيد اللقاء مع حقل `recording`:
 
 ```json
 {
@@ -534,7 +534,9 @@
 
 الحالات الممكنة: `started` | `already_active` | `stopped` | `already_stopped` | `no_recording` | `skipped` | `failed`. عند `skipped` أو `failed` يظهر `reason` (مثل `LIVEKIT_CREDENTIALS_NOT_CONFIGURED`)، وعند فشل قابل لإعادة المحاولة يظهر `recording.error` مثل `{"code":"EGRESS_LIMIT_REACHED","retryable":true}`. التسجيل هنا **best-effort**: اللقاء يبدأ بنجاح ويُعاد HTTP 200 حتى لو تعذّر بدء Egress، لأن التسجيل ميزة مستقلة عن بدء الحصة. أما `POST /live/sessions/:id/recording/start` اليدوي فالتسجيل هو هدف العملية نفسها؛ لذلك يعيد HTTP 503 مع `Retry-After` و`error.code = EGRESS_LIMIT_REACHED` عند امتلاء سعة العمال، وHTTP 504 مع `EGRESS_REQUEST_TIMEOUT` عند انتهاء مهلة الانتظار، وHTTP 502 مع `EGRESS_UNAVAILABLE` للأخطاء العامة. لا يُفشل إنهاء اللقاء بسبب Egress. يحتاج التسجيل إلى عنوان webhook عام HTTPS مسجّل في LiveKit؛ غياب بيانات LiveKit يُنتج `skipped` بدلاً من تعطيل اللقاء.
 
-التسجيل يستخدم `RoomCompositeEgress` واحداً للصوت والصورة ومشاركة الشاشة معاً (بلا `audioOnly` أو `videoOnly`)، بتخطيط `speaker` افتراضياً. بروفايل الاستوديو الافتراضي `1920x1080` و15 إطاراً و2500 kbps فيديو و128 kbps صوت وMP4، وكلها قابلة للتعديل عبر `LIVE_EGRESS_RESOLUTION` و`LIVE_EGRESS_FPS` و`LIVE_EGRESS_VIDEO_BITRATE_KBPS` و`LIVE_EGRESS_AUDIO_BITRATE_KBPS` و`LIVE_EGRESS_FORMAT` و`LIVE_EGRESS_LAYOUT`. أي سجل تحكم غير مكتمل (بلا `stoppedAt`) يمنع طلب بدء ثانياً، حتى لو كانت حالته `EGRESS_COMPLETE`؛ بعد إيقاف صريح يُختم `stoppedAt` ويسمح بجلسة تسجيل جديدة. إعادة البدء بعد الإيقاف تُطلق Egress جديداً وتكتب ملف MP4 جديداً بمعرّف عشوائي؛ لا يُستأنف الملف السابق ولا يُدمج أو يُكتب فوق مدته، بل يبقى كل مقطع محفوظاً كدرس `LIVE_RECORDING` مستقل.
+التسجيل يستخدم `RoomCompositeEgress` واحداً لكل مقطع، فيلتقط الصوت والصورة ومشاركة الشاشة معاً (بلا `audioOnly` أو `videoOnly`)، بتخطيط `speaker` افتراضياً. بروفايل الاستوديو الافتراضي `1920x1080` و15 إطاراً و2500 kbps فيديو و128 kbps صوت وMP4، وكلها قابلة للتعديل عبر `LIVE_EGRESS_RESOLUTION` و`LIVE_EGRESS_FPS` و`LIVE_EGRESS_VIDEO_BITRATE_KBPS` و`LIVE_EGRESS_AUDIO_BITRATE_KBPS` و`LIVE_EGRESS_FORMAT` و`LIVE_EGRESS_LAYOUT`.
+
+الإيقاف المؤقت يُنهي مقطع Egress الحالي ويحفظ مفتاحه في سجل التحكم دون إنشاء درس؛ الاستئناف يُطلق مقطعاً جديداً يُضاف إليها في الترتيب نفسه. الإيقاف النهائي يُختم `stoppedAt` ويضع المرحلة `FINALIZING`؛ وبمجرد وصول webhooks نهائية لكل المقاطع يدمج السيرفر المقاطع بـ ffmpeg (نسخ تياري إن أمكن، وإلا إعادة ترميز مرة واحدة) في ملف `final-<generation>-<uuid>.mp4` واحد على S3، ثم يُنشئ أو يُحدّث درس `LIVE_RECORDING` واحداً ويضبط `LiveSession.recordingKey`. تبقى العملية idempotent: webhook متأخر أو نداء دمج مكرر لا يُنشئ درساً ثانياً. حالة التحكم تحمل `phase` (`IDLE`/`RECORDING`/`PAUSED`/`FINALIZING`/`FINALIZED`/`FAILED`) و`generation` و`segments` و`finalKey`؛ الصفوف القديمة من الإصدار السابق تُقرأ كحالة نهائية بمقطع واحد. يحتاج الدمج إلى `LIVE_RECORDING_FFMPEG_PATH` و`LIVE_RECORDING_FFPROBE_PATH` و`LIVE_RECORDING_MERGE_TIMEOUT_MS` و`LIVE_RECORDING_MERGE_DIR` الاختياري، وإلى بيانات S3 بصلاحية قراءة المقاطع وكتابة الملف النهائي على الخادم نفسه (لا على عامل Egress فقط). فشل الدمج يُسجَّل كـ `LIVE_RECORDING_MERGE_FAILED` ويضع المرحلة `FAILED` بلا درس.
 
 ### `POST /live/sessions/:id/token`
 
@@ -594,21 +596,23 @@
 { "status": "processed" | "duplicate" | "ignored", "event": "...", "egressId": "...", "eventId": "uuid" }
 ```
 
-- أحداث `egressInfo` تُطابق الجلسة عبر `roomName`، وتُخزَّن في `LiveRecordingEvent` بمفتاح تجزئة `sha256` من `egressId` و`status` و`event` لمنع التكرار (idempotency). حالة التحكم في `recording:control:<sessionId>` تحمل سلسلة الربط `sessionId` و`schoolId` و`courseId` و`retentionUntil` للتدقيق والتنظيف. عند `EGRESS_COMPLETE` يُنشأ درس `type: "LIVE_RECORDING"` مرتبط بـ `liveSessionId`، ويُحدَّث `recordingKey`/`hasRecording`؛ اسم ملف Egress يبقى داخلياً وتشغيله عبر `/playback`.
+- أحداث `egressInfo` تُطابق الجلسة عبر `roomName`، وتُخزَّن في `LiveRecordingEvent` بمفتاح تجزئة `sha256` من `egressId` و`status` و`event` لمنع التكرار (idempotency). حالة التحكم في `recording:control:<sessionId>` تحمل `phase` و`generation` و`segments` و`finalKey` وسلسلة الربط `sessionId` و`schoolId` و`courseId` و`retentionUntil` للتدقيق والتنظيف. في الصفوف القديمة بلا `schemaVersion: 2` يبقى السلوك السابق: `EGRESS_COMPLETE` ينشئ درس `LIVE_RECORDING` مرتبطاً بـ `liveSessionId` ويحدّث `recordingKey`. أما المقاطع الجديدة فتُسجَّل مفاتيحها على `segments` دون إنشاء درس؛ الدرس الواحد يُنشأ بعد الإيقاف النهائي واكتمال الدمج. اسم ملف Egress يبقى داخلياً وتشغيله عبر `/playback`.
 - أحداث `participant_joined` / `participant_left` تُحدّث `LiveAttendance` من سمات التوكن (`userId` و`sessionId` و`deviceId` و`participantRole`)؛ لا تُستخدم أحداث وهمية لمنح صلاحية.
 - الأحداث غير المدعومة تعود بـ `ignored` دون إنشاء درس. لا توجد نقطة `GET` للتحقق من هذا الـ webhook.
 
 ### التحكم بالتسجيل (مدير المنصة / المحاضر المُسند / أدمن المدرسة)
 
-تتطلب مصادقة وصلاحية إدارة على اللقاء، مع قراءة الجلسة داخل معاملة `withDb` محكومة بـ RLS قبل أي استدعاء Egress. حالة التحكم تُحفظ في `LiveRecordingEvent` بالمفتاح `recording:control:<sessionId>`؛ البدء/الإيقاف متكرران دون تأثير مزدوج (idempotent).
+تتطلب مصادقة وصلاحية إدارة على اللقاء، مع قراءة الجلسة داخل معاملة `withDb` محكومة بـ RLS قبل أي استدعاء Egress. حالة التحكم تُحفظ في `LiveRecordingEvent` بالمفتاح `recording:control:<sessionId>`؛ البدء/الإيقاف المؤقت/الاستئناف/الإيقاف النهائي متكررة دون تأثير مزدوج (idempotent). `state` يُعيد `phase` و`generation` و`segmentCount` و`status` و`startedAt` و`stoppedAt` و`finalKey` عند توفره.
 
 | الطريقة | المسار | الوصف |
 | --- | --- | --- |
-| POST | `/live/sessions/:id/recording/start` | بدء Egress؛ يُعيد `status: started \| already_active` مع `state` و`requestId`. عند امتلاء السعة `503` مع `Retry-After` و`EGRESS_LIMIT_REACHED`، وعند انتهاء المهلة `504` و`EGRESS_REQUEST_TIMEOUT` |
-| POST | `/live/sessions/:id/recording/stop` | إيقاف Egress؛ يُعيد `status: stopped \| already_stopped` مع `state` |
-| GET | `/live/sessions/:id/recording/status` | الحالة من Egress مع الاحتفاظ بالحالة المحفوظة عند تعذّر الوصول؛ يُعيد `credentialsConfigured` |
+| POST | `/live/sessions/:id/recording/start` | بدء Egress؛ إن كانت المرحلة `PAUSED` يستأنف بمقطع جديد ويُعيد `status: resumed`. وإلا يُعيد `started \| already_active` مع `state` و`requestId`. عند امتلاء السعة `503` مع `Retry-After` و`EGRESS_LIMIT_REACHED`، وعند انتهاء المهلة `504` و`EGRESS_REQUEST_TIMEOUT` |
+| POST | `/live/sessions/:id/recording/pause` | إيقاف المقطع الحالي مؤقتاً؛ يُعيد `status: paused \| already_paused` مع `state`، وتبقى المرحلة `PAUSED` بانتظار الاستئناف |
+| POST | `/live/sessions/:id/recording/resume` | استئناف صريح بمقطع جديد؛ يُعيد `status: resumed` أو `409` إن لم تكن المرحلة `PAUSED` |
+| POST | `/live/sessions/:id/recording/stop` | إيقاف نهائي؛ يُعيد `status: stopped \| finalizing \| already_stopped`. يُحفظ الملف النهائي بعد دمج المقاطع، لا عند نداء الإيقاف نفسه |
+| GET | `/live/sessions/:id/recording/status` | الحالة من Egress للمقطع النشط فقط، مع بقاء مراحل الإيقاف/الدمج محلية؛ يُعيد `credentialsConfigured` |
 
-تحتاج هذه المسارات إلى `LIVEKIT_URL` و`LIVEKIT_API_KEY` و`LIVEKIT_API_SECRET` (تبقى على السيرفر)، وعامل Egress منفصل مع Redis مشترك، و`EGRESS_S3_BUCKET` و`EGRESS_S3_REGION` للملفات؛ يُفضَّل دور IAM على العامل، أما `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` فللتطوير المحلي فقط. لا تُعرض مفاتيح أو مسارات التخزين في الاستجابة أو السجلات. تفاصيل النشر والاختبار في `docs/LIVEKIT_TESTING.md`.
+تحتاج هذه المسارات إلى `LIVEKIT_URL` و`LIVEKIT_API_KEY` و`LIVEKIT_API_SECRET` (تبقى على السيرفر)، وعامل Egress منفصل مع Redis مشترك، و`EGRESS_S3_BUCKET` و`EGRESS_S3_REGION` للملفات؛ يُفضَّل دور IAM على العامل، أما `EGRESS_S3_ACCESS_KEY` / `EGRESS_S3_SECRET_ACCESS_KEY` فللتطوير المحلي فقط. دمج المقاطع يحتاج ffmpeg/ffprobe على الخادم وصلاحية S3 للقراءة والكتابة؛ الضبط عبر `LIVE_RECORDING_FFMPEG_PATH` و`LIVE_RECORDING_FFPROBE_PATH` و`LIVE_RECORDING_MERGE_TIMEOUT_MS` و`LIVE_RECORDING_MERGE_DIR`. لا تُعرض مفاتيح أو مسارات التخزين في الاستجابة أو السجلات. تفاصيل النشر والاختبار في `docs/LIVEKIT_TESTING.md`.
 
 ### التفاعل داخل اللقاء (REST/DB، بلا قنوات بيانات)
 

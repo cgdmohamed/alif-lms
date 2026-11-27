@@ -4,7 +4,13 @@ import { requireAuth } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import { unauthorized } from '../../utils/http-error.js';
-import { queryRecording, startRecording, stopRecording } from './recording-control.service.js';
+import {
+  pauseRecording,
+  queryRecording,
+  resumeRecording,
+  startRecording,
+  stopRecording,
+} from './recording-control.service.js';
 
 export const recordingControlRouter = Router();
 
@@ -18,6 +24,24 @@ recordingControlRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await startRecording(req.params.id, req.auth));
+  }),
+);
+
+recordingControlRouter.post(
+  '/sessions/:id/recording/pause',
+  validate(sessionParamsSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await pauseRecording(req.params.id, req.auth));
+  }),
+);
+
+recordingControlRouter.post(
+  '/sessions/:id/recording/resume',
+  validate(sessionParamsSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await resumeRecording(req.params.id, req.auth));
   }),
 );
 

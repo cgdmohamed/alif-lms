@@ -9,6 +9,7 @@ import {
 } from 'livekit-server-sdk';
 import { withDb, withSystem, type Tx } from '../../db.js';
 import { env } from '../../env.js';
+import { logger } from '../../middleware/logger.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
 import {
@@ -18,10 +19,13 @@ import {
   HttpError,
   notFound,
 } from '../../utils/http-error.js';
+import { notifyRecordingReady } from '../notifications/notification.events.js';
 import { liveDbContext } from './live.service.js';
 import { livekitConfigured } from './livekit.service.js';
+import { mergeRecordingSegments, recordingMergeConfigured } from './recording-merge.service.js';
 
 const CONTROL_EVENT_TYPE = 'recording:control';
+const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
 const RETRY_AFTER_SECONDS = String(env.LIVEKIT_EGRESS_RETRY_AFTER_SECONDS);
 
 const STATUS_NAMES = [
@@ -36,34 +40,80 @@ const STATUS_NAMES = [
 
 type EgressStatusName = (typeof STATUS_NAMES)[number];
 
+export const RECORDING_PHASES = [
+  'IDLE',
+  'RECORDING',
+  'PAUSED',
+  'FINALIZING',
+  'FINALIZED',
+  'FAILED',
+] as const;
+
+export type RecordingPhase = (typeof RECORDING_PHASES)[number];
+
+export type RecordingSegment = {
+  egressId: string;
+  ordinal: number;
+  status: EgressStatusName;
+  startedAt: string;
+  recordingKey?: string;
+  endedAt?: string;
+  error?: string;
+};
+
+/**
+ * One control row per session. Pause closes a segment but keeps the row open;
+ * only the final stop starts a merge, so every segment ends up in one MP4.
+ */
 export type RecordingControlState = {
+  schemaVersion: 2;
+  phase: RecordingPhase;
+  generation: number;
+  segments: RecordingSegment[];
   egressId: string;
   status: EgressStatusName;
   startedAt: string;
   stoppedAt?: string;
   requestId?: string;
+  finalKey?: string;
+  lessonId?: string;
+  finalizeRequestedAt?: string;
+  mergedAt?: string;
+  error?: string;
 };
 
+export type RecordingViewStatus = EgressStatusName | 'NO_RECORDING';
+
 export type PublicRecordingState = {
-  status: EgressStatusName;
+  status: RecordingViewStatus;
+  phase: RecordingPhase;
   startedAt: string;
+  segmentCount: number;
+  generation: number;
   stoppedAt?: string;
+  finalKey?: string;
 };
 
 export type RecordingStartResult = {
-  status: 'started' | 'already_active';
+  status: 'started' | 'resumed' | 'already_active';
+  state: PublicRecordingState;
+  requestId: string;
+};
+
+export type RecordingPauseResult = {
+  status: 'paused' | 'already_paused';
   state: PublicRecordingState;
   requestId: string;
 };
 
 export type RecordingStopResult = {
-  status: 'stopped' | 'already_stopped';
+  status: 'stopped' | 'finalizing' | 'already_stopped';
   state: PublicRecordingState;
   requestId: string;
 };
 
 export type RecordingStatusResult = {
-  status: EgressStatusName;
+  status: RecordingViewStatus | 'no_recording';
   state: PublicRecordingState;
   requestId: string;
   credentialsConfigured: boolean;
@@ -86,8 +136,13 @@ export type RecordingAutomationResult = {
   error?: { code: string; retryable: boolean };
 };
 
-const startLocks = new Map<string, Promise<RecordingStartResult>>();
-const stopLocks = new Map<string, Promise<RecordingStopResult>>();
+/** One transition lock covers start/pause/resume/stop so they cannot interleave. */
+const transitionLocks = new Map<string, Promise<unknown>>();
+/**
+ * Finalization runs ffmpeg, so it gets its own serial queue and is never awaited
+ * inline. Each queued call re-reads state instead of reusing an older "waiting".
+ */
+const finalizeChains = new Map<string, Promise<unknown>>();
 
 function controlKey(sessionId: string): string {
   return `recording:control:${sessionId}`;
@@ -110,7 +165,7 @@ function withLock<T>(
   return created;
 }
 
-function statusName(status: number | string | undefined): EgressStatusName {
+export function statusName(status: number | string | undefined): EgressStatusName {
   if (typeof status === 'number' && STATUS_NAMES[status]) return STATUS_NAMES[status];
   if (typeof status === 'string') {
     const upper = status.toUpperCase().replace(/^EGRESS_/, '');
@@ -126,29 +181,99 @@ function isPendingStatus(status: EgressStatusName): boolean {
   return status === 'EGRESS_STARTING' || status === ('EGRESS_UNKNOWN' as EgressStatusName);
 }
 
+export function isRecordingTerminalStatus(status: EgressStatusName): boolean {
+  return (
+    status === 'EGRESS_COMPLETE' ||
+    status === 'EGRESS_FAILED' ||
+    status === 'EGRESS_ABORTED' ||
+    status === 'EGRESS_LIMIT_REACHED'
+  );
+}
+
 function publicState(state: RecordingControlState): PublicRecordingState {
   return {
     status: state.status,
+    phase: state.phase,
     startedAt: state.startedAt,
+    segmentCount: state.segments.length,
+    generation: state.generation,
     ...(state.stoppedAt ? { stoppedAt: state.stoppedAt } : {}),
+    ...(state.finalKey ? { finalKey: state.finalKey } : {}),
   };
 }
 
-function parseState(payload: Prisma.JsonValue): RecordingControlState | null {
+function idleState(): PublicRecordingState {
+  return {
+    status: 'NO_RECORDING',
+    phase: 'IDLE',
+    startedAt: new Date().toISOString(),
+    segmentCount: 0,
+    generation: 0,
+  };
+}
+
+/**
+ * Reads both the current v2 shape and legacy single-Egress rows. Legacy rows
+ * are promoted to a finalized one-segment state so existing sessions keep their
+ * stop/restart semantics after deployment.
+ */
+export function parseState(payload: Prisma.JsonValue): RecordingControlState | null {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   const value = payload as Record<string, unknown>;
-  if (
-    typeof value.egressId !== 'string' ||
-    typeof value.startedAt !== 'string' ||
-    typeof value.status !== 'string'
-  ) {
-    return null;
+  if (typeof value.startedAt !== 'string' || typeof value.status !== 'string') return null;
+
+  if (value.schemaVersion === 2) {
+    if (typeof value.egressId !== 'string' || !Array.isArray(value.segments)) return null;
+    const segments: RecordingSegment[] = value.segments.flatMap((raw, index) => {
+      const item = raw as Record<string, unknown>;
+      if (typeof item?.egressId !== 'string' || typeof item.status !== 'string') return [];
+      return [{
+        egressId: item.egressId,
+        ordinal: typeof item.ordinal === 'number' ? item.ordinal : index + 1,
+        status: statusName(item.status),
+        startedAt: typeof item.startedAt === 'string' ? item.startedAt : String(value.startedAt),
+        ...(typeof item.recordingKey === 'string' ? { recordingKey: item.recordingKey } : {}),
+        ...(typeof item.endedAt === 'string' ? { endedAt: item.endedAt } : {}),
+        ...(typeof item.error === 'string' ? { error: item.error } : {}),
+      }];
+    });
+    return {
+      schemaVersion: 2,
+      phase: RECORDING_PHASES.includes(value.phase as RecordingPhase)
+        ? (value.phase as RecordingPhase)
+        : 'RECORDING',
+      generation: typeof value.generation === 'number' ? value.generation : segments.length,
+      segments,
+      egressId: value.egressId,
+      status: statusName(value.status),
+      startedAt: value.startedAt,
+      ...(typeof value.stoppedAt === 'string' ? { stoppedAt: value.stoppedAt } : {}),
+      ...(typeof value.requestId === 'string' ? { requestId: value.requestId } : {}),
+      ...(typeof value.finalKey === 'string' ? { finalKey: value.finalKey } : {}),
+      ...(typeof value.lessonId === 'string' ? { lessonId: value.lessonId } : {}),
+      ...(typeof value.finalizeRequestedAt === 'string' ? { finalizeRequestedAt: value.finalizeRequestedAt } : {}),
+      ...(typeof value.mergedAt === 'string' ? { mergedAt: value.mergedAt } : {}),
+      ...(typeof value.error === 'string' ? { error: value.error } : {}),
+    };
   }
+
+  if (typeof value.egressId !== 'string') return null;
+  const legacyStoppedAt = typeof value.stoppedAt === 'string' ? value.stoppedAt : undefined;
   return {
+    schemaVersion: 2,
+    phase: legacyStoppedAt ? 'FINALIZED' : 'RECORDING',
+    generation: 1,
+    segments: [{
+      egressId: value.egressId,
+      ordinal: 1,
+      status: statusName(value.status),
+      startedAt: value.startedAt,
+      ...(legacyStoppedAt ? { endedAt: legacyStoppedAt } : {}),
+    }],
     egressId: value.egressId,
     status: statusName(value.status),
     startedAt: value.startedAt,
-    ...(typeof value.stoppedAt === 'string' ? { stoppedAt: value.stoppedAt } : {}),
+    ...(legacyStoppedAt ? { stoppedAt: legacyStoppedAt } : {}),
     ...(typeof value.requestId === 'string' ? { requestId: value.requestId } : {}),
   };
 }
@@ -159,6 +284,16 @@ function toJsonPayload(state: RecordingControlState): Prisma.InputJsonValue {
 
 function readControlRow(tx: Tx, sessionId: string) {
   return tx.liveRecordingEvent.findUnique({ where: { eventKey: controlKey(sessionId) } });
+}
+
+async function readStateOrThrow(sessionId: string): Promise<RecordingControlState> {
+  return withSystem(async (tx) => {
+    const row = await readControlRow(tx, sessionId);
+    if (!row) throw notFound('لم يتم بدء تسجيل لهذه الجلسة');
+    const parsed = parseState(row.payload);
+    if (!parsed) throw badRequest('حالة التحكم بالتسجيل غير صالحة');
+    return parsed;
+  });
 }
 
 /**
@@ -341,6 +476,60 @@ async function persistState(
   });
 }
 
+/**
+ * Applies a signed Egress webhook to a segmented (v2) control row. Unknown or
+ * stale Egress IDs never touch the current state, so overlapping segments and
+ * late webhooks cannot rewrite each other's position in the final MP4.
+ */
+export function applyEgressEvent(
+  payload: Prisma.JsonValue,
+  input: {
+    egressId: string;
+    status: EgressStatusName;
+    recordingKey?: string;
+    startedAt?: string;
+    endedAt?: string;
+    error?: string;
+  },
+): { state: RecordingControlState; updated: boolean } | null {
+  const state = parseState(payload);
+  if (!state || state.schemaVersion !== 2) return null;
+  const index = state.segments.findIndex((segment) => segment.egressId === input.egressId);
+  if (index < 0) return null;
+
+  const segment = state.segments[index];
+  const terminalNow = isRecordingTerminalStatus(input.status);
+  if (isRecordingTerminalStatus(segment.status) && !terminalNow) return { state, updated: false };
+
+  const nextSegment: RecordingSegment = {
+    ...segment,
+    status: input.status,
+    ...(input.recordingKey ? { recordingKey: input.recordingKey } : {}),
+    ...(input.endedAt || (terminalNow && !segment.endedAt)
+      ? { endedAt: input.endedAt ?? new Date().toISOString() }
+      : {}),
+    ...(input.error ? { error: input.error.slice(0, 300) } : {}),
+  };
+  const segments = [...state.segments];
+  segments[index] = nextSegment;
+  const isCurrent = state.egressId === input.egressId;
+  const next: RecordingControlState = {
+    ...state,
+    segments,
+    status: isCurrent ? input.status : state.status,
+    ...(isCurrent && terminalNow && !state.stoppedAt
+      ? { stoppedAt: input.endedAt ?? new Date().toISOString() }
+      : {}),
+    ...(isCurrent && input.error ? { error: input.error.slice(0, 300) } : {}),
+  };
+  const updated =
+    nextSegment.status !== segment.status ||
+    Boolean(input.recordingKey && input.recordingKey !== segment.recordingKey) ||
+    Boolean(input.error && input.error !== segment.error) ||
+    Boolean(next.stoppedAt && next.stoppedAt !== state.stoppedAt);
+  return { state: next, updated };
+}
+
 async function performStart(
   sessionId: string,
   auth: AuthContext,
@@ -358,13 +547,14 @@ async function performStart(
     const row = await readControlRow(tx, sessionId);
     return row ? parseState(row.payload) : null;
   });
-  // Any unfinished control record blocks a second request. An explicit stop
-  // stamps stoppedAt and closes the segment; a later start creates a new
-  // Egress job and a new MP4 rather than resuming or overwriting the old file.
-  if (existing && !existing.stoppedAt) {
+  if (existing?.phase === 'FINALIZING') {
+    throw conflict('جارٍ تجهيز التسجيل النهائي، انتظر قليلاً');
+  }
+  if (existing?.phase === 'RECORDING') {
     return { status: 'already_active', state: publicState(existing), requestId };
   }
 
+  const resuming = existing?.phase === 'PAUSED';
   const client = egressClient();
   const deadline = Date.now() + env.LIVEKIT_EGRESS_STATUS_TIMEOUT_MS;
   let started: EgressInfoLike;
@@ -390,32 +580,54 @@ async function performStart(
     deadline,
   );
 
-  const state: RecordingControlState = {
+  const startedAt = new Date().toISOString();
+  const nextState: RecordingControlState = {
+    schemaVersion: 2,
+    phase: 'RECORDING',
+    generation: (existing?.generation ?? 0) + 1,
+    segments: [
+      ...(existing?.segments ?? []),
+      {
+        egressId: started.egressId,
+        ordinal: (existing?.segments.length ?? 0) + 1,
+        status: statusName(accepted.status),
+        startedAt,
+      },
+    ],
     egressId: started.egressId,
     status: statusName(accepted.status),
-    startedAt: new Date().toISOString(),
+    startedAt,
     requestId,
   };
-  await persistState(session, state);
-  return { status: 'started', state: publicState(state), requestId };
+  await persistState(session, nextState);
+  return { status: resuming ? 'resumed' : 'started', state: publicState(nextState), requestId };
 }
 
-async function performStop(
+function markSegmentEnding(
+  state: RecordingControlState,
+  egressId: string,
+  endedAt: string,
+): RecordingSegment[] {
+  return state.segments.map((segment) =>
+    segment.egressId === egressId && !isRecordingTerminalStatus(segment.status)
+      ? { ...segment, status: 'EGRESS_ENDING' as EgressStatusName, endedAt }
+      : segment,
+  );
+}
+
+async function performPause(
   sessionId: string,
   auth: AuthContext,
   requestId: string,
-): Promise<RecordingStopResult> {
+): Promise<RecordingPauseResult> {
   const session = await authorizeSession(sessionId, auth);
-  const state = await withSystem(async (tx) => {
-    const row = await readControlRow(tx, sessionId);
-    if (!row) throw notFound('لم يتم بدء تسجيل لهذه الجلسة');
-    const parsed = parseState(row.payload);
-    if (!parsed) throw badRequest('حالة التحكم بالتسجيل غير صالحة');
-    return parsed;
-  });
+  const state = await readStateOrThrow(sessionId);
 
-  if (state.stoppedAt) {
-    return { status: 'already_stopped', state: publicState(state), requestId };
+  if (state.phase === 'PAUSED') {
+    return { status: 'already_paused', state: publicState(state), requestId };
+  }
+  if (state.phase !== 'RECORDING') {
+    throw conflict('لا يوجد تسجيل نشط لإيقافه مؤقتاً');
   }
 
   try {
@@ -424,30 +636,114 @@ async function performStop(
     throw egressFailure(error, requestId);
   }
 
-  const stopped: RecordingControlState = {
-    ...state,
-    status: 'EGRESS_ENDING',
-    stoppedAt: new Date().toISOString(),
+  // A signed webhook can arrive before stopEgress returns; re-read so its
+  // recording key and terminal status are not overwritten by a stale snapshot.
+  const latest = await readStateOrThrow(sessionId);
+  const endedAt = new Date().toISOString();
+  const segments = markSegmentEnding(latest, state.egressId, endedAt);
+  const current = segments.find((segment) => segment.egressId === state.egressId);
+  const paused: RecordingControlState = {
+    ...latest,
+    phase: 'PAUSED',
+    status: current && isRecordingTerminalStatus(current.status) ? current.status : 'EGRESS_ENDING',
+    segments,
+    stoppedAt: latest.stoppedAt ?? endedAt,
     requestId,
   };
-  await persistState(session, stopped);
-  return { status: 'stopped', state: publicState(stopped), requestId };
+  await persistState(session, paused);
+  return { status: 'paused', state: publicState(paused), requestId };
 }
 
-/** Idempotent start; an active Egress is returned without creating a second one. */
+async function performStop(
+  sessionId: string,
+  auth: AuthContext,
+  requestId: string,
+): Promise<RecordingStopResult> {
+  const session = await authorizeSession(sessionId, auth);
+  const state = await readStateOrThrow(sessionId);
+
+  if (state.phase === 'FINALIZING') {
+    return { status: 'finalizing', state: publicState(state), requestId };
+  }
+  if (state.phase === 'FINALIZED' || state.phase === 'FAILED') {
+    return { status: 'already_stopped', state: publicState(state), requestId };
+  }
+
+  if (state.phase === 'RECORDING') {
+    try {
+      await egressClient().stopEgress(state.egressId);
+    } catch (error) {
+      throw egressFailure(error, requestId);
+    }
+  }
+
+  const latest = await readStateOrThrow(sessionId);
+  const now = new Date().toISOString();
+  const segments =
+    state.phase === 'RECORDING'
+      ? markSegmentEnding(latest, state.egressId, now)
+      : latest.segments;
+  const current = segments.find((segment) => segment.egressId === state.egressId);
+  const stopping: RecordingControlState = {
+    ...latest,
+    phase: 'FINALIZING',
+    status: current && isRecordingTerminalStatus(current.status) ? current.status : 'EGRESS_ENDING',
+    segments,
+    stoppedAt: latest.stoppedAt ?? now,
+    finalizeRequestedAt: now,
+    requestId,
+  };
+  await persistState(session, stopping);
+  return { status: 'stopped', state: publicState(stopping), requestId };
+}
+
+/** Starts a recording, or resumes a paused one with a new Egress segment. */
 export async function startRecording(
   sessionId: string,
   auth: AuthContext,
 ): Promise<RecordingStartResult> {
-  return withLock(startLocks, sessionId, () => performStart(sessionId, auth, randomUUID()));
+  return withLock(transitionLocks, sessionId, () =>
+    performStart(sessionId, auth, randomUUID()),
+  ) as Promise<RecordingStartResult>;
 }
 
-/** Idempotent stop; a missing state is a 404, an already-stopped state is returned as-is. */
+/** Explicit resume requires a paused recording; plain start also resumes for simplicity. */
+export async function resumeRecording(
+  sessionId: string,
+  auth: AuthContext,
+): Promise<RecordingStartResult> {
+  return withLock(transitionLocks, sessionId, async () => {
+    const existing = await readStateOrThrow(sessionId);
+    if (existing.phase !== 'PAUSED') {
+      throw conflict('لا يوجد تسجيل موقف مؤقتاً لاستئنافه');
+    }
+    return performStart(sessionId, auth, randomUUID());
+  }) as Promise<RecordingStartResult>;
+}
+
+/** Pause closes the segment but keeps the session ready for another one. */
+export async function pauseRecording(
+  sessionId: string,
+  auth: AuthContext,
+): Promise<RecordingPauseResult> {
+  return withLock(transitionLocks, sessionId, () =>
+    performPause(sessionId, auth, randomUUID()),
+  ) as Promise<RecordingPauseResult>;
+}
+
+/**
+ * Final stop: closes the segment and merges every segment into one MP4. The
+ * merge runs in the background because ffmpeg must outlive the HTTP request.
+ */
 export async function stopRecording(
   sessionId: string,
   auth: AuthContext,
 ): Promise<RecordingStopResult> {
-  return withLock(stopLocks, sessionId, () => performStop(sessionId, auth, randomUUID()));
+  const result = (await withLock(transitionLocks, sessionId, () =>
+    performStop(sessionId, auth, randomUUID()),
+  )) as RecordingStopResult;
+  if (result.status === 'stopped') await scheduleFinalization(sessionId);
+  return result;
 }
 
 export async function queryRecording(
@@ -455,21 +751,31 @@ export async function queryRecording(
   auth: AuthContext,
 ): Promise<RecordingStatusResult> {
   const requestId = randomUUID();
+  await authorizeSession(sessionId, auth);
   const state = await withSystem(async (tx) => {
     const row = await readControlRow(tx, sessionId);
-    if (!row) throw notFound('لم يتم بدء تسجيل لهذه الجلسة');
-    const parsed = parseState(row.payload);
-    if (!parsed) throw badRequest('حالة التحكم بالتسجيل غير صالحة');
-    return parsed;
+    return row ? parseState(row.payload) : null;
   });
-  await authorizeSession(sessionId, auth);
+
+  if (!state) {
+    return {
+      status: 'no_recording',
+      state: idleState(),
+      requestId,
+      credentialsConfigured: livekitConfigured(),
+    };
+  }
 
   let status = state.status;
-  try {
-    const listed = await egressClient().listEgress({ egressId: state.egressId });
-    if (listed[0]) status = statusName(listed[0].status);
-  } catch {
-    // The persisted state remains the source of truth when LiveKit is unreachable.
+  // Only a live segment is refreshed from LiveKit. Paused/finalized states are
+  // authoritative locally so a late Egress listing cannot rewrite them.
+  if (state.phase === 'RECORDING' && state.egressId) {
+    try {
+      const listed = await egressClient().listEgress({ egressId: state.egressId });
+      if (listed[0]) status = statusName(listed[0].status);
+    } catch {
+      // The persisted state remains the source of truth when LiveKit is unreachable.
+    }
   }
 
   return {
@@ -478,6 +784,210 @@ export async function queryRecording(
     requestId,
     credentialsConfigured: livekitConfigured(),
   };
+}
+
+// ---------------------------------------------------------------------------
+// Finalization: once the last segment's webhook arrives, concatenate all
+// segments into one MP4 and publish a single LIVE_RECORDING lesson.
+// ---------------------------------------------------------------------------
+
+export type FinalizeRecordingResult = {
+  status: 'finalized' | 'waiting' | 'failed' | 'not_finalizing';
+  reason?: string;
+};
+
+async function markFinalizationFailed(
+  sessionId: string,
+  state: RecordingControlState,
+  reason: string,
+): Promise<void> {
+  const failed: RecordingControlState = {
+    ...state,
+    phase: 'FAILED',
+    status: state.status === 'EGRESS_ENDING' ? 'EGRESS_ABORTED' : state.status,
+    error: reason.slice(0, 300),
+    mergedAt: new Date().toISOString(),
+  };
+  await persistStateForSessionId(sessionId, failed);
+  await withSystem((tx) =>
+    writeAudit(tx, {
+      actorId: 'system',
+      action: 'LIVE_RECORDING_MERGE_FAILED',
+      targetType: 'LiveSession',
+      targetId: sessionId,
+      metadata: { reason: failed.error, segments: state.segments.length },
+    }),
+  );
+}
+
+async function persistStateForSessionId(
+  sessionId: string,
+  state: RecordingControlState,
+): Promise<void> {
+  await withSystem((tx) => {
+    const payload = toJsonPayload(state);
+    return tx.liveRecordingEvent.upsert({
+      where: { eventKey: controlKey(sessionId) },
+      create: {
+        eventKey: controlKey(sessionId),
+        egressId: state.egressId,
+        eventType: CONTROL_EVENT_TYPE,
+        status: state.status,
+        payload,
+      },
+      update: {
+        egressId: state.egressId,
+        eventType: CONTROL_EVENT_TYPE,
+        status: state.status,
+        payload,
+      },
+    });
+  });
+}
+
+async function performFinalize(sessionId: string): Promise<FinalizeRecordingResult> {
+  const state = await readStateOrThrow(sessionId);
+  if (state.phase !== 'FINALIZING') return { status: 'not_finalizing' };
+  if (state.segments.some((segment) => !isRecordingTerminalStatus(segment.status))) {
+    return { status: 'waiting' };
+  }
+
+  const keys = state.segments
+    .filter((segment) => segment.status === 'EGRESS_COMPLETE' && segment.recordingKey)
+    .sort((a, b) => a.ordinal - b.ordinal)
+    .map((segment) => segment.recordingKey!);
+
+  if (!keys.length) {
+    await markFinalizationFailed(sessionId, state, 'NO_COMPLETED_SEGMENTS');
+    return { status: 'failed', reason: 'NO_COMPLETED_SEGMENTS' };
+  }
+  if (!recordingMergeConfigured()) {
+    await markFinalizationFailed(sessionId, state, 'MERGE_S3_NOT_CONFIGURED');
+    return { status: 'failed', reason: 'MERGE_S3_NOT_CONFIGURED' };
+  }
+
+  let merged;
+  try {
+    merged = await mergeRecordingSegments(sessionId, state.generation, keys);
+  } catch (error) {
+    const reason = `MERGE_FAILED: ${(error as Error).message}`.slice(0, 300);
+    await markFinalizationFailed(sessionId, state, reason);
+    return { status: 'failed', reason };
+  }
+
+  const finalState: RecordingControlState = {
+    ...state,
+    phase: 'FINALIZED',
+    status: 'EGRESS_COMPLETE',
+    finalKey: merged.recordingKey,
+    mergedAt: new Date().toISOString(),
+  };
+
+  await withSystem(async (tx) => {
+    const session = await tx.liveSession.findUnique({ where: { id: sessionId } });
+    if (!session) throw notFound('الجلسة غير موجودة');
+
+    let module = await tx.module.findFirst({
+      where: { courseId: session.courseId, title: LIVE_RECORDINGS_MODULE },
+    });
+    if (!module) {
+      module = await tx.module.create({
+        data: { courseId: session.courseId, title: LIVE_RECORDINGS_MODULE, order: 9999 },
+      });
+    }
+
+    const title = `تسجيل الجلسة ${session.scheduledAt.toISOString().slice(0, 16).replace('T', ' ')}`;
+    const existing = await tx.lesson.findFirst({
+      where: { liveSessionId: sessionId, type: 'LIVE_RECORDING' },
+      select: { id: true },
+    });
+    const lesson = existing
+      ? await tx.lesson.update({
+          where: { id: existing.id },
+          data: {
+            moduleId: module.id,
+            title,
+            videoKey: merged.recordingKey,
+            ...(merged.durationSeconds ? { durationSeconds: merged.durationSeconds } : {}),
+          },
+        })
+      : await tx.lesson.create({
+          data: {
+            moduleId: module.id,
+            title,
+            type: 'LIVE_RECORDING',
+            videoKey: merged.recordingKey,
+            ...(merged.durationSeconds ? { durationSeconds: merged.durationSeconds } : {}),
+            liveSessionId: sessionId,
+            order: await tx.lesson.count({ where: { moduleId: module.id } }),
+          },
+        });
+
+    await tx.liveSession.update({
+      where: { id: sessionId },
+      data: { recordingKey: merged.recordingKey },
+    });
+    await tx.liveRecordingEvent.upsert({
+      where: { eventKey: controlKey(sessionId) },
+      create: {
+        eventKey: controlKey(sessionId),
+        egressId: state.egressId,
+        eventType: CONTROL_EVENT_TYPE,
+        status: finalState.status,
+        payload: toJsonPayload({ ...finalState, lessonId: lesson.id }),
+      },
+      update: {
+        egressId: state.egressId,
+        eventType: CONTROL_EVENT_TYPE,
+        status: finalState.status,
+        payload: toJsonPayload({ ...finalState, lessonId: lesson.id }),
+      },
+    });
+    await writeAudit(tx, {
+      actorId: session.instructorId,
+      schoolId: session.schoolId,
+      action: 'LIVE_RECORDING_ATTACHED',
+      targetType: 'Lesson',
+      targetId: lesson.id,
+      metadata: {
+        hasRecording: true,
+        lessonId: lesson.id,
+        merged: true,
+        segments: state.segments.length,
+      },
+    });
+    return lesson.id;
+  });
+
+  await notifyRecordingReady(sessionId).catch(() => undefined);
+  return { status: 'finalized' };
+}
+
+/** Called after final stop and by the last Egress webhook; safe to call repeatedly. */
+export async function tryFinalizeRecording(sessionId: string): Promise<FinalizeRecordingResult> {
+  const previous = finalizeChains.get(sessionId) ?? Promise.resolve();
+  const created = previous.catch(() => undefined).then(() => performFinalize(sessionId));
+  finalizeChains.set(sessionId, created);
+  void created.finally(() => {
+    if (finalizeChains.get(sessionId) === created) finalizeChains.delete(sessionId);
+  });
+  return created;
+}
+
+/**
+ * Only start a merge when every segment is already terminal. Otherwise the
+ * terminal Egress webhook calls tryFinalizeRecording directly.
+ */
+async function scheduleFinalization(sessionId: string): Promise<void> {
+  const state = await readStateOrThrow(sessionId).catch(() => null);
+  if (!state || state.phase !== 'FINALIZING') return;
+  if (!state.segments.every((segment) => isRecordingTerminalStatus(segment.status))) return;
+  void tryFinalizeRecording(sessionId).catch((error: unknown) => {
+    logger.warn(
+      { event: 'recording_finalize_failed', message: (error as Error).message },
+      'Recording finalization failed',
+    );
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -561,11 +1071,11 @@ export async function autoStartRecording(sessionId: string): Promise<RecordingAu
   }
 
   try {
-    const started = await withLock(startLocks, sessionId, () =>
+    const started = (await withLock(transitionLocks, sessionId, () =>
       performStart(sessionId, SYSTEM_AUTOMATION_AUTH, randomUUID()),
-    );
+    )) as RecordingStartResult;
     const result: RecordingAutomationResult = {
-      status: started.status,
+      status: started.status === 'resumed' ? 'started' : started.status,
       requestId: started.requestId,
     };
     await auditAutomation(session, 'LIVE_RECORDING_AUTO_START', result);
@@ -585,14 +1095,23 @@ export async function autoStopRecording(sessionId: string): Promise<RecordingAut
     const row = await readControlRow(tx, sessionId);
     return row ? parseState(row.payload) : null;
   });
-  if (!existing || existing.stoppedAt) return { status: 'no_recording' };
+  // A paused recording still owns segments that must be merged on session end.
+  if (
+    !existing ||
+    existing.phase === 'FINALIZED' ||
+    existing.phase === 'FAILED' ||
+    existing.phase === 'FINALIZING'
+  ) {
+    return { status: 'no_recording' };
+  }
 
   try {
-    const stopped = await withLock(stopLocks, sessionId, () =>
+    const stopped = (await withLock(transitionLocks, sessionId, () =>
       performStop(sessionId, SYSTEM_AUTOMATION_AUTH, randomUUID()),
-    );
+    )) as RecordingStopResult;
+    if (stopped.status === 'stopped') await scheduleFinalization(sessionId);
     const result: RecordingAutomationResult = {
-      status: stopped.status,
+      status: stopped.status === 'finalizing' ? 'stopped' : stopped.status,
       requestId: stopped.requestId,
     };
     await auditAutomation(session, 'LIVE_RECORDING_AUTO_STOP', result);

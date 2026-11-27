@@ -69,6 +69,15 @@ export const envSchema = z.object({
     .string()
     .regex(/^(speaker|grid)(-light)?$/, 'LIVE_EGRESS_LAYOUT must be speaker or grid (optionally -light)')
     .default('speaker'),
+  /**
+   * Pause/resume keeps one final MP4 by concatenating the Egress segments after
+   * the final stop. ffmpeg must exist on the API/media worker, not the browser.
+   */
+  LIVE_RECORDING_FFMPEG_PATH: z.string().min(1).default('ffmpeg'),
+  LIVE_RECORDING_FFPROBE_PATH: z.string().min(1).default('ffprobe'),
+  LIVE_RECORDING_MERGE_TIMEOUT_MS: z.coerce.number().int().positive().default(600_000),
+  /** Scratch directory for downloaded segments; defaults to the OS temp folder. */
+  LIVE_RECORDING_MERGE_DIR: z.string().optional(),
   /** Recordings stay playable for this many days; S3 lifecycle must match. */
   LIVE_RECORDING_RETENTION_DAYS: z.coerce.number().int().positive().default(30),
   /** HMAC secret for short-lived signed playback URLs; defaults to JWT_ACCESS_SECRET. */

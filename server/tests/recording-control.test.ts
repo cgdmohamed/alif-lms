@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../src/db.js', () => ({ prisma: {}, withSystem: vi.fn() }));
 vi.mock('../src/modules/live/recording-control.service.js', () => ({
   startRecording: vi.fn(),
+  pauseRecording: vi.fn(),
+  resumeRecording: vi.fn(),
   stopRecording: vi.fn(),
   queryRecording: vi.fn(),
 }));
@@ -68,6 +70,9 @@ describe('LiveKit env schema', () => {
     expect(parsed.LIVE_EGRESS_FORMAT).toBe('MP4');
     expect(parsed.LIVE_EGRESS_LAYOUT).toBe('speaker');
     expect(parsed.LIVE_RECORDING_RETENTION_DAYS).toBe(30);
+    expect(parsed.LIVE_RECORDING_FFMPEG_PATH).toBe('ffmpeg');
+    expect(parsed.LIVE_RECORDING_FFPROBE_PATH).toBe('ffprobe');
+    expect(parsed.LIVE_RECORDING_MERGE_TIMEOUT_MS).toBe(600_000);
     expect(parsed.LIVE_PLAYBACK_URL_TTL_SECONDS).toBe(3600);
   });
 

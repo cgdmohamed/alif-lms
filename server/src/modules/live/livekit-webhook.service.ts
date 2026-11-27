@@ -7,6 +7,12 @@ import { badRequest, unauthorized } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { recordingRetentionExpiry } from './live-playback.service.js';
 import { webhookReceiver } from './livekit.service.js';
+import {
+  applyEgressEvent,
+  isRecordingTerminalStatus,
+  statusName as egressStatusName,
+  tryFinalizeRecording,
+} from './recording-control.service.js';
 
 const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
 const CONTROL_PREFIX = 'recording:control:';
@@ -237,8 +243,12 @@ async function processEgressEvent(
   rawBody: string,
 ): Promise<WebhookResult> {
   if (!info.egressId) return { status: 'ignored', event, reason: 'NO_EGRESS_ID' };
+  const egressId = info.egressId;
   const status = normalizeStatus(info.status);
-  const key = eventHash('livekit', info.egressId, status, event);
+  const typedStatus = egressStatusName(info.status);
+  const key = eventHash('livekit', egressId, status, event);
+  let segmentedState = false;
+  let finalizeSessionId: string | null = null;
 
   const result = await withSystem(async (tx) => {
     const seen = await tx.liveRecordingEvent.findUnique({ where: { eventKey: key } });
@@ -263,58 +273,95 @@ async function processEgressEvent(
     if (session) {
       const controlKey = controlEventKey(session.id);
       const controlRow = await tx.liveRecordingEvent.findUnique({ where: { eventKey: controlKey } });
-      const current = controlRow ? parseState(controlRow.payload) : undefined;
-      const currentStatus = normalizeStatus(asText(current?.status));
-      if (statusRank(status) >= statusRank(currentStatus)) {
-        const results = [...(info.fileResults ?? []), ...(info.file ? [info.file] : [])];
-        const recordingKey = recordingKeyFrom(results);
-        // Preserve the control-state shape so /recording/status and /stop keep
-        // working after a webhook overwrites the same event row.
-        const currentPayload =
-          controlRow?.payload &&
-          typeof controlRow.payload === 'object' &&
-          !Array.isArray(controlRow.payload)
-            ? (controlRow.payload as Record<string, unknown>)
-            : {};
-        const state: CallbackRecord = {
-          ...currentPayload,
-          egressId: info.egressId,
-          roomName: info.roomName,
-          status,
-          // Association chain: egress -> session -> school/course group -> lesson.
-          sessionId: session.id,
-          schoolId: session.schoolId,
-          courseId: session.courseId,
-          startedAt: info.startedAt ?? currentPayload.startedAt ?? new Date().toISOString(),
-          ...(statusRank(status) >= statusRank('EGRESS_ENDING') ? { stoppedAt: info.endedAt ?? new Date().toISOString() } : {}),
+      const currentPayload =
+        controlRow?.payload &&
+        typeof controlRow.payload === 'object' &&
+        !Array.isArray(controlRow.payload)
+          ? (controlRow.payload as Record<string, unknown>)
+          : undefined;
+      const results = [...(info.fileResults ?? []), ...(info.file ? [info.file] : [])];
+      const recordingKey = recordingKeyFrom(results);
+
+      if (currentPayload?.schemaVersion === 2) {
+        segmentedState = true;
+        const applied = applyEgressEvent(controlRow!.payload, {
+          egressId,
+          status: typedStatus,
           ...(recordingKey ? { recordingKey } : {}),
-          ...(info.error ? { error: info.error.slice(0, 300) } : {}),
-          ...(recordingKey
-            ? { retentionUntil: recordingRetentionExpiry().toISOString() }
-            : {}),
-        };
+          ...(info.startedAt ? { startedAt: info.startedAt } : {}),
+          ...(info.endedAt ? { endedAt: info.endedAt } : {}),
+          ...(info.error ? { error: info.error } : {}),
+        });
+        const shouldFinish =
+          applied?.state.phase === 'FINALIZING' && isRecordingTerminalStatus(typedStatus);
+        if (applied && (applied.updated || shouldFinish)) {
+          const payload = applied.state as unknown as Prisma.InputJsonValue;
+          await tx.liveRecordingEvent.upsert({
+            where: { eventKey: controlKey },
+            create: {
+              eventKey: controlKey,
+              egressId,
+              roomName: info.roomName,
+              eventType: 'recording:control',
+              status: applied.state.status,
+              payload,
+            },
+            update: {
+              egressId,
+              roomName: info.roomName,
+              eventType: 'recording:control',
+              status: applied.state.status,
+              payload,
+            },
+          });
+        }
+        if (shouldFinish) finalizeSessionId = session.id;
+      } else {
+        const current = currentPayload;
+        const currentStatus = normalizeStatus(asText(current?.status));
+        if (statusRank(status) >= statusRank(currentStatus)) {
+          const state: CallbackRecord = {
+            ...(current ?? {}),
+            egressId,
+            roomName: info.roomName,
+            status,
+            // Association chain: egress -> session -> school/course group -> lesson.
+            sessionId: session.id,
+            schoolId: session.schoolId,
+            courseId: session.courseId,
+            startedAt: info.startedAt ?? current?.startedAt ?? new Date().toISOString(),
+            ...(statusRank(status) >= statusRank('EGRESS_ENDING')
+              ? { stoppedAt: info.endedAt ?? new Date().toISOString() }
+              : {}),
+            ...(recordingKey ? { recordingKey } : {}),
+            ...(info.error ? { error: info.error.slice(0, 300) } : {}),
+            ...(recordingKey
+              ? { retentionUntil: recordingRetentionExpiry().toISOString() }
+              : {}),
+          };
         await tx.liveRecordingEvent.upsert({
           where: { eventKey: controlKey },
           create: {
             eventKey: controlKey,
-            egressId: info.egressId,
+            egressId,
             roomName: info.roomName,
             eventType: 'recording:control',
             status,
             payload: state as Prisma.InputJsonValue,
           },
           update: {
-            egressId: info.egressId,
+            egressId,
             roomName: info.roomName,
             eventType: 'recording:control',
             status,
             payload: state as Prisma.InputJsonValue,
           },
         });
+        }
       }
     }
 
-    if (status !== 'EGRESS_COMPLETE' || !session) {
+    if (status !== 'EGRESS_COMPLETE' || !session || segmentedState) {
       return { status: 'ignored' as const, eventId };
     }
 
@@ -372,7 +419,10 @@ async function processEgressEvent(
   if (result.status === 'processed' && 'sessionId' in result && result.sessionId) {
     await notifyRecordingReady(result.sessionId).catch(() => undefined);
   }
-  return { status: result.status, event, egressId: info.egressId, eventId: result.eventId };
+  if (finalizeSessionId) {
+    void tryFinalizeRecording(finalizeSessionId).catch(() => undefined);
+  }
+  return { status: result.status, event, egressId, eventId: result.eventId };
 }
 
 /** Verifies the signed LiveKit webhook and applies it idempotently. */

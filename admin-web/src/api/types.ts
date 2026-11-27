@@ -546,11 +546,16 @@ export type LivePlaybackSource = {
 /** Mirrors PublicRecordingState in server/src/modules/live/recording-control.service.ts. */
 export type RecordingControlState = {
   status: EgressStatusName;
+  phase: 'IDLE' | 'RECORDING' | 'PAUSED' | 'FINALIZING' | 'FINALIZED' | 'FAILED';
   startedAt: string;
+  segmentCount: number;
+  generation: number;
   stoppedAt?: string;
+  finalKey?: string;
 };
 
 export type EgressStatusName =
+  | 'NO_RECORDING'
   | 'EGRESS_STARTING'
   | 'EGRESS_ACTIVE'
   | 'EGRESS_ENDING'
@@ -559,23 +564,30 @@ export type EgressStatusName =
   | 'EGRESS_ABORTED'
   | 'EGRESS_LIMIT_REACHED';
 
-/** POST /live/sessions/:id/recording/start */
+/** POST /live/sessions/:id/recording/start (also resumes a paused recording) */
 export type RecordingStartResult = {
-  status: 'started' | 'already_active';
+  status: 'started' | 'resumed' | 'already_active';
+  state: RecordingControlState;
+  requestId?: string;
+};
+
+/** POST /live/sessions/:id/recording/pause */
+export type RecordingPauseResult = {
+  status: 'paused' | 'already_paused';
   state: RecordingControlState;
   requestId?: string;
 };
 
 /** POST /live/sessions/:id/recording/stop */
 export type RecordingStopResult = {
-  status: 'stopped' | 'already_stopped';
+  status: 'stopped' | 'finalizing' | 'already_stopped';
   state: RecordingControlState;
   requestId?: string;
 };
 
 /** GET /live/sessions/:id/recording/status */
 export type RecordingStatusResult = {
-  status: EgressStatusName;
+  status: EgressStatusName | 'no_recording';
   state: RecordingControlState;
   requestId: string;
   credentialsConfigured: boolean;

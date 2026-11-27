@@ -1,11 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Circle, Radio, Settings2, Square } from 'lucide-react';
+import {
+  ArrowRight,
+  Circle,
+  Hourglass,
+  Pause,
+  Play,
+  Radio,
+  Settings2,
+  Square,
+  type LucideIcon,
+} from 'lucide-react';
 import { api, formatDate } from '../api/client';
 import { canManageLiveSession, requestJoinToken } from '../api/live';
 import type {
   LiveKitToken,
   LivePlaybackSource,
   LiveSession,
+  RecordingControlState,
+  RecordingPauseResult,
   RecordingStartResult,
   RecordingStatusResult,
   RecordingStopResult,
@@ -20,10 +32,12 @@ import { StatusBadge } from '../components/StatusBadge';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { statusInfo } from '../i18n/status';
 
-type RecordingAction = 'start' | 'stop' | 'status';
+type RecordingAction = 'start' | 'pause' | 'resume' | 'stop' | 'status';
 
 const RECORDING_TITLES: Record<RecordingAction, string> = {
   start: 'بدء التسجيل',
+  pause: 'إيقاف مؤقت للتسجيل',
+  resume: 'استئناف التسجيل',
   stop: 'إيقاف التسجيل',
   status: 'حالة التسجيل',
 };
@@ -43,6 +57,11 @@ function recordingStatusOf(value: unknown): string | null {
   if (!isRecord(value)) return null;
   if (isRecord(value.state) && typeof value.state.status === 'string') return value.state.status;
   return typeof value.status === 'string' ? value.status : null;
+}
+
+function recordingStateOf(value: unknown): RecordingControlState | null {
+  if (!isRecord(value) || !isRecord(value.state)) return null;
+  return value.state as unknown as RecordingControlState;
 }
 
 function isFreshToken(token: LiveKitToken | null): boolean {
@@ -104,12 +123,19 @@ export function LiveSessionPage({
         setError('');
       }
       try {
-        const result = await api<RecordingStartResult | RecordingStopResult | RecordingStatusResult>(
+        const result = await api<
+          RecordingStartResult | RecordingPauseResult | RecordingStopResult | RecordingStatusResult
+        >(
           `/live/sessions/${currentSessionId}/recording/${action}`,
           { method: action === 'status' ? 'GET' : 'POST' },
         );
         setRecordingView({ title: RECORDING_TITLES[action], result });
-        const status = recordingStatusOf(result);
+        const status =
+          action === 'status'
+            ? recordingStatusOf(result)
+            : typeof result.status === 'string'
+              ? result.status
+              : recordingStatusOf(result);
         if (!silent && status) setNotice(statusInfo(status, 'recording').label);
       } catch (err) {
         setRecordingView({ title: RECORDING_TITLES[action], result: { error: errorText(err) } });
@@ -176,6 +202,14 @@ export function LiveSessionPage({
     if (!session || !canManage || session.status !== 'LIVE') return;
     void runRecording('status', true);
   }, [canManage, runRecording, session?.status]);
+
+  // Finalization runs ffmpeg after the webhook, so the toolbar reflects the
+  // paused/finalized phase without requiring a page reload.
+  useEffect(() => {
+    if (!session || !canManage || session.status !== 'LIVE') return;
+    const timer = window.setInterval(() => void runRecording('status', true), 4000);
+    return () => window.clearInterval(timer);
+  }, [canManage, runRecording, session?.id, session?.status]);
 
   // The settings surface loads its own data silently on open; no refresh actions.
   useEffect(() => {
@@ -280,30 +314,53 @@ export function LiveSessionPage({
     () => recordingStatusOf(recordingView?.result),
     [recordingView?.result],
   );
+  const recordingState = useMemo(
+    () => recordingStateOf(recordingView?.result),
+    [recordingView?.result],
+  );
+  const recordingPhase = recordingState?.phase ?? null;
   const recordingActive = Boolean(recordingStatus && ACTIVE_RECORDING_STATES.has(recordingStatus));
-  const recordingLabel = recordingActive ? 'إيقاف التسجيل' : 'بدء التسجيل';
+  const isRecording = recordingPhase === 'RECORDING' || recordingActive;
+  const isPaused = recordingPhase === 'PAUSED';
+  const isFinalizing = recordingPhase === 'FINALIZING';
+  // One final MP4 per session: a finalized recording cannot be restarted here.
+  const canStart = !recordingPhase || recordingPhase === 'IDLE';
 
-  const recordingControl = (
+  const recordingButton = (
+    label: string,
+    action: RecordingAction,
+    Icon: LucideIcon,
+    filled = false,
+    destructive = false,
+    forceDisabled = false,
+  ) => (
     <Button
+      key={action}
       type="button"
       size="lg"
-      variant={recordingActive ? 'secondary' : 'outline'}
-      aria-label={recordingLabel}
-      aria-pressed={recordingActive}
+      variant={destructive ? 'secondary' : 'outline'}
+      aria-label={label}
+      aria-pressed={action === 'pause' ? isRecording : undefined}
       className={
         'h-16 flex-col gap-1 px-2 text-[11px] leading-none ' +
-        (recordingActive ? 'text-destructive' : '')
+        (destructive ? 'text-destructive' : '')
       }
-      disabled={!canManage || session?.status !== 'LIVE' || busy !== null}
-      onClick={() => void runRecording(recordingActive ? 'stop' : 'start')}
+      disabled={forceDisabled || !canManage || session?.status !== 'LIVE' || busy !== null}
+      onClick={() => void runRecording(action)}
     >
-      {recordingActive ? (
-        <Square className="size-5" aria-hidden />
-      ) : (
-        <Circle className="size-5" aria-hidden />
-      )}
-      <span className="whitespace-nowrap">{recordingLabel}</span>
+      <Icon className={'size-5' + (filled ? ' fill-current' : '')} aria-hidden />
+      <span className="whitespace-nowrap">{label}</span>
     </Button>
+  );
+
+  const recordingControl = (
+    <>
+      {canStart && recordingButton('بدء التسجيل', 'start', Circle, true)}
+      {isRecording && recordingButton('إيقاف مؤقت', 'pause', Pause)}
+      {isPaused && recordingButton('استئناف', 'resume', Play, true)}
+      {(isRecording || isPaused) && recordingButton('إيقاف التسجيل', 'stop', Square, true, true)}
+      {isFinalizing && recordingButton('جارٍ التجهيز', 'status', Hourglass, false, false, true)}
+    </>
   );
 
   const hostIssue = hostState?.notice ?? hostState?.deviceWarning ?? null;
