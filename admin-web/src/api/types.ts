@@ -339,6 +339,9 @@ export type Lesson = {
   maxPoints?: number | null;
   timeLimitMinutes?: number | null;
   liveSessionId?: string | null;
+  /** Shared activity definition; the private answer spec is never serialized. */
+  activityKind?: string | null;
+  activityConfig?: unknown;
   questions: Question[];
   attachments: LessonAttachment[];
 };

@@ -247,7 +247,8 @@ export function activityContextKey(input: {
   return [input.lessonId, input.mode, input.liveSessionId ?? '', input.groupKey ?? ''].join('|');
 }
 
-async function markLessonComplete(
+/** Shared by quiz and activity submissions so completion is computed in one place. */
+export async function markLessonComplete(
   tx: Tx,
   input: {
     schoolId: string;

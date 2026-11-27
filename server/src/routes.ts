@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { activitiesRouter } from './modules/activities/activity.routes.js';
 import { assignmentsRouter } from './modules/assignments/assignments.routes.js';
 import { myAssignmentsRouter } from './modules/assignments/my-assignments.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -21,6 +22,7 @@ apiRouter.use('/profiles', profilesRouter);
 apiRouter.use('/schools', schoolProfilesRouter);
 apiRouter.use('/schools', schoolsRouter);
 apiRouter.use('/library', libraryRouter);
+apiRouter.use('/activities', activitiesRouter);
 apiRouter.use('/billing', billingRouter);
 apiRouter.use('/schools', membersRouter);
 apiRouter.use('/schools', assignmentsRouter);

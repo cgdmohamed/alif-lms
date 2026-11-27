@@ -10,6 +10,7 @@ export type MyQuiz = {
   moduleId: string;
   moduleTitle: string;
   questionCount: number;
+  activityKind?: string | null;
 };
 
 /**
@@ -46,11 +47,16 @@ export function listMyQuizzes(ctx: DbContext): Promise<MyQuiz[]> {
     const lessons = await tx.lesson.findMany({
       where: {
         module: { courseId: { in: [...courseTitles.keys()] } },
-        OR: [{ kind: LessonKind.QUIZ }, { questions: { some: {} } }],
+        OR: [
+          { kind: LessonKind.QUIZ },
+          { questions: { some: {} } },
+          { activityKind: { not: null } },
+        ],
       },
       select: {
         id: true,
         title: true,
+        activityKind: true,
         module: { select: { id: true, title: true, courseId: true } },
         _count: { select: { questions: true } },
       },
@@ -65,6 +71,7 @@ export function listMyQuizzes(ctx: DbContext): Promise<MyQuiz[]> {
         moduleId: lesson.module.id,
         moduleTitle: lesson.module.title,
         questionCount: lesson._count.questions,
+        activityKind: lesson.activityKind,
       }))
       .sort(
         (a, b) =>

@@ -32,11 +32,13 @@ export function toPublicAttachment(attachment: AttachmentRow): PublicLessonAttac
 /** Strips raw storage keys from every lesson response. */
 export function toPublicLesson<T extends Lesson & { attachments?: AttachmentRow[] }>(
   lesson: T,
-): Omit<T, 'videoKey' | 'attachments'> & {
+): Omit<T, 'videoKey' | 'attachments' | 'answerSpec'> & {
   videoUrl: string | null;
   attachments: PublicLessonAttachment[];
 } {
-  const { videoKey, attachments, ...rest } = lesson;
+  const { videoKey, attachments, answerSpec: _answerSpec, ...rest } = lesson;
+  // Private answer specifications must never reach learners, even in admin-created responses.
+  void _answerSpec;
   return {
     ...rest,
     videoUrl: resolvePublicLessonVideoUrl(videoKey),

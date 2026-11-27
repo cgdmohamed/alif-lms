@@ -436,6 +436,10 @@ model Lesson {
   submissionType   SubmissionType @default(BOTH)
   maxPoints        Int?
   timeLimitMinutes Int?
+  /** Shared activity kind. The public config and private answer spec are stored together. */
+  activityKind     String?
+  activityConfig   Json?
+  answerSpec       Json?
   liveSessionId    String?        @db.Uuid
   createdAt        DateTime       @default(now())
 
