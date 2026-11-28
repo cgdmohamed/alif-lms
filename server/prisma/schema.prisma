@@ -22,6 +22,7 @@ enum GlobalRole {
 enum SchoolStatus {
   ACTIVE
   SUSPENDED
+  CLOSED
 }
 
 enum LiveDeliveryMode {
@@ -248,6 +249,7 @@ model User {
   gradedSubmissions    Submission[]           @relation("SubmissionGrader")
   notifications        Notification[]         @relation("UserNotifications")
   pushSubscriptions    PushSubscription[]     @relation("UserPushSubscriptions")
+  authoredSchoolNotes  SchoolInternalNote[]
 
   @@index([globalRole, name])
 }
@@ -283,18 +285,26 @@ model RefreshToken {
 }
 
 model School {
-  id               String           @id @default(uuid()) @db.Uuid
-  name             String
-  code             String           @unique
-  logoUrl          String?
-  vatNumber        String?
-  address          String?
-  status           SchoolStatus     @default(ACTIVE)
-  liveDeliveryMode LiveDeliveryMode @default(BOTH)
-  createdAt        DateTime         @default(now())
-  updatedAt        DateTime         @updatedAt
+  id                      String           @id @default(uuid()) @db.Uuid
+  name                    String
+  code                    String           @unique
+  logoUrl                 String?
+  vatNumber               String?
+  address                 String?
+  contactName             String?
+  contactPhone            String?
+  contactEmail            String?
+  status                  SchoolStatus     @default(ACTIVE)
+  liveDeliveryMode        LiveDeliveryMode @default(BOTH)
+  /** Explicit primary admin; replacement happens in one audited transaction. */
+  primaryAdminMembershipId String?         @db.Uuid
+  createdAt               DateTime         @default(now())
+  updatedAt               DateTime         @updatedAt
 
   memberships       SchoolMembership[]
+  documents         SchoolDocument[]
+  internalNotes     SchoolInternalNote[]
+  primaryAdmin      SchoolMembership? @relation("SchoolPrimaryAdmin", fields: [primaryAdminMembershipId], references: [id], onDelete: SetNull)
   classes           ClassGroup[]
   offers            SubscriptionOffer[]
   offerItems        OfferItem[]
@@ -338,11 +348,41 @@ model SchoolMembership {
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   school     School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   classGroup ClassGroup? @relation(fields: [classGroupId], references: [id], onDelete: SetNull)
+  primaryOf  School[]    @relation("SchoolPrimaryAdmin")
 
   @@unique([userId, schoolId])
   @@index([schoolId, role])
   @@index([schoolId, createdAt])
   @@index([classGroupId])
+}
+
+/** Private school attachments; storage keys never leave the API. */
+model SchoolDocument {
+  id        String   @id @default(uuid()) @db.Uuid
+  schoolId  String   @db.Uuid
+  fileName  String
+  fileKey   String   @unique
+  mimeType  String?
+  sizeBytes Int
+  createdAt DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, createdAt])
+}
+
+/** Append-only staff notes; never exposed through student-facing profiles. */
+model SchoolInternalNote {
+  id        String   @id @default(uuid()) @db.Uuid
+  schoolId  String   @db.Uuid
+  authorId  String   @db.Uuid
+  body      String   @db.Text
+  createdAt DateTime @default(now())
+
+  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  author User   @relation(fields: [authorId], references: [id], onDelete: Cascade)
+
+  @@index([schoolId, createdAt])
 }
 
 model ClassGroup {

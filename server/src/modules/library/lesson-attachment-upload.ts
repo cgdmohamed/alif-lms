@@ -21,22 +21,27 @@ const ALLOWED_EXTENSIONS = new Set([
 export const ATTACHMENT_KEY_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(pdf|doc|docx|txt|rtf|odt|png|jpg|jpeg|gif|zip)$/i;
 
-/** Course files use the same private media directory and storage rules as hand-ins. */
-export const attachmentUpload = multer({
-  storage: multer.diskStorage({
-    destination: (_req, _file, callback) => callback(null, mediaDirPath),
-    filename: (_req, file, callback) => {
+function createDocumentUpload(unsupportedMessage: string) {
+  return multer({
+    storage: multer.diskStorage({
+      destination: (_req, _file, callback) => callback(null, mediaDirPath),
+      filename: (_req, file, callback) => {
+        const ext = path.extname(file.originalname).toLowerCase();
+        callback(null, `${randomUUID()}${ext}`);
+      },
+    }),
+    limits: { fileSize: 25 * 1024 * 1024, files: 1 },
+    fileFilter: (_req, file, callback) => {
       const ext = path.extname(file.originalname).toLowerCase();
-      callback(null, `${randomUUID()}${ext}`);
+      if (!ALLOWED_EXTENSIONS.has(ext)) {
+        callback(badRequest(unsupportedMessage));
+        return;
+      }
+      callback(null, true);
     },
-  }),
-  limits: { fileSize: 25 * 1024 * 1024, files: 1 },
-  fileFilter: (_req, file, callback) => {
-    const ext = path.extname(file.originalname).toLowerCase();
-    if (!ALLOWED_EXTENSIONS.has(ext)) {
-      callback(badRequest('نوع الملف غير مدعوم كمرفق درس'));
-      return;
-    }
-    callback(null, true);
-  },
-});
+  });
+}
+
+/** Course files use the same private media directory and storage rules as hand-ins. */
+export const attachmentUpload = createDocumentUpload('نوع الملف غير مدعوم كمرفق درس');
+export const schoolDocumentUpload = createDocumentUpload('نوع الملف غير مدعوم كمرفق مدرسة');

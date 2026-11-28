@@ -51,11 +51,11 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
 | R10 | School create/edit | COMPLETE | `schools.routes.ts:31-76`, audit, tests | Unchanged; keep existing guards and `SCHOOL_UPDATED` audit | — |
-| R11 | School lifecycle (suspend/reactivate/close) | PARTIAL | `SchoolStatus` exists (`schema.prisma:18-21`); no route, status excluded from `updateSchoolSchema:17-24` | Owner/operations can suspend/reactivate; blocked operations while suspended; transitions audited with reason; history readable | PR-2 |
-| R12 | School contact information | MISSING | Only `vatNumber`, `address` (`schema.prisma:265-267`) | Contact name, phone, email fields; Arabic labels; validated; visible in school 360 | PR-2 |
-| R13 | School documents | MISSING | No document model or upload path | Attachments stored through existing media upload; metadata-only response; owner/school-admin scope; no raw storage keys | PR-2 |
-| R14 | School internal notes | MISSING | No notes field | Append-only internal note entries with author + timestamp; staff-only; never exposed to school students/teachers | PR-2 |
-| R15 | School administrator replacement | MISSING | Members create/edit exists; no replacement operation | Replace primary school admin in one audited transaction; old admin deactivated or demoted; sessions revoked; school history preserved | PR-2 |
+| R11 | School lifecycle (suspend/reactivate/close) | COMPLETE | `PATCH /schools/:schoolId/status` + `requireActiveSchoolForWrite` + `SCHOOL_STATUS_CHANGED`; `CLOSED` appended and terminal; `tests/pr2-schools.test.ts` | Owner/operations can suspend/reactivate; blocked operations while suspended; transitions audited with reason; history readable | PR-2 |
+| R12 | School contact information | COMPLETE | `School.contactName/contactPhone/contactEmail`; create/patch schemas and school 360 + Arabic edit form; `tests/pr2-schools.test.ts` | Contact name, phone, email fields; Arabic labels; validated; visible in school 360 | PR-2 |
+| R13 | School documents | COMPLETE | `SchoolDocument` + RLS/paging + existing media upload; metadata-only DTO and authenticated `/file` download; `SCHOOL_DOCUMENT_ADDED/REMOVED`; `tests/pr2-schools.test.ts` | Attachments stored through existing media upload; metadata-only response; owner/school-admin scope; no raw storage keys | PR-2 |
+| R14 | School internal notes | COMPLETE | `SchoolInternalNote` + append-only routes with manager/admin guards; author/timestamp in `SchoolInternalNote`/`school` 360; trusted author-name lookup restricted to note author ids; separate `SCHOOL_MANAGE` notes UI capability; `SCHOOL_NOTE_ADDED`; `tests/pr2-schools.test.ts` | Append-only internal note entries with author + timestamp; staff-only; never exposed to school students/teachers; platform-authored notes still render for school admins | PR-2 |
+| R15 | School administrator replacement | COMPLETE | `School.primaryAdminMembershipId` backfill + `GET /schools/:schoolId/admin/candidates` for authorized lookup + `POST /schools/:schoolId/admin/replace`; one transaction deactivates old admin, revokes sessions, audits `SCHOOL_ADMIN_REPLACED`; `tests/pr2-schools.test.ts` | Replace primary school admin in one audited transaction; old admin deactivated or demoted; sessions revoked; school history preserved; operations can load candidates without school membership | PR-2 |
 
 ### M4 — Course execution, training groups, scheduling
 
@@ -152,7 +152,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R69 | Additive migrations and history preservation | COMPLETE / monitored | Most migrations additive; historical exceptions documented | All new migrations additive; no row deletion or destructive FK rewrites; snapshots preserved | All PRs |
 | R70 | Arabic RTL and fixed branding | COMPLETE | `index.html:2,7`, status registry, Latin numerals, fixed brand tokens | Every new screen uses shared status labels, RTL layout, Latin numerals; no theme/white-label config | All PRs |
 | R71 | No internal IDs or technical configuration exposed | PARTIAL | Keys/tokens stripped from DTOs; bare UUIDs in some UI text | New DTOs expose only navigation-safe IDs; no keys, tokens, VAPID private key, or config values; technical details stay behind diagnostic disclosure | All PRs |
-| R72 | Regression tests and docs | PARTIAL | 244 server tests, none frontend; docs lag recent activity work | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
+| R72 | Regression tests and docs | PARTIAL | 274 server tests pass after PR-2; no frontend test runner; docs updated for PR-0/PR-1/PR-2 | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
 
 ---
 
@@ -167,6 +167,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | System webhook ledger (`LiveRecordingEvent`) | System | Platform context only | Platform context only | **Add RLS in PR-0** with platform-only policy; no `schoolId` is added because the ledger is global and keyed by `eventKey` |
 | Cross-school live visibility | School + explicit sharing list | Owner, instructor, listed schools | School admin/instructor/owner | Existing `live_shared_read` + `live_instructor_read` retained; development bypass removed from normal operation |
 | Global staff identity (`User`, `UserRole`) | Platform/self | Self, same-school members, platform; `UserRole` read policy mirrors `user_read` (platform/self/same-school) | Platform only; `UserRole` write policy mirrors `user_write`, and PR-1 staff routes intentionally run under `withSystem` after app-level permission checks | Existing `user_read`/`user_write` retained; PR-1 `UserRole` links are the source of truth while scalar `User.globalRole` stays a compatibility primary role; non-owner platform roles never get `isPlatform` RLS bypass |
+| School documents and internal notes (PR-2) | School | `app_is_platform()` or matching school via RLS; app guards limit documents to owner/school admin and notes to owner/`SCHOOL_MANAGE`/school admin | `app_is_platform()` only in RLS, reached through `withSystem` after route guards; notes append-only; author names resolved only from ids read from that school's notes; candidate lookup authorized per route | No storage key in DTOs; metadata and audit history stay in the tenant; teachers and students cannot read notes; platform-authored notes remain readable by school admins |
 
 ---
 

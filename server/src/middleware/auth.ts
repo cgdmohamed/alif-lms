@@ -1,8 +1,8 @@
-import { MembershipRole } from '@prisma/client';
+import { MembershipRole, SchoolStatus } from '@prisma/client';
 import type { RequestHandler } from 'express';
 import { withSystem, type DbContext } from '../db.js';
 import type { AccessTokenPayload } from '../types/auth.js';
-import { forbidden, unauthorized } from '../utils/http-error.js';
+import { forbidden, notFound, unauthorized } from '../utils/http-error.js';
 import { verifyAccessToken } from '../utils/jwt.js';
 import {
   hasPlatformPermission,
@@ -152,6 +152,26 @@ export const requireSchoolAdminOrPlatform: RequestHandler = (req, _res, next) =>
   next();
 };
 
+/** School profile management: platform owner/operations or that school's admin. */
+export const requireSchoolManagerOrSchoolAdmin: RequestHandler = (req, _res, next) => {
+  if (!req.auth) {
+    next(unauthorized());
+    return;
+  }
+  if (
+    req.auth.globalRole === 'PLATFORM_OWNER' ||
+    hasPlatformPermission(req.auth, 'SCHOOL_MANAGE')
+  ) {
+    next();
+    return;
+  }
+  if (req.auth.schoolId && req.auth.schoolRole === 'SCHOOL_ADMIN') {
+    next();
+    return;
+  }
+  next(forbidden('هذا الإجراء لأدمن المدرسة أو مديري المنصة فقط'));
+};
+
 /** Read-only school data: platform owner, school admin or school teacher. */
 export const requireSchoolStaff: RequestHandler = (req, _res, next) => {
   if (!req.auth) {
@@ -199,6 +219,65 @@ export const requireSchoolParamAccess: RequestHandler = (req, _res, next) => {
     return;
   }
   next();
+};
+
+/** School management reads: also lets platform staff with SCHOOL_MANAGE inspect any tenant. */
+export const requireSchoolManagerParamAccess: RequestHandler = (req, _res, next) => {
+  if (!req.auth) {
+    next(unauthorized());
+    return;
+  }
+  if (
+    req.auth.globalRole === 'PLATFORM_OWNER' ||
+    hasPlatformPermission(req.auth, 'SCHOOL_MANAGE')
+  ) {
+    next();
+    return;
+  }
+  if (req.auth.schoolId !== req.params.schoolId) {
+    next(forbidden('لا توجد صلاحية على هذه المدرسة'));
+    return;
+  }
+  next();
+};
+
+/**
+ * School-scoped writes are blocked while the tenant is suspended or closed.
+ * Reads stay available so staff can still inspect history and profile data.
+ */
+export const requireActiveSchoolParam: RequestHandler = async (req, _res, next) => {
+  if (!req.auth) {
+    next(unauthorized());
+    return;
+  }
+  try {
+    const school = await withSystem((tx) =>
+      tx.school.findUnique({
+        where: { id: req.params.schoolId },
+        select: { status: true },
+      }),
+    );
+    if (!school) {
+      next(notFound('المدرسة غير موجودة'));
+      return;
+    }
+    if (school.status !== SchoolStatus.ACTIVE) {
+      next(forbidden('المدرسة غير نشطة؛ لا يمكن إجراء تعديلات عليها'));
+      return;
+    }
+    next();
+  } catch {
+    next(unauthorized('تعذر التحقق من حالة المدرسة'));
+  }
+};
+
+/** Router-level helper: applies the lifecycle gate only to write methods. */
+export const requireActiveSchoolForWrite: RequestHandler = (req, res, next) => {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    next();
+    return;
+  }
+  void requireActiveSchoolParam(req, res, next);
 };
 
 export function requireAuthContext(req: { auth?: { userId: string; schoolId?: string } }) {

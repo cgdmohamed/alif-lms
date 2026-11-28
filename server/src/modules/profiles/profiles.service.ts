@@ -1,9 +1,27 @@
 import { AssignmentTarget, MembershipRole, MembershipStatus } from '@prisma/client';
-import { withDb, type DbContext } from '../../db.js';
+import { withDb, withSystem, type DbContext } from '../../db.js';
 import { forbidden, notFound } from '../../utils/http-error.js';
 import { evaluateCourseAccess, listEffectiveStudentIds } from '../billing/license-access.service.js';
 
 const ACTIVITY_LIMIT = 8;
+
+/**
+ * Note authors may be platform staff with no membership in the school, so their
+ * User rows are invisible under a school admin's tenant RLS context. Resolve only
+ * the ids already read from that school's notes through a trusted lookup, and
+ * expose only id/name. No broad user query is performed.
+ */
+async function trustedNoteAuthorNames(authorIds: string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(authorIds)];
+  if (ids.length === 0) return new Map();
+  return withSystem(async (tx) => {
+    const authors = await tx.user.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true },
+    });
+    return new Map(authors.map((author) => [author.id, author.name]));
+  });
+}
 
 type ActivityItem = {
   at: Date;
@@ -279,7 +297,7 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
     });
     if (!school) throw notFound('المدرسة غير موجودة');
 
-    const [members, classes, licenses, assignments, invoices, liveSessions, activity] =
+    const [members, classes, licenses, assignments, invoices, liveSessions, activity, documents, notes] =
       await Promise.all([
         tx.schoolMembership.findMany({
           where: { schoolId },
@@ -379,8 +397,32 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
           orderBy: { createdAt: 'desc' },
           take: ACTIVITY_LIMIT,
         }),
+        tx.schoolDocument.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            fileName: true,
+            mimeType: true,
+            sizeBytes: true,
+            createdAt: true,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+        }),
+        tx.schoolInternalNote.findMany({
+          where: { schoolId },
+          select: {
+            id: true,
+            body: true,
+            createdAt: true,
+            authorId: true,
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+        }),
       ]);
 
+    const noteAuthorNames = await trustedNoteAuthorNames(notes.map((note) => note.authorId));
     const actorIds = [...new Set(activity.map((item) => item.actorId))];
     const actors = actorIds.length
       ? await tx.user.findMany({
@@ -417,7 +459,11 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
         code: school.code,
         vatNumber: school.vatNumber,
         address: school.address,
+        contactName: school.contactName,
+        contactPhone: school.contactPhone,
+        contactEmail: school.contactEmail,
         status: school.status,
+        primaryAdminMembershipId: school.primaryAdminMembershipId,
         liveDeliveryMode: school.liveDeliveryMode,
         createdAt: school.createdAt,
         counts: school._count,
@@ -446,6 +492,7 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
         studentCode: member.studentCode,
         classGroup: member.classGroup,
         joinedAt: member.createdAt,
+        isPrimary: member.id === school.primaryAdminMembershipId,
       })),
       classes: classes.map((item) => ({
         id: item.id,
@@ -486,6 +533,20 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
         targetType: item.targetType,
         actorName: actorNames.get(item.actorId) ?? '—',
         createdAt: item.createdAt,
+      })),
+      documents: documents.map((document) => ({
+        id: document.id,
+        fileName: document.fileName,
+        mimeType: document.mimeType,
+        sizeBytes: document.sizeBytes,
+        createdAt: document.createdAt,
+      })),
+      internalNotes: notes.map((note) => ({
+        id: note.id,
+        body: note.body,
+        createdAt: note.createdAt,
+        authorId: note.authorId,
+        authorName: noteAuthorNames.get(note.authorId) ?? '—',
       })),
     };
   });

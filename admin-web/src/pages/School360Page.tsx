@@ -27,6 +27,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { ROLE_LABELS, type PageActionProps } from '../components/Layout';
+import { SchoolOperations } from '../components/SchoolOperations';
 import { MembersPage } from './MembersPage';
 import {
   Badge,
@@ -144,6 +145,9 @@ type SchoolForm = {
   name: string;
   vatNumber: string;
   address: string;
+  contactName: string;
+  contactPhone: string;
+  contactEmail: string;
   liveDeliveryMode: LiveDeliveryMode;
 };
 
@@ -151,6 +155,9 @@ const EMPTY_FORM: SchoolForm = {
   name: '',
   vatNumber: '',
   address: '',
+  contactName: '',
+  contactPhone: '',
+  contactEmail: '',
   liveDeliveryMode: 'BOTH',
 };
 
@@ -178,6 +185,12 @@ export function School360Page({
   const canEdit =
     me?.globalRole === 'PLATFORM_OWNER' ||
     Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
+  const canManage =
+    me?.globalRole === 'PLATFORM_OWNER' ||
+    Boolean(me?.permissions?.includes('SCHOOL_MANAGE')) ||
+    Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
+  // Notes follow the school-management capability, not the profile/document edit capability.
+  const canManageNotes = canManage;
   const focusedStaff = useMemo<Member | null>(
     () =>
       initialStaff && canEdit
@@ -308,6 +321,9 @@ export function School360Page({
       name: profile.school.name,
       vatNumber: profile.school.vatNumber ?? '',
       address: profile.school.address ?? '',
+      contactName: profile.school.contactName ?? '',
+      contactPhone: profile.school.contactPhone ?? '',
+      contactEmail: profile.school.contactEmail ?? '',
       liveDeliveryMode: profile.school.liveDeliveryMode,
     });
     setNotice(null);
@@ -328,6 +344,9 @@ export function School360Page({
           name: form.name,
           vatNumber: form.vatNumber,
           address: form.address,
+          contactName: form.contactName,
+          contactPhone: form.contactPhone,
+          contactEmail: form.contactEmail,
           liveDeliveryMode: form.liveDeliveryMode,
         },
       });
@@ -483,6 +502,9 @@ export function School360Page({
                 <InfoTile label="الكود" value={profile.school.code} dir="ltr" mono />
                 <InfoTile label="الرقم الضريبي" value={profile.school.vatNumber ?? '—'} dir="ltr" mono />
                 <InfoTile label="العنوان" value={profile.school.address ?? '—'} />
+                <InfoTile label="اسم جهة الاتصال" value={profile.school.contactName ?? '—'} />
+                <InfoTile label="هاتف التواصل" value={profile.school.contactPhone ?? '—'} dir="ltr" mono />
+                <InfoTile label="إيميل التواصل" value={profile.school.contactEmail ?? '—'} dir="ltr" />
                 <InfoTile label="نمط اللقاءات" value={MODE_LABELS[profile.school.liveDeliveryMode]} />
                 <InfoTile label="الحالة" value={statusLabel(profile.school.status, 'school')} />
                 <InfoTile label="تاريخ الإنشاء" value={formatDate(profile.school.createdAt)} />
@@ -500,6 +522,17 @@ export function School360Page({
               <StatCard label="المدفوع" value={formatSar(profile.stats.totalPaidHalalas)} icon={<Wallet className="size-4" aria-hidden />} />
               <StatCard label="المتبقي" value={formatSar(profile.stats.outstandingHalalas)} icon={<Banknote className="size-4" aria-hidden />} />
             </div>
+            <SchoolOperations
+              schoolId={schoolId}
+              status={profile.school.status}
+              primaryAdminMembershipId={profile.school.primaryAdminMembershipId}
+              documents={profile.documents}
+              notes={profile.internalNotes}
+              canManage={canManage}
+              canManageNotes={canManageNotes}
+              canEdit={canEdit}
+              onChanged={refreshAfterMemberChange}
+            />
           </TabsContent>
 
           <TabsContent value="staff" className="space-y-4">
@@ -733,6 +766,15 @@ export function School360Page({
             </Field>
             <Field label="العنوان (اختياري)">
               <Input maxLength={300} value={form.address} onChange={(event) => set('address', event.target.value)} />
+            </Field>
+            <Field label="اسم جهة الاتصال (اختياري)">
+              <Input maxLength={120} value={form.contactName} onChange={(event) => set('contactName', event.target.value)} />
+            </Field>
+            <Field label="هاتف التواصل (اختياري)">
+              <Input dir="ltr" maxLength={30} value={form.contactPhone} onChange={(event) => set('contactPhone', event.target.value)} />
+            </Field>
+            <Field label="إيميل التواصل (اختياري)">
+              <Input type="email" dir="ltr" maxLength={160} value={form.contactEmail} onChange={(event) => set('contactEmail', event.target.value)} />
             </Field>
             <Field label="نمط تسليم اللقاءات">
               <NativeSelect
