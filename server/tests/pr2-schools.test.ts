@@ -313,6 +313,24 @@ describe('PR-2 school lifecycle and details', () => {
     expect(listed.body.items).toHaveLength(1);
     expect(listed.body.items[0].body).toBe('ملاحظة داخلية للإدارة فقط');
 
+    // A platform author without school membership must not break the school 360.
+    const platformNote = await request(api)
+      .post(`/api/v1/schools/${schoolId}/notes`)
+      .set('Authorization', `Bearer ${operationsToken}`)
+      .send({ body: 'ملاحظة من عمليات المنصة' });
+    expect(platformNote.status).toBe(201);
+    expect(platformNote.body.authorName).toBe('PR2 Operations');
+
+    const adminProfile = await request(api)
+      .get(`/api/v1/schools/${schoolId}/profiles/school`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminProfile.status).toBe(200);
+    const platformEntry = adminProfile.body.internalNotes.find(
+      (note: { id: string }) => note.id === platformNote.body.id,
+    );
+    expect(platformEntry?.authorId).toBe(createdUserIds[1]);
+    expect(platformEntry?.authorName).toBe('PR2 Operations');
+
     const teacherDenied = await request(api)
       .get(`/api/v1/schools/${schoolId}/notes`)
       .set('Authorization', `Bearer ${teacherToken}`);
@@ -337,6 +355,30 @@ describe('PR-2 school lifecycle and details', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ body: 'تعديل' });
     expect(updateAttempt.status).toBe(404);
+  });
+
+  it('lists replacement candidates for operations and the school admin, not teachers', async () => {
+    const operationsToken = await login(operationsEmail);
+    const adminToken = await login(adminEmail);
+    const teacherToken = await login(teacherEmail);
+
+    const operationsCandidates = await request(api)
+      .get(`/api/v1/schools/${schoolId}/admin/candidates`)
+      .set('Authorization', `Bearer ${operationsToken}`);
+    expect(operationsCandidates.status).toBe(200);
+    const operationIds = operationsCandidates.body.map((member: { id: string }) => member.id);
+    expect(operationIds).toContain(staffMembershipId);
+    expect(operationIds).not.toContain(adminMembershipId);
+
+    const adminCandidates = await request(api)
+      .get(`/api/v1/schools/${schoolId}/admin/candidates`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(adminCandidates.status).toBe(200);
+
+    const teacherDenied = await request(api)
+      .get(`/api/v1/schools/${schoolId}/admin/candidates`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(teacherDenied.status).toBe(403);
   });
 
   it('replaces the primary admin atomically and revokes the outgoing session', async () => {

@@ -370,6 +370,39 @@ export async function createSchoolInternalNote(
 
 // ------------------------ Primary admin handover ----------------------------
 
+/** Staff candidates for a handover, readable by platform managers and that school's admin. */
+export function listSchoolAdminCandidates(schoolId: string) {
+  return withSystem(async (tx) => {
+    const school = await tx.school.findUnique({
+      where: { id: schoolId },
+      select: { primaryAdminMembershipId: true },
+    });
+    if (!school) throw notFound('المدرسة غير موجودة');
+
+    return tx.schoolMembership.findMany({
+      where: {
+        schoolId,
+        status: MembershipStatus.ACTIVE,
+        role: { in: [MembershipRole.SCHOOL_ADMIN, MembershipRole.SCHOOL_TEACHER] },
+        ...(school.primaryAdminMembershipId
+          ? { id: { not: school.primaryAdminMembershipId } }
+          : {}),
+      },
+      select: {
+        id: true,
+        role: true,
+        status: true,
+        studentCode: true,
+        createdAt: true,
+        user: { select: { id: true, name: true, email: true } },
+        classGroup: { select: { id: true, name: true } },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+  });
+}
+
 /**
  * Replaces the explicit primary school admin atomically. The outgoing admin is
  * deactivated (their membership and history remain), sessions are revoked, and

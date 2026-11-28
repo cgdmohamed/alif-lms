@@ -36,6 +36,7 @@ import {
   getSchool,
   getSchoolDocumentFile,
   isUniqueViolation,
+  listSchoolAdminCandidates,
   listSchoolDocuments,
   listSchoolInternalNotes,
   listSchools,
@@ -95,6 +96,16 @@ schoolsRouter.patch(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(await setSchoolStatus(req.params.schoolId, req.body, req.auth.userId));
+  }),
+);
+
+schoolsRouter.get(
+  '/:schoolId/admin/candidates',
+  requireAuth,
+  requireSchoolManagerParamAccess,
+  requireSchoolManagerOrSchoolAdmin,
+  asyncHandler(async (req, res) => {
+    res.json(await listSchoolAdminCandidates(req.params.schoolId));
   }),
 );
 

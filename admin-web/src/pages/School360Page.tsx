@@ -189,6 +189,8 @@ export function School360Page({
     me?.globalRole === 'PLATFORM_OWNER' ||
     Boolean(me?.permissions?.includes('SCHOOL_MANAGE')) ||
     Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
+  // Notes follow the school-management capability, not the profile/document edit capability.
+  const canManageNotes = canManage;
   const focusedStaff = useMemo<Member | null>(
     () =>
       initialStaff && canEdit
@@ -527,6 +529,7 @@ export function School360Page({
               documents={profile.documents}
               notes={profile.internalNotes}
               canManage={canManage}
+              canManageNotes={canManageNotes}
               canEdit={canEdit}
               onChanged={refreshAfterMemberChange}
             />

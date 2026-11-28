@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { api, apiDownload, apiUpload, formatDate } from '../api/client';
 import type {
   Member,
-  Paginated,
   SchoolDocument,
   SchoolInternalNote,
   SchoolStatus,
@@ -31,6 +30,7 @@ type Props = {
   documents: SchoolDocument[];
   notes: SchoolInternalNote[];
   canManage: boolean;
+  canManageNotes: boolean;
   canEdit: boolean;
   onChanged: () => void | Promise<void>;
 };
@@ -45,6 +45,7 @@ export function SchoolOperations({
   documents,
   notes,
   canManage,
+  canManageNotes,
   canEdit,
   onChanged,
 }: Props) {
@@ -86,7 +87,8 @@ export function SchoolOperations({
   };
 
   const uploadDocument = async (event: FormEvent<HTMLInputElement>) => {
-    const file = event.currentTarget.files?.[0];
+    const input = event.currentTarget;
+    const file = input.files?.[0];
     if (!file) return;
     setBusy(true);
     setError(null);
@@ -100,7 +102,7 @@ export function SchoolOperations({
       setError(errorText(err));
     } finally {
       setBusy(false);
-      event.currentTarget.value = '';
+      input.value = '';
     }
   };
 
@@ -142,10 +144,8 @@ export function SchoolOperations({
     setNotice(null);
     setBusy(true);
     try {
-      const result = await api<Paginated<Member>>(
-        `/schools/${schoolId}/members?role=STAFF&page=1&pageSize=100`,
-      );
-      const options = result.items.filter(
+      const result = await api<Member[]>(`/schools/${schoolId}/admin/candidates`);
+      const options = result.filter(
         (member) =>
           member.status === 'ACTIVE' &&
           member.role !== 'STUDENT' &&
@@ -289,7 +289,7 @@ export function SchoolOperations({
         )}
       </Card>
 
-      {canEdit && (
+      {canManageNotes && (
         <Card title="ملاحظات داخلية" subtitle="تُضاف ولا تُعدَّل أو تُحذف؛ لا يراها المعلمون أو الطلاب">
           <form className="form-grid" onSubmit={(event) => void addNote(event)}>
             <Field label="ملاحظة جديدة">
