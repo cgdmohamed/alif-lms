@@ -482,6 +482,81 @@ describe('PR-4 instructor management', () => {
     expect(audit).not.toBeNull();
   });
 
+  it('keeps deactivated non-instructors out of the instructor directory and guard', async () => {
+    const token = await login(ownerEmail);
+    const financeEmail = `pr4-finance-${unique}@test.local`;
+    const finance = await request(api)
+      .post('/api/v1/staff')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        email: financeEmail,
+        name: `PR4 Finance ${unique}`,
+        password,
+        roles: [GlobalRole.PLATFORM_FINANCE],
+      });
+    expect(finance.status).toBe(201);
+    const financeId = finance.body.id as string;
+    createdUserIds.push(financeId);
+
+    const deactivated = await request(api)
+      .post(`/api/v1/staff/${financeId}/deactivate`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(deactivated.status).toBe(200);
+
+    const inactive = await request(api)
+      .get(`/api/v1/instructors?status=INACTIVE&q=${encodeURIComponent(financeEmail)}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(inactive.status).toBe(200);
+    expect(inactive.body.items).toHaveLength(0);
+
+    const directory = await request(api)
+      .get(`/api/v1/instructors?q=${encodeURIComponent(financeEmail)}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(directory.status).toBe(200);
+    expect(directory.body.items).toHaveLength(0);
+
+    const profile = await request(api)
+      .get(`/api/v1/instructors/${financeId}/360`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(profile.status).toBe(404);
+    const patch = await request(api)
+      .patch(`/api/v1/instructors/${financeId}/context`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ specializations: ['اختبار'] });
+    expect(patch.status).toBe(404);
+
+    // A former instructor reactivated as another staff role must not keep the marker.
+    const switchedEmail = `pr4-switched-${unique}@test.local`;
+    const switched = await createInstructor(token, {
+      email: switchedEmail,
+      name: `PR4 Switched ${unique}`,
+      password,
+    });
+    await request(api)
+      .post(`/api/v1/instructors/${switched.id}/deactivate`)
+      .set('Authorization', `Bearer ${token}`);
+    const reactivated = await request(api)
+      .patch(`/api/v1/staff/${switched.id}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ roles: [GlobalRole.PLATFORM_FINANCE] });
+    expect(reactivated.status).toBe(200);
+    await request(api)
+      .post(`/api/v1/staff/${switched.id}/deactivate`)
+      .set('Authorization', `Bearer ${token}`);
+
+    const marker = await withSystem((tx) =>
+      tx.user.findUniqueOrThrow({
+        where: { id: switched.id as string },
+        select: { instructorDeactivatedAt: true },
+      }),
+    );
+    expect(marker.instructorDeactivatedAt).toBeNull();
+    const switchedList = await request(api)
+      .get(`/api/v1/instructors?status=INACTIVE&q=${encodeURIComponent(switchedEmail)}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(switchedList.body.items).toHaveLength(0);
+  });
+
   it('authorizes 360 profiles by platform staff, self, and related school staff', async () => {
     const ownerToken = await login(ownerEmail);
     const instructorToken = await login(profileInstructorEmail);
@@ -563,6 +638,80 @@ describe('PR-4 instructor management', () => {
       .get(`/api/v1/instructors/${profileInstructorId}/assignments`)
       .set('Authorization', `Bearer ${contentToken}`);
     expect(content.status).toBe(403);
+  });
+
+  it('computes 360 aggregates over the full scoped sessions, not the recent 50', async () => {
+    const token = await login(ownerEmail);
+    const bulkEmail = `pr4-bulk-${unique}@test.local`;
+    const bulk = await createInstructor(token, {
+      email: bulkEmail,
+      name: `PR4 Bulk Instructor ${unique}`,
+      password,
+    });
+    const bulkId = bulk.id as string;
+    const bulkStudentId = await createUser(`pr4-bulk-student-${unique}@test.local`, 'PR4 Bulk Student');
+
+    const bulkSessions: { id: string }[] = [];
+    for (let day = 0; day < 55; day += 1) {
+      bulkSessions.push(
+        await schedule(
+          bulkId,
+          relatedSchoolId,
+          courseId,
+          new Date(Date.UTC(2031, 0, 1 + day, 10, 0, 0)),
+        ),
+      );
+    }
+    const oldest = bulkSessions[0] as { id: string };
+    await withSystem(async (tx) => {
+      await tx.liveAttendance.create({
+        data: {
+          schoolId: relatedSchoolId,
+          sessionId: oldest.id,
+          userId: bulkStudentId,
+          role: LiveParticipantRole.LEARNER,
+          leftAt: new Date('2031-01-01T11:00:00.000Z'),
+        },
+      });
+      await tx.attemptRun.create({
+        data: {
+          schoolId: relatedSchoolId,
+          studentId: bulkStudentId,
+          courseId,
+          liveSessionId: oldest.id,
+          mode: ExecutionMode.LIVE,
+          contextKey: `pr4-bulk-${unique}`,
+          idempotencyKey: `pr4-bulk-run-${unique}`,
+          definitionSnapshot: {},
+          answerSpecSnapshot: {},
+          score: 9,
+          maxScore: 10,
+          scorePercent: 90,
+          resultStatus: ActivityResultStatus.GRADED,
+          completedAt: new Date('2031-01-01T11:00:00.000Z'),
+        },
+      });
+    });
+
+    const profile = await request(api)
+      .get(`/api/v1/instructors/${bulkId}/360`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(profile.status).toBe(200);
+    expect(profile.body.summary.sessions).toBe(55);
+    expect(profile.body.summary.attendanceRecords).toBe(1);
+    expect(profile.body.summary.activityRuns).toBe(1);
+    expect(profile.body.summary.averageScorePercent).toBe(90);
+    expect(profile.body.courses).toHaveLength(1);
+    expect(profile.body.courses[0].sessions).toBe(55);
+    expect(profile.body.courses[0].attendedLearners).toBe(1);
+    expect(profile.body.sessions).toHaveLength(50);
+    expect(profile.body.sessions.some((session: { id: string }) => session.id === oldest.id)).toBe(false);
+
+    const history = await request(api)
+      .get(`/api/v1/instructors/${bulkId}/assignments?page=1&pageSize=20`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(history.status).toBe(200);
+    expect(history.body.total).toBe(55);
   });
 
   it('enforces weekly availability and blackout dates and audits instructorId', async () => {

@@ -23,6 +23,7 @@ const instructorSelect = Prisma.validator<Prisma.UserSelect>()({
   avatarUrl: true,
   globalRole: true,
   staffDeactivatedAt: true,
+  instructorDeactivatedAt: true,
   instructorSpecializations: true,
   instructorAvailability: true,
   instructorBlackoutDates: true,
@@ -89,9 +90,10 @@ async function findInstructor(tx: Tx, userId: string): Promise<InstructorRow> {
   const user = await tx.user.findUnique({ where: { id: userId }, select: instructorSelect });
   if (!user) throw notFound('المحاضر غير موجود');
   const roles = normalizeGlobalRoles(user.globalRoles.map((link) => link.role));
-  if (!roles.includes(GlobalRole.PLATFORM_INSTRUCTOR) && user.staffDeactivatedAt === null) {
-    throw notFound('المحاضر غير موجود');
-  }
+  const isInstructor = roles.includes(GlobalRole.PLATFORM_INSTRUCTOR);
+  const wasInstructor =
+    user.staffDeactivatedAt !== null && user.instructorDeactivatedAt !== null;
+  if (!isInstructor && !wasInstructor) throw notFound('المحاضر غير موجود');
   return user;
 }
 
@@ -173,12 +175,18 @@ export async function listInstructors(query: ListInstructorsQuery): Promise<Pagi
       { globalRoles: { some: { role: GlobalRole.PLATFORM_INSTRUCTOR } } },
     ],
   };
+  // Deactivation clears role links, so former instructors are identified by the
+  // durable marker instead of by staffDeactivatedAt alone.
+  const formerInstructor: Prisma.UserWhereInput = {
+    staffDeactivatedAt: { not: null },
+    instructorDeactivatedAt: { not: null },
+  };
   if (query.status === 'INACTIVE') {
-    conditions.push({ staffDeactivatedAt: { not: null } });
+    conditions.push(formerInstructor);
   } else if (query.status === 'ACTIVE') {
     conditions.push(instructorRole, { staffDeactivatedAt: null });
   } else {
-    conditions.push({ OR: [instructorRole, { staffDeactivatedAt: { not: null } }] });
+    conditions.push({ OR: [instructorRole, formerInstructor] });
   }
 
   const where: Prisma.UserWhereInput = { AND: conditions };
@@ -300,12 +308,13 @@ export async function getInstructorProfile(userId: string, actor: AuthContext) {
       instructorId: userId,
       ...(access.schoolId ? { schoolId: access.schoolId } : {}),
     };
+    // Aggregates cover the full authorized scope; only the display list is capped.
     const sessions = await tx.liveSession.findMany({
       where: sessionWhere,
       select: publicSessionSelect,
       orderBy: { scheduledAt: 'desc' },
-      take: 50,
     });
+    const recentSessions = sessions.slice(0, 50);
     const sessionIds = sessions.map((session) => session.id);
     const schoolIds = [...new Set(sessions.map((session) => session.schoolId))];
     const courseIds = [...new Set(sessions.map((session) => session.courseId))];
@@ -341,7 +350,7 @@ export async function getInstructorProfile(userId: string, actor: AuthContext) {
     const attendanceBySession = new Map(
       attendance.map((row) => [row.sessionId, row._count._all]),
     );
-    const sessionViews = sessions.map((session) => ({
+    const sessionViews = recentSessions.map((session) => ({
       ...toSessionView(session),
       attendanceCount: attendanceBySession.get(session.id) ?? 0,
     }));

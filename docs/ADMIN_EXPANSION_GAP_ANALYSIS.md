@@ -152,7 +152,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R69 | Additive migrations and history preservation | COMPLETE / monitored | Most migrations additive; historical exceptions documented | All new migrations additive; no row deletion or destructive FK rewrites; snapshots preserved | All PRs |
 | R70 | Arabic RTL and fixed branding | COMPLETE | `index.html:2,7`, status registry, Latin numerals, fixed brand tokens | Every new screen uses shared status labels, RTL layout, Latin numerals; no theme/white-label config | All PRs |
 | R71 | No internal IDs or technical configuration exposed | PARTIAL | Keys/tokens stripped from DTOs; bare UUIDs in some UI text | New DTOs expose only navigation-safe IDs; no keys, tokens, VAPID private key, or config values; technical details stay behind diagnostic disclosure | All PRs |
-| R72 | Regression tests and docs | PARTIAL | 292 server tests pass after PR-4; no frontend test runner; docs updated for PR-0/PR-1/PR-2/PR-3/PR-4 | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
+| R72 | Regression tests and docs | PARTIAL | 294 server tests pass after PR-4 review fixes; no frontend test runner; docs updated for PR-0/PR-1/PR-2/PR-3/PR-4 | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
 
 ---
 
@@ -179,7 +179,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-1 | `20261128160000_pr1_staff_roles`: `UserRole` join table (unique `(userId, role)`, RLS mirroring `user_read`/`user_write`, backfill from non-`NONE` scalar roles), nullable `User.staffDeactivatedAt`, and three appended `GlobalRole` values | No permission tables; static matrix in `server/src/utils/permissions.ts`; scalar `User.globalRole` retained as compatibility primary role |
 | PR-2 | School contact columns; document + internal-note storage using existing media/JSON where possible | Attachments reuse media upload; no white-label fields |
 | PR-3 | `20261128180000_pr3_students_classes`: transition snapshots on `SchoolMembership` and `ClassGroup` (`statusReason`, `deactivatedAt`, `previousRole`, `roleChangedAt`, `previousClassGroupId`, `previousGrade`, `academicPeriod`, `promotedAt`); `Installment.dueAt` is PR-9 | Additive columns only; reuse `MembershipStatus` and `ClassGroup.grade`; full chain stays in `AuditLog` |
-| PR-4 | `20261128190000_pr4_instructor_context`: `instructorSpecializations` (`TEXT[]`), `instructorAvailability` (`JSONB`), `instructorBlackoutDates` (`TEXT[]`) on `User`; no new profile table | 360 and assignment history computed from existing `LiveSession`/`LiveAttendance`/`AttemptRun`/`AuditLog` records; no `CourseRun` or `CourseRunGroup` |
+| PR-4 | `20261128190000_pr4_instructor_context`: `instructorSpecializations` (`TEXT[]`), `instructorAvailability` (`JSONB`), `instructorBlackoutDates` (`TEXT[]`) on `User`; `20261128193000_pr4_former_instructor_marker`: `instructorDeactivatedAt` backfilled from deactivation audits | 360 and assignment history computed from existing `LiveSession`/`LiveAttendance`/`AttemptRun`/`AuditLog` records; full scope for aggregates, 50-item cap for the recent list only; no `CourseRun` or `CourseRunGroup` |
 | PR-5 | `CourseRun`, `CourseRunMember` (frozen snapshot); nullable `courseRunId` on `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, `LiveAttendance` | `CourseRunGroup` explicitly rejected |
 | PR-6 | `LiveSession.durationMinutes` (default 60) | Replaces hard-coded slot |
 | PR-7 | `Lesson.assessmentPhase` nullable enum | Reuse `AttemptRun` snapshots |
@@ -305,6 +305,7 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` â€” see Â
 | R06 360 + R09 history | Profile aggregates identity, assigned courses, sessions, attendance, results and audited activity from existing tables. Reads allow platform `STAFF_READ`, self, or school staff with a real related `LiveSession`; unrelated school staff and students receive `403`. Assignment history is `LiveSession.instructorId`-based and paginated with optional `schoolId`; run-level lead/additional instructors remain PR-5. |
 | R07 specializations | Simple deduplicated label list on `User.instructorSpecializations`, filterable in the directory, shown in 360, and exposed in live-session `instructor.specializations` through a DTO mapping that hides the raw column name. |
 | R08 availability | `instructorAvailability` UTC windows (`0=Sunday`..`6=Saturday`, `[start, end)`) and `instructorBlackoutDates` (`YYYY-MM-DD`) are validated on write and checked in `createSessionInTx`; empty windows mean unrestricted. `INSTRUCTOR_CONTEXT_UPDATED` stores `from`/`to`, and `LIVE_SESSION_CREATED` metadata now carries `instructorId`. |
+| Review fixes | `instructorDeactivatedAt` plus audit backfill keeps deactivated instructors distinct from other deactivated staff in the directory and identity guard; role reassignment clears the marker. 360 aggregates cover the full authorized session set while only the recent-session card is capped at 50. |
 | UI/docs | Admin gets an instructors tab, directory/context form, and 360/history detail view; mobile types plus `SessionCard` and course-detail labels now distinguish school from instructor specialization. `docs/API.md`, `docs/ARCHITECTURE.md`, and `CHANGELOG.md` updated. |
 
 ### 8.1 Commands and actual results
@@ -312,10 +313,10 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` â€” see Â
 | Command | Result |
 |---|---|
 | `npx prisma generate` (`server/`) | Passed after stopping the stale local watcher that held the generated Windows engine file. |
-| `npx prisma migrate deploy` with explicit isolated 5433 URLs | 33 migrations found; `20261128190000_pr4_instructor_context` applied; "All migrations have been successfully applied." |
+| `npx prisma migrate deploy` with explicit isolated 5433 URLs | 34 migrations found; `20261128190000_pr4_instructor_context` and review-fix `20261128193000_pr4_former_instructor_marker` applied to both isolated databases; "All migrations have been successfully applied." |
 | `npm run typecheck` (`server/`) | Passed. |
-| `npx vitest run tests/pr4-instructors.test.ts tests/migration-order.test.ts` | 2 files, 13 tests passed. |
-| `npm test` (full server suite, isolated DB on port 5433) | 37 files, 292 tests passed; 0 failed/skipped. |
+| `npx vitest run tests/pr4-instructors.test.ts tests/migration-order.test.ts` | 2 files, 15 tests passed. |
+| `npm test` (full server suite, isolated DB on port 5433) | 37 files, 294 tests passed; 0 failed/skipped. |
 | `npm run typecheck` and `npm run build` (`admin-web/`) | Both passed; Vite emitted only the pre-existing chunk-size warning. |
 | `npm run typecheck` (`mobile/`) | Passed. |
 

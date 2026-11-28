@@ -239,6 +239,9 @@ export async function updateStaff(
             ? {
                 globalRole: primaryGlobalRole(nextRoles),
                 staffDeactivatedAt: null,
+                // Role reassignment starts a new staff identity; prior instructor
+                // evidence lives in AuditLog, not on a reactivated account.
+                instructorDeactivatedAt: null,
                 globalRoles: {
                   deleteMany: {},
                   create: nextRoles.map((role) => ({ role })),
@@ -296,11 +299,15 @@ export async function deactivateStaff(
     }
 
     const revokedSessions = await revokeSessions(tx, user.id);
+    const wasInstructor = roles.includes(GlobalRole.PLATFORM_INSTRUCTOR);
     const updated = await tx.user.update({
       where: { id: user.id },
       data: {
         globalRole: GlobalRole.NONE,
         staffDeactivatedAt: new Date(),
+        // Role links are cleared below; keep a durable marker so the instructor
+        // directory and 360 guard can still recognise a former instructor.
+        ...(wasInstructor ? { instructorDeactivatedAt: new Date() } : {}),
         globalRoles: { deleteMany: {} },
       },
       select: staffSelect,
