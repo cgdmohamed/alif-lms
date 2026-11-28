@@ -89,6 +89,21 @@ export async function scanNotificationWindows() {
           select: { id: true, schoolId: true, courseId: true, expiresAt: true },
         }),
       ]);
+
+      // Time-based state must be persisted before notifying. Otherwise a later
+      // scan still sees ACTIVE and repeats the expiry workflow. The expiry bound
+      // is repeated in the write so a renewal/extension that moves expiresAt into
+      // the future between the read and this update cannot be overwritten.
+      if (expired.length > 0) {
+        await tx.license.updateMany({
+          where: {
+            id: { in: expired.map((license) => license.id) },
+            status: LicenseStatus.ACTIVE,
+            expiresAt: { lte: now },
+          },
+          data: { status: LicenseStatus.EXPIRED },
+        });
+      }
       return { sessions, dueSoon, overdue, invoices, expiring, expired };
     });
 

@@ -29,6 +29,7 @@ export async function withDb<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>): Pro
   return prisma.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT set_config('app.current_user_id', ${ctx.userId ?? ''}, true)`;
     await tx.$executeRaw`SELECT set_config('app.current_school_id', ${ctx.schoolId ?? ''}, true)`;
+    await tx.$executeRaw`SELECT set_config('app.current_school_role', ${ctx.schoolRole ?? ''}, true)`;
     await tx.$executeRaw`SELECT set_config('app.is_platform', ${ctx.isPlatform ? 'on' : 'off'}, true)`;
     return fn(tx);
   });

@@ -5,6 +5,7 @@ export type NotificationDeepLink = {
   tab: TabKey;
   courseId?: string;
   invoiceId?: string;
+  sessionId?: string;
   schoolId?: string;
   schoolName?: string;
   tabKey?: string;
@@ -44,6 +45,7 @@ export function notificationDeepLink(input: unknown): NotificationDeepLink {
     tab,
     ...(text(route.courseId) ? { courseId: text(route.courseId) } : {}),
     ...(text(route.invoiceId) ? { invoiceId: text(route.invoiceId) } : {}),
+    ...(text(route.sessionId) ? { sessionId: text(route.sessionId) } : {}),
     ...(text(route.schoolId) ? { schoolId: text(route.schoolId) } : {}),
     ...(text(route.schoolName) ? { schoolName: text(route.schoolName) } : {}),
     ...(SCHOOL_TABS.has(mappedKey) ? { tabKey: mappedKey } : {}),

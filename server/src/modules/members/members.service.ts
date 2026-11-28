@@ -443,14 +443,18 @@ export async function importStudents(
     .filter(Boolean);
   if (lines.length === 0) throw notFound('ملف CSV فارغ');
 
-  if (input.defaultClassId) {
-    const validClass = await withSystem((tx) =>
-      tx.classGroup.findFirst({
-        where: { id: input.defaultClassId, schoolId },
-        select: { id: true },
-      }),
-    );
-    if (!validClass) throw badRequest('الصف غير موجود في هذه المدرسة');
+  // One school-scoped lookup keeps per-row class resolution cheap and prevents a
+  // class name from another school from ever being used.
+  const classes = await withSystem((tx) =>
+    tx.classGroup.findMany({
+      where: { schoolId },
+      select: { id: true, name: true },
+    }),
+  );
+  const classByName = new Map(classes.map((item) => [item.name.trim().toLowerCase(), item.id]));
+  const defaultClassId = input.defaultClassId;
+  if (defaultClassId && !classes.some((item) => item.id === defaultClassId)) {
+    throw badRequest('الصف غير موجود في هذه المدرسة');
   }
 
   const first = lines[0]?.toLowerCase() ?? '';
@@ -463,9 +467,16 @@ export async function importStudents(
   const codes: Array<{ email: string; code: string }> = [];
 
   for (const [index, line] of lines.entries()) {
-    const [name, email, className] = line.split(',').map((value) => value.trim());
+    const [name, email, rawClassName] = line.split(',').map((value) => value.trim());
     if (!name || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
       errors.push({ line: index + 1, reason: 'الاسم أو الإيميل غير صالح' });
+      continue;
+    }
+
+    const className = rawClassName ? rawClassName.toLowerCase() : '';
+    const classId = className ? classByName.get(className) : defaultClassId;
+    if (className && !classId) {
+      errors.push({ line: index + 1, reason: 'الصف غير موجود في هذه المدرسة' });
       continue;
     }
 
@@ -475,8 +486,8 @@ export async function importStudents(
         const user = await tx.user.create({
           data: { email: email.toLowerCase(), name, passwordHash: await hashPassword(password) },
         });
-        if (input.defaultClassId) {
-          await assertClassSeatCapacity(tx, schoolId, input.defaultClassId, [user.id]);
+        if (classId) {
+          await assertClassSeatCapacity(tx, schoolId, classId, [user.id]);
         }
         const studentCode = await uniqueStudentCode(tx);
         await tx.schoolMembership.create({
@@ -484,7 +495,7 @@ export async function importStudents(
             userId: user.id,
             schoolId,
             role: MembershipRole.STUDENT,
-            classGroupId: input.defaultClassId,
+            classGroupId: classId,
             studentCode,
           },
         });

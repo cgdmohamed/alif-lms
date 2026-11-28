@@ -24,38 +24,50 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
   try {
     // Revoked/expired refresh sessions must stop working immediately, not only
     // at the next refresh. Older access tokens without a session id still pass.
-    if (auth.sessionId) {
-      const session = await withSystem((tx) =>
-        tx.refreshToken.findFirst({
-          where: {
-            id: auth.sessionId,
-            userId: auth.userId,
-            revokedAt: null,
-            expiresAt: { gt: new Date() },
-          },
-          select: { id: true },
-        }),
-      );
-      if (!session) {
-        next(unauthorized('الجلسة منتهية'));
-        return;
-      }
-    }
+    // Global and school roles are both re-read so demotions take effect on the
+    // next request, not at the next login.
+    const state = await withSystem(async (tx) => {
+      const user = await tx.user.findUnique({
+        where: { id: auth.userId },
+        select: { globalRole: true },
+      });
+      if (!user) return { user: null, session: null, membership: null };
+      const session = auth.sessionId
+        ? await tx.refreshToken.findFirst({
+            where: {
+              id: auth.sessionId,
+              userId: auth.userId,
+              revokedAt: null,
+              expiresAt: { gt: new Date() },
+            },
+            select: { id: true },
+          })
+        : null;
+      const membership = auth.schoolId
+        ? await tx.schoolMembership.findFirst({
+            where: { userId: auth.userId, schoolId: auth.schoolId, status: 'ACTIVE' },
+            select: { role: true },
+          })
+        : null;
+      return { user, session, membership };
+    });
 
-    // The token's school role can be stale. Re-read the active membership on every
-    // request so demotions and removals take effect without waiting for re-login.
+    if (!state.user) {
+      next(unauthorized('المستخدم غير موجود'));
+      return;
+    }
+    if (auth.sessionId && !state.session) {
+      next(unauthorized('الجلسة منتهية'));
+      return;
+    }
+    auth.globalRole = state.user.globalRole;
+
     if (!auth.schoolId) {
       next();
       return;
     }
-    const membership = await withSystem((tx) =>
-      tx.schoolMembership.findFirst({
-        where: { userId: auth.userId, schoolId: auth.schoolId, status: 'ACTIVE' },
-        select: { role: true },
-      }),
-    );
-    if (membership) {
-      auth.schoolRole = membership.role;
+    if (state.membership) {
+      auth.schoolRole = state.membership.role;
     } else if (auth.globalRole === 'PLATFORM_OWNER') {
       // Owner flows rely on carrying the school id even without a membership.
       delete auth.schoolRole;
