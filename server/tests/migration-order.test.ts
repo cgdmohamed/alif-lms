@@ -54,4 +54,9 @@ describe('migration ordering convention', () => {
     const groups = prefixesByDirectory();
     expect(groups.get('20261128200000')).toEqual(['20261128200000_pr5_course_runs']);
   });
+
+  it('keeps the PR-6 scheduling migration as a new unique timestamp', () => {
+    const groups = prefixesByDirectory();
+    expect(groups.get('20261128210000')).toEqual(['20261128210000_pr6_scheduling']);
+  });
 });
