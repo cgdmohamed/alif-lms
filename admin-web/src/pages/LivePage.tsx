@@ -5,7 +5,8 @@ import { canManageLiveSession } from '../api/live';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { LiveDeliverySource, LiveSession, Member, Paginated, PlatformInstructor } from '../api/types';
+import type { BulkLiveScheduleResult, LiveDeliverySource, LiveSession, Member, Paginated, PlatformInstructor } from '../api/types';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
@@ -16,9 +17,21 @@ type FormState = {
   courseId: string;
   instructorId: string;
   scheduledAt: string;
+  durationMinutes: string;
   deliverySource: LiveDeliverySource;
   deliveryException: boolean;
 };
+
+type BulkFormState = Omit<FormState, 'scheduledAt' | 'deliveryException'> & {
+  slots: string[];
+};
+
+/** datetime-local inputs need local wall-clock time, while the API carries ISO UTC. */
+function toLocalInput(iso: string): string {
+  const date = new Date(iso);
+  const pad = (value: number) => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
 
 type LivePageProps = PageActionProps & {
   onManage?: (session: LiveSession) => void;
@@ -57,9 +70,27 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
     courseId: '',
     instructorId: '',
     scheduledAt: '',
+    durationMinutes: '60',
     deliverySource: 'PLATFORM',
     deliveryException: false,
   });
+  const [showBulk, setShowBulk] = useState(false);
+  const [bulkForm, setBulkForm] = useState<BulkFormState>({
+    schoolId: '',
+    courseId: '',
+    instructorId: '',
+    durationMinutes: '60',
+    deliverySource: 'PLATFORM',
+    slots: ['', ''],
+  });
+  const [bulkMembers, setBulkMembers] = useState<Member[]>([]);
+  const [bulkResult, setBulkResult] = useState<BulkLiveScheduleResult | null>(null);
+  const [bulkError, setBulkError] = useState<string | null>(null);
+  const [editing, setEditing] = useState<LiveSession | null>(null);
+  const [editForm, setEditForm] = useState({ scheduledAt: '', durationMinutes: '60' });
+  const [editError, setEditError] = useState<string | null>(null);
+  const [cancelling, setCancelling] = useState<LiveSession | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   const sessionQuery = useCallback((targetPage: number, size: number) => {
     const params = new URLSearchParams({ page: String(targetPage), pageSize: String(size) });
@@ -103,6 +134,16 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
   }, [form.schoolId]);
 
   useEffect(() => {
+    if (!showBulk || !bulkForm.schoolId) {
+      setBulkMembers([]);
+      return;
+    }
+    api<Paginated<Member>>(`/schools/${bulkForm.schoolId}/members?pageSize=100`)
+      .then((data) => setBulkMembers(data.items))
+      .catch(() => setBulkMembers([]));
+  }, [showBulk, bulkForm.schoolId]);
+
+  useEffect(() => {
     api<PlatformInstructor[]>('/live/instructors')
       .then((rows) => {
         setPlatformInstructors(rows);
@@ -133,6 +174,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
           courseId: form.courseId,
           instructorId: form.instructorId,
           scheduledAt: new Date(form.scheduledAt).toISOString(),
+          durationMinutes: Number(form.durationMinutes),
           deliverySource: form.deliverySource,
           deliveryException: form.deliveryException,
           visibleSchoolIds: [],
@@ -156,11 +198,128 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
       courseId: courses[0]?.id ?? '',
       instructorId: '',
       scheduledAt: '',
+      durationMinutes: '60',
       deliverySource: 'PLATFORM',
       deliveryException: false,
     });
     setCreateError(null);
     setShowCreate(true);
+  };
+
+  const refresh = () => {
+    setPage(1);
+    load(1);
+    loadCalendar();
+  };
+
+  const bulkTrainers = bulkMembers.filter(
+    (member) =>
+      member.status === 'ACTIVE' &&
+      (member.role === 'SCHOOL_TEACHER' || member.role === 'SCHOOL_ADMIN'),
+  );
+
+  const openBulk = () => {
+    setBulkForm({
+      schoolId: schools[0]?.id ?? '',
+      courseId: courses[0]?.id ?? '',
+      instructorId: '',
+      durationMinutes: '60',
+      deliverySource: 'PLATFORM',
+      slots: ['', ''],
+    });
+    setBulkResult(null);
+    setBulkError(null);
+    setShowBulk(true);
+  };
+
+  const submitBulk = async (event: FormEvent) => {
+    event.preventDefault();
+    const slots = bulkForm.slots.map((slot) => slot.trim()).filter(Boolean);
+    if (slots.length === 0) {
+      setBulkError('أضف موعداً واحداً على الأقل.');
+      return;
+    }
+    setBusy(true);
+    setBulkError(null);
+    setBulkResult(null);
+    try {
+      const result = await api<BulkLiveScheduleResult>('/live/sessions/bulk', {
+        method: 'POST',
+        body: {
+          sessions: slots.map((slot) => ({
+            schoolId: bulkForm.schoolId || undefined,
+            courseId: bulkForm.courseId,
+            instructorId: bulkForm.instructorId,
+            scheduledAt: new Date(slot).toISOString(),
+            durationMinutes: Number(bulkForm.durationMinutes),
+            deliverySource: bulkForm.deliverySource,
+            deliveryException: false,
+            visibleSchoolIds: [],
+          })),
+        },
+      });
+      setBulkResult(result);
+      if (result.committed) {
+        setNotice(`تمت جدولة ${result.succeeded} لقاءات.`);
+        setShowBulk(false);
+        refresh();
+      }
+    } catch (err) {
+      setBulkError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openEdit = (session: LiveSession) => {
+    setEditing(session);
+    setEditForm({
+      scheduledAt: toLocalInput(session.scheduledAt),
+      durationMinutes: String(session.durationMinutes ?? 60),
+    });
+    setEditError(null);
+  };
+
+  const saveEdit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editing) return;
+    setBusy(true);
+    setEditError(null);
+    try {
+      await api<LiveSession>(`/live/sessions/${editing.id}`, {
+        method: 'PATCH',
+        body: {
+          scheduledAt: new Date(editForm.scheduledAt).toISOString(),
+          durationMinutes: Number(editForm.durationMinutes),
+        },
+      });
+      setEditing(null);
+      setNotice('تم تحديث موعد اللقاء');
+      refresh();
+    } catch (err) {
+      setEditError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmCancel = async () => {
+    if (!cancelling) return;
+    setBusy(true);
+    try {
+      await api<LiveSession>(`/live/sessions/${cancelling.id}/cancel`, {
+        method: 'POST',
+        body: cancelReason.trim() ? { reason: cancelReason.trim() } : {},
+      });
+      setCancelling(null);
+      setCancelReason('');
+      setNotice('تم إلغاء اللقاء');
+      refresh();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   useEffect(() => {
@@ -216,7 +375,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
         </div>
         <p className="muted mt-1 text-xs">
           {withDate ? formatDate(session.scheduledAt) : formatTime(session.scheduledAt)} ·{' '}
-          {session.instructor?.name ?? '—'}
+          {session.durationMinutes ?? 60} د · {session.instructor?.name ?? '—'}
           {session.school ? ` · ${session.school.name}` : ''}
         </p>
         <div className="mt-1 flex items-center gap-1 text-xs">
@@ -228,6 +387,24 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
       </div>
       {onManage && canManageLiveSession(session, me, authSession) ? (
         <div className="row wrap">
+          {session.status === 'SCHEDULED' || session.status === 'LIVE' ? (
+            <Button type="button" size="sm" variant="outline" onClick={() => openEdit(session)}>
+              تعديل الموعد
+            </Button>
+          ) : null}
+          {session.status === 'SCHEDULED' ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setCancelling(session);
+                setCancelReason('');
+              }}
+            >
+              إلغاء
+            </Button>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -252,13 +429,18 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
             بدء اللقاء ويتوقف عند إنهائه؛ الأزرار اليدوية للطوارئ فقط.
           </p>
         </div>
-        <Button
-          type="button"
-          onClick={openCreate}
-        >
-          <Plus className="size-4" aria-hidden />
-          لقاء جديد
-        </Button>
+        <div className="row wrap">
+          <Button type="button" variant="outline" onClick={openBulk}>
+            جدولة دفعات
+          </Button>
+          <Button
+            type="button"
+            onClick={openCreate}
+          >
+            <Plus className="size-4" aria-hidden />
+            لقاء جديد
+          </Button>
+        </div>
       </div>
 
       <SuccessBanner message={notice} />
@@ -308,6 +490,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                   <TableHead>المحاضر</TableHead>
                   <TableHead>المصدر</TableHead>
                   <TableHead>الموعد</TableHead>
+                  <TableHead>المدة</TableHead>
                   <TableHead>الحالة</TableHead>
                   <TableHead>التسجيل</TableHead>
                   <TableHead></TableHead>
@@ -328,6 +511,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                       </div>
                     </TableCell>
                     <TableCell>{formatDate(session.scheduledAt)}</TableCell>
+                    <TableCell>{session.durationMinutes ?? 60} د</TableCell>
                     <TableCell><StatusBadge status={session.status} domain="live" /></TableCell>
                     <TableCell>
                       <Badge tone={session.hasRecording ? 'success' : 'neutral'}>
@@ -337,6 +521,24 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                     <TableCell>
                       {onManage && canManageLiveSession(session, me, authSession) ? (
                         <div className="row wrap">
+                          {session.status === 'SCHEDULED' || session.status === 'LIVE' ? (
+                            <Button type="button" size="sm" variant="outline" onClick={() => openEdit(session)}>
+                              تعديل الموعد
+                            </Button>
+                          ) : null}
+                          {session.status === 'SCHEDULED' ? (
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="outline"
+                              onClick={() => {
+                                setCancelling(session);
+                                setCancelReason('');
+                              }}
+                            >
+                              إلغاء
+                            </Button>
+                          ) : null}
                           <Button
                             type="button"
                             size="sm"
@@ -526,13 +728,26 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
             )}
             <Field
               label="الموعد"
-              hint="يحجز اللقاء ساعة كاملة؛ لا يمكن تعارض موعده مع لقاء آخر للمحاضر أو للمدرسة."
+              hint="يحجز اللقاء المدة المحددة بالكامل؛ لا يمكن تعارضه مع لقاء آخر للمحاضر أو للمدرسة."
             >
               <Input
                 required
                 type="datetime-local"
                 value={form.scheduledAt}
                 onChange={(e) => setForm({ ...form, scheduledAt: e.target.value })}
+              />
+            </Field>
+            <Field
+              label="المدة (بالدقائق)"
+              hint="من 5 إلى 480 دقيقة؛ الافتراضي 60 دقيقة."
+            >
+              <Input
+                required
+                type="number"
+                min={5}
+                max={480}
+                value={form.durationMinutes}
+                onChange={(e) => setForm({ ...form, durationMinutes: e.target.value })}
               />
             </Field>
             <ErrorBanner error={createError} />
@@ -550,6 +765,187 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
           </form>
         </Modal>
       )}
+
+      {showBulk && (
+        <Modal title="جدولة دفعات" onClose={() => setShowBulk(false)} wide>
+          <form className="form-grid" onSubmit={(event) => void submitBulk(event)}>
+            <Field label="المدرسة">
+              <SearchableSelect
+                required
+                label="المدرسة"
+                placeholder="اختر مدرسة"
+                searchPlaceholder="ابحث عن مدرسة"
+                emptyMessage="لا توجد مدارس"
+                value={bulkForm.schoolId}
+                onValueChange={(schoolId) => setBulkForm({ ...bulkForm, schoolId, instructorId: '' })}
+                options={schools.map((school) => ({ value: school.id, label: school.name }))}
+              />
+            </Field>
+            <Field label="الدورة">
+              <SearchableSelect
+                required
+                label="الدورة"
+                placeholder="اختر دورة"
+                searchPlaceholder="ابحث عن دورة"
+                emptyMessage="لا توجد دورات"
+                value={bulkForm.courseId}
+                onValueChange={(courseId) => setBulkForm({ ...bulkForm, courseId })}
+                options={courses.map((course) => ({ value: course.id, label: course.name }))}
+              />
+            </Field>
+            <div className="mb-3 flex flex-col gap-1.5">
+              <span className="text-sm font-medium leading-none">نوع المحاضر</span>
+              <SegmentedToggle<LiveDeliverySource>
+                value={bulkForm.deliverySource}
+                onChange={(value) => setBulkForm({ ...bulkForm, deliverySource: value, instructorId: '' })}
+                label="نوع المحاضر"
+                options={[
+                  { value: 'PLATFORM', label: 'مدرسو المنصة' },
+                  { value: 'SCHOOL', label: 'معلمو المدرسة' },
+                ]}
+              />
+            </div>
+            <Field label="المحاضر">
+              <SearchableSelect
+                required
+                label="المحاضر"
+                placeholder="اختر محاضراً"
+                searchPlaceholder="ابحث عن محاضر"
+                emptyMessage="لا يوجد محاضرون متاحون"
+                value={bulkForm.instructorId}
+                onValueChange={(instructorId) => setBulkForm({ ...bulkForm, instructorId })}
+                options={bulkForm.deliverySource === 'SCHOOL'
+                  ? bulkTrainers.map((member) => ({ value: member.user.id, label: member.user.name }))
+                  : platformInstructors.map((instructor) => ({ value: instructor.id, label: instructor.name }))}
+              />
+            </Field>
+            <Field label="مدة كل لقاء (بالدقائق)" hint="تُطبَّق المدة نفسها على كل موعد في الدفعة.">
+              <Input
+                required
+                type="number"
+                min={5}
+                max={480}
+                value={bulkForm.durationMinutes}
+                onChange={(e) => setBulkForm({ ...bulkForm, durationMinutes: e.target.value })}
+              />
+            </Field>
+            <div className="mb-3 flex flex-col gap-1.5">
+              <span className="text-sm font-medium leading-none">المواعيد</span>
+              {bulkForm.slots.map((slot, index) => (
+                <div key={index} className="row wrap">
+                  <Input
+                    required
+                    type="datetime-local"
+                    aria-label={`الموعد ${index + 1}`}
+                    value={slot}
+                    onChange={(e) => {
+                      const slots = [...bulkForm.slots];
+                      slots[index] = e.target.value;
+                      setBulkForm({ ...bulkForm, slots });
+                    }}
+                  />
+                  {bulkForm.slots.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => setBulkForm({
+                        ...bulkForm,
+                        slots: bulkForm.slots.filter((_, row) => row !== index),
+                      })}
+                    >
+                      إزالة
+                    </Button>
+                  )}
+                </div>
+              ))}
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={bulkForm.slots.length >= 50}
+                onClick={() => setBulkForm({ ...bulkForm, slots: [...bulkForm.slots, ''] })}
+              >
+                إضافة موعد
+              </Button>
+            </div>
+            <ErrorBanner error={bulkError} />
+            {bulkResult && !bulkResult.committed && (
+              <Alert className="border-destructive/30 bg-destructive/5 text-destructive">
+                <AlertDescription>
+                  <p>لم تُجدول أي لقاءات؛ أُلغيت الدفعة بالكامل.</p>
+                  <ul className="mt-1 list-disc pr-5 text-xs">
+                    {bulkResult.results.filter((row) => !row.ok).map((row) => (
+                      <li key={row.index}>الصف {row.index + 1}: {row.error?.message}</li>
+                    ))}
+                  </ul>
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setShowBulk(false)}>إلغاء</Button>
+              <Button type="submit" disabled={busy}>جدولة الكل</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {editing && (
+        <Modal title="تعديل موعد اللقاء" onClose={() => setEditing(null)}>
+          <form className="form-grid" onSubmit={(event) => void saveEdit(event)}>
+            <p className="muted text-xs">
+              {editing.course?.title ?? 'لقاء'} · {formatDate(editing.scheduledAt)}
+            </p>
+            <Field label="الموعد الجديد">
+              <Input
+                required
+                type="datetime-local"
+                value={editForm.scheduledAt}
+                onChange={(e) => setEditForm({ ...editForm, scheduledAt: e.target.value })}
+              />
+            </Field>
+            <Field label="المدة (بالدقائق)" hint="من 5 إلى 480 دقيقة.">
+              <Input
+                required
+                type="number"
+                min={5}
+                max={480}
+                value={editForm.durationMinutes}
+                onChange={(e) => setEditForm({ ...editForm, durationMinutes: e.target.value })}
+              />
+            </Field>
+            <ErrorBanner error={editError} />
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setEditing(null)}>إلغاء</Button>
+              <Button type="submit" disabled={busy}>حفظ</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      <ConfirmDialog
+        open={cancelling !== null}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCancelling(null);
+            setCancelReason('');
+          }
+        }}
+        title="إلغاء اللقاء"
+        description={
+          <div className="space-y-2">
+            <p>سيُلغى اللقاء المحدد ويزول من جدول المحاضر والمدرسة. لا يمكن التراجع عن ذلك.</p>
+            <Input
+              placeholder="سبب الإلغاء (اختياري)"
+              value={cancelReason}
+              onChange={(e) => setCancelReason(e.target.value)}
+            />
+          </div>
+        }
+        confirmLabel="إلغاء اللقاء"
+        busy={busy}
+        onConfirm={() => void confirmCancel()}
+      />
     </div>
   );
 }

@@ -37,6 +37,18 @@ export function availabilityWindowContains(window: WeeklyAvailability, at: Date)
   );
 }
 
+/** A whole [start, end) booking must fit inside one weekly window. */
+export function availabilityWindowCovers(
+  window: WeeklyAvailability,
+  start: Date,
+  end: Date,
+): boolean {
+  if (window.day !== start.getUTCDay() || start.getUTCDay() !== end.getUTCDay()) return false;
+  const startMinutes = start.getUTCHours() * 60 + start.getUTCMinutes();
+  const endMinutes = end.getUTCHours() * 60 + end.getUTCMinutes();
+  return startMinutes >= toMinutes(window.start) && endMinutes <= toMinutes(window.end);
+}
+
 export const availabilitySchema = z
   .array(availabilityWindowSchema)
   .max(28, 'عدد نوافذ المتاحة غير مسموح')

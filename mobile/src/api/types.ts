@@ -293,6 +293,8 @@ export type LiveSession = {
   deliverySource: LiveDeliverySource;
   deliveryException: boolean;
   scheduledAt: string;
+  /** Reserved slot length in minutes; conflicts use the whole interval. */
+  durationMinutes: number;
   startedAt?: string;
   endedAt?: string;
   status: LiveSessionStatus;

@@ -990,6 +990,8 @@ model LiveSession {
   deliverySource    LiveDeliverySource
   deliveryException Boolean            @default(false)
   scheduledAt       DateTime
+  /// Explicit reserved slot; conflict checks use this instead of a fixed hour.
+  durationMinutes   Int                @default(60)
   startedAt         DateTime?
   endedAt           DateTime?
   status            LiveSessionStatus  @default(SCHEDULED)

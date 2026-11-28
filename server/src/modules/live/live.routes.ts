@@ -13,6 +13,8 @@ import {
 } from './live-activity.service.js';
 import {
   askQuestionSchema,
+  bulkCreateLiveSessionsSchema,
+  cancelLiveSessionSchema,
   createLiveSessionSchema,
   launchLiveActivitySchema,
   listLiveSessionsSchema,
@@ -20,6 +22,7 @@ import {
   moderateQuestionSchema,
   removeParticipantSchema,
   tokenRequestSchema,
+  updateLiveSessionSchema,
 } from './live.schemas.js';
 import {
   askQuestion,
@@ -34,7 +37,9 @@ import {
 } from './live-interaction.service.js';
 import {
   assertCanManage,
+  cancelSession,
   createSession,
+  createSessionsBulk,
   getPlaybackSource,
   getSession,
   issueRtcToken,
@@ -43,6 +48,7 @@ import {
   listSessions,
   setSessionStatus,
   toPublicLiveSession,
+  updateSession,
 } from './live.service.js';
 
 export const liveRouter = Router();
@@ -82,6 +88,16 @@ liveRouter.post(
   }),
 );
 
+/** Per-row results are returned with committed:false when the whole batch rolls back. */
+liveRouter.post(
+  '/sessions/bulk',
+  validate(bulkCreateLiveSessionsSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(await createSessionsBulk(req.body, req.auth));
+  }),
+);
+
 liveRouter.get(
   '/sessions',
   validate(listLiveSessionsSchema, 'query'),
@@ -90,6 +106,7 @@ liveRouter.get(
     const filters = req.query as unknown as {
       schoolId?: string;
       courseId?: string;
+      courseRunId?: string;
       status?: 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
       page: number;
       pageSize: number;
@@ -103,6 +120,24 @@ liveRouter.get(
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
     res.json(toPublicLiveSession(await getSession(req.params.id, req.auth)));
+  }),
+);
+
+liveRouter.patch(
+  '/sessions/:id',
+  validate(updateLiveSessionSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(toPublicLiveSession(await updateSession(req.params.id, req.body, req.auth)));
+  }),
+);
+
+liveRouter.post(
+  '/sessions/:id/cancel',
+  validate(cancelLiveSessionSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    res.json(toPublicLiveSession(await cancelSession(req.params.id, req.body, req.auth)));
   }),
 );
 

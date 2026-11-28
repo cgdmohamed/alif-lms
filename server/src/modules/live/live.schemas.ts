@@ -2,6 +2,8 @@ import { LiveDeliverySource, LiveSessionStatus } from '@prisma/client';
 import { z } from 'zod';
 import { paginationQuery } from '../../utils/pagination.js';
 
+const liveDurationSchema = z.number().int().min(5).max(480);
+
 export const createLiveSessionSchema = z.object({
   /** Only the platform owner may create a session for another school. */
   schoolId: z.string().uuid().optional(),
@@ -10,12 +12,38 @@ export const createLiveSessionSchema = z.object({
   courseRunId: z.string().uuid().optional(),
   instructorId: z.string().uuid(),
   scheduledAt: z.coerce.date(),
+  /** Reserved duration in minutes; conflicts are checked against the full slot. */
+  durationMinutes: liveDurationSchema.default(60),
   /** Derived from the school's liveDeliveryMode when omitted. */
   deliverySource: z.nativeEnum(LiveDeliverySource).optional(),
   /** Explicit per-session exception to the school's default delivery mode. */
   deliveryException: z.boolean().default(false),
   /** Schools allowed to watch a platform-delivered session. */
   visibleSchoolIds: z.array(z.string().uuid()).max(50).default([]),
+});
+
+export const updateLiveSessionSchema = z
+  .object({
+    scheduledAt: z.coerce.date().optional(),
+    durationMinutes: liveDurationSchema.optional(),
+    instructorId: z.string().uuid().optional(),
+    deliverySource: z.nativeEnum(LiveDeliverySource).optional(),
+    deliveryException: z.boolean().optional(),
+    visibleSchoolIds: z.array(z.string().uuid()).max(50).optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, {
+    message: 'receive at least one field to update',
+  });
+
+export const cancelLiveSessionSchema = z
+  .object({
+    reason: z.string().trim().max(200).optional(),
+  })
+  .strict();
+
+export const bulkCreateLiveSessionsSchema = z.object({
+  sessions: z.array(createLiveSessionSchema).min(1).max(50),
 });
 
 export const listLiveSessionsSchema = z.object({
@@ -72,7 +100,17 @@ export const tokenRequestSchema = z.object({
     .optional(),
 });
 
-export type CreateLiveSessionInput = z.infer<typeof createLiveSessionSchema>;
+/**
+ * Service input keeps schema defaults optional but requires a real Date,
+ * since `z.coerce.date()` accepts unknown values at the HTTP boundary only.
+ */
+export type CreateLiveSessionInput = Omit<
+  z.input<typeof createLiveSessionSchema>,
+  'scheduledAt'
+> & { scheduledAt: Date };
+export type UpdateLiveSessionInput = z.infer<typeof updateLiveSessionSchema>;
+export type CancelLiveSessionInput = z.infer<typeof cancelLiveSessionSchema>;
+export type BulkCreateLiveSessionsInput = { sessions: CreateLiveSessionInput[] };
 export type ListLiveSessionsInput = z.infer<typeof listLiveSessionsSchema>;
 export type AskQuestionInput = z.infer<typeof askQuestionSchema>;
 export type ListQuestionsInput = z.infer<typeof listQuestionsSchema>;

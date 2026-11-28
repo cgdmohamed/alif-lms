@@ -819,6 +819,8 @@ export type LiveSession = {
   deliverySource: LiveDeliverySource;
   deliveryException: boolean;
   scheduledAt: string;
+  /** Reserved slot length in minutes; conflicts use the whole interval. */
+  durationMinutes: number;
   startedAt?: string;
   endedAt?: string;
   status: LiveSessionStatus;
@@ -830,6 +832,22 @@ export type LiveSession = {
   course?: { id: string; title: string };
   instructor?: { id: string; name: string; specializations: string[] };
   school?: { id: string; name: string };
+};
+
+/** Per-row outcome of an atomic bulk schedule request. */
+export type BulkLiveSessionResult = {
+  index: number;
+  ok: boolean;
+  id?: string;
+  error?: { code: string; message: string };
+};
+
+export type BulkLiveScheduleResult = {
+  committed: boolean;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkLiveSessionResult[];
 };
 
 /** Join grant minted by the server; only the URL and token are needed by the browser. */

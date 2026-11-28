@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   GlobalRole,
   LiveParticipantRole,
@@ -19,7 +19,7 @@ import {
 import { assertCourseRunForSession } from '../course-runs/course-runs.service.js';
 import {
   availabilitySchema,
-  availabilityWindowContains,
+  availabilityWindowCovers,
 } from '../instructor/instructor.schemas.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
@@ -27,12 +27,16 @@ import {
   badRequest,
   conflict,
   forbidden,
+  HttpError,
   notFound,
 } from '../../utils/http-error.js';
 import { effectiveGlobalRoles } from '../../utils/roles.js';
 import type {
+  BulkCreateLiveSessionsInput,
+  CancelLiveSessionInput,
   CreateLiveSessionInput,
   ListLiveSessionsInput,
+  UpdateLiveSessionInput,
 } from './live.schemas.js';
 import { createParticipantToken, livekitConfigured, participantIdentity } from './livekit.service.js';
 import {
@@ -42,14 +46,21 @@ import {
 } from './live-playback.service.js';
 import { paginate, pageSkipTake } from '../../utils/pagination.js';
 import {
+  notifyLiveSessionCancelled,
   notifyLiveSessionCreated,
   notifyLiveSessionStarting,
+  notifyLiveSessionUpdated,
   notifyRecordingReady,
 } from '../notifications/notification.events.js';
 
 const LIVE_RECORDINGS_MODULE = 'تسجيلات الللايف';
-/** LiveSession has no duration field; every meeting reserves a one-hour slot. */
-const LIVE_SLOT_MS = 60 * 60 * 1000;
+const MINUTE_MS = 60 * 1000;
+const DEFAULT_DURATION_MINUTES = 60;
+const MAX_DURATION_MINUTES = 480;
+
+function sessionEnd(startsAt: Date, durationMinutes: number): Date {
+  return new Date(startsAt.getTime() + durationMinutes * MINUTE_MS);
+}
 
 function defaultSource(mode: LiveDeliveryMode): LiveDeliverySource {
   switch (mode) {
@@ -119,8 +130,8 @@ export function assertCanManage(auth: AuthContext, session: LiveSession): void {
   }
 }
 
-/** Stable Postgres advisory-lock pair, scoped so schools and instructors cannot collide. */
-function scheduleLockPair(scope: 'school' | 'instructor', id: string): [number, number] {
+/** Stable Postgres advisory-lock pair, scoped so different objects cannot collide. */
+function scheduleLockPair(scope: 'school' | 'instructor' | 'session', id: string): [number, number] {
   const digest = createHash('sha256').update(`${scope}:${id}`).digest();
   return [digest.readInt32BE(0), digest.readInt32BE(4)];
 }
@@ -139,28 +150,45 @@ async function lockScheduleSlots(tx: Tx, schoolId: string, instructorId: string)
   }
 }
 
-/** Rejects overlapping scheduled/live meetings for the same school or presenter. */
+/**
+ * Serializes every mutation of one session. Must be taken before reading the
+ * row so merged updates and status transitions never use a stale snapshot.
+ * Transaction-scoped, so the lock is released on commit or rollback.
+ */
+async function lockSession(tx: Tx, id: string): Promise<void> {
+  const [first, second] = scheduleLockPair('session', id);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${first}::int, ${second}::int)`;
+}
+
+function sameSchoolIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
+}
+
+/** Rejects overlapping scheduled/live meetings using each row's explicit duration. */
 async function assertNoScheduleConflict(
   tx: Tx,
   schoolId: string,
-  input: CreateLiveSessionInput,
+  input: { instructorId: string; scheduledAt: Date; durationMinutes?: number },
+  excludeId?: string,
 ): Promise<void> {
   const startsAt = input.scheduledAt.getTime();
-  const endsAt = startsAt + LIVE_SLOT_MS;
+  const durationMinutes = input.durationMinutes ?? DEFAULT_DURATION_MINUTES;
+  const endsAt = startsAt + durationMinutes * MINUTE_MS;
   const candidates = await tx.liveSession.findMany({
     where: {
+      ...(excludeId ? { id: { not: excludeId } } : {}),
       status: { in: ['SCHEDULED', 'LIVE'] },
       scheduledAt: {
-        gte: new Date(startsAt - LIVE_SLOT_MS),
+        gte: new Date(startsAt - MAX_DURATION_MINUTES * MINUTE_MS),
         lt: new Date(endsAt),
       },
       OR: [{ schoolId }, { instructorId: input.instructorId }],
     },
-    select: { scheduledAt: true },
+    select: { scheduledAt: true, durationMinutes: true },
   });
-  const overlaps = candidates.some(({ scheduledAt }) => {
+  const overlaps = candidates.some(({ scheduledAt, durationMinutes: existingDuration }) => {
     const existingStart = scheduledAt.getTime();
-    return existingStart < endsAt && existingStart + LIVE_SLOT_MS > startsAt;
+    return existingStart < endsAt && existingStart + existingDuration * MINUTE_MS > startsAt;
   });
   if (overlaps) {
     throw conflict(
@@ -170,9 +198,9 @@ async function assertNoScheduleConflict(
 }
 
 /**
- * Applies the instructor's optional weekly windows and blackout dates. Empty
- * weekly availability means unrestricted, preserving behaviour for instructors
- * who have not set a schedule. Both checks use UTC to match scheduledAt.
+ * Applies the instructor's optional weekly windows and blackout dates to the
+ * whole reserved interval. Empty weekly availability means unrestricted,
+ * preserving behaviour for instructors who have not set a schedule.
  */
 function assertInstructorAvailable(
   instructor: {
@@ -180,21 +208,82 @@ function assertInstructorAvailable(
     instructorBlackoutDates: string[];
   },
   scheduledAt: Date,
+  durationMinutes: number,
 ): void {
+  const endsAt = sessionEnd(scheduledAt, durationMinutes);
+  const lastMoment = new Date(endsAt.getTime() - 1);
+  const dates = [scheduledAt.toISOString().slice(0, 10)];
+  const lastDate = lastMoment.toISOString().slice(0, 10);
+  if (lastDate !== dates[0]) dates.push(lastDate);
   const blackoutDates = new Set(instructor.instructorBlackoutDates);
-  if (blackoutDates.has(scheduledAt.toISOString().slice(0, 10))) {
+  if (dates.some((date) => blackoutDates.has(date))) {
     throw conflict('المحاضر وقّت إجازة في هذا التاريخ. اختر موعداً آخر.');
   }
 
   const parsed = availabilitySchema.safeParse(instructor.instructorAvailability);
   if (!parsed.success || parsed.data.length === 0) return;
-  if (!parsed.data.some((window) => availabilityWindowContains(window, scheduledAt))) {
+  if (!parsed.data.some((window) => availabilityWindowCovers(window, scheduledAt, endsAt))) {
     throw conflict('الموعد خارج أوقات متاحة المحاضر. اختر موعداً آخر.');
   }
 }
 
+type SessionInstructor = {
+  instructorAvailability: Prisma.JsonValue;
+  instructorBlackoutDates: string[];
+};
+
+/** Platform source requires staff; school source requires an active school teacher/admin. */
+async function assertSessionInstructor(
+  tx: Tx,
+  schoolId: string,
+  instructorId: string,
+  source: LiveDeliverySource,
+): Promise<SessionInstructor> {
+  const instructor = await tx.user.findUnique({
+    where: { id: instructorId },
+    select: {
+      globalRole: true,
+      globalRoles: { select: { role: true } },
+      instructorAvailability: true,
+      instructorBlackoutDates: true,
+    },
+  });
+  if (!instructor) throw notFound('المحاضر غير موجود');
+
+  if (source === 'PLATFORM') {
+    // A second role raises the compatibility scalar role, so read the link too.
+    const roles = effectiveGlobalRoles({
+      globalRole: instructor.globalRole,
+      globalRoles: instructor.globalRoles.map((link) => link.role),
+    });
+    if (
+      !roles.includes(GlobalRole.PLATFORM_INSTRUCTOR) &&
+      !roles.includes(GlobalRole.PLATFORM_OWNER)
+    ) {
+      throw badRequest('مصدر المنصة يتطلب مدرساً من مدرسي المنصة');
+    }
+  } else {
+    const membership = await tx.schoolMembership.findUnique({
+      where: { userId_schoolId: { userId: instructorId, schoolId } },
+    });
+    if (
+      !membership ||
+      membership.status !== 'ACTIVE' ||
+      (membership.role !== 'SCHOOL_TEACHER' && membership.role !== 'SCHOOL_ADMIN')
+    ) {
+      throw badRequest('مصدر المدرسة يتطلب معلماً نشطاً في هذه المدرسة');
+    }
+  }
+  return instructor;
+}
+
 /** Creates a session inside an existing transaction so lesson creation stays atomic. */
 export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, auth: AuthContext) {
+  const scheduledAt = input.scheduledAt;
+  const durationMinutes = input.durationMinutes ?? DEFAULT_DURATION_MINUTES;
+  const deliveryException = input.deliveryException ?? false;
+  const visibleSchoolIds = input.visibleSchoolIds ?? [];
+
   const authRoles = effectiveGlobalRoles(auth);
   const canCreate =
     authRoles.includes(GlobalRole.PLATFORM_OWNER) ||
@@ -209,74 +298,27 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
   if (input.schoolId && input.schoolId !== schoolId) {
     throw forbidden('لا توجد صلاحية على هذه المدرسة');
   }
-  if (input.visibleSchoolIds?.length && auth.globalRole !== 'PLATFORM_OWNER') {
+  if (visibleSchoolIds.length && auth.globalRole !== 'PLATFORM_OWNER') {
     throw forbidden('مشاركة الجلسة مع مدارس أخرى مقتصرة على مدير المنصة');
   }
 
   const school = await tx.school.findUnique({ where: { id: schoolId } });
   if (!school) throw notFound('المدرسة غير موجودة');
 
-  // Delivery-mode/source constraints are relaxed only with the explicit local opt-in.
-  const source =
-    input.deliverySource ??
-    (isDevLiveOpen && school.liveDeliveryMode === 'BOTH'
-      ? 'PLATFORM'
-      : defaultSource(school.liveDeliveryMode));
-  if (
-    !isDevLiveOpen &&
-    !sourceAllowed(school.liveDeliveryMode, source) &&
-    !input.deliveryException
-  ) {
+  const source = input.deliverySource ?? defaultSource(school.liveDeliveryMode);
+  if (!sourceAllowed(school.liveDeliveryMode, source) && !deliveryException) {
     throw forbidden(`نمط التسليم لهذه المدرسة لا يسمح بمصدر ${source}`);
   }
   if (
-    !isDevLiveOpen &&
-    input.deliveryException &&
+    deliveryException &&
     auth.globalRole !== 'PLATFORM_OWNER' &&
     auth.schoolRole !== 'SCHOOL_ADMIN'
   ) {
     throw forbidden('استثناء نمط التسليم مسموح لمدير المنصة أو أدمن المدرسة فقط');
   }
 
-  const instructor = await tx.user.findUnique({
-    where: { id: input.instructorId },
-    select: {
-      globalRole: true,
-      globalRoles: { select: { role: true } },
-      instructorAvailability: true,
-      instructorBlackoutDates: true,
-    },
-  });
-  if (!instructor) throw notFound('المحاضر غير موجود');
-  if (!isDevLiveOpen) {
-    if (source === 'PLATFORM') {
-      // A second role raises the compatibility scalar role, so read the
-      // instructor link as well; otherwise teaching capability is lost.
-      const instructorRoles = effectiveGlobalRoles({
-        globalRole: instructor.globalRole,
-        globalRoles: instructor.globalRoles.map((link) => link.role),
-      });
-      if (
-        !instructorRoles.includes(GlobalRole.PLATFORM_INSTRUCTOR) &&
-        !instructorRoles.includes(GlobalRole.PLATFORM_OWNER)
-      ) {
-        throw badRequest('مصدر المنصة يتطلب مدرساً من مدرسي المنصة');
-      }
-    } else {
-      const membership = await tx.schoolMembership.findUnique({
-        where: { userId_schoolId: { userId: input.instructorId, schoolId } },
-      });
-      if (
-        !membership ||
-        membership.status !== 'ACTIVE' ||
-        (membership.role !== 'SCHOOL_TEACHER' && membership.role !== 'SCHOOL_ADMIN')
-      ) {
-        throw badRequest('مصدر المدرسة يتطلب معلماً نشطاً في هذه المدرسة');
-      }
-    }
-  }
-
-  assertInstructorAvailable(instructor, input.scheduledAt);
+  const instructor = await assertSessionInstructor(tx, schoolId, input.instructorId, source);
+  assertInstructorAvailable(instructor, scheduledAt, durationMinutes);
 
   // The platform owner bypasses licensing, consistent with the library gate.
   // Instructors and school staff may schedule only for a licensed course.
@@ -295,7 +337,11 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
   });
 
   await lockScheduleSlots(tx, schoolId, input.instructorId);
-  await assertNoScheduleConflict(tx, schoolId, input);
+  await assertNoScheduleConflict(tx, schoolId, {
+    instructorId: input.instructorId,
+    scheduledAt,
+    durationMinutes,
+  });
 
   const session = await tx.liveSession.create({
     data: {
@@ -304,9 +350,10 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
       courseRunId,
       instructorId: input.instructorId,
       deliverySource: source,
-      deliveryException: input.deliveryException,
-      scheduledAt: input.scheduledAt,
-      visibleSchoolIds: input.visibleSchoolIds,
+      deliveryException,
+      scheduledAt,
+      durationMinutes,
+      visibleSchoolIds,
       roomName: `alif-${randomBytes(10).toString('hex')}`,
       status: 'SCHEDULED',
     },
@@ -322,7 +369,8 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
       instructorId: input.instructorId,
       courseRunId,
       deliverySource: source,
-      deliveryException: input.deliveryException,
+      deliveryException,
+      durationMinutes,
     },
   });
 
@@ -334,6 +382,245 @@ export async function createSession(input: CreateLiveSessionInput, auth: AuthCon
   // Emit only after the transaction commits so sockets never see a rolled-back session.
   await notifyLiveSessionCreated(session).catch(() => undefined);
   return session;
+}
+
+function storedVisibleSchoolIds(value: Prisma.JsonValue): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [];
+}
+
+/** Reschedules an active session and revalidates duration, instructor and conflicts. */
+export async function updateSession(
+  id: string,
+  input: UpdateLiveSessionInput,
+  auth: AuthContext,
+) {
+  const updated = await withSystem(async (tx) => {
+    // Lock before reading: a concurrent patch must not merge into a stale row.
+    await lockSession(tx, id);
+    const session = await tx.liveSession.findUnique({ where: { id } });
+    if (!session) throw notFound('الجلسة غير موجودة');
+    assertCanManage(auth, session);
+    if (session.status === 'ENDED' || session.status === 'CANCELLED') {
+      throw conflict('لا يمكن تعديل جلسة منتهية أو ملغية');
+    }
+
+    const storedVisibility = storedVisibleSchoolIds(session.visibleSchoolIds);
+    // Only an explicit change to sharing is owner-only. Preserving the owner's
+    // visibility while editing the time or duration is allowed for managers.
+    const sharingChanged =
+      input.visibleSchoolIds !== undefined &&
+      !sameSchoolIds(input.visibleSchoolIds, storedVisibility);
+    if (sharingChanged && auth.globalRole !== 'PLATFORM_OWNER') {
+      throw forbidden('مشاركة الجلسة مع مدارس أخرى مقتصرة على مدير المنصة');
+    }
+
+    const next = {
+      scheduledAt: input.scheduledAt ?? session.scheduledAt,
+      durationMinutes: input.durationMinutes ?? session.durationMinutes,
+      instructorId: input.instructorId ?? session.instructorId,
+      deliverySource: input.deliverySource ?? session.deliverySource,
+      deliveryException: input.deliveryException ?? session.deliveryException,
+      visibleSchoolIds: input.visibleSchoolIds ?? storedVisibility,
+    };
+
+    if (input.deliverySource !== undefined || input.deliveryException !== undefined) {
+      const school = await tx.school.findUnique({ where: { id: session.schoolId } });
+      if (!school) throw notFound('المدرسة غير موجودة');
+      if (!sourceAllowed(school.liveDeliveryMode, next.deliverySource) && !next.deliveryException) {
+        throw forbidden(`نمط التسليم لهذه المدرسة لا يسمح بمصدر ${next.deliverySource}`);
+      }
+      if (
+        input.deliveryException === true &&
+        auth.globalRole !== 'PLATFORM_OWNER' &&
+        auth.schoolRole !== 'SCHOOL_ADMIN'
+      ) {
+        throw forbidden('استثناء نمط التسليم مسموح لمدير المنصة أو أدمن المدرسة فقط');
+      }
+    }
+
+    const instructor = await assertSessionInstructor(
+      tx,
+      session.schoolId,
+      next.instructorId,
+      next.deliverySource,
+    );
+    assertInstructorAvailable(instructor, next.scheduledAt, next.durationMinutes);
+    await assertCourseRunForSession(tx, {
+      schoolId: session.schoolId,
+      courseId: session.courseId,
+      instructorId: next.instructorId,
+      courseRunId: session.courseRunId,
+    });
+
+    await lockScheduleSlots(tx, session.schoolId, next.instructorId);
+    await assertNoScheduleConflict(
+      tx,
+      session.schoolId,
+      {
+        instructorId: next.instructorId,
+        scheduledAt: next.scheduledAt,
+        durationMinutes: next.durationMinutes,
+      },
+      session.id,
+    );
+
+    const row = await tx.liveSession.update({
+      where: { id },
+      data: {
+        scheduledAt: next.scheduledAt,
+        durationMinutes: next.durationMinutes,
+        instructorId: next.instructorId,
+        deliverySource: next.deliverySource,
+        deliveryException: next.deliveryException,
+        visibleSchoolIds: next.visibleSchoolIds,
+      },
+    });
+    await writeAudit(tx, {
+      actorId: auth.userId,
+      schoolId: session.schoolId,
+      action: 'LIVE_SESSION_UPDATED',
+      targetType: 'LiveSession',
+      targetId: session.id,
+      metadata: {
+        from: {
+          scheduledAt: session.scheduledAt.toISOString(),
+          durationMinutes: session.durationMinutes,
+          instructorId: session.instructorId,
+        },
+        to: {
+          scheduledAt: next.scheduledAt.toISOString(),
+          durationMinutes: next.durationMinutes,
+          instructorId: next.instructorId,
+        },
+      },
+    });
+    return row;
+  });
+  await notifyLiveSessionUpdated(updated).catch(() => undefined);
+  return updated;
+}
+
+export async function cancelSession(
+  id: string,
+  input: CancelLiveSessionInput,
+  auth: AuthContext,
+) {
+  const updated = await withSystem(async (tx) => {
+    // Shared with start/end: only one status transition can win per session.
+    await lockSession(tx, id);
+    const session = await tx.liveSession.findUnique({ where: { id } });
+    if (!session) throw notFound('الجلسة غير موجودة');
+    assertCanManage(auth, session);
+    if (session.status !== 'SCHEDULED') {
+      throw conflict('يمكن إلغاء اللقاءات المجدولة فقط');
+    }
+    // Conditional transition also guards against writers that bypass the lock.
+    const claimed = await tx.liveSession.updateMany({
+      where: { id, status: 'SCHEDULED' },
+      data: { status: 'CANCELLED' },
+    });
+    if (claimed.count !== 1) throw conflict('تغيّرت حالة اللقاء أثناء الإلغاء');
+    const row = await tx.liveSession.findUniqueOrThrow({ where: { id } });
+    await writeAudit(tx, {
+      actorId: auth.userId,
+      schoolId: session.schoolId,
+      action: 'LIVE_SESSION_CANCELLED',
+      targetType: 'LiveSession',
+      targetId: session.id,
+      metadata: input.reason ? { reason: input.reason } : {},
+    });
+    return row;
+  });
+  await notifyLiveSessionCancelled(updated).catch(() => undefined);
+  return updated;
+}
+
+export type BulkSessionRowResult = {
+  index: number;
+  ok: boolean;
+  id?: string;
+  error?: { code: string; message: string };
+};
+
+export type BulkScheduleResult = {
+  committed: boolean;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkSessionRowResult[];
+};
+
+class BulkSessionRollback extends Error {
+  constructor(public readonly results: BulkSessionRowResult[]) {
+    super('bulk session scheduling rolled back');
+  }
+}
+
+/**
+ * All-or-nothing batch: each row is attempted in a savepoint so conflicts are
+ * reported per row, but any failure rolls the whole batch back. A single audit
+ * record carrying one batch id ties the committed rows together.
+ */
+export async function createSessionsBulk(
+  input: BulkCreateLiveSessionsInput,
+  auth: AuthContext,
+): Promise<BulkScheduleResult> {
+  const total = input.sessions.length;
+  const outcome = await withSystem(async (tx) => {
+    const results: BulkSessionRowResult[] = [];
+    const created: LiveSession[] = [];
+
+    for (const [index, row] of input.sessions.entries()) {
+      await tx.$executeRawUnsafe(`SAVEPOINT bulk_live_session_${index}`);
+      try {
+        const session = await createSessionInTx(tx, row, auth);
+        created.push(session);
+        results.push({ index, ok: true, id: session.id });
+        await tx.$executeRawUnsafe(`RELEASE SAVEPOINT bulk_live_session_${index}`);
+      } catch (error) {
+        await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT bulk_live_session_${index}`);
+        await tx.$executeRawUnsafe(`RELEASE SAVEPOINT bulk_live_session_${index}`);
+        if (!(error instanceof HttpError)) throw error;
+        results.push({
+          index,
+          ok: false,
+          error: { code: error.code, message: error.message },
+        });
+      }
+    }
+
+    if (results.some((result) => !result.ok)) throw new BulkSessionRollback(results);
+
+    const batchId = randomUUID();
+    await writeAudit(tx, {
+      actorId: auth.userId,
+      schoolId: created[0]?.schoolId,
+      action: 'LIVE_SESSION_BULK_CREATED',
+      targetType: 'LiveSession',
+      targetId: created[0]?.id,
+      metadata: { batchId, count: created.length, sessionIds: created.map((session) => session.id) },
+    });
+    return { results, created };
+  })
+    .then((value) => ({ rolledBack: false as const, ...value }))
+    .catch((error: unknown) => {
+      if (error instanceof BulkSessionRollback) {
+        return { rolledBack: true as const, results: error.results };
+      }
+      throw error;
+    });
+
+  if (outcome.rolledBack) {
+    const failed = outcome.results.filter((result) => !result.ok).length;
+    return { committed: false, total, succeeded: 0, failed, results: outcome.results };
+  }
+
+  for (const session of outcome.created) {
+    await notifyLiveSessionCreated(session).catch(() => undefined);
+  }
+  return { committed: true, total, succeeded: total, failed: 0, results: outcome.results };
 }
 
 /**
@@ -506,15 +793,15 @@ export async function getPlaybackSource(
 
 export async function setSessionStatus(id: string, status: LiveSessionStatus, auth: AuthContext) {
   const updated = await withSystem(async (tx) => {
+    // Same session lock as cancellation and rescheduling, so a read-then-write
+    // transition cannot overwrite a committed CANCELLED/LIVE state.
+    await lockSession(tx, id);
     const session = await tx.liveSession.findUnique({ where: { id } });
     if (!session) throw notFound('الجلسة غير موجودة');
     assertCanManage(auth, session);
 
     if (status === 'LIVE') {
-      if (
-        !isDevLiveOpen &&
-        (session.status === 'ENDED' || session.status === 'CANCELLED')
-      ) {
+      if (session.status === 'ENDED' || session.status === 'CANCELLED') {
         throw conflict('لا يمكن بدء جلسة منتهية أو ملغية');
       }
       if (session.status === 'LIVE') return session;
@@ -522,13 +809,16 @@ export async function setSessionStatus(id: string, status: LiveSessionStatus, au
       return session;
     }
 
-    const updated = await tx.liveSession.update({
-      where: { id },
+    const fromStatus: LiveSessionStatus[] = status === 'LIVE' ? ['SCHEDULED'] : ['SCHEDULED', 'LIVE'];
+    const claimed = await tx.liveSession.updateMany({
+      where: { id, status: { in: fromStatus } },
       data:
         status === 'LIVE'
           ? { status: 'LIVE', startedAt: new Date() }
           : { status: 'ENDED', endedAt: new Date() },
     });
+    if (claimed.count !== 1) throw conflict('تغيّرت حالة اللقاء أثناء تحديثها');
+    const row = await tx.liveSession.findUniqueOrThrow({ where: { id } });
 
     await writeAudit(tx, {
       actorId: auth.userId,
@@ -538,7 +828,7 @@ export async function setSessionStatus(id: string, status: LiveSessionStatus, au
       targetId: session.id,
     });
 
-    return updated;
+    return row;
   });
   if (status === 'LIVE') {
     await notifyLiveSessionStarting(updated).catch(() => undefined);
