@@ -279,3 +279,17 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | Command | Result |
 |---|---|
 | `npm run typecheck` (`mobile/`) | Passed (exit 0; `tsc --noEmit` produced no diagnostics). No server or admin-web verification was run by this slice. |
+
+### 7.2 Post-review fixes
+
+| Issue found in review | Fix | Regression evidence |
+| --- | --- | --- |
+| Operations could send a password-only `PATCH /staff/:ownerId` and then log in as platform owner; the old guard only fired when roles changed. | Owner-target credential changes (`password` or `email`) by a non-owner are rejected with `403` regardless of `rolesChanged`, including when the current role list is resubmitted unchanged. | `tests/pr1-staff-roles.test.ts` — "rejects non-owner credential changes to an owner account, including a password-only patch". |
+| Adding operations/content-manager/finance to a platform instructor raised the compatibility scalar role, hiding them from `listPlatformInstructors()` and failing the platform-source instructor check in `createSessionInTx()`. | Both consumers read `UserRole` links via `effectiveGlobalRoles`; the picker matches linked instructor/owner roles and session creation checks linked roles for the target instructor and the actor. | "keeps teaching capability when an instructor gains a higher-priority role". |
+| The self-owner-removal conflict blocked every self-service role change by operations, even adding an instructor role. | The `409` check now applies only when the target's current roles include `PLATFORM_OWNER`. | "allows a non-owner to change their own roles when owner is not involved". |
+
+| Command | Result |
+| --- | --- |
+| `npm run typecheck` (`server/`) | Passed. |
+| `npx vitest run tests/pr1-staff-roles.test.ts tests/migration-order.test.ts` | 2 files, 11 tests passed. |
+| `npm test` (full server suite, isolated DB on port 5433) | 34 files, 268 tests passed; 0 failed/skipped. |

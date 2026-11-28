@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto';
 import {
+  GlobalRole,
   LiveParticipantRole,
   MembershipRole,
   Prisma,
@@ -23,6 +24,7 @@ import {
   forbidden,
   notFound,
 } from '../../utils/http-error.js';
+import { effectiveGlobalRoles } from '../../utils/roles.js';
 import type {
   CreateLiveSessionInput,
   ListLiveSessionsInput,
@@ -164,9 +166,10 @@ async function assertNoScheduleConflict(
 
 /** Creates a session inside an existing transaction so lesson creation stays atomic. */
 export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, auth: AuthContext) {
+  const authRoles = effectiveGlobalRoles(auth);
   const canCreate =
-    auth.globalRole === 'PLATFORM_OWNER' ||
-    auth.globalRole === 'PLATFORM_INSTRUCTOR' ||
+    authRoles.includes(GlobalRole.PLATFORM_OWNER) ||
+    authRoles.includes(GlobalRole.PLATFORM_INSTRUCTOR) ||
     auth.schoolRole === 'SCHOOL_ADMIN' ||
     auth.schoolRole === 'SCHOOL_TEACHER';
   if (!canCreate) throw forbidden('إنشاء اللقاءات مقتصر على مدير المنصة أو المدرسين أو أدمن/معلم المدرسة');
@@ -206,13 +209,22 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
     throw forbidden('استثناء نمط التسليم مسموح لمدير المنصة أو أدمن المدرسة فقط');
   }
 
-  const instructor = await tx.user.findUnique({ where: { id: input.instructorId } });
+  const instructor = await tx.user.findUnique({
+    where: { id: input.instructorId },
+    select: { globalRole: true, globalRoles: { select: { role: true } } },
+  });
   if (!instructor) throw notFound('المحاضر غير موجود');
   if (!isDevLiveOpen) {
     if (source === 'PLATFORM') {
+      // A second role raises the compatibility scalar role, so read the
+      // instructor link as well; otherwise teaching capability is lost.
+      const instructorRoles = effectiveGlobalRoles({
+        globalRole: instructor.globalRole,
+        globalRoles: instructor.globalRoles.map((link) => link.role),
+      });
       if (
-        instructor.globalRole !== 'PLATFORM_INSTRUCTOR' &&
-        instructor.globalRole !== 'PLATFORM_OWNER'
+        !instructorRoles.includes(GlobalRole.PLATFORM_INSTRUCTOR) &&
+        !instructorRoles.includes(GlobalRole.PLATFORM_OWNER)
       ) {
         throw badRequest('مصدر المنصة يتطلب مدرساً من مدرسي المنصة');
       }
@@ -282,7 +294,18 @@ export async function createSession(input: CreateLiveSessionInput, auth: AuthCon
 export function listPlatformInstructors() {
   return withSystem((tx) =>
     tx.user.findMany({
-      where: { globalRole: { in: ['PLATFORM_INSTRUCTOR', 'PLATFORM_OWNER'] } },
+      where: {
+        OR: [
+          { globalRole: { in: [GlobalRole.PLATFORM_INSTRUCTOR, GlobalRole.PLATFORM_OWNER] } },
+          {
+            globalRoles: {
+              some: {
+                role: { in: [GlobalRole.PLATFORM_INSTRUCTOR, GlobalRole.PLATFORM_OWNER] },
+              },
+            },
+          },
+        ],
+      },
       select: { id: true, name: true, email: true, globalRole: true },
       orderBy: { name: 'asc' },
     }),

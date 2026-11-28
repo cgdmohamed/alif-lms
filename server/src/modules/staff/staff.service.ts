@@ -178,14 +178,29 @@ export async function updateStaff(
     const currentRoles = normalizeGlobalRoles(user.globalRoles.map((link) => link.role));
     const nextRoles = input.roles ? normalizeGlobalRoles(input.roles) : currentRoles;
     const rolesChanged = input.roles !== undefined && !sameRoles(currentRoles, nextRoles);
-    if (rolesChanged && !isOwner(actor) && [...currentRoles, ...nextRoles].includes(GlobalRole.PLATFORM_OWNER)) {
-      throw forbidden('فقط مدير المنصة يمكنه تغيير دور المالك');
+    const email = input.email?.toLowerCase();
+    const targetIsOwner = [...currentRoles, ...nextRoles].includes(GlobalRole.PLATFORM_OWNER);
+    const credentialsChanged = email !== undefined || input.password !== undefined;
+
+    if (!isOwner(actor) && targetIsOwner) {
+      if (rolesChanged) {
+        throw forbidden('فقط مدير المنصة يمكنه تغيير دور المالك');
+      }
+      // Email and password are login credentials: either change would hand the
+      // owner account to the actor, who could then log in as platform owner.
+      if (credentialsChanged) {
+        throw forbidden('فقط مدير المنصة يمكنه تغيير بيانات دخول مدير المنصة');
+      }
     }
-    if (rolesChanged && user.id === actor.userId && !nextRoles.includes(GlobalRole.PLATFORM_OWNER)) {
+    if (
+      rolesChanged &&
+      user.id === actor.userId &&
+      currentRoles.includes(GlobalRole.PLATFORM_OWNER) &&
+      !nextRoles.includes(GlobalRole.PLATFORM_OWNER)
+    ) {
       throw conflict('لا يمكنك إزالة دور المالك عن نفسك');
     }
 
-    const email = input.email?.toLowerCase();
     if (email && email !== user.email) {
       const duplicate = await tx.user.findUnique({ where: { email }, select: { id: true } });
       if (duplicate && duplicate.id !== user.id) throw conflict('الإيميل مستخدم بالفعل');

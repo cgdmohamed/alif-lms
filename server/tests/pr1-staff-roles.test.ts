@@ -1,9 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { GlobalRole } from '@prisma/client';
+import {
+  GlobalRole,
+  LicenseStatus,
+  LiveDeliveryMode,
+  LiveDeliverySource,
+} from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withDb, withSystem } from '../src/db.js';
+import {
+  createSessionInTx,
+  listPlatformInstructors,
+} from '../src/modules/live/live.service.js';
+import type { AuthContext } from '../src/types/auth.js';
 import { permissionsForRoles } from '../src/utils/permissions.js';
 import { primaryGlobalRole } from '../src/utils/roles.js';
 import { hashPassword } from '../src/utils/password.js';
@@ -12,6 +22,9 @@ const unique = randomUUID().slice(0, 8);
 const password = 'Password123!';
 const api = createApp();
 const createdIds: string[] = [];
+const liveSessionIds: string[] = [];
+const schoolIds: string[] = [];
+const courseIds: string[] = [];
 
 const ownerEmail = `pr1-owner-${unique}@test.local`;
 const operationsEmail = `pr1-operations-${unique}@test.local`;
@@ -57,7 +70,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await withSystem(async (tx) => {
+    await tx.liveSession.deleteMany({ where: { id: { in: liveSessionIds } } });
     await tx.auditLog.deleteMany({ where: { actorId: { in: createdIds } } });
+    await tx.license.deleteMany({ where: { schoolId: { in: schoolIds } } });
+    await tx.school.deleteMany({ where: { id: { in: schoolIds } } });
+    await tx.course.deleteMany({ where: { id: { in: courseIds } } });
     await tx.user.deleteMany({ where: { id: { in: createdIds } } });
   });
   await prisma.$disconnect();
@@ -239,5 +256,181 @@ describe('PR-1 platform staff roles', () => {
       }),
     );
     expect(audit).not.toBeNull();
+  });
+
+  it('rejects non-owner credential changes to an owner account, including a password-only patch', async () => {
+    const ownerId = createdIds[0] as string;
+    const operationsToken = await login(operationsEmail);
+    const ownerToken = await login(ownerEmail);
+    const hijackPassword = 'Hijacked123!';
+    const hijackEmail = `pr1-hijack-${unique}@test.local`;
+
+    const passwordPatch = await request(api)
+      .patch(`/api/v1/staff/${ownerId}`)
+      .set('Authorization', `Bearer ${operationsToken}`)
+      .send({ password: hijackPassword });
+    expect(passwordPatch.status).toBe(403);
+
+    const emailPatch = await request(api)
+      .patch(`/api/v1/staff/${ownerId}`)
+      .set('Authorization', `Bearer ${operationsToken}`)
+      .send({ email: hijackEmail });
+    expect(emailPatch.status).toBe(403);
+
+    // Supplying an unchanged role list must not disable the credential guard.
+    const unchangedRolesPatch = await request(api)
+      .patch(`/api/v1/staff/${ownerId}`)
+      .set('Authorization', `Bearer ${operationsToken}`)
+      .send({ roles: [GlobalRole.PLATFORM_OWNER], password: hijackPassword });
+    expect(unchangedRolesPatch.status).toBe(403);
+
+    const hijackLogin = await request(api)
+      .post('/api/v1/auth/login')
+      .send({ email: ownerEmail, password: hijackPassword });
+    expect(hijackLogin.status).toBe(401);
+    expect(await login(ownerEmail)).toBeTruthy();
+
+    const stored = await withSystem((tx) =>
+      tx.user.findUnique({ where: { id: ownerId }, select: { email: true } }),
+    );
+    expect(stored?.email).toBe(ownerEmail);
+
+    // The owner still cannot remove their own owner role.
+    const selfRemoval = await request(api)
+      .patch(`/api/v1/staff/${ownerId}`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ roles: [GlobalRole.PLATFORM_OPERATIONS] });
+    expect(selfRemoval.status).toBe(409);
+  });
+
+  it('allows a non-owner to change their own roles when owner is not involved', async () => {
+    const operationsId = createdIds[1] as string;
+    const token = await login(operationsEmail);
+
+    const added = await request(api)
+      .patch(`/api/v1/staff/${operationsId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ roles: [GlobalRole.PLATFORM_OPERATIONS, GlobalRole.PLATFORM_INSTRUCTOR] });
+    expect(added.status).toBe(200);
+    expect(added.body.globalRoles).toEqual([
+      GlobalRole.PLATFORM_OPERATIONS,
+      GlobalRole.PLATFORM_INSTRUCTOR,
+    ]);
+
+    // The current session is kept and fresh roles are read on the next request.
+    const me = await request(api)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(me.status).toBe(200);
+    expect(me.body.globalRoles).toContain(GlobalRole.PLATFORM_INSTRUCTOR);
+    expect(me.body.permissions).toContain('STAFF_READ');
+
+    const removed = await request(api)
+      .patch(`/api/v1/staff/${operationsId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ roles: [GlobalRole.PLATFORM_INSTRUCTOR] });
+    expect(removed.status).toBe(200);
+    const after = await request(api)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${token}`);
+    expect(after.status).toBe(200);
+    expect(after.body.globalRoles).toEqual([GlobalRole.PLATFORM_INSTRUCTOR]);
+    expect(after.body.permissions).toEqual([]);
+  });
+
+  it('keeps teaching capability when an instructor gains a higher-priority role', async () => {
+    const ownerId = createdIds[0] as string;
+    const ownerToken = await login(ownerEmail);
+    const instructorEmail = `pr1-instructor-multi-${unique}@test.local`;
+
+    const created = await request(api)
+      .post('/api/v1/staff')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        email: instructorEmail,
+        name: 'PR1 Multi Instructor',
+        password,
+        roles: [GlobalRole.PLATFORM_INSTRUCTOR, GlobalRole.PLATFORM_OPERATIONS],
+      });
+    expect(created.status).toBe(201);
+    const instructorId = created.body.id as string;
+    createdIds.push(instructorId);
+    expect(created.body.globalRole).toBe(GlobalRole.PLATFORM_OPERATIONS);
+
+    const options = await listPlatformInstructors();
+    expect(options.some((option) => option.id === instructorId)).toBe(true);
+
+    const school = await withSystem((tx) =>
+      tx.school.create({
+        data: {
+          name: `PR1 Instructor School ${unique}`,
+          code: `P1I${unique}`,
+          liveDeliveryMode: LiveDeliveryMode.PLATFORM_ONLY,
+        },
+        select: { id: true },
+      }),
+    );
+    schoolIds.push(school.id);
+    const course = await withSystem((tx) =>
+      tx.course.create({
+        data: { title: `PR1 Instructor Course ${unique}` },
+        select: { id: true },
+      }),
+    );
+    courseIds.push(course.id);
+    await withSystem((tx) =>
+      tx.license.create({
+        data: {
+          schoolId: school.id,
+          courseId: course.id,
+          seats: 10,
+          status: LicenseStatus.ACTIVE,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        },
+      }),
+    );
+
+    const ownerAuth: AuthContext = { userId: ownerId, globalRole: GlobalRole.PLATFORM_OWNER };
+    const asInstructor = await withSystem((tx) =>
+      createSessionInTx(
+        tx,
+        {
+          schoolId: school.id,
+          courseId: course.id,
+          instructorId,
+          scheduledAt: new Date(Date.now() + 2 * 3_600_000),
+          deliverySource: LiveDeliverySource.PLATFORM,
+          deliveryException: false,
+          visibleSchoolIds: [],
+        },
+        ownerAuth,
+      ),
+    );
+    liveSessionIds.push(asInstructor.id);
+    expect(asInstructor.instructorId).toBe(instructorId);
+
+    const selfAuth: AuthContext = {
+      userId: instructorId,
+      globalRole: GlobalRole.PLATFORM_OPERATIONS,
+      globalRoles: [GlobalRole.PLATFORM_OPERATIONS, GlobalRole.PLATFORM_INSTRUCTOR],
+      schoolId: school.id,
+    };
+    const selfCreated = await withSystem((tx) =>
+      createSessionInTx(
+        tx,
+        {
+          schoolId: school.id,
+          courseId: course.id,
+          instructorId,
+          scheduledAt: new Date(Date.now() + 4 * 3_600_000),
+          deliverySource: LiveDeliverySource.PLATFORM,
+          deliveryException: false,
+          visibleSchoolIds: [],
+        },
+        selfAuth,
+      ),
+    );
+    liveSessionIds.push(selfCreated.id);
+    expect(selfCreated.instructorId).toBe(instructorId);
   });
 });
