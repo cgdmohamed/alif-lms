@@ -57,9 +57,22 @@ export const addRunInstructorsSchema = z
   })
   .strict();
 
+/** Corrects only the stored attendance times; interval history stays immutable. */
+export const correctRunAttendanceSchema = z
+  .object({
+    joinedAt: z.coerce.date().optional(),
+    leftAt: z.coerce.date().nullable().optional(),
+    reason: z.string().trim().max(500).optional(),
+  })
+  .strict()
+  .refine((value) => value.joinedAt !== undefined || value.leftAt !== undefined, {
+    message: 'يجب إدخال وقت واحد على الأقل للتصحيح',
+  });
+
 export type ListCourseRunsQuery = z.infer<typeof listCourseRunsQuerySchema>;
 export type EligibleInstructorQuery = z.infer<typeof eligibleInstructorQuerySchema>;
 export type CreateCourseRunInput = z.infer<typeof createCourseRunSchema>;
 export type UpdateCourseRunInput = z.infer<typeof updateCourseRunSchema>;
 export type AddRunMembersInput = z.infer<typeof addRunMembersSchema>;
 export type AddRunInstructorsInput = z.infer<typeof addRunInstructorsSchema>;
+export type CorrectRunAttendanceInput = z.infer<typeof correctRunAttendanceSchema>;
