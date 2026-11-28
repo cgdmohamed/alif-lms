@@ -12,6 +12,7 @@ import { validate } from '../../middleware/validate.js';
 import {
   addRunInstructorsSchema,
   addRunMembersSchema,
+  correctRunAttendanceSchema,
   createCourseRunSchema,
   eligibleInstructorQuerySchema,
   listCourseRunsQuerySchema,
@@ -28,6 +29,10 @@ import {
   removeRunMember,
   updateCourseRun,
 } from './course-runs.service.js';
+import {
+  correctRunAttendance,
+  listRunAttendance,
+} from './run-attendance.service.js';
 
 export const courseRunsRouter = Router();
 
@@ -66,6 +71,32 @@ courseRunsRouter.get(
   requireSchoolManagerRead,
   asyncHandler(async (req, res) => {
     res.json(await getCourseRun(req.params.schoolId, req.params.runId, dbContext(req)));
+  }),
+);
+
+courseRunsRouter.get(
+  '/:schoolId/course-runs/:runId/attendance',
+  requireSchoolManagerRead,
+  asyncHandler(async (req, res) => {
+    res.json(await listRunAttendance(req.params.schoolId, req.params.runId));
+  }),
+);
+
+courseRunsRouter.patch(
+  '/:schoolId/course-runs/:runId/attendance/:attendanceId',
+  requireSchoolManagerOrSchoolAdmin,
+  validate(correctRunAttendanceSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await correctRunAttendance(
+        req.params.schoolId,
+        req.params.runId,
+        req.params.attendanceId,
+        req.body,
+        req.auth,
+      ),
+    );
   }),
 );
 

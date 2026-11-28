@@ -260,10 +260,25 @@
 | DELETE | `/schools/:schoolId/course-runs/:runId/members/:memberId` | يُعيد `{ "removed" }`؛ يزيل العضوية من هذه المجموعة فقط ولا يغيّر عضوية المدرسة أو الصف. |
 | POST | `/schools/:schoolId/course-runs/:runId/instructors` | `{ "userIds": [] }` — الاستجابة `{ "added" }`؛ المحاضر الرئيسي لا يُضاف كإضافي. |
 | DELETE | `/schools/:schoolId/course-runs/:runId/instructors/:userId` | يُعيد `{ "removed" }`؛ لا يمكن إزالة المحاضر الرئيسي (يُغيَّر عبر `PATCH`). |
+| GET | `/schools/:schoolId/course-runs/:runId/attendance` | حضور المجموعة: `{ runId, items: [{ id, courseRunId, sessionId, userId, name, role, joinedAt, lastSeenAt, leftAt, removedAt, intervals: [{ joinedAt, leftAt }] }] }`؛ صفوف المجموعة ومدرسستها فقط، بحد أقصى 200 صفاً و1000 فاصل، وبنفس حراس قراءة إدارة المدرسة. الفواصل مرتبطة بـ `sessionId` و`userId` معاً، فإذا حضر المتعلّم أكثر من لقاء في المجموعة لا يظهر في كل صف إلا فواصل لقائه هو، وكذلك في استجابة التصحيح. |
+| PATCH | `/schools/:schoolId/course-runs/:runId/attendance/:attendanceId` | `{ "joinedAt"?, "leftAt"?, "reason"? }` — حقل وقت واحد على الأقل؛ يُصحِّح وقتَي الدخول/المغادرة في صف الحضور فقط (الفواصل سجل غير قابل للتعديل)، ويرفض `leftAt` الأسبق من `joinedAt` بـ `400`. يُسجَّل `LIVE_ATTENDANCE_CORRECTED` مع `from`/`to` و`reason` و`courseRunId`. |
 
 تُجمَّد العضوية كلقطة `studentId` مع `sourceClassGroupId` اختياري كمصدر فقط بلا مفتاح خارجي ولا علاقة حيّة؛ لذلك لا تؤدي ترقية الصف أو نقل الطالب أو حذف الصف إلى تغيير عضوية المجموعة، ويتقدّم مصدر الصف على الإضافة المباشرة إذا تكرّر الطالب في الاختيار. تُسجَّل كل عملية في `AuditLog` بـ `COURSE_RUN_CREATED` و`COURSE_RUN_UPDATED` (بـ `from`/`to`) و`COURSE_RUN_MEMBERS_ADDED` و`COURSE_RUN_MEMBER_REMOVED` و`COURSE_RUN_INSTRUCTORS_ADDED` و`COURSE_RUN_INSTRUCTOR_REMOVED`.
 
-نسب التنفيذ إلى المجموعة اختياري وقابل للإضافة: `courseRunId` يقبل عند إنشاء اللقاء (`POST /live/sessions`) بعد التحقق أن المجموعة تخص المدرسة والدورة نفسها وأن المحاضر مسند إليها، ثم يُنسخ تلقائياً إلى الحضور وفواصل الحضور من صف اللقاء، وإلى `AttemptRun` و`LessonCompletion` و`Progress` من سياق اللقاء المباشر؛ ولا تُدار الإجابات عبر العميل، فيبقى تقديم الاختبار (`/activities`) بلا نسب مجموعة. الأعمدة قابلة للـ `null` على الجداول الستة (`LiveSession` و`AttemptRun` و`LessonCompletion` و`Progress` و`LiveAttendance` و`LiveAttendanceInterval`) مع `ON DELETE SET NULL`، فتبقى السجلات القديمة والإحصاءات التاريخية دون تغيير، ولا تُمسح عند حذف المجموعة.
+نسب التنفيذ إلى المجموعة اختياري وقابل للإضافة: `courseRunId` يقبل عند إنشاء اللقاء (`POST /live/sessions`) بعد التحقق أن المجموعة تخص المدرسة والدورة نفسها وأن المحاضر مسند إليها، ثم يُنسخ تلقائياً إلى الحضور وفواصل الحضور من صف اللقاء، وإلى `AttemptRun` و`LessonCompletion` و`Progress` من سياق اللقاء المباشر. في PR-7 صار يقبل أيضاً في `POST /library/lessons/:id/quiz/submit`، لكن فقط إذا كان الطالب عضواً مجمداً في تلك المجموعة وللمجموعة نفس الدورة؛ وأي معرّف آخر يُرفض بـ `403`. الأعمدة قابلة للـ `null` على الجداول الستة (`LiveSession` و`AttemptRun` و`LessonCompletion` و`Progress` و`LiveAttendance` و`LiveAttendanceInterval`) مع `ON DELETE SET NULL`، فتبقى السجلات القديمة والإحصاءات التاريخية دون تغيير، ولا تُمسح عند حذف المجموعة.
+
+---
+
+## نتائج التنفيذ التاريخية — `/execution-results`
+
+قراءة تحليلية فقط؛ لا تُنشئ ولا تعدّل أي سجل، وتقرأ حصراً من صفوف `AttemptRun` غير القابلة للتغيير (`definitionSnapshot` و`answerSpecSnapshot` و`answerSnapshot` تُخزَّن عند التقديم ولا تُعاد أو تُحدَّث هنا). الصلاحية ثابتة: مدير المنصة أو من يحمل `SCHOOL_MANAGE` (مثل موظفي العمليات) يرى كل المدارس، وأدمن المدرسة يرى مدرسته فقط ويُرفض إن مرّر `schoolId` آخر؛ المعلمون والطلاب يُرفضون بـ `403`، وغير المصادَّق عليهم بـ `401`. تُجرى القراءة بسياق النظام بعد فحص النطاق صراحةً، تماماً كما في المجموعات التدريبية.
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| GET | `/execution-results?page=1&pageSize=20&schoolId=<uuid>&courseRunId=<uuid>&courseId=<uuid>&classGroupId=<uuid>&period=<نص>&studentId=<uuid>&phase=PRE\|POST&mode=QUIZ\|PRACTICE\|LIVE&resultStatus=<حالة>&from=<iso>&to=<iso>` | قائمة مُرقّمة بصف واحد لكل محاولة، مرتّبة من الأحدث. `classGroupId` يصفّي حسب `sourceClassGroupId` المحفوظ في عضوية **صاحب المحاولة نفسها** (`courseRunId` + `studentId`) لا حسب وجود أي عضو من الصف في المجموعة، فلا تتسرّب محاولات الطلاب المضافين مباشرةً أو من صفوف أخرى إلى تقرير الصف؛ `period` حسب `CourseRun.period`، و`from`/`to` على `completedAt`. |
+| GET | `/execution-results/pre-post?schoolId=<uuid>&courseRunId=<uuid>&courseId=<uuid>&classGroupId=<uuid>&period=<نص>&studentId=<uuid>&from=<iso>&to=<iso>` | يقارن أحدث محاولة `GRADED` مكتملة لكل مرحلة لكل متعلّم داخل المجموعة نفسها (أو الدورة إذا لم تُنسب المحاولة لمجموعة): `{ items: [{ studentId, studentName, courseRunId, runName, period, pre, post, scoreDelta, percentDelta }] }`. يُعرض فقط إذا وُجدت المرحلتان معاً؛ `pre`/`post` تحمل `{ attemptRunId, lessonId, lessonTitle, snapshotTitle, score, maxScore, scorePercent, completedAt }` من اللقطة المجمّدة، لا من تعريف الدرس الحالي. حد الفحص 2000 محاولة أحدث أولاً. |
+
+كل عنصر في القائمة حقل مسطّح جاهز للتصدير: `{ id, schoolId, schoolName, studentId, studentName, courseId, courseTitle, lessonId, lessonTitle, assessmentPhase, courseRunId, runName, period, mode, participantMode, groupKey, snapshot: { title, kind, questionCount }, score, maxScore, scorePercent, resultStatus, startedAt, completedAt }`. `snapshot` بيانات وصفية مشتقة من `definitionSnapshot` فقط؛ لا تُعاد `answerSpecSnapshot` ولا `answerSnapshot` ولا الإجابة الصحيحة بأي شكل. تصفية `phase` تعتمد على حقل `Lesson.assessmentPhase` الجديد (`PRE`/`POST`، قابل للـ `null` للدروس القديمة) من ترحيل `20261128220000_pr7_execution_results`.
 
 ---
 
@@ -473,10 +488,10 @@
 تصحيح الاختبار على السيرفر (لا تُرسل الإجابة الصحيحة إلى العميل أبداً). يتطلب الدورة منشورة وترخيصاً نشطاً لمدرسة الطالب وتعييناً صالحاً له ضمن المقاعد المتاحة.
 
 ```json
-{ "answers": [0, 2, 1] }
+{ "answers": [0, 2, 1], "courseRunId": "uuid-اختياري" }
 ```
 
-الاستجابة:
+`courseRunId` اختياري ويُرفض إلا إذا كان الطالب عضواً مجمداً في المجموعة وللمجموعة نفس الدورة (PR-7)؛ يُخزَّن في `AttemptRun` ليظهر في نتائج التنفيذ التاريخية. الاستجابة:
 
 ```json
 {
@@ -510,8 +525,8 @@
 | POST | `/library/courses` | `{ "title", "description"?, "coverUrl"?, "status"?: "DRAFT"\|"PUBLISHED"\|"ARCHIVED" }` |
 | PATCH | `/library/courses/:id` | أي حقل من الحقول أعلاه |
 | POST | `/library/courses/:id/modules` | `{ "title", "order"?: number }` |
-| POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"TEXT", "kind"?: "LESSON"\|"QUIZ"\|"ASSIGNMENT", "videoKey"?, "durationSeconds"?, "instructions"?, "dueAt"?, "submissionType"?: "TEXT"\|"FILE"\|"BOTH", "maxPoints"?, "timeLimitMinutes"? }` — `kind` يحدد نوع العنصر داخل الوحدة؛ حقول التكليف تُستخدم مع `ASSIGNMENT`. `type: "TEXT"` لا يقبل حقول الفيديو، و`LIVE_RECORDING` تُنشأ تلقائياً فقط. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
-| PATCH | `/library/lessons/:id` | أي حقل من حقول الإنشاء أعلاه عدا `kind` و`type` — يحدّث العنوان و/أو المحتوى المنسَّق وحقول التكليف؛ أرسل `content: null` لمسح محتوى الدرس، أو `instructions: ""` لمسح تعليمات التكليف. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ويُرفض لدرس `TEXT` أو لعنصر غير `LESSON` |
+| POST | `/library/modules/:id/lessons` | `{ "title", "content"?, "order"?, "type"?: "VIDEO"\|"TEXT", "kind"?: "LESSON"\|"QUIZ"\|"ASSIGNMENT", "assessmentPhase"?: "PRE"\|"POST", "videoKey"?, "durationSeconds"?, "instructions"?, "dueAt"?, "submissionType"?: "TEXT"\|"FILE"\|"BOTH", "maxPoints"?, "timeLimitMinutes"? }` — `kind` يحدد نوع العنصر داخل الوحدة؛ حقول التكليف تُستخدم مع `ASSIGNMENT`. `type: "TEXT"` لا يقبل حقول الفيديو، و`LIVE_RECORDING` تُنشأ تلقائياً فقط. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ولا يظهر في الواجهة |
+| PATCH | `/library/lessons/:id` | أي حقل من حقول الإنشاء أعلاه عدا `kind` و`type` — يمكن تغيير `assessmentPhase` بين `PRE` و`POST`؛ والدروس التي لم تُصنَّف تبقى بلا مرحلة — يحدّث العنوان و/أو المحتوى المنسَّق وحقول التكليف؛ أرسل `content: null` لمسح محتوى الدرس، أو `instructions: ""` لمسح تعليمات التكليف. `videoKey` إمّا رابط `http(s)` أو مفتاح رفع مولَّد، ويُرفض لدرس `TEXT` أو لعنصر غير `LESSON` |
 | DELETE | `/library/lessons/:id` | يحذف العنصر وما يتبعه من أسئلة وتسليمات؛ يُعيد `{ "id" }`. عنصر غير موجود يُعيد `404` |
 | POST | `/library/lessons/:id/video` | `multipart/form-data` بالحقل `file` — يرفع فيديو لدرس `VIDEO` ويُعيد `videoUrl` آمناً |
 | POST | `/library/lessons/:id/questions` | `{ "prompt", "options": string[2..6], "correctIndex", "points"?, "order"? }` — يُستخدم لعناصر `QUIZ` |

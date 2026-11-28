@@ -338,7 +338,7 @@ async function resolveStudentSnapshots(
   return [...snapshots.values()];
 }
 
-async function assertRun(tx: Tx, schoolId: string, courseRunId: string) {
+export async function assertRun(tx: Tx, schoolId: string, courseRunId: string) {
   const run = await tx.courseRun.findFirst({
     where: { id: courseRunId, schoolId },
     select: {

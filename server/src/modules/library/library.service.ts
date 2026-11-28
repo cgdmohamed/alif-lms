@@ -428,6 +428,23 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
       };
     }
 
+    // Run attribution comes from the frozen run membership, never from an
+    // unchecked client id, so historical results stay tenant- and run-scoped.
+    let courseRunId: string | null = null;
+    if (input.courseRunId) {
+      const membership = await tx.courseRunMember.findFirst({
+        where: {
+          courseRunId: input.courseRunId,
+          schoolId,
+          studentId,
+          courseRun: { courseId: lesson.module.course.id },
+        },
+        select: { id: true },
+      });
+      if (!membership) throw forbidden('المجموعة التدريبية غير متاحة لهذا الطالب');
+      courseRunId = input.courseRunId;
+    }
+
     const results: QuizQuestionResult[] = lesson.questions.map((question, index) => {
       const raw = input.answers[index];
       if (!question.activityKind) {
@@ -540,6 +557,7 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
         courseId: lesson.module.course.id,
         lessonId,
         mode,
+        courseRunId,
         contextKey,
         idempotencyKey,
         definitionSnapshot,
@@ -769,6 +787,7 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
         order: input.order,
         type: input.type,
         kind: input.kind,
+        assessmentPhase: input.assessmentPhase,
         videoKey: input.videoKey,
         durationSeconds: input.durationSeconds,
         instructions: sanitizeLessonContent(input.instructions),
@@ -811,6 +830,7 @@ export async function createLiveLesson(
         order: input.order,
         type: LessonType.LIVE,
         kind: input.kind,
+        assessmentPhase: input.assessmentPhase,
         liveSessionId: session.id,
         instructions: sanitizeLessonContent(input.instructions),
       },

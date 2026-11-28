@@ -86,6 +86,12 @@ enum LessonKind {
   ACTIVITY
 }
 
+/// Optional pre/post assessment role; old lessons keep no phase in PR-7.
+enum AssessmentPhase {
+  PRE
+  POST
+}
+
 enum SubmissionType {
   TEXT
   FILE
@@ -615,18 +621,20 @@ model Module {
 }
 
 model Lesson {
-  id               String         @id @default(uuid()) @db.Uuid
-  moduleId         String         @db.Uuid
+  id               String           @id @default(uuid()) @db.Uuid
+  moduleId         String           @db.Uuid
   title            String
-  content          String?        @db.Text
-  order            Int            @default(0)
-  type             LessonType     @default(VIDEO)
-  kind             LessonKind     @default(LESSON)
+  content          String?          @db.Text
+  order            Int              @default(0)
+  type             LessonType       @default(VIDEO)
+  kind             LessonKind       @default(LESSON)
+  /// Marks a quiz/activity as the PRE or POST measurement of a training run.
+  assessmentPhase  AssessmentPhase?
   videoKey         String?
   durationSeconds  Int?
-  instructions     String?        @db.Text
+  instructions     String?          @db.Text
   dueAt            DateTime?
-  submissionType   SubmissionType @default(BOTH)
+  submissionType   SubmissionType   @default(BOTH)
   maxPoints        Int?
   timeLimitMinutes Int?
   /**
@@ -635,8 +643,8 @@ model Lesson {
   activityKind     String?
   activityConfig   Json?
   answerSpec       Json?
-  liveSessionId    String?        @db.Uuid
-  createdAt        DateTime       @default(now())
+  liveSessionId    String?          @db.Uuid
+  createdAt        DateTime         @default(now())
 
   module               Module               @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   liveSession          LiveSession?         @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)

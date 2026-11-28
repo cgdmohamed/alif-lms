@@ -8,6 +8,7 @@ import {
 } from '../activities/activity.schemas.js';
 import {
   ActivityResultStatus,
+  AssessmentPhase,
   CourseAccessRequestStatus,
   CourseStatus,
   ExecutionMode,
@@ -65,6 +66,8 @@ const lessonFields = z.object({
   type: z.nativeEnum(LessonType).default(LessonType.VIDEO),
   /** Distinguishes regular lessons from quiz and assignment content items. */
   kind: z.nativeEnum(LessonKind).default(LessonKind.LESSON),
+  /** Optional PRE/POST measurement role for historical assessment comparison. */
+  assessmentPhase: z.nativeEnum(AssessmentPhase).optional(),
   videoKey: z
     .string()
     .max(1000)
@@ -254,6 +257,8 @@ export const submitQuizSchema = z.object({
     .regex(/^[A-Za-z0-9._:-]+$/, 'مفتاح محاولة غير صالح')
     .optional(),
   mode: z.nativeEnum(ExecutionMode).optional(),
+  /** Optional run attribution, validated against the student's frozen membership. */
+  courseRunId: z.string().uuid().optional(),
   startedAt: startedAtSchema.optional(),
 });
 
