@@ -181,11 +181,13 @@ export async function createContract(input: CreateContractInput, actorId: string
         createdById: actorId,
       },
     });
-    // Existing licences belong to this offer; attribution is additive and keeps
-    // their activation dates and payment history unchanged.
+    // Existing licences belong to this offer. Attribution keeps their activation
+    // dates and payment history, but the contract period governs their expiry:
+    // an invoice may already be paid before the contract is created, in which
+    // case recordInstallment will never get a chance to apply endDate again.
     await tx.license.updateMany({
       where: { invoiceId: { in: offer.invoices.map((invoice) => invoice.id) } },
-      data: { contractId: contract.id },
+      data: { contractId: contract.id, expiresAt: input.endDate },
     });
     await writeAudit(tx, {
       actorId,

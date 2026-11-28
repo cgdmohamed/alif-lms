@@ -44,6 +44,9 @@ let originalLicenseId: string;
 let originalLicenseExpiresAt: string;
 let renewedContractId: string;
 let renewalInvoiceId: string;
+let prepaidOfferId: string;
+let prepaidInvoiceId: string;
+let prepaidContractId: string;
 
 const day = 86_400_000;
 const fromNow = (days: number) => new Date(Date.now() + days * day).toISOString();
@@ -473,7 +476,79 @@ describe('PR-8 contracts, renewals and seats', () => {
     expect(after.body.items[0]).toMatchObject({ seats: 3, used: 3, remaining: 0 });
   });
 
-  it('persists contract expiry with an audited transition and retryable notice', async () => {
+  it('aligns already-paid licences with the contract period at attachment', async () => {
+    const ownerToken = await login(`pr8-owner-${unique}@test.local`);
+    const createdOffer = await request(api)
+      .post('/api/v1/billing/offers')
+      .set(auth(ownerToken))
+      .send({
+        schoolId: schoolAId,
+        items: [{ courseId, seats: 3, periodMonths: 1, unitPriceHalalas: 10_000 }],
+      });
+    expect(createdOffer.status).toBe(201);
+    prepaidOfferId = createdOffer.body.id as string;
+    offerIds.push(prepaidOfferId);
+
+    const issued = await request(api)
+      .post('/api/v1/billing/invoices')
+      .set(auth(ownerToken))
+      .send({ offerId: prepaidOfferId });
+    expect(issued.status).toBe(201);
+    prepaidInvoiceId = issued.body.id as string;
+    invoiceIds.push(prepaidInvoiceId);
+
+    const paid = await request(api)
+      .post(`/api/v1/billing/invoices/${prepaidInvoiceId}/installments`)
+      .set(auth(ownerToken))
+      .send({ amountHalalas: issued.body.totalHalalas as number });
+    expect(paid.status).toBe(200);
+    expect(paid.body.status).toBe(InvoiceStatus.PAID);
+
+    const beforeContract = await withSystem((tx) =>
+      tx.license.findFirstOrThrow({
+        where: { invoiceId: prepaidInvoiceId },
+        select: { id: true, status: true, expiresAt: true },
+      }),
+    );
+    expect(beforeContract.status).toBe(LicenseStatus.ACTIVE);
+
+    const created = await request(api)
+      .post('/api/v1/billing/contracts')
+      .set(auth(ownerToken))
+      .send({
+        schoolId: schoolAId,
+        offerId: prepaidOfferId,
+        deliveryMode: 'HYBRID',
+        startDate: fromNow(70),
+        endDate: fromNow(100),
+        signedAt: fromNow(69),
+      });
+    expect(created.status).toBe(201);
+    prepaidContractId = created.body.id as string;
+    contractIds.push(prepaidContractId);
+
+    const afterContract = await withSystem((tx) =>
+      tx.license.findUniqueOrThrow({
+        where: { id: beforeContract.id },
+        select: { contractId: true, status: true, expiresAt: true },
+      }),
+    );
+    expect(afterContract.contractId).toBe(prepaidContractId);
+    expect(afterContract.status).toBe(LicenseStatus.ACTIVE);
+    expect(afterContract.expiresAt.toISOString()).toBe(created.body.endDate);
+
+    expect((await patchStatus(prepaidContractId, ownerToken, { status: 'APPROVED' })).status).toBe(200);
+    const activated = await patchStatus(prepaidContractId, ownerToken, { status: 'ACTIVE' });
+    expect(activated.status).toBe(200);
+  });
+
+  it('persists contract expiry with an audited transition and a visible notice', async () => {
+    const adminToken = await login(`pr8-admin-a-${unique}@test.local`);
+    const beforeCount = await request(api)
+      .get('/api/v1/notifications/unread-count')
+      .set(auth(adminToken));
+    expect(beforeCount.status).toBe(200);
+
     const expiredEnd = fromNow(-1);
     await withSystem((tx) =>
       tx.contract.update({ where: { id: contractId }, data: { endDate: new Date(expiredEnd) } }),
@@ -501,12 +576,43 @@ describe('PR-8 contracts, renewals and seats', () => {
     const notice = await withSystem((tx) =>
       tx.notification.findFirst({
         where: { userId: adminAId, type: NotificationType.CONTRACT_EXPIRED, dedupeKey },
-        select: { id: true },
+        select: { id: true, expiresAt: true },
       }),
     );
     expect(notice).not.toBeNull();
+    expect(notice?.expiresAt).toBeNull();
     const outboxCount = await withSystem((tx) => tx.notificationOutbox.count({ where: { dedupeKey } }));
     expect(outboxCount).toBe(0);
+
+    const list = await request(api)
+      .get('/api/v1/notifications')
+      .query({ unreadOnly: true })
+      .set(auth(adminToken));
+    expect(list.status).toBe(200);
+    expect(
+      list.body.items.some(
+        (row: { type: string; payload: { contractId?: string } | null }) =>
+          row.type === NotificationType.CONTRACT_EXPIRED && row.payload?.contractId === contractId,
+      ),
+    ).toBe(true);
+
+    const since = await request(api)
+      .get('/api/v1/notifications/since')
+      .query({ after: fromNow(-2) })
+      .set(auth(adminToken));
+    expect(since.status).toBe(200);
+    expect(
+      since.body.items.some(
+        (row: { type: string; payload: { contractId?: string } | null }) =>
+          row.type === NotificationType.CONTRACT_EXPIRED && row.payload?.contractId === contractId,
+      ),
+    ).toBe(true);
+
+    const afterCount = await request(api)
+      .get('/api/v1/notifications/unread-count')
+      .set(auth(adminToken));
+    expect(afterCount.status).toBe(200);
+    expect(afterCount.body.count).toBeGreaterThan(beforeCount.body.count);
   });
 
   it('does not let a school admin create or renew contracts and keeps other tenants out', async () => {

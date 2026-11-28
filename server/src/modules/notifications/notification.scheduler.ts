@@ -197,6 +197,8 @@ export async function scanNotificationWindows() {
 
       // Contract expiry follows the same atomic state-change + outbox pattern.
       // The write is bounded by endDate so a renewal cannot be overwritten.
+      // The notice itself has no expiry: endDate is already in the past, so using
+      // it here would hide the notice from every notification API query.
       const expiredContracts = await expireDueContracts(tx, now);
       const contractJobs: Prisma.NotificationOutboxCreateManyInput[] = await Promise.all(
         expiredContracts.map(async (contract) => {
@@ -210,7 +212,6 @@ export async function scanNotificationWindows() {
             body: input.body,
             payload: (input.payload ?? {}) as Prisma.InputJsonValue,
             schoolId: contract.schoolId,
-            expiresAt: contract.endDate,
           };
         }),
       );
