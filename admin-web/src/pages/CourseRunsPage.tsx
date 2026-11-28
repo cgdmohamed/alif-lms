@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Pencil, Plus, RefreshCw, Trash2, UsersRound, X } from 'lucide-react';
-import { api, courseRunsApi, formatDate, instructorApi } from '../api/client';
+import { api, courseRunsApi, formatDate } from '../api/client';
 import type {
   ClassGroup,
   Course,
   CourseRunDetail,
   CourseRunStatus,
   CourseRunSummary,
-  InstructorDto,
+  EligibleCourseRunInstructor,
   Member,
   Paginated,
 } from '../api/types';
@@ -37,6 +37,15 @@ import {
 import { statusLabel } from '../i18n/status';
 
 const STATUSES: CourseRunStatus[] = ['DRAFT', 'ACTIVE', 'COMPLETED', 'CANCELLED'];
+/** Server pagination cap; selection lists must load every page, not just the first. */
+const MAX_PAGE_SIZE = 100;
+
+const instructorHints: Record<EligibleCourseRunInstructor['role'], string> = {
+  PLATFORM_OWNER: 'مدير المنصة',
+  PLATFORM_INSTRUCTOR: 'مدرس المنصة',
+  SCHOOL_ADMIN: 'أدمن المدرسة',
+  SCHOOL_TEACHER: 'معلم المدرسة',
+};
 
 type RunForm = {
   name: string;
@@ -69,6 +78,15 @@ const EMPTY_FORM: RunForm = {
 
 function emptyPage<T>(pageSize: number): Paginated<T> {
   return { items: [], total: 0, page: 1, pageSize, totalPages: 1 };
+}
+
+async function fetchAllPages<T>(loadPage: (page: number) => Promise<Paginated<T>>): Promise<T[]> {
+  const first = await loadPage(1);
+  const items = [...first.items];
+  for (let page = 2; page <= first.totalPages; page += 1) {
+    items.push(...(await loadPage(page)).items);
+  }
+  return items;
 }
 
 function SelectionChips({
@@ -123,15 +141,6 @@ export function CourseRunsPage({
     Boolean(
       schoolId && session?.user.schoolId === schoolId && session?.user.schoolRole === 'SCHOOL_ADMIN',
     );
-  const canReadPlatformInstructors =
-    isOwner ||
-    Boolean(me?.permissions?.includes('STAFF_READ')) ||
-    Boolean(
-      session?.user.globalRoles?.some(
-        (role) => role === 'PLATFORM_OWNER' || role === 'PLATFORM_OPERATIONS',
-      ),
-    );
-
   const [result, setResult] = useState<Paginated<CourseRunSummary>>(emptyPage<CourseRunSummary>(10));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -168,45 +177,38 @@ export function CourseRunsPage({
       return;
     }
     try {
-      const [coursePage, classPage, studentPage, staffPage, platformPage] = await Promise.all([
-        api<Paginated<Course>>('/library/courses?pageSize=100'),
-        api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?pageSize=100`),
-        api<Paginated<Member>>(`/schools/${schoolId}/members?role=STUDENT&pageSize=100`),
-        api<Paginated<Member>>(`/schools/${schoolId}/members?role=STAFF&pageSize=100`),
-        canReadPlatformInstructors
-          ? instructorApi.list({ pageSize: 100, status: 'ACTIVE' })
-          : Promise.resolve(emptyPage<InstructorDto>(100)),
+      const [allCourses, allClasses, allStudents, eligibleInstructors] = await Promise.all([
+        fetchAllPages<Course>((page) =>
+          api<Paginated<Course>>(`/library/courses?page=${page}&pageSize=${MAX_PAGE_SIZE}`),
+        ),
+        fetchAllPages<ClassGroup>((page) =>
+          api<Paginated<ClassGroup>>(
+            `/schools/${schoolId}/classes?page=${page}&pageSize=${MAX_PAGE_SIZE}`,
+          ),
+        ),
+        fetchAllPages<Member>((page) =>
+          api<Paginated<Member>>(
+            `/schools/${schoolId}/members?role=STUDENT&page=${page}&pageSize=${MAX_PAGE_SIZE}`,
+          ),
+        ),
+        fetchAllPages<EligibleCourseRunInstructor>((page) =>
+          courseRunsApi.eligibleInstructors(schoolId, { page, pageSize: MAX_PAGE_SIZE }),
+        ),
       ]);
-      setCourses(coursePage.items);
-      setClasses(classPage.items);
-      setStudents(studentPage.items);
-      const options = new Map<string, InstructorOption>();
-      for (const member of staffPage.items) {
-        if (
-          member.status === 'ACTIVE' &&
-          (member.role === 'SCHOOL_TEACHER' || member.role === 'SCHOOL_ADMIN')
-        ) {
-          options.set(member.user.id, {
-            value: member.user.id,
-            label: member.user.name,
-            hint: member.role === 'SCHOOL_ADMIN' ? 'أدمن المدرسة' : 'معلم المدرسة',
-          });
-        }
-      }
-      for (const instructor of platformPage.items) {
-        if (instructor.active) {
-          options.set(instructor.id, {
-            value: instructor.id,
-            label: instructor.name,
-            hint: 'مدرس المنصة',
-          });
-        }
-      }
-      setInstructorOptions([...options.values()]);
+      setCourses(allCourses);
+      setClasses(allClasses);
+      setStudents(allStudents);
+      setInstructorOptions(
+        eligibleInstructors.map((instructor) => ({
+          value: instructor.userId,
+          label: instructor.name,
+          hint: instructorHints[instructor.role],
+        })),
+      );
     } catch (err: unknown) {
       setError(errorText(err));
     }
-  }, [schoolId, canReadPlatformInstructors]);
+  }, [schoolId]);
 
   const load = useCallback(async () => {
     if (!schoolId) {

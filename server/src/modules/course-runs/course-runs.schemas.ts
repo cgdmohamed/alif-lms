@@ -17,6 +17,11 @@ export const listCourseRunsQuerySchema = z.object({
   q: z.string().trim().max(80).optional(),
 });
 
+export const eligibleInstructorQuerySchema = z.object({
+  ...paginationQuery,
+  q: z.string().trim().max(80).optional(),
+});
+
 export const createCourseRunSchema = z
   .object({
     name: z.string().trim().min(2).max(120),
@@ -53,6 +58,7 @@ export const addRunInstructorsSchema = z
   .strict();
 
 export type ListCourseRunsQuery = z.infer<typeof listCourseRunsQuerySchema>;
+export type EligibleInstructorQuery = z.infer<typeof eligibleInstructorQuerySchema>;
 export type CreateCourseRunInput = z.infer<typeof createCourseRunSchema>;
 export type UpdateCourseRunInput = z.infer<typeof updateCourseRunSchema>;
 export type AddRunMembersInput = z.infer<typeof addRunMembersSchema>;

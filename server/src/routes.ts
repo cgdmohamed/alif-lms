@@ -24,11 +24,15 @@ apiRouter.use('/profiles', profilesRouter);
 // intercept every /schools/* path from school admins and teachers.
 apiRouter.use('/schools', schoolProfilesRouter);
 apiRouter.use('/schools', schoolsRouter);
+// Course runs apply their own SCHOOL_MANAGE/school-admin guards. Mount them
+// before membersRouter, whose router-level school-param guard rejects platform
+// staff without a membership in the target school. schoolsRouter uses per-route
+// guards, so it does not intercept /course-runs paths mounted after it.
+apiRouter.use('/schools', courseRunsRouter);
 apiRouter.use('/library', libraryRouter);
 apiRouter.use('/activities', activitiesRouter);
 apiRouter.use('/billing', billingRouter);
 apiRouter.use('/schools', membersRouter);
-apiRouter.use('/schools', courseRunsRouter);
 apiRouter.use('/schools', assignmentsRouter);
 apiRouter.use('/assignments', myAssignmentsRouter);
 apiRouter.use('/live', liveRouter);

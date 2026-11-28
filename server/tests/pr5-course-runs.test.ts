@@ -18,6 +18,7 @@ import { recordAttendanceInterval } from '../src/modules/live/livekit-webhook.se
 import type { AuthContext } from '../src/types/auth.js';
 import { hashPassword } from '../src/utils/password.js';
 import { primaryGlobalRole } from '../src/utils/roles.js';
+import { generateStudentCode } from '../src/utils/student-code.js';
 
 const unique = randomUUID().slice(0, 8);
 const password = 'Password123!';
@@ -36,6 +37,7 @@ let ownerId: string;
 let instructorId: string;
 let teacherId: string;
 let adminId: string;
+let operationsId: string;
 let studentClassAId: string;
 let studentClassBId: string;
 let studentDirectId: string;
@@ -48,12 +50,15 @@ let courseId: string;
 let draftCourseId: string;
 let unlicensedCourseId: string;
 let lessonId: string;
+let studentCode: string;
 let runId: string;
 let otherSchoolRunId: string;
 let sessionId: string;
 let ownerToken: string;
 let adminToken: string;
 let teacherToken: string;
+let operationsToken: string;
+let studentToken: string;
 
 async function createUser(email: string, name: string, roles: GlobalRole[] = []): Promise<string> {
   const id = await withSystem(async (tx) => {
@@ -160,6 +165,9 @@ beforeAll(async () => {
   ]);
   teacherId = await createUser(`pr5-teacher-${unique}@test.local`, 'PR5 Teacher');
   adminId = await createUser(`pr5-admin-${unique}@test.local`, 'PR5 Admin');
+  operationsId = await createUser(`pr5-ops-${unique}@test.local`, 'PR5 Operations', [
+    GlobalRole.PLATFORM_OPERATIONS,
+  ]);
   studentClassAId = await createUser(`pr5-student-a-${unique}@test.local`, 'PR5 Student A');
   studentClassBId = await createUser(`pr5-student-b-${unique}@test.local`, 'PR5 Student B');
   studentDirectId = await createUser(`pr5-student-direct-${unique}@test.local`, 'PR5 Student Direct');
@@ -169,6 +177,7 @@ beforeAll(async () => {
   schoolBId = await createSchool(`PR5 School B ${unique}`, `P5B${unique}`);
   classAId = await createClass(`PR5 Class A ${unique}`);
   classBId = await createClass(`PR5 Class B ${unique}`);
+  studentCode = generateStudentCode();
 
   await withSystem((tx) =>
     tx.schoolMembership.createMany({
@@ -180,6 +189,7 @@ beforeAll(async () => {
           schoolId: schoolAId,
           role: MembershipRole.STUDENT,
           classGroupId: classAId,
+          studentCode,
         },
         {
           userId: studentClassBId,
@@ -230,6 +240,12 @@ beforeAll(async () => {
   ownerToken = await login(`pr5-owner-${unique}@test.local`);
   adminToken = await login(`pr5-admin-${unique}@test.local`);
   teacherToken = await login(`pr5-teacher-${unique}@test.local`);
+  operationsToken = await login(`pr5-ops-${unique}@test.local`);
+  const studentSession = await request(api)
+    .post('/api/v1/auth/student-login')
+    .send({ code: studentCode });
+  expect(studentSession.status).toBe(200);
+  studentToken = studentSession.body.accessToken as string;
 
   const created = await postRun(ownerToken, schoolAId, {
     name: `PR5 Run ${unique}`,
@@ -342,6 +358,87 @@ describe('PR-5 course runs and frozen training groups', () => {
       .get(`/api/v1/schools/${schoolBId}/course-runs`)
       .set('Authorization', `Bearer ${adminToken}`);
     expect(crossSchool.status).toBe(403);
+  });
+
+  it('lets SCHOOL_MANAGE operations staff work on a school without membership', async () => {
+    const memberships = await withSystem((tx) =>
+      tx.schoolMembership.count({ where: { userId: operationsId } }),
+    );
+    expect(memberships).toBe(0);
+
+    const list = await request(api)
+      .get(`/api/v1/schools/${schoolAId}/course-runs`)
+      .set('Authorization', `Bearer ${operationsToken}`);
+    expect(list.status).toBe(200);
+
+    const detail = await request(api)
+      .get(`/api/v1/schools/${schoolAId}/course-runs/${runId}`)
+      .set('Authorization', `Bearer ${operationsToken}`);
+    expect(detail.status).toBe(200);
+
+    const eligible = await request(api)
+      .get(`/api/v1/schools/${schoolAId}/course-runs/eligible-instructors`)
+      .set('Authorization', `Bearer ${operationsToken}`);
+    expect(eligible.status).toBe(200);
+
+    const created = await postRun(operationsToken, schoolAId, {
+      name: `PR5 Operations Run ${unique}`,
+      courseId,
+      leadInstructorId: instructorId,
+    });
+    expect(created.status).toBe(201);
+    runIds.push(created.body.id as string);
+  });
+
+  it('denies students privileged course-run reads', async () => {
+    const paths = [
+      `/api/v1/schools/${schoolAId}/course-runs`,
+      `/api/v1/schools/${schoolAId}/course-runs/${runId}`,
+      `/api/v1/schools/${schoolAId}/course-runs/eligible-instructors`,
+    ];
+    for (const path of paths) {
+      const response = await request(api).get(path).set('Authorization', `Bearer ${studentToken}`);
+      expect(response.status).toBe(403);
+    }
+  });
+
+  it('lists eligible instructors for school admins without the staff directory', async () => {
+    const response = await request(api)
+      .get(`/api/v1/schools/${schoolAId}/course-runs/eligible-instructors?page=1&pageSize=100`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(response.status).toBe(200);
+    const items = response.body.items as Array<{
+      userId: string;
+      name: string;
+      source: string;
+      role: string;
+    }>;
+    expect(items.find((item) => item.userId === instructorId)).toMatchObject({
+      source: 'PLATFORM',
+      role: 'PLATFORM_INSTRUCTOR',
+    });
+    expect(items.find((item) => item.userId === teacherId)).toMatchObject({
+      source: 'SCHOOL',
+      role: 'SCHOOL_TEACHER',
+    });
+    expect(items.find((item) => item.userId === adminId)).toMatchObject({
+      source: 'SCHOOL',
+      role: 'SCHOOL_ADMIN',
+    });
+    expect(items.some((item) => item.userId === studentDirectId)).toBe(false);
+    expect(JSON.stringify(response.body)).not.toContain('@test.local');
+
+    const filtered = await request(api)
+      .get(
+        `/api/v1/schools/${schoolAId}/course-runs/eligible-instructors?q=${encodeURIComponent('PR5 Instructor')}`,
+      )
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(filtered.status).toBe(200);
+    expect(
+      (filtered.body.items as Array<{ userId: string }>).some(
+        (item) => item.userId === instructorId,
+      ),
+    ).toBe(true);
   });
 
   it('enforces published course, active licence and qualified instructor gates', async () => {

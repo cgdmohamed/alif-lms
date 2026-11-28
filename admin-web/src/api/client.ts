@@ -11,6 +11,8 @@ import type {
   CreateInstructorInput,
   CreateStaffInput,
   DeactivateStaffResult,
+  EligibleCourseRunInstructor,
+  EligibleInstructorQuery,
   Instructor360,
   InstructorAssignment,
   InstructorDto,
@@ -341,6 +343,19 @@ export const courseRunsApi = {
   },
   get(schoolId: string, runId: string): Promise<CourseRunDetail> {
     return api<CourseRunDetail>(`/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}`);
+  },
+  eligibleInstructors(
+    schoolId: string,
+    query: EligibleInstructorQuery = {},
+  ): Promise<Paginated<EligibleCourseRunInstructor>> {
+    const params = new URLSearchParams();
+    if (query.page !== undefined) params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+    if (query.q) params.set('q', query.q);
+    const suffix = params.toString();
+    return api<Paginated<EligibleCourseRunInstructor>>(
+      `/schools/${schoolId}/course-runs/eligible-instructors${suffix ? `?${suffix}` : ''}`,
+    );
   },
   create(schoolId: string, input: CreateCourseRunInput): Promise<CourseRunDetail> {
     return api<CourseRunDetail>(`/schools/${schoolId}/course-runs`, {

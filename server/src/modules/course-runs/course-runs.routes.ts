@@ -5,6 +5,7 @@ import {
   requireAuth,
   requireSchoolManagerOrSchoolAdmin,
   requireSchoolManagerParamAccess,
+  requireSchoolManagerRead,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
@@ -12,6 +13,7 @@ import {
   addRunInstructorsSchema,
   addRunMembersSchema,
   createCourseRunSchema,
+  eligibleInstructorQuerySchema,
   listCourseRunsQuerySchema,
   updateCourseRunSchema,
 } from './course-runs.schemas.js';
@@ -21,6 +23,7 @@ import {
   createCourseRun,
   getCourseRun,
   listCourseRuns,
+  listEligibleInstructors,
   removeRunInstructor,
   removeRunMember,
   updateCourseRun,
@@ -29,18 +32,38 @@ import {
 export const courseRunsRouter = Router();
 
 courseRunsRouter.use(requireAuth);
-courseRunsRouter.use('/:schoolId', requireSchoolManagerParamAccess, requireActiveSchoolForWrite);
+// Scoped to this router's paths so mounting before membersRouter cannot apply
+// these guards to unrelated /schools/:schoolId routes.
+courseRunsRouter.use(
+  '/:schoolId/course-runs',
+  requireSchoolManagerParamAccess,
+  requireActiveSchoolForWrite,
+);
 
 courseRunsRouter.get(
   '/:schoolId/course-runs',
+  requireSchoolManagerRead,
   validate(listCourseRunsQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     res.json(await listCourseRuns(req.params.schoolId, req.query as never, dbContext(req)));
   }),
 );
 
+// Registered before /:runId so the literal segment is never read as a run id.
+courseRunsRouter.get(
+  '/:schoolId/course-runs/eligible-instructors',
+  requireSchoolManagerRead,
+  validate(eligibleInstructorQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    res.json(
+      await listEligibleInstructors(req.params.schoolId, req.query as never, dbContext(req)),
+    );
+  }),
+);
+
 courseRunsRouter.get(
   '/:schoolId/course-runs/:runId',
+  requireSchoolManagerRead,
   asyncHandler(async (req, res) => {
     res.json(await getCourseRun(req.params.schoolId, req.params.runId, dbContext(req)));
   }),

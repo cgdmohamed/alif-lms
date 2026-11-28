@@ -16,12 +16,22 @@ import type {
   AddRunInstructorsInput,
   AddRunMembersInput,
   CreateCourseRunInput,
+  EligibleInstructorQuery,
   ListCourseRunsQuery,
   UpdateCourseRunInput,
 } from './course-runs.schemas.js';
 
 type Selection = { classGroupIds: string[]; studentIds: string[] };
 type StudentSnapshot = { studentId: string; sourceClassGroupId: string | null };
+
+const TEACHING_GLOBAL_ROLES: GlobalRole[] = [
+  GlobalRole.PLATFORM_INSTRUCTOR,
+  GlobalRole.PLATFORM_OWNER,
+];
+const TEACHING_SCHOOL_ROLES: MembershipRole[] = [
+  MembershipRole.SCHOOL_TEACHER,
+  MembershipRole.SCHOOL_ADMIN,
+];
 
 const summarySelect = Prisma.validator<Prisma.CourseRunSelect>()({
   id: true,
@@ -98,6 +108,13 @@ export type CourseRunDetailDto = CourseRunSummaryDto & {
   }>;
 };
 
+export type EligibleInstructorDto = {
+  userId: string;
+  name: string;
+  source: 'PLATFORM' | 'SCHOOL';
+  role: 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER';
+};
+
 function toSummary(row: SummaryRow): CourseRunSummaryDto {
   return {
     id: row.id,
@@ -162,6 +179,96 @@ async function assertCourseUsable(tx: Tx, schoolId: string, courseId: string, ac
   }
 }
 
+type InstructorCandidateRow = Prisma.UserGetPayload<{
+  select: {
+    id: true;
+    name: true;
+    globalRole: true;
+    globalRoles: { select: { role: true } };
+    memberships: { select: { role: true } };
+  };
+}>;
+
+function instructorCandidateSelect(schoolId: string) {
+  return Prisma.validator<Prisma.UserSelect>()({
+    id: true,
+    name: true,
+    globalRole: true,
+    globalRoles: { select: { role: true } },
+    memberships: {
+      where: { schoolId, status: MembershipStatus.ACTIVE },
+      select: { role: true },
+    },
+  });
+}
+
+/** Shared by assignment validation and the school-authorized instructor lookup. */
+function instructorQualification(user: InstructorCandidateRow) {
+  const roles = effectiveGlobalRoles({
+    globalRole: user.globalRole,
+    globalRoles: user.globalRoles.map((link) => link.role),
+  });
+  return {
+    platformRole: roles.find((role) => TEACHING_GLOBAL_ROLES.includes(role)) ?? null,
+    schoolRole:
+      user.memberships.find((membership) => TEACHING_SCHOOL_ROLES.includes(membership.role))?.role ??
+      null,
+  };
+}
+
+function eligibleInstructorWhere(schoolId: string, q?: string): Prisma.UserWhereInput {
+  const qualified: Prisma.UserWhereInput = {
+    OR: [
+      { globalRoles: { some: { role: { in: TEACHING_GLOBAL_ROLES } } } },
+      // Legacy users without role links still resolve from the scalar role.
+      { globalRoles: { none: {} }, globalRole: { in: TEACHING_GLOBAL_ROLES } },
+      {
+        memberships: {
+          some: {
+            schoolId,
+            status: MembershipStatus.ACTIVE,
+            role: { in: TEACHING_SCHOOL_ROLES },
+          },
+        },
+      },
+    ],
+  };
+  if (!q) return qualified;
+  return {
+    AND: [
+      qualified,
+      {
+        OR: [
+          { name: { contains: q, mode: 'insensitive' } },
+          { email: { contains: q, mode: 'insensitive' } },
+        ],
+      },
+    ],
+  };
+}
+
+function toEligibleInstructor(row: InstructorCandidateRow): EligibleInstructorDto {
+  const { platformRole, schoolRole } = instructorQualification(row);
+  if (platformRole) {
+    return {
+      userId: row.id,
+      name: row.name,
+      source: 'PLATFORM',
+      role:
+        platformRole === GlobalRole.PLATFORM_OWNER ? 'PLATFORM_OWNER' : 'PLATFORM_INSTRUCTOR',
+    };
+  }
+  if (schoolRole) {
+    return {
+      userId: row.id,
+      name: row.name,
+      source: 'SCHOOL',
+      role: schoolRole === MembershipRole.SCHOOL_ADMIN ? 'SCHOOL_ADMIN' : 'SCHOOL_TEACHER',
+    };
+  }
+  throw badRequest('المحاضر غير مؤهل للتدريس في هذه المدرسة');
+}
+
 /**
  * Both platform instructors/owners and active school teachers/admins can teach
  * a run, matching the two live-session sources. Deactivated staff have no
@@ -170,28 +277,11 @@ async function assertCourseUsable(tx: Tx, schoolId: string, courseId: string, ac
 async function assertQualifiedInstructor(tx: Tx, schoolId: string, userId: string, label: string) {
   const user = await tx.user.findUnique({
     where: { id: userId },
-    select: {
-      globalRole: true,
-      globalRoles: { select: { role: true } },
-      memberships: {
-        where: { schoolId, status: MembershipStatus.ACTIVE },
-        select: { role: true },
-      },
-    },
+    select: instructorCandidateSelect(schoolId),
   });
   if (!user) throw notFound(`${label} غير موجود`);
-  const roles = effectiveGlobalRoles({
-    globalRole: user.globalRole,
-    globalRoles: user.globalRoles.map((link) => link.role),
-  });
-  const platformTeacher =
-    roles.includes(GlobalRole.PLATFORM_INSTRUCTOR) || roles.includes(GlobalRole.PLATFORM_OWNER);
-  const schoolTeacher = user.memberships.some(
-    (membership) =>
-      membership.role === MembershipRole.SCHOOL_TEACHER ||
-      membership.role === MembershipRole.SCHOOL_ADMIN,
-  );
-  if (!platformTeacher && !schoolTeacher) {
+  const { platformRole, schoolRole } = instructorQualification(user);
+  if (!platformRole && !schoolRole) {
     throw badRequest(`${label} غير مؤهل للتدريس في هذه المدرسة`);
   }
 }
@@ -316,6 +406,28 @@ export async function getCourseRun(
     });
     if (!run) throw notFound('المجموعة التدريبية غير موجودة');
     return toDetail(run);
+  });
+}
+
+/** School-authorized instructor options; no email addresses are returned. */
+export async function listEligibleInstructors(
+  schoolId: string,
+  query: EligibleInstructorQuery,
+  ctx: DbContext,
+): Promise<Paginated<EligibleInstructorDto>> {
+  return readInContext(schoolId, ctx, async (tx) => {
+    await assertSchool(tx, schoolId);
+    const where = eligibleInstructorWhere(schoolId, query.q);
+    const [rows, total] = await Promise.all([
+      tx.user.findMany({
+        where,
+        select: instructorCandidateSelect(schoolId),
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        ...pageSkipTake(query),
+      }),
+      tx.user.count({ where }),
+    ]);
+    return paginate(rows.map(toEligibleInstructor), total, query);
   });
 }
 

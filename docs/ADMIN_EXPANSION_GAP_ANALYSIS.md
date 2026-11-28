@@ -324,7 +324,7 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 
 ## 9. PR-5 implementation notes (course runs and training groups)
 
-**Status:** Implemented on branch `pr-5-course-runs`, pending review; R16–R18 and R09 are COMPLETE in §2. PR-6 onwards remains out of scope.
+**Status:** Implemented on branch `pr-5-course-runs`, pending review; review findings from PR #6 are addressed in this same branch. R16–R18 and R09 are COMPLETE in §2. PR-6 onwards remains out of scope.
 
 | Item | Implemented evidence |
 |---|---|
@@ -333,6 +333,7 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | R18 run instructors | Lead on `CourseRun.leadInstructorId`, extras on `CourseRunInstructor` only; both validated as active platform owner/instructor or active school teacher/admin; lead cannot be removed as an extra, only changed via PATCH. Run links count toward instructor related-school access and merge into `GET /instructors/:userId/assignments` as `COURSE_RUN` entries with `runRole`. |
 | Attribution | Nullable `courseRunId` on six execution tables with `ON DELETE SET NULL`. Validated in `assertCourseRunForSession` at session creation (school, course, assigned instructor); copied to attendance/intervals from session rows, and to `AttemptRun`/`LessonCompletion`/`Progress` from the live session. Quiz submissions stay unattributed by design. |
 | Tenancy/UI | Tenant-owned tables with `FORCE RLS` and static permission matrix unchanged; reads use `withSystem` only after route guards because User RLS hides platform instructors during relation hydration. Admin gets an Arabic RTL course-runs tab embedded in School 360, a `create-run` nav action for school admins, and merged assignment history in Instructor 360. |
+| PR #6 review fixes | `courseRunsRouter` mounts after `schoolsRouter` but before `membersRouter`, with `requireSchoolManagerParamAccess`/`requireActiveSchoolForWrite` scoped to `/:schoolId/course-runs/*`, so unrelated `/schools/:schoolId` writes remain unaffected. Privileged reads use `requireSchoolManagerRead` (owner, `SCHOOL_MANAGE`, or matching-school `SCHOOL_ADMIN`); students and teachers get `403`. `GET .../eligible-instructors` is registered before `/:runId` and returns paginated `{ userId, name, source, role }` without emails from the same qualification logic as instructor assignment. Admin selection no longer depends on `STAFF_READ`/the platform instructor directory and loads all pages with `MAX_PAGE_SIZE = 100`. Regression tests cover `PLATFORM_OPERATIONS` without school membership, student read denial, eligible-instructor visibility/no-email exposure, and student-code login. |
 
 ### 9.1 Commands and actual results
 
@@ -341,8 +342,8 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `npx prisma format` / `npx prisma generate` (`server/`) | Passed. |
 | `npx prisma migrate deploy` with explicit isolated 5433 URLs | 35 migrations found; "No pending migrations to apply" for both `alif_platform` and `alif_platform_test`. |
 | `npm run typecheck` (`server/`), `npm run typecheck` (`admin-web/`), `npm run typecheck` (`mobile/`) | All passed. |
-| `npx vitest run tests/pr5-course-runs.test.ts tests/migration-order.test.ts` | 2 files, 12 tests passed. |
-| `npm test` (full server suite, isolated DB on port 5433) | 38 files: 37 passed, 1 failed; 299 tests passed and 2 skipped. The only failure is `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — a pre-existing environment gap (ffmpeg not installed), unrelated to PR-5. |
+| `npx vitest run tests/pr2-schools.test.ts tests/pr5-course-runs.test.ts tests/migration-order.test.ts` | Final targeted run after review fixes: 3 files, 21 tests passed. |
+| `npm test` (full server suite, isolated DB on port 5433) | Final run after review fixes: 38 files: 37 passed, 1 failed; 302 tests passed and 2 skipped. The only failure is `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — a pre-existing environment gap (ffmpeg not installed), unrelated to PR-5. |
 | `npm run build` (`admin-web/`) | Passed; Vite emitted only the pre-existing chunk-size warning. |
 
 `npm run lint` remains a pre-existing setup gap (ESLint is not installed/configured in this workspace) and was not changed by PR-5.

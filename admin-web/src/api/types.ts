@@ -400,6 +400,16 @@ export type CourseRunListQuery = {
   instructorId?: string;
 };
 
+/** Assignment option from the school-authorized lookup; deliberately excludes email. */
+export type EligibleCourseRunInstructor = {
+  userId: string;
+  name: string;
+  source: 'PLATFORM' | 'SCHOOL';
+  role: 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER';
+};
+
+export type EligibleInstructorQuery = { page?: number; pageSize?: number; q?: string };
+
 export type CreateCourseRunInput = {
   name: string;
   courseId: string;

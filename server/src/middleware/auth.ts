@@ -241,6 +241,29 @@ export const requireSchoolManagerParamAccess: RequestHandler = (req, _res, next)
   next();
 };
 
+/** Privileged school-management reads: platform staff or that school's admin only. */
+export const requireSchoolManagerRead: RequestHandler = (req, _res, next) => {
+  if (!req.auth) {
+    next(unauthorized());
+    return;
+  }
+  if (
+    req.auth.globalRole === 'PLATFORM_OWNER' ||
+    hasPlatformPermission(req.auth, 'SCHOOL_MANAGE')
+  ) {
+    next();
+    return;
+  }
+  if (
+    req.auth.schoolId === req.params.schoolId &&
+    req.auth.schoolRole === MembershipRole.SCHOOL_ADMIN
+  ) {
+    next();
+    return;
+  }
+  next(forbidden('هذا الإجراء لأدمن المدرسة أو مديري المنصة فقط'));
+};
+
 /**
  * School-scoped writes are blocked while the tenant is suspended or closed.
  * Reads stay available so staff can still inspect history and profile data.
