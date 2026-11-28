@@ -271,6 +271,11 @@ export default function App() {
       setProfiles([{ kind: 'account', origin: current }]);
       return;
     }
+    if (route.sessionId) {
+      setTab('live');
+      setProfiles([{ kind: 'live', sessionId: route.sessionId, origin: 'live' }]);
+      return;
+    }
     if (route.tab === 'schools' && route.schoolId) {
       setTab('schools');
       setProfiles([

@@ -1,0 +1,36 @@
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+const migrationsDir = fileURLToPath(new URL('../prisma/migrations/', import.meta.url));
+const prefixPattern = /^(\d{14})_/;
+
+// These prefixes were already applied before the convention check existed.
+// Existing migrations must never be renamed, so they are grandfathered here.
+const legacyDuplicatePrefixes = new Set(['20261125120000', '20261127000000']);
+
+function prefixesByDirectory() {
+  const groups = new Map<string, string[]>();
+  for (const entry of readdirSync(migrationsDir, { withFileTypes: true })) {
+    if (!entry.isDirectory()) continue;
+    const match = prefixPattern.exec(entry.name);
+    if (!match) continue;
+    const prefix = match[1] as string;
+    groups.set(prefix, [...(groups.get(prefix) ?? []), entry.name]);
+  }
+  return groups;
+}
+
+describe('migration ordering convention', () => {
+  it('does not introduce duplicate timestamp prefixes', () => {
+    const duplicates = [...prefixesByDirectory()]
+      .filter(([prefix]) => !legacyDuplicatePrefixes.has(prefix))
+      .filter(([, dirs]) => dirs.length > 1);
+    expect(duplicates).toEqual([]);
+  });
+
+  it('keeps the PR-0 migration as a new unique timestamp', () => {
+    const groups = prefixesByDirectory();
+    expect(groups.get('20261128140000')).toEqual(['20261128140000_pr0_security_hardening']);
+  });
+});

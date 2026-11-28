@@ -11,6 +11,7 @@ import {
 import { notificationsApi, wsUrl } from '../api/client';
 import type { NotificationDto } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { currentWebPushSubscription } from './webPush';
 
 export type PushStatus = 'idle' | 'checking' | 'enabled' | 'denied' | 'unsupported' | 'error';
 
@@ -253,9 +254,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       return;
     }
     let cancelled = false;
-    void navigator.serviceWorker
-      .getRegistration('/sw.js')
-      .then((registration) => registration?.pushManager.getSubscription())
+    void currentWebPushSubscription()
       .then((subscription) => {
         if (!cancelled) setPushStatus(subscription ? 'enabled' : 'idle');
       })
@@ -383,8 +382,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
 
   const disablePush = useCallback(async () => {
     try {
-      const registration = await navigator.serviceWorker?.getRegistration('/sw.js');
-      const subscription = await registration?.pushManager.getSubscription();
+      const subscription = await currentWebPushSubscription();
       if (subscription) {
         await notificationsApi.unsubscribePush(subscription.endpoint);
         await subscription.unsubscribe();

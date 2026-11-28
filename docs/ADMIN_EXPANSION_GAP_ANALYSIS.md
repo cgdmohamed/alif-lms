@@ -1,0 +1,259 @@
+# Alif LMS — Administrative Expansion v1.0
+## Corrected Read-Only Gap Analysis, Traceability Matrix, and Backlog
+
+**Status:** Approved in principle with mandatory corrections (2026-11-28). This document is the single source of truth for scope, classification, acceptance criteria, and PR sequencing.
+
+**Repository state at analysis:** `main` @ `24aa4d0`, clean except the pre-existing uncommitted `TODO.md` DRM note, which is preserved and out of scope.
+
+**Engineering constraints (unchanged):** KISS, DRY, YAGNI; extend existing services/models/APIs/components; predefined roles with a static permission matrix; tenant isolation and historical records; additive non-destructive migrations; preserve activity, assessment, billing, notification, and LiveKit infrastructure; single fixed Alif brand; Arabic RTL; no unnecessary internal IDs or technical configuration in interfaces; no new services, databases, or frameworks without a demonstrated requirement; reporting dashboards are the final phase.
+
+---
+
+## 1. Corrections applied to the initial analysis
+
+| # | Mandatory correction | Effect on plan |
+|---|---|---|
+| 1 | Approved predefined roles are `PLATFORM_OWNER`, `PLATFORM_OPERATIONS`, `PLATFORM_CONTENT_MANAGER`, `PLATFORM_FINANCE`, `PLATFORM_INSTRUCTOR`; staff may hold **multiple** roles; permissions are a **static code-level matrix** | No permission tables, no dynamic RBAC engine. Role storage remains on `User` (many-to-many role link added additively in PR-1). PR-0 fixes stale global-role authorization before role expansion. |
+| 2 | A school `ClassGroup` is **not** a training group. Minimal execution model is `CourseRun` + `CourseRunMember`; selection may be a whole class, individual students, or students from multiple classes; membership is frozen independently of later class changes; attendance, attempts, progress, and historical results must attribute to the run | `CourseRunGroup` removed. `CourseRunMember` stores a frozen `studentId` snapshot (plus optional provenance `sourceClassGroupId` stored as metadata, not a live relation). `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, and `LiveAttendance` gain nullable `courseRunId` attribution. Existing course content and licence gates are reused unchanged. |
+| 3 | `SubscriptionOffer` is a commercial offer, not a contract. Add a minimal `Contract` model (school + approved offer, contract number, service scope, delivery mode, dates, status, signed date, attachment, renewal history) | New `Contract` table in PR-8, plus renewal self-link. Existing `Invoice`, `Installment`, `License`, VAT, PDF, and seat services remain the only billing engine. |
+| 4 | Immediate **and scheduled** announcements are approved: targeting, audience preview, history, delivery, read tracking, tenant isolation; reuse notification infrastructure; simplest reliable persistence without unnecessary content duplication | `Announcement` is the single authoring/scheduling record. `Notification` rows remain the per-recipient delivery/read receipts with a stable `announcementId` in payload; the delivered title/body snapshot is intentionally kept per recipient because inbox read state and historical fidelity require one row per user. No separate delivery-log table. |
+| 5 | Scope completeness: individually account for instructor specializations/availability/course assignments; school contact info/documents/internal notes/administrator replacement; student and class promotion; payment evidence/approval; discounts/installment due dates; announcement scheduling/read tracking; administrative and financial exports | All are now explicit matrix rows (R07–R09, R12–R15, R38–R39, R31–R33, R41/R44, R57–R58) with acceptance criteria and PR assignments. |
+| 6 | PR-0 is a security prerequisite covering ten named items; do not blindly RLS globally shared catalog tables | PR-0 expanded to R59–R67 plus migration-order test. Ownership rules decided per model in §4; catalog tables get authenticated-read/platform-write policies; the webhook ledger gets platform-only access. |
+| 7 | Preserve history, additive migrations, reuse, no speculative abstractions, single brand, RTL, dashboards last, reporting-ready operations, preserve `TODO.md` | Carried into every PR exit gate; no Phase 5 work before PR-11 is approved. |
+
+---
+
+## 2. Complete requirement traceability matrix
+
+Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL** = real surface exists, lifecycle/ops pieces absent. **MISSING** = no dedicated implementation. **NEEDS FIX** = implemented but with a concrete correctness/security defect.
+
+### M1 — Platform staff management and role-based access
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R01 | Five predefined roles; multiple roles per staff member; static permission matrix | NEEDS FIX | `GlobalRole` has 3 values only (`schema.prisma:12-16`); JWT role stale (`middleware/auth.ts:45-66`); no matrix | Enum extended additively; staff can hold 1–5 roles; one code-level matrix maps role→action; no permission tables; deny by default | PR-1 |
+| R02 | Staff list/create/update/deactivate | MISSING | No route in `src/routes.ts:18-34`; owner seeded only (`prisma/seed.ts:7-33`) | Owner/operations can list/filter/paginate and manage staff; no password hash or token in responses; audit every change | PR-1 |
+| R03 | Stale global-role authorization fixed | NEEDS FIX | Global role trusted from JWT | Every authenticated request re-reads global role from DB; demotion takes effect on the next request without re-login | **PR-0** |
+| R04 | Role changes audited | MISSING | No role route, no role audit code | `STAFF_ROLES_CHANGED` audit with actor, target, old/new roles and no secrets | PR-1 |
+
+### M2 — Instructor management and instructor 360
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R05 | Instructor management | PARTIAL | `PLATFORM_INSTRUCTOR` + `GET /live/instructors` picker (`live.routes.ts:69-74`); no CRUD | Authorized staff can create/update/deactivate instructors; role and school scope validated; list is searchable/paginated | PR-4 |
+| R06 | Instructor 360 profile | MISSING | `profiles.routes.ts:29-59` serves only student + school | Single profile aggregates identity, assigned runs/courses, sessions, attendance, results, activity; scope: owner/operations or self or related school staff; no raw keys | PR-4 |
+| R07 | Instructor specializations | MISSING | No field or relation | Specializations stored as simple enum/label list on instructor context; filterable in directory and shown in 360; no taxonomy engine | PR-4 |
+| R08 | Instructor availability | MISSING | No field | Weekly availability windows and blackout dates captured; scheduling validates against them; past availability remains in audit/history | PR-4/PR-6 |
+| R09 | Instructor course assignments | PARTIAL | `LiveSession.instructorId` only (`schema.prisma:788`) | Runs have a lead instructor and optional additional instructors via `CourseRunMember`-independent link; assignment history preserved; conflicts use existing advisory locks | PR-4/PR-5 |
+
+### M3 — School administration and lifecycle
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R10 | School create/edit | COMPLETE | `schools.routes.ts:31-76`, audit, tests | Unchanged; keep existing guards and `SCHOOL_UPDATED` audit | — |
+| R11 | School lifecycle (suspend/reactivate/close) | PARTIAL | `SchoolStatus` exists (`schema.prisma:18-21`); no route, status excluded from `updateSchoolSchema:17-24` | Owner/operations can suspend/reactivate; blocked operations while suspended; transitions audited with reason; history readable | PR-2 |
+| R12 | School contact information | MISSING | Only `vatNumber`, `address` (`schema.prisma:265-267`) | Contact name, phone, email fields; Arabic labels; validated; visible in school 360 | PR-2 |
+| R13 | School documents | MISSING | No document model or upload path | Attachments stored through existing media upload; metadata-only response; owner/school-admin scope; no raw storage keys | PR-2 |
+| R14 | School internal notes | MISSING | No notes field | Append-only internal note entries with author + timestamp; staff-only; never exposed to school students/teachers | PR-2 |
+| R15 | School administrator replacement | MISSING | Members create/edit exists; no replacement operation | Replace primary school admin in one audited transaction; old admin deactivated or demoted; sessions revoked; school history preserved | PR-2 |
+
+### M4 — Course execution, training groups, scheduling
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R16 | Course runs | MISSING | No run model | `CourseRun` links school + course + period + status + lead instructor; RLS tenant-owned; reuse course content/licence gates | PR-5 |
+| R17 | Training groups with frozen membership | MISSING | `ClassGroup` is school class; `groupContext` is activity snapshot | `CourseRunMember` stores frozen student snapshot; selection supports whole class, individual students, and multiple classes in one operation; later class changes do not mutate run membership | PR-5 |
+| R18 | Instructor assignment to runs | PARTIAL | Session-level instructor only | Lead + additional instructors per run; assignment history; only qualified roles selectable | PR-5 |
+| R19 | Single-session scheduling | NEEDS FIX | Conflict lock good (`live.service.ts:114-162`); fixed 1h slot (`44-45`); dev bypass (`63-98`) | Explicit duration used for conflicts; no bypass in normal operation; PATCH/cancel with audit and notifications | PR-0/PR-6 |
+| R20 | Bulk scheduling | MISSING | No batch endpoint | All-or-nothing batch with per-row errors, conflict detection for every row, one audit batch id | PR-6 |
+| R21 | Attendance attributed to course execution | PARTIAL | `LiveAttendance` has no run link | Nullable `courseRunId` on attendance/interval rows; run-level attendance view and correction with audit | PR-7 |
+| R22 | Pre/post assessments | PARTIAL | Quizzes/activities and frozen `AttemptRun` exist; no phase field | `Lesson.assessmentPhase` PRE/POST; paired comparison uses snapshots; no private answer spec exposed | PR-7 |
+| R23 | Historical execution results | PARTIAL | Immutable `AttemptRun` snapshots; no admin query | Filter by run, group, school, course, period; export-ready DTO; snapshots never rewritten | PR-7 |
+
+### M5 — Contracts, subscriptions, renewals, licensing
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R24 | Minimal Contract model | MISSING | `SubscriptionOffer` is a quote only | `Contract` linked to school + approved offer with contract number, service scope, delivery mode, start/end dates, status, signed date, attachment reference, renewal history; additive migration + RLS | PR-8 |
+| R25 | Subscription lifecycle | PARTIAL | Offer→invoice→licence flow (`billing.service.ts:23-215`) | Contract states draft→approved→active→expired/terminated with audited transitions; no second billing engine | PR-8 |
+| R26 | Renewals and licence extensions | MISSING | `License` has no predecessor | Renewal creates linked new contract/licence rows; old rows immutable; dates and seats validated; audit + notification | PR-8 |
+| R27 | Seat management | PARTIAL | `license-access.service.ts:26-144`; stale status in DB | Licensed/used/available view; over-seat writes blocked; expiry persisted as `EXPIRED`; no seat table | PR-0/PR-8 |
+
+### M6 — Financial administration
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R28 | Invoices | PARTIAL | Create/list/detail/PDF/installments (`billing.routes.ts:27-86`); no void | Void/cancel path with reason; `DRAFT`/`VOID` reachable; PDF remains RLS-scoped | PR-9 |
+| R29 | Payments | PARTIAL | Manual installments only | Payment records remain manual; evidence and approval added per R31; no accounting engine | PR-9 |
+| R30 | Balances and school statements | PARTIAL | Outstanding totals embedded in school 360 (`profiles.service.ts:425-438`) | Chronological statement: invoices, instalments, discounts, running balance; tenant-scoped; Arabic SAR formatting | PR-9 |
+| R31 | Payment evidence and approval | MISSING | `Installment.bankReference?`, `note?` only | Evidence attachment via existing upload path; approval by finance role; pending evidence cannot activate licences; audit approval | PR-9 |
+| R32 | Discounts | MISSING | No discount field | Discount amount/percent on offer/contract with VAT recomputed by existing halala helpers; audited; no silent totals | PR-9 |
+| R33 | Installment due dates | MISSING | `Installment` has `receivedAt` only | Additive nullable `dueAt`; scheduler notifies due/overdue using existing windows; late state does not grant grace | PR-9 |
+| R34 | Financial records/history | PARTIAL | `Invoice`, `Installment`, sequence; no status history | All status/payment changes audited; statement derived from immutable rows; no in-place rewrite of history | PR-9 |
+
+### M7 — Student and class administration, bulk operations
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R35 | Student administration | PARTIAL | Members routes/import/codes/360; no deactivate | Student deactivation and role changes; access revoked while history remains; audit | PR-3 |
+| R36 | Class administration | COMPLETE | Class CRUD/search/pagination/audit (`members.routes.ts:37-79`) | Keep existing behaviour and delete guards | — |
+| R37 | Bulk operations | PARTIAL | CSV creation only; `className` ignored (`members.service.ts:466,482-489`) | CSV class column honoured; bulk update/move/deactivate with per-row results and preflight; no partial silent failure | PR-0/PR-3 |
+| R38 | Student promotion | MISSING | No academic period or promotion logic | Promote selected students between classes/grades in one audited operation; historical membership preserved; seat re-check | PR-3 |
+| R39 | Class promotion | MISSING | No class promotion | Promote a class to a new grade/name for a period; students keep history; run membership unaffected | PR-3 |
+
+### M8 — Targeted announcements and notifications
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R40 | Immediate announcements | MISSING | `MESSAGE_NEW` type exists but unused | Composer sends immediately via existing `notifyUsers`/`notifySchoolRoles`; one canonical `Announcement` record | PR-10 |
+| R41 | Scheduled announcements | MISSING | Scheduler handles other windows only | `scheduledAt` honoured by existing scheduler; idempotent `dedupeKey`; cancellation before send; no duplicate delivery | PR-10 |
+| R42 | Audience targeting and preview | MISSING | No targeting model | Target by platform/school/role/class/run; preview count and sample before send; tenant isolation enforced | PR-10 |
+| R43 | Announcement history | MISSING | No admin history | Owner/admin list with author, audience, schedule, status, edit/delete constraints; delivered snapshots immutable | PR-10 |
+| R44 | Delivery and read tracking | PARTIAL | Notification `readAt`, WS, web/Expo push exist | Per-recipient notification receipt carries `announcementId`; read receipts and delivery stats from existing rows; no delivery-log table | PR-10 |
+| R45 | Notification deep links | NEEDS FIX | `sessionId` in payload (`types.ts:62`) dropped by `deepLink.ts:4-12` and `App.tsx:263-299` | Session route hint opens live session detail; unknown hints fall back safely | **PR-0** |
+
+### M9 — Administrative audit logs and operational monitoring
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R46 | Audit-log interface | MISSING | 33 `writeAudit` sites; only 2 embedded read views | Search/paginate by date, actor, action, target, school; owner sees all, school admin own school; metadata redacted | PR-11 |
+| R47 | Operational monitoring | PARTIAL | `/health` status only (`app.ts:39-41`), pino logs | DB readiness check; no secrets; scheduler/recovery status visible | PR-11 |
+| R48 | Administrative exports | MISSING | No export endpoint | CSV export for staff/students/classes/schools with same filters and permissions; Arabic headers, Latin numerals; audit export | PR-11 |
+
+### M10 — Reporting, analytics, and educational outcomes (FINAL PHASE)
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R49 | Student report | MISSING | No `/reports` route | Filter by school/class/run; completion, results, attendance; export-ready | PR-12 |
+| R50 | School report | MISSING | Aggregates only in 360 | School-level operational/financial/licensing summary; tenant-scoped | PR-12 |
+| R51 | Class report | MISSING | — | Class performance and promotion history; frozen group membership respected | PR-12 |
+| R52 | Course report | MISSING | — | Run/cohort completion and outcomes from `AttemptRun` snapshots | PR-12 |
+| R53 | Instructor report | MISSING | — | Sessions, attendance, workload, results by instructor assignment | PR-12 |
+| R54 | Session report | MISSING | Embedded summary only | Attendance, activities, recording status by session/run | PR-12 |
+| R55 | Activity report | MISSING | — | Activity/kind outcomes from immutable snapshots; answer specs hidden | PR-12 |
+| R56 | Group report | MISSING | — | Training-group outcomes using `CourseRunMember` frozen membership | PR-12 |
+| R57 | Financial report | MISSING | — | Invoices, payments, discounts, balances, statements from existing records | PR-12 |
+| R58 | Licensing report | MISSING | — | Contract/seat/renewal/expiry history; no mutable-only status claims | PR-12 |
+| R59 | Reporting dashboards | MISSING | No analytics UI | One clear question per dashboard; RTL and Latin numerals; no Phase 5 work before PR-11 approval | PR-12 |
+
+### Cross-cutting security and engineering prerequisites
+
+| ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
+|---|---|---|---|---|---|
+| R60 | Development-mode tenant bypass | NEEDS FIX | `live.service.ts:63-98,186-230` opens all sessions to any signed-in user in development | Relaxations require explicit `ALIF_DEV_OPEN_LIVE=true` **and** `NODE_ENV=development`; never enable platform DB context for non-owners; tests prove tenant scoping | **PR-0** |
+| R61 | Stale global role | NEEDS FIX | `auth.ts:45-66` refreshes school role only | Covered by R03 | **PR-0** |
+| R62 | Push-token ownership | NEEDS FIX | `notification.service.ts:216-237` upsert by token alone reassigns another user's token | Token scoped by `(userId, token)`; reassignment attempt `403`; owner can re-register; RLS context used | **PR-0** |
+| R63 | School-role DB context | NEEDS FIX | `DbContext.schoolRole` declared but never set (`db.ts:17,30-32`) | `app.current_school_role` set transaction-locally and helper exposed; no behavioural policy change until PR-1 matrix exists | **PR-0** |
+| R64 | Excessive `withSystem` usage | NEEDS FIX | 137 call sites; write paths bypass RLS | User-facing push registration and tenant-owned reads use scoped context; documented rule: `withSystem` only for auth bootstrap, seed, signed webhook, scheduler/system jobs | **PR-0** |
+| R65 | RLS coverage for tenant-owned records | NEEDS FIX | `CourseCategory`, `CourseCategoryLink`, `LiveRecordingEvent` have no RLS; catalog globally shared; webhook ledger system-owned | Catalog: authenticated read + platform-only write; ledger: platform-only; every new tenant-owned table gets `FORCE RLS` + `tenant_isolation`; existing policies unchanged | **PR-0** |
+| R66 | CSV class assignment | NEEDS FIX | `className` parsed and ignored | Resolved per row against school classes; unknown class reported per row; default class used when omitted; seat check per resolved class | **PR-0** |
+| R67 | License status consistency | NEEDS FIX | Scheduler only notifies; DB stays `ACTIVE` after expiry | Scheduler persists `EXPIRED` atomically with a retryable notification outbox row; stable dedupe keeps retries idempotent; access logic unchanged | **PR-0** |
+| R68 | Migration ordering conventions | NEEDS FIX | Duplicate prefixes at `20261125120000` and `20261127000000` | New migrations use unique UTC timestamp prefixes; automated test rejects duplicate prefixes; existing applied migrations are never renamed | **PR-0** |
+| R69 | Additive migrations and history preservation | COMPLETE / monitored | Most migrations additive; historical exceptions documented | All new migrations additive; no row deletion or destructive FK rewrites; snapshots preserved | All PRs |
+| R70 | Arabic RTL and fixed branding | COMPLETE | `index.html:2,7`, status registry, Latin numerals, fixed brand tokens | Every new screen uses shared status labels, RTL layout, Latin numerals; no theme/white-label config | All PRs |
+| R71 | No internal IDs or technical configuration exposed | PARTIAL | Keys/tokens stripped from DTOs; bare UUIDs in some UI text | New DTOs expose only navigation-safe IDs; no keys, tokens, VAPID private key, or config values; technical details stay behind diagnostic disclosure | All PRs |
+| R72 | Regression tests and docs | PARTIAL | 244 server tests, none frontend; docs lag recent activity work | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
+
+---
+
+## 3. Ownership and access rules by model (PR-0 decision record)
+
+| Model group | Owner | Read | Write | Decision |
+|---|---|---|---|---|
+| School-owned records (`SchoolMembership`, `ClassGroup`, `Invoice`, `Installment`, `License`, `Assignment`, `LiveSession`, attendance, attempts, audit, future `CourseRun`/`CourseRunMember`/`Contract`) | School | Platform or matching `schoolId` via RLS | Matching `schoolId` via RLS + app guards | Existing `tenant_isolation` policy is correct; new tables must adopt it |
+| Global course library (`Course`, `Module`, `Lesson`, `Question`, attachments) | Platform | Any authenticated user; private answer specs stripped by API | Platform only | Existing `library_read`/`library_write` retained |
+| Global catalog (`CourseCategory`, `CourseCategoryLink`) | Platform | Any authenticated user (needed by catalogue) | Platform only | **Add RLS in PR-0** mirroring library read/write; do not tenant-scope a shared taxonomy |
+| User-owned notifications/push subscriptions (`Notification`, `PushSubscription`) | User | Owner or platform | Owner or platform | Owner-based policy retained; ownership regression fixed in code |
+| System webhook ledger (`LiveRecordingEvent`) | System | Platform context only | Platform context only | **Add RLS in PR-0** with platform-only policy; no `schoolId` is added because the ledger is global and keyed by `eventKey` |
+| Cross-school live visibility | School + explicit sharing list | Owner, instructor, listed schools | School admin/instructor/owner | Existing `live_shared_read` + `live_instructor_read` retained; development bypass removed from normal operation |
+| Global staff identity (`User`) | Platform/self | Self, same-school members, platform | Platform only | Existing `user_read`/`user_write` retained; multi-role link added in PR-1 with the same rule |
+
+---
+
+## 4. Minimal schema deltas by PR (all additive)
+
+| PR | Change | Note |
+|---|---|---|
+| PR-0 | `app_current_school_role()` helper; RLS on 3 catalog/ledger tables; `LiveSession` dev gate is config-only (no schema) | No schema data changes; no `Lesson` or billing columns |
+| PR-1 | Multi-role link on `User` (one small join table) + extended `GlobalRole` enum values | No permission tables; static matrix in code |
+| PR-2 | School contact columns; document + internal-note storage using existing media/JSON where possible | Attachments reuse media upload; no white-label fields |
+| PR-3 | Inactive/promotion fields on membership/class; `Installment.dueAt` is PR-9 | Reuse `MembershipStatus` and `ClassGroup.grade` |
+| PR-4 | Instructor specializations/availability on existing instructor context; no new profile table | 360 computed from existing records |
+| PR-5 | `CourseRun`, `CourseRunMember` (frozen snapshot); nullable `courseRunId` on `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, `LiveAttendance` | `CourseRunGroup` explicitly rejected |
+| PR-6 | `LiveSession.durationMinutes` (default 60) | Replaces hard-coded slot |
+| PR-7 | `Lesson.assessmentPhase` nullable enum | Reuse `AttemptRun` snapshots |
+| PR-8 | `Contract` + renewal self-link | Reuse invoice/installment/licence |
+| PR-9 | Discount fields, `Installment.dueAt`, payment evidence/approval fields | No ledger engine |
+| PR-10 | `Announcement` + `Notification.scheduledAt` only if the scheduler cannot reuse existing fields | No delivery-log table; receipt = `Notification` |
+| PR-11/12 | No schema changes planned | Reports read existing immutable records |
+
+---
+
+## 5. Dependency-aware PR backlog (updated)
+
+| PR | Phase | Depends on | Scope | Exit gate |
+|---|---|---|---|---|
+| **PR-0 — Security prerequisites** | 0 | — | R03, R19 (dev part), R37 (CSV part), R45, R60–R68, R72 docs/tests | All 10 named security items fixed; regression tests green; docs updated; **review and approval required before PR-1** |
+| PR-1 — Staff roles and permission matrix | 1 | PR-0 | R01–R04; static matrix; multi-role | Role changes immediate, audited, non-owner denied |
+| PR-2 — School lifecycle and details | 1 | PR-1 | R11–R15 | Lifecycle, contact, documents, notes, admin replacement |
+| PR-3 — Students/classes/bulk/promotion | 1 | PR-0, PR-2 | R35, R37–R39 | CSV class, bulk ops, promotions, history |
+| PR-4 — Instructor management, 360, specializations, availability, assignments | 1 | PR-1 | R05–R09 | Instructor directory + 360 + assignment history |
+| PR-5 — Course runs and training groups | 2 | PR-1, PR-3, PR-4 | R16–R18 | Frozen membership from classes/individuals/multiple classes |
+| PR-6 — Scheduling and bulk scheduling | 2 | PR-5 | R19–R20 | Duration-based conflicts, atomic bulk, availability checks |
+| PR-7 — Attendance, assessments, results | 2 | PR-5, PR-6 | R21–R23 | Run attribution, PRE/POST pairing, snapshot-based results |
+| PR-8 — Contracts, renewals, seats | 3 | PR-2 | R24–R27, R67 | Contract history, renewal chain, consistent licence status |
+| PR-9 — Finance, evidence, discounts, statements, exports | 3 | PR-8 | R28–R34 | Statements, approval gate, VAT-correct discounts, financial exports |
+| PR-10 — Targeted announcements | 4 | PR-1, PR-3, PR-5 | R40–R44 | Audience preview, scheduling, history, read receipts |
+| PR-11 — Audit interface, monitoring, admin exports | 4 | PR-1…PR-10 stable | R46–R48 | Filtered audit, health checks, admin exports |
+| PR-12 — Reporting dashboards | 5 (FINAL) | PR-11 reviewed + explicit go-ahead | R49–R59 | Ten reports + dashboards, RTL, exports, no Phase 5 before approval |
+
+**Critical path:** PR-0 → PR-1 → (PR-2/PR-4 parallel) → PR-3 → PR-5 → PR-6 → PR-7 → PR-8 → PR-9 → PR-10 → PR-11 → PR-12.
+
+---
+
+## 6. PR-0 verification results
+
+**Status:** Implemented and verified on 2026-11-28; opened as PR-0 against `main` and awaiting independent review. PR-1 and all later work remain blocked until this review is approved and explicitly accepted.
+
+### 6.1 Changes delivered
+
+| Item | Change |
+|---|---|
+| R03 / R61 | `server/src/middleware/auth.ts` re-reads `globalRole` and the active school role from the DB on every authenticated request; a stale token can no longer carry an old platform role. |
+| R60 / R64 | `server/src/env.ts` adds `ALIF_DEV_OPEN_LIVE` and `isDevLiveOpen` (requires `NODE_ENV=development` **and** the flag). `live.service.ts` replaces the generic dev bypass with that gate; `liveDbContext()` no longer widens DB context to platform for non-owners. |
+| R63 | `server/src/db.ts` sets transaction-local `app.current_school_role`; `20261128140000_pr0_security_hardening` exposes `app_current_school_role()`. No RLS policy references it yet. |
+| R62 / R64 | `notification.service.ts` scopes push-token registration to `withDb(ctx)` with a scoped read → update-or-create path; another user's token hits the unique constraint and is mapped to `403` with no system-context probe or ownership transfer. Revocation hard-deletes the caller-owned row so the next account on the same device can register the token; `admin-web` logout now calls that owner-authenticated revocation before revoking the refresh session, so account switching in one browser does not strand the subscription. |
+| R66 | `members.service.ts` resolves each CSV class name against that school's classes, reports unknown classes per row, uses `defaultClassId` only when the name is omitted, and seat-checks the resolved class. |
+| R67 | `notification.scheduler.ts` persists `LicenseStatus.EXPIRED` and a `NotificationOutbox` work item in one transaction, repeating the `status: ACTIVE` and `expiresAt <= now` bounds in the write so a renewal/extension cannot be overwritten. The next scan inserts canonical `Notification` rows before deleting the job; a crash between those steps is retried idempotently through the stable `dedupeKey`. The outbox is a retry queue, not a delivery log. |
+| R45 | `admin-web/src/notifications/deepLink.ts` and `App.tsx` open the live-session detail from `route.sessionId`; unknown hints fall back safely. |
+| R65 / R68 | Migration adds `catalog_read`/`catalog_write` to `CourseCategory`/`CourseCategoryLink` and `live_recording_event_system` to `LiveRecordingEvent` (new unique prefix `20261128140000`). `tests/migration-order.test.ts` rejects new duplicate prefixes and grandfathers the two already-applied legacy prefixes. |
+| R72 | `tests/pr0-security.test.ts` (13 tests, including outbox commit/drain/retry and renewal cases) and `tests/migration-order.test.ts` (2 tests); `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`, and this document updated. |
+| R64 / R68 review | `withSystem` remains limited to the auth bootstrap, signed webhook, scheduler and trusted admin imports. Live reads stay scoped under `withDb(liveDbContext(auth))`; shared course/library access is unchanged; push registration/revocation is owner-scoped. |
+| R69 review | `requireAuth` performs one `withSystem` transaction with three indexed look-up paths (user PK, refresh-session PK, `(userId, schoolId)` membership unique index); no per-record role query or new N+1 was introduced. |
+
+### 6.2 Commands and actual results
+
+All DB commands used the isolated test instance on port 5433 with explicit URLs; the default `alif` database on 5432 and `infra_postgres_data` were not touched.
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` (`server/`) | Passed after the final hardening edits. |
+| `npx prisma migrate deploy` (explicit 5433 URLs) | 29 migrations deployed. Applied this run: `20261125120000_livekit_migration`, `20261128000000_assessment_runs`, `20261128010000_activity_definitions`, `20261128020000_live_activities`, `20261128030000_activity_hardening`, `20261128031500_activity_hardening_backfill`, `20261128140000_pr0_security_hardening`, `20261128150000_notification_outbox`. |
+| `npx prisma migrate status` (explicit 5433 URLs) | `29 migrations found`; `Database schema is up to date!` |
+| `npx vitest run tests/pr0-security.test.ts tests/migration-order.test.ts` | **2 files passed, 15 tests passed.** |
+| `npx vitest run tests/pr0-security.test.ts tests/notifications.test.ts` | **2 files passed, 23 tests passed** (includes the outbox drain/retry assertions and existing notification fanout tests). |
+| `npm test` (`server/`, isolated DB env, WinGet FFmpeg directory added to `PATH`) | **33 files passed, 259 tests passed, 0 failed, 0 skipped.** `tests/recording-media.test.ts` now passes. |
+| FFmpeg check | `ffmpeg` and `ffprobe` 9.1-full_build-www.gyan.dev exist at `C:\Users\Mohamed\AppData\Local\Microsoft\WinGet\Links\`, but that directory is not on the default shell `PATH`. Verification prefixed `PATH` with it; no `LIVE_RECORDING_FFMPEG_PATH`/`LIVE_RECORDING_FFPROBE_PATH` overrides were kept because a config-default test asserts the bare `ffmpeg`/`ffprobe` values. An override run caused only that default-value assertion to fail; the clean PATH-only rerun above passed. |
+| `npm run typecheck` (`mobile/`) | Passed. |
+| `npm run typecheck && npm run build` (`admin-web/`) | Passed; Vite emits the pre-existing chunk-size warning (>500 kB). |
+| `npm run lint` (`server/`) | Could not run: `eslint` is not recognized. Investigation: `server/package.json` defines `lint: eslint . --ext .ts`, but `eslint` is absent from `server/devDependencies`, `npm ls eslint --all` is empty, no `.eslintrc*`/`eslint.config.*` exists in the repo or `server/`, and no root `package.json` provides it. Pre-existing setup gap; intentionally not fixed in PR-0 to avoid a broad tooling/formatting refactor. |
+
+### 6.3 Review gates before PR-1
+
+- Confirm the dev gate is acceptable: local live relaxation now requires both `NODE_ENV=development` and `ALIF_DEV_OPEN_LIVE=true`, and never widens DB context for non-owners.
+- Confirm `app.current_school_role` stays unused by RLS until the PR-1 static matrix exists.
+- Confirm `withSystem` remains the exception, not the default, for user-facing reads and writes.
+- Confirm the expiry outbox is acceptable: the licence transition and notification work commit together, `Notification` remains the canonical user inbox, and retries are idempotent via the stable dedupe key.
+- Confirm the push-token lifecycle is acceptable: registration keeps ownership, revocation releases the device token, and the next account can register it only after the owner revokes it.
+- Confirm FFmpeg must be installed and discoverable on the API/media worker; in this environment the WinGet install needs an explicit `PATH` entry, which is a deployment/environment requirement, not a code failure.
+- Confirm the pre-existing `TODO.md` DRM note is still unmodified and excluded from this PR.

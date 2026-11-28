@@ -31,6 +31,11 @@ export const envSchema = z.object({
   APP_DATABASE_URL: z.string().min(1),
   JWT_ACCESS_SECRET: z.string().min(16),
   JWT_REFRESH_SECRET: z.string().min(16),
+  /** Explicit opt-in for relaxed local live flows; ignored outside development. */
+  ALIF_DEV_OPEN_LIVE: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
   ACCESS_TOKEN_TTL: z.string().default('15m'),
   REFRESH_TOKEN_TTL: z.string().default('7d'),
   CORS_ORIGIN: z.string().default('*'),
@@ -161,8 +166,9 @@ export const envSchema = z.object({
 export const env = envSchema.parse(process.env);
 
 /**
- * Dev-only relaxations are keyed off NODE_ENV on the server, never off a client
- * flag. `test` is intentionally excluded so the automated suite keeps enforcing
- * the production rules.
+ * Dev-only relaxations require BOTH the server-side NODE_ENV and an explicit
+ * opt-in flag. `test` is intentionally excluded so the automated suite keeps
+ * enforcing production rules. This flag never grants platform DB context.
  */
 export const isDevelopment = env.NODE_ENV === 'development';
+export const isDevLiveOpen = isDevelopment && env.ALIF_DEV_OPEN_LIVE;

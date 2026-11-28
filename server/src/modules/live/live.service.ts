@@ -9,7 +9,7 @@ import {
   type LiveSessionStatus,
 } from '@prisma/client';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
-import { env, isDevelopment } from '../../env.js';
+import { env, isDevLiveOpen } from '../../env.js';
 import {
   courseAccessDenialMessage,
   evaluateCourseAccess,
@@ -61,9 +61,9 @@ function sourceAllowed(mode: LiveDeliveryMode, source: LiveDeliverySource): bool
 }
 
 function visibleTo(auth: AuthContext, session: LiveSession): boolean {
-  // Local development only: every signed-in user can see every session so the
-  // web flow can be exercised without seeding cross-school visibility.
-  if (isDevelopment) return true;
+  // Explicit local opt-in only. RLS still confines the actual rows, so this
+  // never grants cross-school database visibility to a non-owner.
+  if (isDevLiveOpen) return true;
   if (auth.globalRole === 'PLATFORM_OWNER') return true;
   if (auth.userId === session.instructorId) return true;
   if (auth.schoolId === session.schoolId) return true;
@@ -77,7 +77,7 @@ function assertCanView(auth: AuthContext, session: LiveSession): void {
 
 /** Same rules as visibleTo(), expressed as SQL so count/skip/take stay correct. */
 function visibilityWhere(auth: AuthContext): Prisma.LiveSessionWhereInput {
-  if (isDevelopment || auth.globalRole === 'PLATFORM_OWNER') return {};
+  if (isDevLiveOpen || auth.globalRole === 'PLATFORM_OWNER') return {};
   const or: Prisma.LiveSessionWhereInput[] = [{ instructorId: auth.userId }];
   if (auth.schoolId) {
     or.push({ schoolId: auth.schoolId });
@@ -87,12 +87,13 @@ function visibilityWhere(auth: AuthContext): Prisma.LiveSessionWhereInput {
 }
 
 /**
- * Transaction-local context for RLS-protected live reads. Development keeps the
- * relaxed platform view; owners are platform actors; platform instructors get a
- * user-only context and rely on the instructor-read policy for their sessions.
+ * Transaction-local context for RLS-protected live reads. Only the platform owner
+ * is a platform actor: the explicit local live relaxation never broadens DB
+ * context. Platform instructors get a user-only context and rely on the
+ * instructor-read policy for their sessions.
  */
 export function liveDbContext(auth: AuthContext): DbContext {
-  if (isDevelopment || auth.globalRole === 'PLATFORM_OWNER') return { isPlatform: true };
+  if (auth.globalRole === 'PLATFORM_OWNER') return { isPlatform: true };
   if (auth.globalRole === 'PLATFORM_INSTRUCTOR') return { userId: auth.userId };
   return { userId: auth.userId, schoolId: auth.schoolId, isPlatform: false };
 }
@@ -183,21 +184,21 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
   const school = await tx.school.findUnique({ where: { id: schoolId } });
   if (!school) throw notFound('المدرسة غير موجودة');
 
-  // Delivery-mode/source constraints are relaxed only in local development.
+  // Delivery-mode/source constraints are relaxed only with the explicit local opt-in.
   const source =
     input.deliverySource ??
-    (isDevelopment && school.liveDeliveryMode === 'BOTH'
+    (isDevLiveOpen && school.liveDeliveryMode === 'BOTH'
       ? 'PLATFORM'
       : defaultSource(school.liveDeliveryMode));
   if (
-    !isDevelopment &&
+    !isDevLiveOpen &&
     !sourceAllowed(school.liveDeliveryMode, source) &&
     !input.deliveryException
   ) {
     throw forbidden(`نمط التسليم لهذه المدرسة لا يسمح بمصدر ${source}`);
   }
   if (
-    !isDevelopment &&
+    !isDevLiveOpen &&
     input.deliveryException &&
     auth.globalRole !== 'PLATFORM_OWNER' &&
     auth.schoolRole !== 'SCHOOL_ADMIN'
@@ -207,7 +208,7 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
 
   const instructor = await tx.user.findUnique({ where: { id: input.instructorId } });
   if (!instructor) throw notFound('المحاضر غير موجود');
-  if (!isDevelopment) {
+  if (!isDevLiveOpen) {
     if (source === 'PLATFORM') {
       if (
         instructor.globalRole !== 'PLATFORM_INSTRUCTOR' &&
@@ -418,7 +419,7 @@ export async function setSessionStatus(id: string, status: LiveSessionStatus, au
 
     if (status === 'LIVE') {
       if (
-        !isDevelopment &&
+        !isDevLiveOpen &&
         (session.status === 'ENDED' || session.status === 'CANCELLED')
       ) {
         throw conflict('لا يمكن بدء جلسة منتهية أو ملغية');
@@ -481,7 +482,7 @@ export async function issueRtcToken(sessionId: string, auth: AuthContext, rawDev
 
   const deviceId = rawDeviceId.trim() || 'web';
   return withSystem(async (tx) => {
-    if (!isDevelopment && (session.status === 'ENDED' || session.status === 'CANCELLED')) {
+    if (!isDevLiveOpen && (session.status === 'ENDED' || session.status === 'CANCELLED')) {
       throw conflict('الجلسة منتهية أو ملغية');
     }
 

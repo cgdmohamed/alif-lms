@@ -11,6 +11,7 @@ import { sendNotification, setVapidDetails } from 'web-push';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { env } from '../../env.js';
 import { logger } from '../../middleware/logger.js';
+import { forbidden } from '../../utils/http-error.js';
 import { realtime } from '../realtime/realtime.js';
 import type { NotificationListQuery, PushSubscribeInput } from './notification.schemas.js';
 
@@ -215,40 +216,48 @@ export function webPushConfig() {
 
 export async function registerPushSubscription(ctx: DbContext, input: PushSubscribeInput) {
   if (!ctx.userId) throw new Error('Missing user context');
-  const subscription = await withSystem((tx) =>
-    tx.pushSubscription.upsert({
-      where: { token: input.token },
-      create: {
-        userId: ctx.userId as string,
-        platform: input.platform,
-        token: input.token,
-        endpoint: input.endpoint,
-        keys: input.keys as Prisma.InputJsonValue | undefined,
-      },
-      update: {
-        userId: ctx.userId as string,
+  const userId = ctx.userId;
+  try {
+    // RLS hides another user's token from the scoped lookup. Use update-or-create
+    // instead of upsert: Postgres evaluates upsert's ON CONFLICT clause against
+    // the hidden row and can fail with an RLS error rather than a unique violation.
+    const subscription = await withDb(ctx, async (tx) => {
+      const own = await tx.pushSubscription.findUnique({
+        where: { token: input.token },
+        select: { id: true },
+      });
+      const data = {
         platform: input.platform,
         endpoint: input.endpoint,
         keys: input.keys as Prisma.InputJsonValue | undefined,
         revokedAt: null,
         lastUsedAt: new Date(),
-      },
-    }),
-  );
-  return {
-    id: subscription.id,
-    platform: subscription.platform,
-    createdAt: subscription.createdAt.toISOString(),
-  };
+      };
+      if (own) {
+        return tx.pushSubscription.update({ where: { id: own.id }, data });
+      }
+      return tx.pushSubscription.create({
+        data: { ...data, userId, token: input.token },
+      });
+    });
+    return {
+      id: subscription.id,
+      platform: subscription.platform,
+      createdAt: subscription.createdAt.toISOString(),
+    };
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      throw forbidden('هذا الرمز مستخدم بحساب آخر');
+    }
+    throw error;
+  }
 }
 
 export async function revokePushSubscription(ctx: DbContext, token: string) {
-  const result = await withDb(ctx, (tx) =>
-    tx.pushSubscription.updateMany({
-      where: { token, revokedAt: null },
-      data: { revokedAt: new Date() },
-    }),
-  );
+  // A device token is a registration, not a historical record. Removing it lets
+  // a later user of the same device register it after the owner signs out;
+  // RLS confines the delete to the caller's own subscription.
+  const result = await withDb(ctx, (tx) => tx.pushSubscription.deleteMany({ where: { token } }));
   return result.count > 0;
 }
 

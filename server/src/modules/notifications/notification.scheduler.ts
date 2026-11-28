@@ -1,36 +1,85 @@
-import { InvoiceStatus, LicenseStatus, NotificationType } from '@prisma/client';
+import { InvoiceStatus, LicenseStatus, NotificationType, Prisma } from '@prisma/client';
 import { withSystem } from '../../db.js';
 import { env } from '../../env.js';
 import { logger } from '../../middleware/logger.js';
 import {
+  licenseStatusNotificationInput,
   notifyAssignmentDue,
   notifyInvoiceDue,
   notifyLicenseStatusChanged,
   notifyLiveSessionStarting,
 } from './notification.events.js';
 import { cleanupExpiredRecordings } from '../live/recording-retention.service.js';
-import { cleanupExpiredNotifications } from './notification.service.js';
+import { cleanupExpiredNotifications, notifyUsers } from './notification.service.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+const OUTBOX_BATCH = 20;
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 let lastCleanup = 0;
 
 /**
+ * Drains durable notification work left by state changes. Notification rows are
+ * inserted before a job is deleted, so a crash between those steps is safe: the
+ * stable dedupeKey makes the retry idempotent.
+ */
+async function processNotificationOutbox() {
+  const jobs = await withSystem((tx) =>
+    tx.notificationOutbox.findMany({ orderBy: { createdAt: 'asc' }, take: OUTBOX_BATCH }),
+  );
+
+  for (const job of jobs) {
+    try {
+      const userIds = Array.isArray(job.userIds)
+        ? job.userIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const payload =
+        job.payload && typeof job.payload === 'object' && !Array.isArray(job.payload)
+          ? (job.payload as Record<string, unknown>)
+          : {};
+      await notifyUsers(userIds, {
+        type: job.type,
+        category: job.category,
+        title: job.title,
+        body: job.body,
+        payload,
+        schoolId: job.schoolId ?? undefined,
+        dedupeKey: job.dedupeKey,
+        expiresAt: job.expiresAt ?? undefined,
+      });
+      await withSystem((tx) => tx.notificationOutbox.delete({ where: { id: job.id } }));
+    } catch (error) {
+      logger.warn({ err: error, outboxId: job.id }, 'Notification outbox job failed');
+      await withSystem((tx) =>
+        tx.notificationOutbox.update({
+          where: { id: job.id },
+          data: {
+            attempts: { increment: 1 },
+            lastError: String(error).slice(0, 500),
+          },
+        }),
+      );
+    }
+  }
+}
+
+/**
  * In-process periodic scan for time-based notifications. Every notification has
  * a stable dedupeKey, so overlapping scans and process restarts never duplicate
- * rows. A queue/worker can replace this without changing the emitters.
+ * rows. State changes enqueue outbox work in the same transaction; the next scan
+ * drains it. A queue/worker can replace this without changing the emitters.
  */
 export async function scanNotificationWindows() {
   if (running) return;
   running = true;
   const now = new Date();
   try {
+    await processNotificationOutbox();
     const windows = await withSystem(async (tx) => {
-      const [sessions, dueSoon, overdue, invoices, expiring, expired] = await Promise.all([
+      const [sessions, dueSoon, overdue, invoices, expiring, overdueLicenses] = await Promise.all([
         tx.liveSession.findMany({
           where: {
             status: 'SCHEDULED',
@@ -89,7 +138,56 @@ export async function scanNotificationWindows() {
           select: { id: true, schoolId: true, courseId: true, expiresAt: true },
         }),
       ]);
-      return { sessions, dueSoon, overdue, invoices, expiring, expired };
+
+      // Persist the status change and its notification work in one transaction.
+      // The expiry bound is repeated in the write so a renewal/extension that
+      // moves expiresAt into the future between the read and this update cannot
+      // be overwritten. No outbox row is queued unless the update actually won.
+      let expiredJobs: Prisma.NotificationOutboxCreateManyInput[] = [];
+      if (overdueLicenses.length > 0) {
+        const actuallyExpired = await tx.license.updateManyAndReturn({
+          where: {
+            id: { in: overdueLicenses.map((license) => license.id) },
+            status: LicenseStatus.ACTIVE,
+            expiresAt: { lte: now },
+          },
+          data: { status: LicenseStatus.EXPIRED },
+          select: { id: true, schoolId: true, courseId: true, expiresAt: true },
+        });
+
+        expiredJobs = await Promise.all(
+          actuallyExpired.map(async (license) => {
+            const course = await tx.course.findUnique({
+              where: { id: license.courseId },
+              select: { title: true },
+            });
+            const admins = await tx.schoolMembership.findMany({
+              where: { schoolId: license.schoolId, status: 'ACTIVE', role: 'SCHOOL_ADMIN' },
+              select: { userId: true },
+            });
+            const input = licenseStatusNotificationInput(
+              license,
+              'EXPIRED',
+              course?.title ?? 'دورة',
+            );
+            return {
+              dedupeKey: input.dedupeKey,
+              userIds: admins.map((admin) => admin.userId) as Prisma.InputJsonValue,
+              type: input.type,
+              category: input.category,
+              title: input.title,
+              body: input.body,
+              payload: (input.payload ?? {}) as Prisma.InputJsonValue,
+              schoolId: license.schoolId,
+              expiresAt: input.expiresAt,
+            };
+          }),
+        );
+        if (expiredJobs.length > 0) {
+          await tx.notificationOutbox.createMany({ data: expiredJobs, skipDuplicates: true });
+        }
+      }
+      return { sessions, dueSoon, overdue, invoices, expiring, expiredJobs };
     });
 
     for (const session of windows.sessions) {
@@ -110,9 +208,6 @@ export async function scanNotificationWindows() {
     }
     for (const license of windows.expiring) {
       await notifyLicenseStatusChanged(license, 'EXPIRING').catch(() => undefined);
-    }
-    for (const license of windows.expired) {
-      await notifyLicenseStatusChanged(license, 'EXPIRED').catch(() => undefined);
     }
 
     if (Date.now() - lastCleanup > DAY) {
