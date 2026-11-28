@@ -381,9 +381,13 @@ export async function notifyInstallmentDue(installment: InstallmentLike, invoice
   });
 }
 
-export async function notifyLicenseStatusChanged(license: LicenseLike, status: string) {
-  const title = await courseTitle(license.courseId);
-  await notifySchoolRoles(license.schoolId, ['SCHOOL_ADMIN'], {
+/** Shared by immediate emitters and the transactional notification outbox. */
+export function licenseStatusNotificationInput(
+  license: LicenseLike,
+  status: string,
+  courseTitleValue: string,
+): NotificationInput & { dedupeKey: string } {
+  return {
     type: NotificationType.LICENSE_STATUS_CHANGED,
     category: NotificationCategory.BILLING,
     title:
@@ -392,7 +396,7 @@ export async function notifyLicenseStatusChanged(license: LicenseLike, status: s
         : status === 'EXPIRED'
           ? 'انتهى ترخيص'
           : 'ترخيص قارب على الانتهاء',
-    body: `ترخيص دورة «${title}» ${
+    body: `ترخيص دورة «${courseTitleValue}» ${
       status === 'ACTIVE' ? 'أصبح نشطاً' : status === 'EXPIRED' ? 'منتهٍ' : 'قارب على الانتهاء'
     }.`,
     dedupeKey: `license:${license.id}:${status}:${license.expiresAt.toISOString()}`,
@@ -401,7 +405,15 @@ export async function notifyLicenseStatusChanged(license: LicenseLike, status: s
       licenseId: license.id,
       courseId: license.courseId,
     },
-  });
+  };
+}
+
+export async function notifyLicenseStatusChanged(license: LicenseLike, status: string) {
+  await notifySchoolRoles(
+    license.schoolId,
+    ['SCHOOL_ADMIN'],
+    licenseStatusNotificationInput(license, status, await courseTitle(license.courseId)),
+  );
 }
 
 export async function notifyMemberCreated(member: MembershipLike, actorId?: string | null) {

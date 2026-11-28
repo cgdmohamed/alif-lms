@@ -39,6 +39,7 @@ let courseId: string;
 let expiredCourseId: string;
 let seatCourseId: string;
 let expiredLicenseId: string;
+let expiredLicenseExpiresAt: string;
 let ownSessionId: string;
 let foreignSessionId: string;
 let categoryId: string;
@@ -154,6 +155,7 @@ beforeAll(async () => {
       },
     });
     expiredLicenseId = expiredLicense.id;
+    expiredLicenseExpiresAt = expiredLicense.expiresAt.toISOString();
 
     const category = await tx.courseCategory.create({
       data: { name: `PR0 Category ${unique}` },
@@ -204,6 +206,7 @@ afterAll(async () => {
     });
     const userIds = [...new Set([...createdUserIds, ...users.map((user) => user.id)])];
     await tx.notification.deleteMany({ where: { userId: { in: userIds } } });
+    await tx.notificationOutbox.deleteMany({ where: { schoolId } });
     await tx.pushSubscription.deleteMany({ where: { userId: { in: userIds } } });
     await tx.liveSession.deleteMany({ where: { id: { in: [ownSessionId, foreignSessionId] } } });
     await tx.assignment.deleteMany({ where: { schoolId } });
@@ -464,33 +467,73 @@ describe('PR-0 security hardening', () => {
     ).toBe(1);
   });
 
-  it('persists expired licences before emitting the expiry notification', async () => {
+  it('commits the expiry transition and its retryable notification work together', async () => {
+    const dedupeKey = `license:${expiredLicenseId}:EXPIRED:${expiredLicenseExpiresAt}`;
     await scanNotificationWindows();
-    const expired = await withSystem((tx) =>
-      tx.license.findUniqueOrThrow({ where: { id: expiredLicenseId } }),
-    );
-    expect(expired.status).toBe(LicenseStatus.EXPIRED);
-    const active = await withSystem((tx) =>
-      tx.license.findFirst({ where: { schoolId, courseId } }),
-    );
-    expect(active?.status).toBe(LicenseStatus.ACTIVE);
+
+    const snapshot = await withSystem(async (tx) => {
+      const expired = await tx.license.findUniqueOrThrow({ where: { id: expiredLicenseId } });
+      const active = await tx.license.findFirst({ where: { schoolId, courseId } });
+      const outbox = await tx.notificationOutbox.findMany({ where: { dedupeKey } });
+      const notificationCount = await tx.notification.count({ where: { dedupeKey } });
+      return { expired, active, outbox, notificationCount };
+    });
+
+    expect(snapshot.expired.status).toBe(LicenseStatus.EXPIRED);
+    expect(snapshot.active?.status).toBe(LicenseStatus.ACTIVE);
+    expect(snapshot.outbox).toHaveLength(1);
+    expect(snapshot.outbox[0]).toMatchObject({ schoolId, dedupeKey });
+    // The status transition must not be mistaken for successful delivery.
+    expect(snapshot.notificationCount).toBe(0);
   });
 
-  it('does not expire a renewed licence whose extension moved the expiry forward', async () => {
+  it('drains the expiry outbox into the canonical inbox without duplicates on retry', async () => {
+    const dedupeKey = `license:${expiredLicenseId}:EXPIRED:${expiredLicenseExpiresAt}`;
+    await scanNotificationWindows();
+
+    const first = await withSystem(async (tx) => {
+      const notifications = await tx.notification.findMany({
+        where: { dedupeKey },
+        select: { userId: true },
+      });
+      const outboxCount = await tx.notificationOutbox.count({ where: { dedupeKey } });
+      return { notifications, outboxCount };
+    });
+    expect(first.notifications).toHaveLength(3);
+    expect(first.notifications.map((row) => row.userId).sort()).toEqual(
+      [adminId, tokenAId, tokenBId].sort(),
+    );
+    expect(first.outboxCount).toBe(0);
+
+    await scanNotificationWindows();
+    const retriedCount = await withSystem((tx) =>
+      tx.notification.count({ where: { dedupeKey } }),
+    );
+    expect(retriedCount).toBe(3);
+  });
+
+  it('does not expire or enqueue a renewed licence whose extension moved the expiry forward', async () => {
+    const renewedExpiresAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
     await withSystem((tx) =>
       tx.license.update({
         where: { id: expiredLicenseId },
         data: {
           status: LicenseStatus.ACTIVE,
-          expiresAt: new Date(Date.now() + 30 * 86_400_000),
+          expiresAt: new Date(renewedExpiresAt),
         },
       }),
     );
     await scanNotificationWindows();
-    const renewed = await withSystem((tx) =>
-      tx.license.findUniqueOrThrow({ where: { id: expiredLicenseId } }),
-    );
-    expect(renewed.status).toBe(LicenseStatus.ACTIVE);
+
+    const snapshot = await withSystem(async (tx) => {
+      const renewed = await tx.license.findUniqueOrThrow({ where: { id: expiredLicenseId } });
+      const outbox = await tx.notificationOutbox.findMany({
+        where: { dedupeKey: `license:${expiredLicenseId}:EXPIRED:${renewedExpiresAt}` },
+      });
+      return { renewed, outbox };
+    });
+    expect(snapshot.renewed.status).toBe(LicenseStatus.ACTIVE);
+    expect(snapshot.outbox).toHaveLength(0);
   });
 
   it('exposes school role in DB context and scopes shared catalog and webhook ledger rows', async () => {

@@ -147,7 +147,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R64 | Excessive `withSystem` usage | NEEDS FIX | 137 call sites; write paths bypass RLS | User-facing push registration and tenant-owned reads use scoped context; documented rule: `withSystem` only for auth bootstrap, seed, signed webhook, scheduler/system jobs | **PR-0** |
 | R65 | RLS coverage for tenant-owned records | NEEDS FIX | `CourseCategory`, `CourseCategoryLink`, `LiveRecordingEvent` have no RLS; catalog globally shared; webhook ledger system-owned | Catalog: authenticated read + platform-only write; ledger: platform-only; every new tenant-owned table gets `FORCE RLS` + `tenant_isolation`; existing policies unchanged | **PR-0** |
 | R66 | CSV class assignment | NEEDS FIX | `className` parsed and ignored | Resolved per row against school classes; unknown class reported per row; default class used when omitted; seat check per resolved class | **PR-0** |
-| R67 | License status consistency | NEEDS FIX | Scheduler only notifies; DB stays `ACTIVE` after expiry | Scheduler persists `EXPIRED` after notifications; status history audited; access logic unchanged | **PR-0** |
+| R67 | License status consistency | NEEDS FIX | Scheduler only notifies; DB stays `ACTIVE` after expiry | Scheduler persists `EXPIRED` atomically with a retryable notification outbox row; stable dedupe keeps retries idempotent; access logic unchanged | **PR-0** |
 | R68 | Migration ordering conventions | NEEDS FIX | Duplicate prefixes at `20261125120000` and `20261127000000` | New migrations use unique UTC timestamp prefixes; automated test rejects duplicate prefixes; existing applied migrations are never renamed | **PR-0** |
 | R69 | Additive migrations and history preservation | COMPLETE / monitored | Most migrations additive; historical exceptions documented | All new migrations additive; no row deletion or destructive FK rewrites; snapshots preserved | All PRs |
 | R70 | Arabic RTL and fixed branding | COMPLETE | `index.html:2,7`, status registry, Latin numerals, fixed brand tokens | Every new screen uses shared status labels, RTL layout, Latin numerals; no theme/white-label config | All PRs |
@@ -224,10 +224,10 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R63 | `server/src/db.ts` sets transaction-local `app.current_school_role`; `20261128140000_pr0_security_hardening` exposes `app_current_school_role()`. No RLS policy references it yet. |
 | R62 / R64 | `notification.service.ts` scopes push-token registration to `withDb(ctx)` with a scoped read → update-or-create path; another user's token hits the unique constraint and is mapped to `403` with no system-context probe or ownership transfer. Revocation hard-deletes the caller-owned row so the next account on the same device can register the token. |
 | R66 | `members.service.ts` resolves each CSV class name against that school's classes, reports unknown classes per row, uses `defaultClassId` only when the name is omitted, and seat-checks the resolved class. |
-| R67 | `notification.scheduler.ts` persists `LicenseStatus.EXPIRED` before emitting the expiry notification, repeating the `status: ACTIVE` and `expiresAt <= now` bounds in the write so a renewal/extension cannot be overwritten. |
+| R67 | `notification.scheduler.ts` persists `LicenseStatus.EXPIRED` and a `NotificationOutbox` work item in one transaction, repeating the `status: ACTIVE` and `expiresAt <= now` bounds in the write so a renewal/extension cannot be overwritten. The next scan inserts canonical `Notification` rows before deleting the job; a crash between those steps is retried idempotently through the stable `dedupeKey`. The outbox is a retry queue, not a delivery log. |
 | R45 | `admin-web/src/notifications/deepLink.ts` and `App.tsx` open the live-session detail from `route.sessionId`; unknown hints fall back safely. |
 | R65 / R68 | Migration adds `catalog_read`/`catalog_write` to `CourseCategory`/`CourseCategoryLink` and `live_recording_event_system` to `LiveRecordingEvent` (new unique prefix `20261128140000`). `tests/migration-order.test.ts` rejects new duplicate prefixes and grandfathers the two already-applied legacy prefixes. |
-| R72 | `tests/pr0-security.test.ts` (12 tests) and `tests/migration-order.test.ts` (2 tests); `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`, and this document updated. |
+| R72 | `tests/pr0-security.test.ts` (13 tests, including outbox commit/drain/retry and renewal cases) and `tests/migration-order.test.ts` (2 tests); `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`, and this document updated. |
 | R64 / R68 review | `withSystem` remains limited to the auth bootstrap, signed webhook, scheduler and trusted admin imports. Live reads stay scoped under `withDb(liveDbContext(auth))`; shared course/library access is unchanged; push registration/revocation is owner-scoped. |
 | R69 review | `requireAuth` performs one `withSystem` transaction with three indexed look-up paths (user PK, refresh-session PK, `(userId, schoolId)` membership unique index); no per-record role query or new N+1 was introduced. |
 
@@ -238,10 +238,11 @@ All DB commands used the isolated test instance on port 5433 with explicit URLs;
 | Command | Result |
 |---|---|
 | `npm run typecheck` (`server/`) | Passed after the final hardening edits. |
-| `npx prisma migrate deploy` (explicit 5433 URLs) | 28 migrations deployed. Applied this run: `20261125120000_livekit_migration`, `20261128000000_assessment_runs`, `20261128010000_activity_definitions`, `20261128020000_live_activities`, `20261128030000_activity_hardening`, `20261128031500_activity_hardening_backfill`, `20261128140000_pr0_security_hardening`. |
-| `npx prisma migrate status` (explicit 5433 URLs) | `28 migrations found`; `Database schema is up to date!` |
-| `npx vitest run tests/pr0-security.test.ts tests/migration-order.test.ts` | **2 files passed, 14 tests passed.** |
-| `npm test` (`server/`, isolated DB env, WinGet FFmpeg directory added to `PATH`) | **33 files passed, 258 tests passed, 0 failed, 0 skipped.** `tests/recording-media.test.ts` now passes. |
+| `npx prisma migrate deploy` (explicit 5433 URLs) | 29 migrations deployed. Applied this run: `20261125120000_livekit_migration`, `20261128000000_assessment_runs`, `20261128010000_activity_definitions`, `20261128020000_live_activities`, `20261128030000_activity_hardening`, `20261128031500_activity_hardening_backfill`, `20261128140000_pr0_security_hardening`, `20261128150000_notification_outbox`. |
+| `npx prisma migrate status` (explicit 5433 URLs) | `29 migrations found`; `Database schema is up to date!` |
+| `npx vitest run tests/pr0-security.test.ts tests/migration-order.test.ts` | **2 files passed, 15 tests passed.** |
+| `npx vitest run tests/pr0-security.test.ts tests/notifications.test.ts` | **2 files passed, 23 tests passed** (includes the outbox drain/retry assertions and existing notification fanout tests). |
+| `npm test` (`server/`, isolated DB env, WinGet FFmpeg directory added to `PATH`) | **33 files passed, 259 tests passed, 0 failed, 0 skipped.** `tests/recording-media.test.ts` now passes. |
 | FFmpeg check | `ffmpeg` and `ffprobe` 9.1-full_build-www.gyan.dev exist at `C:\Users\Mohamed\AppData\Local\Microsoft\WinGet\Links\`, but that directory is not on the default shell `PATH`. Verification prefixed `PATH` with it; no `LIVE_RECORDING_FFMPEG_PATH`/`LIVE_RECORDING_FFPROBE_PATH` overrides were kept because a config-default test asserts the bare `ffmpeg`/`ffprobe` values. An override run caused only that default-value assertion to fail; the clean PATH-only rerun above passed. |
 | `npm run typecheck` (`mobile/`) | Passed. |
 | `npm run typecheck && npm run build` (`admin-web/`) | Passed; Vite emits the pre-existing chunk-size warning (>500 kB). |
@@ -252,6 +253,7 @@ All DB commands used the isolated test instance on port 5433 with explicit URLs;
 - Confirm the dev gate is acceptable: local live relaxation now requires both `NODE_ENV=development` and `ALIF_DEV_OPEN_LIVE=true`, and never widens DB context for non-owners.
 - Confirm `app.current_school_role` stays unused by RLS until the PR-1 static matrix exists.
 - Confirm `withSystem` remains the exception, not the default, for user-facing reads and writes.
+- Confirm the expiry outbox is acceptable: the licence transition and notification work commit together, `Notification` remains the canonical user inbox, and retries are idempotent via the stable dedupe key.
 - Confirm the push-token lifecycle is acceptable: registration keeps ownership, revocation releases the device token, and the next account can register it only after the owner revokes it.
 - Confirm FFmpeg must be installed and discoverable on the API/media worker; in this environment the WinGet install needs an explicit `PATH` entry, which is a deployment/environment requirement, not a code failure.
 - Confirm the pre-existing `TODO.md` DRM note is still unmodified and excluded from this PR.

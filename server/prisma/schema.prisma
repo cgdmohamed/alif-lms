@@ -1016,6 +1016,30 @@ model Notification {
   @@index([userId, category, createdAt])
 }
 
+/**
+ * Transactional notification work item. Rows are created in the same
+ * transaction as the state change that causes a notification and deleted only
+ * after the canonical Notification rows exist. This is a retry queue, not a
+ * delivery log; the user inbox remains the Notification table.
+ */
+model NotificationOutbox {
+  id         String               @id @default(uuid()) @db.Uuid
+  dedupeKey  String               @unique
+  userIds    Json
+  type       NotificationType
+  category   NotificationCategory
+  title      String
+  body       String
+  payload    Json
+  schoolId   String?              @db.Uuid
+  expiresAt  DateTime?
+  createdAt  DateTime             @default(now())
+  attempts   Int                  @default(0)
+  lastError  String?
+
+  @@index([createdAt])
+}
+
 model PushSubscription {
   id         String       @id @default(uuid()) @db.Uuid
   userId     String       @db.Uuid
