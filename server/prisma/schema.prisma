@@ -12,7 +12,11 @@ datasource db {
 enum GlobalRole {
   PLATFORM_OWNER
   PLATFORM_INSTRUCTOR
+  // Appended after NONE so the enum order matches the additive migration.
   NONE
+  PLATFORM_OPERATIONS
+  PLATFORM_CONTENT_MANAGER
+  PLATFORM_FINANCE
 }
 
 enum SchoolStatus {
@@ -210,10 +214,13 @@ model User {
   name         String
   passwordHash String
   avatarUrl    String?
-  globalRole   GlobalRole @default(NONE)
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  globalRole         GlobalRole @default(NONE)
+  /** Set when platform staff are deactivated; role links are cleared but history stays listable. */
+  staffDeactivatedAt DateTime?
+  createdAt          DateTime   @default(now())
+  updatedAt          DateTime   @updatedAt
 
+  globalRoles          UserRole[]
   memberships          SchoolMembership[]
   refreshTokens        RefreshToken[]
   auditLogs            AuditLog[]             @relation("AuditActor")
@@ -243,6 +250,23 @@ model User {
   pushSubscriptions    PushSubscription[]     @relation("UserPushSubscriptions")
 
   @@index([globalRole, name])
+}
+
+/**
+ * Predefined platform roles held by a staff member. `User.globalRole` is kept
+ * as the compatibility primary role; these links are the source of truth for
+ * multi-role staff. `NONE` is never stored here.
+ */
+model UserRole {
+  id        String     @id @default(uuid()) @db.Uuid
+  userId    String     @db.Uuid
+  role      GlobalRole
+  createdAt DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, role])
+  @@index([role])
 }
 
 model RefreshToken {

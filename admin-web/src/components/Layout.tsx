@@ -9,19 +9,20 @@ import {
   Radio,
   ReceiptText,
   School,
+  ShieldCheck,
   UserPlus,
   UserRound,
   UsersRound,
   Video,
   type LucideIcon,
 } from 'lucide-react';
-import type { Me, SearchSelection, Session } from '../api/types';
+import type { GlobalRole, Me, PlatformPermission, SearchSelection, Session } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { GlobalSearch, type SearchIntent } from './GlobalSearch';
 import { NotificationBell } from './NotificationPanel';
 import { Badge, Button } from './ui';
 
-export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live';
+export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'staff';
 
 export type NavAction =
   | 'manage-school'
@@ -46,11 +47,12 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'library', label: 'مكتبة الدورات', icon: LibraryBig },
   { key: 'billing', label: 'الفوترة والتراخيص', icon: ReceiptText },
   { key: 'live', label: 'اللقاءات', icon: Radio },
+  { key: 'staff', label: 'فريق المنصة', icon: ShieldCheck },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الرئيسية', keys: ['overview'] },
-  { label: 'الإدارة', keys: ['schools', 'billing'] },
+  { label: 'الإدارة', keys: ['schools', 'billing', 'staff'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
 ];
 
@@ -82,6 +84,9 @@ export const TAB_LABELS: Record<TabKey, string> = Object.fromEntries(
 
 export const ROLE_LABELS: Record<string, string> = {
   PLATFORM_OWNER: 'مدير المنصة',
+  PLATFORM_OPERATIONS: 'عمليات المنصة',
+  PLATFORM_CONTENT_MANAGER: 'مدير محتوى المنصة',
+  PLATFORM_FINANCE: 'مالية المنصة',
   PLATFORM_INSTRUCTOR: 'مدرس المنصة',
   SCHOOL_ADMIN: 'أدمن المدرسة',
   SCHOOL_TEACHER: 'معلم',
@@ -100,18 +105,36 @@ function resolveContext(me: Me | null, session: Session | null) {
   return { globalRole, membership, schoolRole };
 }
 
+const STAFF_ROLES: GlobalRole[] = ['PLATFORM_OWNER', 'PLATFORM_OPERATIONS'];
+
+/** Staff UI is permission-driven; session roles are only a fallback before /auth/me resolves. */
+export function canViewStaff(me: Me | null, session: Session | null): boolean {
+  if (me) return Boolean(me.permissions?.includes('STAFF_READ'));
+  return Boolean(session?.user.globalRoles?.some((role) => STAFF_ROLES.includes(role)));
+}
+
+export function hasPlatformPermission(me: Me | null, permission: PlatformPermission): boolean {
+  return Boolean(me?.permissions?.includes(permission));
+}
+
 export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const { globalRole, schoolRole } = resolveContext(me, session);
+  const staffTab: TabKey[] = canViewStaff(me, session) ? ['staff'] : [];
   if (globalRole === 'PLATFORM_OWNER') {
-    return ['overview', 'schools', 'library', 'billing', 'live'];
+    return ['overview', 'schools', 'library', 'billing', 'live', ...staffTab];
+  }
+  // Operations only has the static staff permissions in PR-1; other platform
+  // tabs remain owner-only.
+  if (globalRole === 'PLATFORM_OPERATIONS') {
+    return ['overview', ...staffTab];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'library', 'billing', 'live'];
+    return ['overview', 'library', 'billing', 'live', ...staffTab];
   }
   if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
-    return ['overview', 'library', 'live'];
+    return ['overview', 'library', 'live', ...staffTab];
   }
-  return ['overview'];
+  return ['overview', ...staffTab];
 }
 
 /** The school a non-owner staff member manages, used by sidebar shortcuts. */

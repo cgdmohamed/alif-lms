@@ -4,6 +4,10 @@ import { withSystem, type DbContext } from '../db.js';
 import type { AccessTokenPayload } from '../types/auth.js';
 import { forbidden, unauthorized } from '../utils/http-error.js';
 import { verifyAccessToken } from '../utils/jwt.js';
+import {
+  hasPlatformPermission,
+  type PlatformPermission,
+} from '../utils/permissions.js';
 
 export const requireAuth: RequestHandler = async (req, _res, next) => {
   const header = req.headers.authorization;
@@ -29,7 +33,10 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     const state = await withSystem(async (tx) => {
       const user = await tx.user.findUnique({
         where: { id: auth.userId },
-        select: { globalRole: true },
+        select: {
+          globalRole: true,
+          globalRoles: { select: { role: true } },
+        },
       });
       if (!user) return { user: null, session: null, membership: null };
       const session = auth.sessionId
@@ -61,6 +68,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       return;
     }
     auth.globalRole = state.user.globalRole;
+    auth.globalRoles = state.user.globalRoles.map((link) => link.role);
 
     if (!auth.schoolId) {
       next();
@@ -93,6 +101,21 @@ export const requirePlatformOwner: RequestHandler = (req, _res, next) => {
   }
   next();
 };
+
+/** Static-matrix platform guard; non-owner roles never bypass RLS through this. */
+export function requirePlatformPermission(permission: PlatformPermission): RequestHandler {
+  return (req, _res, next) => {
+    if (!req.auth) {
+      next(unauthorized());
+      return;
+    }
+    if (!hasPlatformPermission(req.auth, permission)) {
+      next(forbidden('هذا الإجراء غير مسموح لدورك'));
+      return;
+    }
+    next();
+  };
+}
 
 export function requireSchoolRole(...roles: MembershipRole[]): RequestHandler {
   return (req, _res, next) => {

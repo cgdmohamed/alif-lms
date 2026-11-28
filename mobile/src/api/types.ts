@@ -4,7 +4,14 @@ import type {
   LiveActivitySummary,
 } from '@alif/activities';
 
-export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
+/** `NONE` is a compatibility placeholder; staff roles are held as a list on the server. */
+export type GlobalRole =
+  | 'PLATFORM_OWNER'
+  | 'PLATFORM_OPERATIONS'
+  | 'PLATFORM_CONTENT_MANAGER'
+  | 'PLATFORM_FINANCE'
+  | 'PLATFORM_INSTRUCTOR'
+  | 'NONE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT' | 'ACTIVITY';
@@ -116,7 +123,10 @@ export type SessionUser = {
   id: string;
   name: string;
   email: string;
+  /** Compatibility primary role; `globalRoles` is the source of truth for staff. */
   globalRole: GlobalRole;
+  /** Predefined role links; older tokens/clients may omit it. */
+  globalRoles?: GlobalRole[];
   schoolId?: string;
   schoolRole?: SchoolRole;
 };
@@ -128,6 +138,8 @@ export type Session = {
 };
 
 export type Me = SessionUser & {
+  /** Static permission codes computed from `globalRoles`; absent on older servers. */
+  permissions?: string[];
   memberships: Array<{
     schoolId: string;
     role: SchoolRole;

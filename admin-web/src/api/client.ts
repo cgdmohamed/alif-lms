@@ -1,12 +1,18 @@
 import type {
+  CreateStaffInput,
+  DeactivateStaffResult,
   NotificationDto,
   NotificationList,
   NotificationSince,
+  Paginated,
   PushSubscribeInput,
   PushSubscriptionSummary,
   PushWebConfig,
   Session,
+  StaffDto,
+  StaffListQuery,
   UnreadCount,
+  UpdateStaffInput,
 } from './types';
 
 const API_URL = (import.meta.env.VITE_API_URL ?? 'http://localhost:4000/api/v1').replace(/\/$/, '');
@@ -226,6 +232,34 @@ export const notificationsApi = {
     return api<{ revoked: boolean }>('/notifications/push/subscribe', {
       method: 'DELETE',
       body: { token },
+    });
+  },
+};
+
+/** Platform staff management (all authenticated, permission checked server-side). */
+export const staffApi = {
+  list(query: StaffListQuery = {}): Promise<Paginated<StaffDto>> {
+    const params = new URLSearchParams();
+    if (query.page !== undefined) params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+    if (query.q) params.set('q', query.q);
+    if (query.role) params.set('role', query.role);
+    if (query.status) params.set('status', query.status);
+    const suffix = params.toString();
+    return api<Paginated<StaffDto>>(`/staff${suffix ? `?${suffix}` : ''}`);
+  },
+  create(input: CreateStaffInput): Promise<StaffDto> {
+    return api<StaffDto>('/staff', { method: 'POST', body: input });
+  },
+  update(userId: string, input: UpdateStaffInput): Promise<StaffDto> {
+    return api<StaffDto>(`/staff/${encodeURIComponent(userId)}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  deactivate(userId: string): Promise<DeactivateStaffResult> {
+    return api<DeactivateStaffResult>(`/staff/${encodeURIComponent(userId)}/deactivate`, {
+      method: 'POST',
     });
   },
 };

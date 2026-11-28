@@ -12,6 +12,7 @@ import { notificationsRouter } from './modules/notifications/notification.routes
 import { profilesRouter, schoolProfilesRouter } from './modules/profiles/profiles.routes.js';
 import { searchRouter } from './modules/search/search.routes.js';
 import { schoolsRouter } from './modules/schools/schools.routes.js';
+import { staffRouter } from './modules/staff/staff.routes.js';
 
 export const apiRouter = Router();
 
@@ -30,5 +31,6 @@ apiRouter.use('/assignments', myAssignmentsRouter);
 apiRouter.use('/live', liveRouter);
 apiRouter.use('/search', searchRouter);
 apiRouter.use('/notifications', notificationsRouter);
+apiRouter.use('/staff', staffRouter);
 // Mounted after liveRouter so the unauthenticated LiveKit webhook keeps matching first.
 apiRouter.use('/live', recordingControlRouter);
