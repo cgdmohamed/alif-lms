@@ -28,7 +28,12 @@ export function SessionCard({
         <Text style={[styles.sectionTitle, { flex: 1 }]}>{session.course?.title ?? 'لقاء'}</Text>
         <Badge status={session.status} icon />
       </View>
-      <Text style={styles.muted}>تخصص: {session.school?.name ?? '—'}</Text>
+      <Text style={styles.muted}>المدرسة: {session.school?.name ?? '—'}</Text>
+      {session.instructor?.specializations.length ? (
+        <Text style={styles.tiny}>
+          تخصص المدرس: {session.instructor.specializations.join('، ')}
+        </Text>
+      ) : null}
       <Text style={styles.muted}>
         {showDate ? formatDate(session.scheduledAt) : formatTime(session.scheduledAt)}
       </Text>

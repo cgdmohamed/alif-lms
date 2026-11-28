@@ -40,11 +40,11 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R05 | Instructor management | PARTIAL | `PLATFORM_INSTRUCTOR` + `GET /live/instructors` picker (`live.routes.ts:69-74`); no CRUD | Authorized staff can create/update/deactivate instructors; role and school scope validated; list is searchable/paginated | PR-4 |
-| R06 | Instructor 360 profile | MISSING | `profiles.routes.ts:29-59` serves only student + school | Single profile aggregates identity, assigned runs/courses, sessions, attendance, results, activity; scope: owner/operations or self or related school staff; no raw keys | PR-4 |
-| R07 | Instructor specializations | MISSING | No field or relation | Specializations stored as simple enum/label list on instructor context; filterable in directory and shown in 360; no taxonomy engine | PR-4 |
-| R08 | Instructor availability | MISSING | No field | Weekly availability windows and blackout dates captured; scheduling validates against them; past availability remains in audit/history | PR-4/PR-6 |
-| R09 | Instructor course assignments | PARTIAL | `LiveSession.instructorId` only (`schema.prisma:788`) | Runs have a lead instructor and optional additional instructors via `CourseRunMember`-independent link; assignment history preserved; conflicts use existing advisory locks | PR-4/PR-5 |
+| R05 | Instructor management | COMPLETE | `/instructors` list/create/context/deactivate with static `STAFF_*` guards; shared staff create/deactivate path; `tests/pr4-instructors.test.ts` | Authorized staff can create/update/deactivate instructors; role and school scope validated; list is searchable/paginated | PR-4 |
+| R06 | Instructor 360 profile | COMPLETE | `GET /instructors/:userId/360` aggregates identity, courses, sessions, attendance, results and activity; self/related-school scope tested; no raw keys | Single profile aggregates identity, assigned runs/courses, sessions, attendance, results, activity; scope: owner/operations or self or related school staff; no raw keys | PR-4 |
+| R07 | Instructor specializations | COMPLETE | `User.instructorSpecializations`, directory filter, 360 display, and `instructor.specializations` on live sessions | Specializations stored as simple enum/label list on instructor context; filterable in directory and shown in 360; no taxonomy engine | PR-4 |
+| R08 | Instructor availability | COMPLETE (PR-4 slice) | Weekly UTC windows + blackout dates, creation-time 409 check, and context audit; duration-based/bulk scheduling remains PR-6 | Weekly availability windows and blackout dates captured; scheduling validates against them; past availability remains in audit/history | PR-4/PR-6 |
+| R09 | Instructor course assignments | PARTIAL | `GET /instructors/:userId/assignments` exposes `LiveSession.instructorId` history; run-level lead/additional instructors still require PR-5 | Runs have a lead instructor and optional additional instructors via `CourseRunMember`-independent link; assignment history preserved; conflicts use existing advisory locks | PR-4/PR-5 |
 
 ### M3 — School administration and lifecycle
 
@@ -152,7 +152,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R69 | Additive migrations and history preservation | COMPLETE / monitored | Most migrations additive; historical exceptions documented | All new migrations additive; no row deletion or destructive FK rewrites; snapshots preserved | All PRs |
 | R70 | Arabic RTL and fixed branding | COMPLETE | `index.html:2,7`, status registry, Latin numerals, fixed brand tokens | Every new screen uses shared status labels, RTL layout, Latin numerals; no theme/white-label config | All PRs |
 | R71 | No internal IDs or technical configuration exposed | PARTIAL | Keys/tokens stripped from DTOs; bare UUIDs in some UI text | New DTOs expose only navigation-safe IDs; no keys, tokens, VAPID private key, or config values; technical details stay behind diagnostic disclosure | All PRs |
-| R72 | Regression tests and docs | PARTIAL | 280 server tests pass after PR-3; no frontend test runner; docs updated for PR-0/PR-1/PR-2/PR-3 | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
+| R72 | Regression tests and docs | PARTIAL | 294 server tests pass after PR-4 review fixes; no frontend test runner; docs updated for PR-0/PR-1/PR-2/PR-3/PR-4 | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
 
 ---
 
@@ -179,7 +179,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-1 | `20261128160000_pr1_staff_roles`: `UserRole` join table (unique `(userId, role)`, RLS mirroring `user_read`/`user_write`, backfill from non-`NONE` scalar roles), nullable `User.staffDeactivatedAt`, and three appended `GlobalRole` values | No permission tables; static matrix in `server/src/utils/permissions.ts`; scalar `User.globalRole` retained as compatibility primary role |
 | PR-2 | School contact columns; document + internal-note storage using existing media/JSON where possible | Attachments reuse media upload; no white-label fields |
 | PR-3 | `20261128180000_pr3_students_classes`: transition snapshots on `SchoolMembership` and `ClassGroup` (`statusReason`, `deactivatedAt`, `previousRole`, `roleChangedAt`, `previousClassGroupId`, `previousGrade`, `academicPeriod`, `promotedAt`); `Installment.dueAt` is PR-9 | Additive columns only; reuse `MembershipStatus` and `ClassGroup.grade`; full chain stays in `AuditLog` |
-| PR-4 | Instructor specializations/availability on existing instructor context; no new profile table | 360 computed from existing records |
+| PR-4 | `20261128190000_pr4_instructor_context`: `instructorSpecializations` (`TEXT[]`), `instructorAvailability` (`JSONB`), `instructorBlackoutDates` (`TEXT[]`) on `User`; `20261128193000_pr4_former_instructor_marker`: `instructorDeactivatedAt` backfilled from deactivation audits | 360 and assignment history computed from existing `LiveSession`/`LiveAttendance`/`AttemptRun`/`AuditLog` records; full scope for aggregates, 50-item cap for the recent list only; no `CourseRun` or `CourseRunGroup` |
 | PR-5 | `CourseRun`, `CourseRunMember` (frozen snapshot); nullable `courseRunId` on `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, `LiveAttendance` | `CourseRunGroup` explicitly rejected |
 | PR-6 | `LiveSession.durationMinutes` (default 60) | Replaces hard-coded slot |
 | PR-7 | `Lesson.assessmentPhase` nullable enum | Reuse `AttemptRun` snapshots |
@@ -198,7 +198,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-1 — Staff roles and permission matrix | 1 | PR-0 | R01–R04; static matrix; multi-role | **Implemented on `pr-1-staff-roles`:** role changes immediate and audited, non-owner denied; see §7 |
 | PR-2 — School lifecycle and details | 1 | PR-1 | R11–R15 | Lifecycle, contact, documents, notes, admin replacement |
 | PR-3 — Students/classes/bulk/promotion | 1 | PR-0, PR-2 | R35, R37–R39 | **Implemented on `pr-3-students-classes-bulk-promotion`, pending review:** CSV class (PR-0) plus status/role changes, per-row bulk with dry-run, atomic student promotion and in-place class promotion; snapshots, audits and `tests/pr3-students-classes.test.ts` |
-| PR-4 — Instructor management, 360, specializations, availability, assignments | 1 | PR-1 | R05–R09 | Instructor directory + 360 + assignment history |
+| PR-4 — Instructor management, 360, specializations, availability, assignments | 1 | PR-1 | R05–R09 | **Implemented on `pr-4-instructor-management`, pending review:** instructor directory + 360 + assignment history, specializations and availability checks; see §8 |
 | PR-5 — Course runs and training groups | 2 | PR-1, PR-3, PR-4 | R16–R18 | Frozen membership from classes/individuals/multiple classes |
 | PR-6 — Scheduling and bulk scheduling | 2 | PR-5 | R19–R20 | Duration-based conflicts, atomic bulk, availability checks |
 | PR-7 — Attendance, assessments, results | 2 | PR-5, PR-6 | R21–R23 | Run attribution, PRE/POST pairing, snapshot-based results |
@@ -294,3 +294,30 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `npm run typecheck` (`server/`) | Passed. |
 | `npx vitest run tests/pr1-staff-roles.test.ts tests/migration-order.test.ts` | 2 files, 11 tests passed. |
 | `npm test` (full server suite, isolated DB on port 5433) | 34 files, 268 tests passed; 0 failed/skipped. |
+
+## 8. PR-4 implementation notes (instructor management)
+
+**Status:** Implemented on branch `pr-4-instructor-management`, pending review; R05–R08 are COMPLETE in §2 and R09 is PARTIAL for the session-level history that exists before PR-5.
+
+| Item | Implemented evidence |
+|---|---|
+| R05 endpoints | `server/src/modules/instructor/` mounted under `/api/v1/instructors`: paginated directory with `q`/`specialization`/`status`, create, context update, deactivation, 360, and assignment history. Writes use the existing `STAFF_*` static matrix and shared staff create/deactivate helpers; no new permission vocabulary. |
+| R06 360 + R09 history | Profile aggregates identity, assigned courses, sessions, attendance, results and audited activity from existing tables. Reads allow platform `STAFF_READ`, self, or school staff with a real related `LiveSession`; unrelated school staff and students receive `403`. Assignment history is `LiveSession.instructorId`-based and paginated with optional `schoolId`; run-level lead/additional instructors remain PR-5. |
+| R07 specializations | Simple deduplicated label list on `User.instructorSpecializations`, filterable in the directory, shown in 360, and exposed in live-session `instructor.specializations` through a DTO mapping that hides the raw column name. |
+| R08 availability | `instructorAvailability` UTC windows (`0=Sunday`..`6=Saturday`, `[start, end)`) and `instructorBlackoutDates` (`YYYY-MM-DD`) are validated on write and checked in `createSessionInTx`; empty windows mean unrestricted. `INSTRUCTOR_CONTEXT_UPDATED` stores `from`/`to`, and `LIVE_SESSION_CREATED` metadata now carries `instructorId`. |
+| Review fixes | `instructorDeactivatedAt` plus audit backfill keeps deactivated instructors distinct from other deactivated staff in the directory and identity guard; role reassignment clears the marker. 360 aggregates cover the full authorized session set while only the recent-session card is capped at 50. |
+| UI/docs | Admin gets an instructors tab, directory/context form, and 360/history detail view; mobile types plus `SessionCard` and course-detail labels now distinguish school from instructor specialization. `docs/API.md`, `docs/ARCHITECTURE.md`, and `CHANGELOG.md` updated. |
+
+### 8.1 Commands and actual results
+
+| Command | Result |
+|---|---|
+| `npx prisma generate` (`server/`) | Passed after stopping the stale local watcher that held the generated Windows engine file. |
+| `npx prisma migrate deploy` with explicit isolated 5433 URLs | 34 migrations found; `20261128190000_pr4_instructor_context` and review-fix `20261128193000_pr4_former_instructor_marker` applied to both isolated databases; "All migrations have been successfully applied." |
+| `npm run typecheck` (`server/`) | Passed. |
+| `npx vitest run tests/pr4-instructors.test.ts tests/migration-order.test.ts` | 2 files, 15 tests passed. |
+| `npm test` (full server suite, isolated DB on port 5433) | 37 files, 294 tests passed; 0 failed/skipped. |
+| `npm run typecheck` and `npm run build` (`admin-web/`) | Both passed; Vite emitted only the pre-existing chunk-size warning. |
+| `npm run typecheck` (`mobile/`) | Passed. |
+
+`npm run lint` remains a pre-existing setup gap (ESLint is not installed/configured in this workspace) and was not changed by PR-4.

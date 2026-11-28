@@ -218,6 +218,12 @@ model User {
   globalRole         GlobalRole @default(NONE)
   /** Set when platform staff are deactivated; role links are cleared but history stays listable. */
   staffDeactivatedAt DateTime?
+  /** Preserves instructor identity after staff deactivation clears role links. */
+  instructorDeactivatedAt DateTime?
+  /** Simple instructor context; no separate profile table or taxonomy engine. */
+  instructorSpecializations String[] @default([])
+  instructorAvailability    Json     @default("[]")
+  instructorBlackoutDates   String[] @default([])
   createdAt          DateTime   @default(now())
   updatedAt          DateTime   @updatedAt
 

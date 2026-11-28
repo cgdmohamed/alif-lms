@@ -273,6 +273,95 @@ export type DeactivateStaffResult = {
   revokedSessions: number;
 };
 
+/** Instructor context is stored directly on the platform staff user. */
+export type InstructorAvailabilityWindow = { day: number; start: string; end: string };
+
+export type InstructorDto = {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  globalRole: GlobalRole;
+  globalRoles: GlobalRole[];
+  active: boolean;
+  deactivatedAt: string | null;
+  specializations: string[];
+  availability: InstructorAvailabilityWindow[];
+  blackoutDates: string[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type InstructorListQuery = {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  specialization?: string;
+  status?: 'ACTIVE' | 'INACTIVE';
+};
+
+export type CreateInstructorInput = {
+  email: string;
+  name: string;
+  password: string;
+  specializations: string[];
+  availability: InstructorAvailabilityWindow[];
+  blackoutDates: string[];
+};
+
+export type UpdateInstructorContextInput = {
+  specializations?: string[];
+  availability?: InstructorAvailabilityWindow[];
+  blackoutDates?: string[];
+};
+
+export type InstructorSession = {
+  id: string;
+  schoolId: string;
+  courseId: string;
+  scheduledAt: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  status: LiveSessionStatus;
+  deliverySource: LiveDeliverySource;
+  deliveryException: boolean;
+  hasRecording: boolean;
+  createdAt: string;
+  assignedAt?: string;
+  attendanceCount?: number;
+  school?: { id: string; name: string };
+  course?: { id: string; title: string };
+};
+
+export type InstructorCourseSummary = {
+  courseId: string;
+  title: string;
+  sessions: number;
+  attendedLearners: number;
+  lastScheduledAt: string | null;
+};
+
+export type Instructor360 = {
+  identity: InstructorDto;
+  summary: {
+    assignedCourses: number;
+    sessions: number;
+    endedSessions: number;
+    attendanceRecords: number;
+    activityRuns: number;
+    averageScorePercent: number;
+  };
+  courses: InstructorCourseSummary[];
+  sessions: InstructorSession[];
+  results: {
+    runs: number;
+    graded: number;
+    averageScorePercent: number;
+    lastCompletedAt: string | null;
+  };
+  activity: Array<{ id: string; action: string; at: string }>;
+};
+
 export type AccountSession = {
   id: string;
   createdAt: string;
@@ -639,7 +728,7 @@ export type LiveSession = {
   recording?: RecordingAutomationResult;
   visibleSchoolIds: string[];
   course?: { id: string; title: string };
-  instructor?: { id: string; name: string };
+  instructor?: { id: string; name: string; specializations: string[] };
   school?: { id: string; name: string };
 };
 

@@ -299,7 +299,7 @@ export type LiveSession = {
   /** State only: room names and recording keys stay server-side. */
   hasRecording: boolean;
   course?: { id: string; title: string };
-  instructor?: { id: string; name: string };
+  instructor?: { id: string; name: string; specializations: string[] };
   school?: { id: string; name: string };
 };
 

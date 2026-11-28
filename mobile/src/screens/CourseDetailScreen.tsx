@@ -463,9 +463,14 @@ export function CourseDetailScreen({
                     {session.status === 'LIVE' ? 'اللقاء جارٍ الآن' : <CountdownText scheduledAt={session.scheduledAt} />}
                   </Text>
                   <Text style={styles.tiny}>
-                    المدرس: {session.instructor?.name ?? '—'} · تخصص:{' '}
+                    المدرس: {session.instructor?.name ?? '—'} · المدرسة:{' '}
                     {session.school?.name ?? '—'}
                   </Text>
+                  {session.instructor?.specializations.length ? (
+                    <Text style={styles.tiny}>
+                      تخصص المدرس: {session.instructor.specializations.join('، ')}
+                    </Text>
+                  ) : null}
                   <Text style={styles.tiny}>
                     المصدر: {deliverySourceLabel(session)}
                     {session.deliveryException ? ' · استثناء' : ''}

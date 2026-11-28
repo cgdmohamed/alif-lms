@@ -128,41 +128,51 @@ export async function listStaff(query: ListStaffQuery): Promise<Paginated<StaffD
   });
 }
 
-export async function createStaff(input: CreateStaffInput, actor: AuthContext): Promise<StaffDto> {
+/**
+ * Shared with instructor creation so a new instructor is written with its
+ * context in the same transaction as the staff user and role link.
+ */
+export async function createStaffInTx(
+  tx: Tx,
+  input: CreateStaffInput,
+  actor: AuthContext,
+): Promise<StaffRow> {
   if (input.roles.includes(GlobalRole.PLATFORM_OWNER) && !isOwner(actor)) {
     throw forbidden('فقط مدير المنصة يمكنه إسناد دور المالك');
   }
   const email = input.email.toLowerCase();
   const roles = normalizeGlobalRoles(input.roles);
 
-  const user = await withSystem(async (tx) => {
-    if (await tx.user.findUnique({ where: { email }, select: { id: true } })) {
-      throw conflict('الإيميل مستخدم بالفعل');
-    }
-    try {
-      const created = await tx.user.create({
-        data: {
-          email,
-          name: input.name,
-          passwordHash: await hashPassword(input.password),
-          globalRole: primaryGlobalRole(roles),
-          globalRoles: { create: roles.map((role) => ({ role })) },
-        },
-        select: staffSelect,
-      });
-      await writeAudit(tx, {
-        actorId: actor.userId,
-        action: 'STAFF_CREATED',
-        targetType: 'User',
-        targetId: created.id,
-        metadata: { roles },
-      });
-      return created;
-    } catch (error) {
-      if (isUniqueViolation(error)) throw conflict('الإيميل مستخدم بالفعل');
-      throw error;
-    }
-  });
+  if (await tx.user.findUnique({ where: { email }, select: { id: true } })) {
+    throw conflict('الإيميل مستخدم بالفعل');
+  }
+  try {
+    const created = await tx.user.create({
+      data: {
+        email,
+        name: input.name,
+        passwordHash: await hashPassword(input.password),
+        globalRole: primaryGlobalRole(roles),
+        globalRoles: { create: roles.map((role) => ({ role })) },
+      },
+      select: staffSelect,
+    });
+    await writeAudit(tx, {
+      actorId: actor.userId,
+      action: 'STAFF_CREATED',
+      targetType: 'User',
+      targetId: created.id,
+      metadata: { roles },
+    });
+    return created;
+  } catch (error) {
+    if (isUniqueViolation(error)) throw conflict('الإيميل مستخدم بالفعل');
+    throw error;
+  }
+}
+
+export async function createStaff(input: CreateStaffInput, actor: AuthContext): Promise<StaffDto> {
+  const user = await withSystem((tx) => createStaffInTx(tx, input, actor));
   return toDto(user);
 }
 
@@ -229,6 +239,9 @@ export async function updateStaff(
             ? {
                 globalRole: primaryGlobalRole(nextRoles),
                 staffDeactivatedAt: null,
+                // Role reassignment starts a new staff identity; prior instructor
+                // evidence lives in AuditLog, not on a reactivated account.
+                instructorDeactivatedAt: null,
                 globalRoles: {
                   deleteMany: {},
                   create: nextRoles.map((role) => ({ role })),
@@ -286,11 +299,15 @@ export async function deactivateStaff(
     }
 
     const revokedSessions = await revokeSessions(tx, user.id);
+    const wasInstructor = roles.includes(GlobalRole.PLATFORM_INSTRUCTOR);
     const updated = await tx.user.update({
       where: { id: user.id },
       data: {
         globalRole: GlobalRole.NONE,
         staffDeactivatedAt: new Date(),
+        // Role links are cleared below; keep a durable marker so the instructor
+        // directory and 360 guard can still recognise a former instructor.
+        ...(wasInstructor ? { instructorDeactivatedAt: new Date() } : {}),
         globalRoles: { deleteMany: {} },
       },
       select: staffSelect,

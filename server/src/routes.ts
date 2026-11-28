@@ -4,6 +4,7 @@ import { assignmentsRouter } from './modules/assignments/assignments.routes.js';
 import { myAssignmentsRouter } from './modules/assignments/my-assignments.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
+import { instructorRouter } from './modules/instructor/instructor.routes.js';
 import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
 import { recordingControlRouter } from './modules/live/recording-control.routes.js';
@@ -32,5 +33,6 @@ apiRouter.use('/live', liveRouter);
 apiRouter.use('/search', searchRouter);
 apiRouter.use('/notifications', notificationsRouter);
 apiRouter.use('/staff', staffRouter);
+apiRouter.use('/instructors', instructorRouter);
 // Mounted after liveRouter so the unauthenticated LiveKit webhook keeps matching first.
 apiRouter.use('/live', recordingControlRouter);
