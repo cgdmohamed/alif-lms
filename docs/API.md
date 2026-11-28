@@ -20,13 +20,18 @@
 
 | الدور | الصلاحية |
 | --- | --- |
-| `PLATFORM_OWNER` | كل شيء: المدارس، المكتبة، العروض، الفواتير، الدفعات، اللقاءات |
+| `PLATFORM_OWNER` | كل شيء: المدارس، المكتبة، العروض، الفواتير، الدفعات، اللقاءات، وإدارة الفريق |
+| `PLATFORM_OPERATIONS` | إدارة الفريق (`STAFF_*`)؛ لا يمنح تجاوز RLS ولا صلاحيات مدير المنصة الأخرى |
+| `PLATFORM_CONTENT_MANAGER` | دور محتوى معرَّف مسبقاً؛ بلا صلاحيات إدارة فريق في PR-1 |
+| `PLATFORM_FINANCE` | دور مالي معرَّف مسبقاً؛ بلا صلاحيات إدارة فريق في PR-1 |
 | `PLATFORM_INSTRUCTOR` | لقاءات مصدرها `PLATFORM`، ومحتوى مكتبة منشور |
 | `SCHOOL_ADMIN` | أعضاء وصفوف مدرسته (بيانات الموظفين، لا الطلاب)، لقاءاتها، فواتيرها للقراءة |
 | `SCHOOL_TEACHER` | لقاءات مدرسته وإدارة لقاءاته، محتوى منشور |
 | `STUDENT` | قراءة المحتوى المنشور واللقاءات المرئية لمدرسته |
 
-> تُعاد قراءة الدور العام (`globalRole`) ودور المدرسة (`schoolRole`) من قاعدة البيانات في كل طلب مصادَقة؛ لذلك تسري ترقية أو سحب الصلاحية في الطلب التالي دون انتظار إعادة تسجيل الدخول. انظر «المصادقة» في `docs/ARCHITECTURE.md`.
+> `NONE` عنصر نائب توافق ولا يُسنَد كدور فريق. قد يحمل الموظف أكثر من دور من الأدوار الخمسة `PLATFORM_OWNER` و`PLATFORM_OPERATIONS` و`PLATFORM_CONTENT_MANAGER` و`PLATFORM_FINANCE` و`PLATFORM_INSTRUCTOR`؛ الصلاحيات مصفوفة ثابتة في الكود وتُمنح بالاستبعاد الافتراضي (deny by default)، ولا توجد جداول صلاحيات أو محرك RBAC ديناميكي. المالك والعمليات فقط يحصلان على `STAFF_READ`/`STAFF_CREATE`/`STAFF_UPDATE`/`STAFF_DEACTIVATE`؛ بقية الأدوار بلا صلاحيات فريق.
+
+> تُعاد قراءة الدور العام (`globalRole`) وروابط الأدوار (`globalRoles`) ودور المدرسة (`schoolRole`) من قاعدة البيانات في كل طلب مصادَقة؛ لذلك تسري ترقية أو سحب الصلاحية في الطلب التالي دون انتظار إعادة تسجيل الدخول. انظر «المصادقة» في `docs/ARCHITECTURE.md`.
 
 ---
 
@@ -57,6 +62,7 @@
     "name": "الطالب",
     "email": "student@school.test",
     "globalRole": "NONE",
+    "globalRoles": [],
     "schoolId": "uuid",
     "schoolRole": "STUDENT"
   }
@@ -74,11 +80,14 @@
     "name": "مدير المنصة",
     "email": "owner@alif.local",
     "globalRole": "PLATFORM_OWNER",
+    "globalRoles": ["PLATFORM_OWNER"],
     "schoolId": null,
     "schoolRole": null
   }
 }
 ```
+
+يحمل access token أيضاً `globalRoles`، لكن `requireAuth` يعيد قراءة روابط الأدوار من قاعدة البيانات في كل طلب فلا يُعتمد على التوكن وحده.
 
 ### `POST /auth/refresh` (عام)
 
@@ -98,7 +107,22 @@
 
 ### `GET /auth/me`
 
-يُعيد المستخدم مع عضوياته النشطة (المدرسة، الدور، الصف، `liveDeliveryMode`، وللطلاب `studentCode`).
+يُعيد المستخدم مع عضوياته النشطة (المدرسة، الدور، الصف، `liveDeliveryMode`، وللطلاب `studentCode`). أُضيف الحقلان `globalRoles` (قائمة أدوار المنصة من روابط `UserRole`، وهي المصدر المعتمد) و`permissions` (قائمة رمزية محسوبة من المصفوفة الثابتة، مثل `STAFF_READ`) إلى جانب `globalRole` التوافقي. مثال:
+
+```json
+{
+  "id": "uuid",
+  "name": "مدير المنصة",
+  "email": "owner@alif.local",
+  "globalRole": "PLATFORM_OWNER",
+  "globalRoles": ["PLATFORM_OWNER"],
+  "permissions": ["STAFF_READ", "STAFF_CREATE", "STAFF_UPDATE", "STAFF_DEACTIVATE"],
+  "avatarUrl": null,
+  "createdAt": "2026-11-24T10:00:00.000Z",
+  "updatedAt": "2026-11-24T10:00:00.000Z",
+  "memberships": []
+}
+```
 
 ### `GET /auth/profile`
 
@@ -111,6 +135,8 @@
     "name": "مدير المنصة",
     "email": "owner@alif.local",
     "globalRole": "PLATFORM_OWNER",
+    "globalRoles": ["PLATFORM_OWNER"],
+    "permissions": ["STAFF_READ", "STAFF_CREATE", "STAFF_UPDATE", "STAFF_DEACTIVATE"],
     "avatarUrl": null,
     "createdAt": "2026-11-24T10:00:00.000Z",
     "updatedAt": "2026-11-24T10:00:00.000Z",
@@ -176,6 +202,23 @@
 لا يحتاج جسماً. يُعيد `{ "revoked": <عدد> }` بعد إغلاق كل الجلسات الأخرى للمستخدم الحالي.
 
 > يحمل access token معرّف `sessionId` الجلسة التي أصدرته، و`requireAuth` يتحقق من نشاطها في كل طلب؛ لذلك تنتهي الجلسات المُلغاة فوراً وليس عند انتهاء الـ JWT أو عند التحديث فقط.
+
+---
+
+## إدارة الفريق — `/staff`
+
+مسارات الفريق مخصّصة لأدوار المنصة وتتطلب مصادقة وصلاحية ثابتة من المصفوفة في الكود: `STAFF_READ` للقراءة، و`STAFF_CREATE`/`STAFF_UPDATE`/`STAFF_DEACTIVATE` للتعديل. يملكها `PLATFORM_OWNER` و`PLATFORM_OPERATIONS` فقط؛ لا يملكها `PLATFORM_CONTENT_MANAGER` ولا `PLATFORM_FINANCE` ولا `PLATFORM_INSTRUCTOR`، ولا تمنح هذه الأدوار تجاوز RLS. تمرّ العمليات عبر سياق النظام (`withSystem`) بعد التحقق من الصلاحية، ويُعاد `403` لمن لا يملك الصلاحية. لا يمكن لغير المالك إسناد دور `PLATFORM_OWNER` أو إزالته، ولا يمكن إلغاء تنشيط المالك أو إزالة دور المالك عن النفس أو إلغاء تنشيط النفس (`409`/`403`).
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| GET | `/staff?page=1&pageSize=20&q=<نص>&role=<دور>&status=ACTIVE\|INACTIVE` | قائمة الفريق مع ترقيم (`total`/`page`/`pageSize`/`totalPages`)؛ `q` يبحث في الاسم والإيميل، و`role` يقبل أدوار المنصة الخمسة القابلة للإسناد، و`status` يقيّد النشطين/المُعطَّلين. بدون `status` تظهر الأدوار الحالية والموظفون المُعطَّلون الذين مُسحت روابطهم. |
+| POST | `/staff` | `{ "email", "name", "password", "roles": ["PLATFORM_OPERATIONS", ...] }` — `roles` مصفوفة من 1 إلى 5 أدوار قابلة للإسناد بلا تكرار، و`NONE` مرفوض. الاستجابة `201`. |
+| PATCH | `/staff/:userId` | `{ "name"?, "email"?, "password"?, "roles"? }` — حقل واحد على الأقل، و`roles` يستبدل قائمة الأدوار كاملة. الإيميل المكرر أو غير الموجود يُعاد `409`/`404`. |
+| POST | `/staff/:userId/deactivate` | إلغاء تنشيط الموظف؛ يُعيد نفس ملخص الموظف مع `revokedSessions`. |
+
+ملخص الموظف في الاستجابة: `{ id, email, name, avatarUrl, globalRole, globalRoles, active, deactivatedAt, createdAt, updatedAt }`. `globalRole` هو الدور الأساسي التوافقي، و`globalRoles` هي روابط الأدوار المصدر المعتمد، و`active` تعني وجود رابط دور واحد على الأقل دون `staffDeactivatedAt`. **لا تُعاد أبداً تجزئة كلمة المرور ولا أي توكن أو سر.**
+
+تغيير الأدوار أو الإيميل أو كلمة المرور يُلغي جلسات الهدف النشطة ويُغلق مقابسها الفورية، وتسري الأدوار الجديدة في الطلب التالي؛ تبقى جلسة الفاعل الحالية مفتوحة إن كان يعدّل نفسه. الإلغاء يمسح روابط الأدوار، ويضبط `globalRole` إلى `NONE`، ويضع `staffDeactivatedAt`، ويلغي الجلسات النشطة، ويبقى الصف قابلاً للعرض في `GET /staff?status=INACTIVE`. يُسجَّل كل تغيير في `AuditLog`: `STAFF_CREATED` و`STAFF_UPDATED` و`STAFF_ROLES_CHANGED` (بالأدوار القديمة والجديدة `from`/`to` بلا أسرار) و`STAFF_DEACTIVATED`.
 
 ---
 

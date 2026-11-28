@@ -16,6 +16,9 @@ import { statusInfo } from '../theme/status';
 
 const ROLE_LABELS: Record<string, string> = {
   PLATFORM_OWNER: 'مدير المنصة',
+  PLATFORM_OPERATIONS: 'عمليات المنصة',
+  PLATFORM_CONTENT_MANAGER: 'مدير محتوى المنصة',
+  PLATFORM_FINANCE: 'مالية المنصة',
   PLATFORM_INSTRUCTOR: 'مدرس المنصة',
   SCHOOL_ADMIN: 'أدمن المدرسة',
   SCHOOL_TEACHER: 'معلم',

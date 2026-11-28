@@ -11,6 +11,8 @@ import {
   verifyRefreshToken,
 } from '../../utils/jwt.js';
 import type { AuthContext } from '../../types/auth.js';
+import { permissionsForRoles, type PlatformPermission } from '../../utils/permissions.js';
+import { effectiveGlobalRoles } from '../../utils/roles.js';
 import { normalizeStudentCode } from '../../utils/student-code.js';
 import { realtime } from '../realtime/realtime.js';
 import { notifySecurityChanged } from '../notifications/notification.events.js';
@@ -30,6 +32,7 @@ export type SessionDto = {
     name: string;
     email: string;
     globalRole: GlobalRole;
+    globalRoles: GlobalRole[];
     schoolId?: string;
     schoolRole?: MembershipRole;
   };
@@ -61,6 +64,8 @@ export type AccountProfile = {
     name: string;
     email: string;
     globalRole: GlobalRole;
+    globalRoles: GlobalRole[];
+    permissions: PlatformPermission[];
     avatarUrl: string | null;
     createdAt: string;
     updatedAt: string;
@@ -78,11 +83,13 @@ export type AccountProfile = {
 
 function buildContext(
   user: Pick<User, 'id' | 'globalRole'>,
+  roles: GlobalRole[],
   membership?: { schoolId: string; role: MembershipRole },
 ): AuthContext {
   return {
     userId: user.id,
     globalRole: user.globalRole,
+    globalRoles: roles,
     schoolId: membership?.schoolId,
     schoolRole: membership?.role,
   };
@@ -94,6 +101,15 @@ async function issueSession(
   membership?: { schoolId: string; role: MembershipRole },
   options: IssueOptions = {},
 ) {
+  const roleLinks = await tx.userRole.findMany({
+    where: { userId: user.id },
+    select: { role: true },
+  });
+  const roles = effectiveGlobalRoles({
+    globalRole: user.globalRole,
+    globalRoles: roleLinks.map((link) => link.role),
+  });
+
   const refreshToken = signRefreshToken(user.id);
   const stored = await tx.refreshToken.create({
     data: {
@@ -105,7 +121,10 @@ async function issueSession(
   });
 
   // Let requireAuth identify the browser's own session without exposing the token hash.
-  const accessToken = signAccessToken({ ...buildContext(user, membership), sessionId: stored.id });
+  const accessToken = signAccessToken({
+    ...buildContext(user, roles, membership),
+    sessionId: stored.id,
+  });
 
   if (options.audit) {
     const { method, meta } = options.audit;
@@ -131,6 +150,7 @@ async function issueSession(
       name: user.name,
       email: user.email,
       globalRole: user.globalRole,
+      globalRoles: roles,
       ...(membership ? { schoolId: membership.schoolId, schoolRole: membership.role } : {}),
     },
   } satisfies SessionDto;
@@ -244,6 +264,7 @@ export async function getMe(userId: string) {
         name: true,
         email: true,
         globalRole: true,
+        globalRoles: { select: { role: true }, orderBy: { createdAt: 'asc' } },
         avatarUrl: true,
         createdAt: true,
         updatedAt: true,
@@ -260,7 +281,15 @@ export async function getMe(userId: string) {
       },
     });
     if (!user) throw unauthorized();
-    return user;
+    const roles = effectiveGlobalRoles({
+      globalRole: user.globalRole,
+      globalRoles: user.globalRoles.map((link) => link.role),
+    });
+    return {
+      ...user,
+      globalRoles: roles,
+      permissions: permissionsForRoles(roles),
+    };
   });
 }
 
@@ -285,6 +314,7 @@ export async function getAccount(userId: string, currentSessionId?: string): Pro
         name: true,
         email: true,
         globalRole: true,
+        globalRoles: { select: { role: true }, orderBy: { createdAt: 'asc' } },
         avatarUrl: true,
         createdAt: true,
         updatedAt: true,
@@ -301,6 +331,11 @@ export async function getAccount(userId: string, currentSessionId?: string): Pro
       },
     });
     if (!user) throw unauthorized();
+
+    const roles = effectiveGlobalRoles({
+      globalRole: user.globalRole,
+      globalRoles: user.globalRoles.map((link) => link.role),
+    });
 
     const now = new Date();
     const [tokens, events] = await Promise.all([
@@ -320,6 +355,8 @@ export async function getAccount(userId: string, currentSessionId?: string): Pro
     return {
       user: {
         ...user,
+        globalRoles: roles,
+        permissions: permissionsForRoles(roles),
         createdAt: user.createdAt.toISOString(),
         updatedAt: user.updatedAt.toISOString(),
         memberships: user.memberships.map((membership) => ({

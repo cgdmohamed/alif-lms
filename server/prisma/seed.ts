@@ -16,7 +16,17 @@ async function main() {
     if (existing) {
       await tx.user.update({
         where: { id: existing.id },
-        data: { globalRole: 'PLATFORM_OWNER' },
+        data: {
+          globalRole: 'PLATFORM_OWNER',
+          staffDeactivatedAt: null,
+          globalRoles: {
+            upsert: {
+              where: { userId_role: { userId: existing.id, role: 'PLATFORM_OWNER' } },
+              create: { role: 'PLATFORM_OWNER' },
+              update: {},
+            },
+          },
+        },
       });
       console.log(`مدير المنصة موجود بالفعل: ${email}`);
       return;
@@ -28,6 +38,7 @@ async function main() {
         name: env.PLATFORM_OWNER_NAME ?? 'مدير المنصة',
         passwordHash: await hashPassword(password),
         globalRole: 'PLATFORM_OWNER',
+        globalRoles: { create: { role: 'PLATFORM_OWNER' } },
       },
     });
     console.log(`تم إنشاء مدير المنصة: ${email}`);

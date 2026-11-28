@@ -5,7 +5,15 @@ import type {
   ParticipantMode,
 } from '@alif/activities';
 
-export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
+export type GlobalRole =
+  | 'PLATFORM_OWNER'
+  | 'PLATFORM_OPERATIONS'
+  | 'PLATFORM_CONTENT_MANAGER'
+  | 'PLATFORM_FINANCE'
+  | 'PLATFORM_INSTRUCTOR'
+  | 'NONE';
+/** Platform-wide permissions returned by /auth/me; staff actions are gated by these. */
+export type PlatformPermission = 'STAFF_READ' | 'STAFF_CREATE' | 'STAFF_UPDATE' | 'STAFF_DEACTIVATE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
@@ -187,6 +195,8 @@ export type SessionUser = {
   name: string;
   email: string;
   globalRole: GlobalRole;
+  /** All platform roles for the user; optional for sessions issued before multi-role support. */
+  globalRoles?: GlobalRole[];
   schoolId?: string;
   schoolRole?: SchoolRole;
 };
@@ -201,6 +211,8 @@ export type Me = SessionUser & {
   avatarUrl?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** Optional so older /auth/me payloads remain compatible. */
+  permissions?: PlatformPermission[];
   memberships: Array<{
     schoolId: string;
     role: SchoolRole;
@@ -208,6 +220,52 @@ export type Me = SessionUser & {
     studentCode?: string;
     school: { name: string; code: string; liveDeliveryMode: LiveDeliveryMode };
   }>;
+};
+
+// ------------------------- platform staff -----------------------------------
+
+export type StaffStatus = 'ACTIVE' | 'INACTIVE';
+
+/** Safe staff projection: no password hash, tokens or other credentials. */
+export type StaffDto = {
+  id: string;
+  email: string;
+  name: string;
+  avatarUrl: string | null;
+  globalRole: GlobalRole;
+  globalRoles: GlobalRole[];
+  active: boolean;
+  deactivatedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type StaffListQuery = {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  role?: GlobalRole;
+  status?: StaffStatus;
+};
+
+export type CreateStaffInput = {
+  email: string;
+  name: string;
+  password: string;
+  roles: GlobalRole[];
+};
+
+export type UpdateStaffInput = {
+  name?: string;
+  email?: string;
+  password?: string;
+  roles?: GlobalRole[];
+};
+
+export type DeactivateStaffResult = {
+  id: string;
+  deactivatedAt: string;
+  revokedSessions: number;
 };
 
 export type AccountSession = {

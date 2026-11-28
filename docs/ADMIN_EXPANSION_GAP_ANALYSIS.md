@@ -31,10 +31,10 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R01 | Five predefined roles; multiple roles per staff member; static permission matrix | NEEDS FIX | `GlobalRole` has 3 values only (`schema.prisma:12-16`); JWT role stale (`middleware/auth.ts:45-66`); no matrix | Enum extended additively; staff can hold 1–5 roles; one code-level matrix maps role→action; no permission tables; deny by default | PR-1 |
-| R02 | Staff list/create/update/deactivate | MISSING | No route in `src/routes.ts:18-34`; owner seeded only (`prisma/seed.ts:7-33`) | Owner/operations can list/filter/paginate and manage staff; no password hash or token in responses; audit every change | PR-1 |
-| R03 | Stale global-role authorization fixed | NEEDS FIX | Global role trusted from JWT | Every authenticated request re-reads global role from DB; demotion takes effect on the next request without re-login | **PR-0** |
-| R04 | Role changes audited | MISSING | No role route, no role audit code | `STAFF_ROLES_CHANGED` audit with actor, target, old/new roles and no secrets | PR-1 |
+| R01 | Five predefined roles; multiple roles per staff member; static permission matrix | COMPLETE | Enum + `20261128160000_pr1_staff_roles` add `PLATFORM_OPERATIONS`/`PLATFORM_CONTENT_MANAGER`/`PLATFORM_FINANCE`, nullable `User.staffDeactivatedAt`, and `UserRole` `(userId, role)` unique link (backfilled from non-`NONE` scalar roles); `server/src/utils/roles.ts` + `server/src/utils/permissions.ts` define the code-level deny-by-default matrix (owner/operations only get `STAFF_*`); no permission tables or dynamic engine | Enum extended additively; staff can hold 1–5 roles; one code-level matrix maps role→action; no permission tables; deny by default | PR-1 |
+| R02 | Staff list/create/update/deactivate | COMPLETE | `server/src/modules/staff/` + `/api/v1/staff` (list with pagination/`q`/`role`/`status`, create, patch, deactivate); owner-only guards on owner-role changes; DTOs omit `passwordHash`/tokens; audits on every change | Owner/operations can list/filter/paginate and manage staff; no password hash or token in responses; audit every change | PR-1 |
+| R03 | Stale global-role authorization fixed | COMPLETE | **PR-0 fixed:** `requireAuth` re-reads the scalar global role and school role from the DB on every request; **PR-1:** it also re-reads `UserRole` links and `/auth/me` + `/auth/profile` expose `globalRoles` and computed `permissions`, while access tokens carry `globalRoles` | Every authenticated request re-reads global role from DB; demotion takes effect on the next request without re-login | **PR-0** (extended in PR-1) |
+| R04 | Role changes audited | COMPLETE | `STAFF_ROLES_CHANGED` written on role replacement and deactivation with `from`/`to` roles and no secrets, alongside `STAFF_CREATED`/`STAFF_UPDATED`/`STAFF_DEACTIVATED` | `STAFF_ROLES_CHANGED` audit with actor, target, old/new roles and no secrets | PR-1 |
 
 ### M2 — Instructor management and instructor 360
 
@@ -166,7 +166,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | User-owned notifications/push subscriptions (`Notification`, `PushSubscription`) | User | Owner or platform | Owner or platform | Owner-based policy retained; ownership regression fixed in code |
 | System webhook ledger (`LiveRecordingEvent`) | System | Platform context only | Platform context only | **Add RLS in PR-0** with platform-only policy; no `schoolId` is added because the ledger is global and keyed by `eventKey` |
 | Cross-school live visibility | School + explicit sharing list | Owner, instructor, listed schools | School admin/instructor/owner | Existing `live_shared_read` + `live_instructor_read` retained; development bypass removed from normal operation |
-| Global staff identity (`User`) | Platform/self | Self, same-school members, platform | Platform only | Existing `user_read`/`user_write` retained; multi-role link added in PR-1 with the same rule |
+| Global staff identity (`User`, `UserRole`) | Platform/self | Self, same-school members, platform; `UserRole` read policy mirrors `user_read` (platform/self/same-school) | Platform only; `UserRole` write policy mirrors `user_write`, and PR-1 staff routes intentionally run under `withSystem` after app-level permission checks | Existing `user_read`/`user_write` retained; PR-1 `UserRole` links are the source of truth while scalar `User.globalRole` stays a compatibility primary role; non-owner platform roles never get `isPlatform` RLS bypass |
 
 ---
 
@@ -175,7 +175,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR | Change | Note |
 |---|---|---|
 | PR-0 | `app_current_school_role()` helper; RLS on 3 catalog/ledger tables; `LiveSession` dev gate is config-only (no schema) | No schema data changes; no `Lesson` or billing columns |
-| PR-1 | Multi-role link on `User` (one small join table) + extended `GlobalRole` enum values | No permission tables; static matrix in code |
+| PR-1 | `20261128160000_pr1_staff_roles`: `UserRole` join table (unique `(userId, role)`, RLS mirroring `user_read`/`user_write`, backfill from non-`NONE` scalar roles), nullable `User.staffDeactivatedAt`, and three appended `GlobalRole` values | No permission tables; static matrix in `server/src/utils/permissions.ts`; scalar `User.globalRole` retained as compatibility primary role |
 | PR-2 | School contact columns; document + internal-note storage using existing media/JSON where possible | Attachments reuse media upload; no white-label fields |
 | PR-3 | Inactive/promotion fields on membership/class; `Installment.dueAt` is PR-9 | Reuse `MembershipStatus` and `ClassGroup.grade` |
 | PR-4 | Instructor specializations/availability on existing instructor context; no new profile table | 360 computed from existing records |
@@ -193,8 +193,8 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | PR | Phase | Depends on | Scope | Exit gate |
 |---|---|---|---|---|
-| **PR-0 — Security prerequisites** | 0 | — | R03, R19 (dev part), R37 (CSV part), R45, R60–R68, R72 docs/tests | All 10 named security items fixed; regression tests green; docs updated; **review and approval required before PR-1** |
-| PR-1 — Staff roles and permission matrix | 1 | PR-0 | R01–R04; static matrix; multi-role | Role changes immediate, audited, non-owner denied |
+| **PR-0 — Security prerequisites** | 0 | — | R03, R19 (dev part), R37 (CSV part), R45, R60–R68, R72 docs/tests | All 10 named security items fixed; regression tests green; docs updated; **review record in §6; PR-1 follows it** |
+| PR-1 — Staff roles and permission matrix | 1 | PR-0 | R01–R04; static matrix; multi-role | **Implemented on `pr-1-staff-roles`:** role changes immediate and audited, non-owner denied; see §7 |
 | PR-2 — School lifecycle and details | 1 | PR-1 | R11–R15 | Lifecycle, contact, documents, notes, admin replacement |
 | PR-3 — Students/classes/bulk/promotion | 1 | PR-0, PR-2 | R35, R37–R39 | CSV class, bulk ops, promotions, history |
 | PR-4 — Instructor management, 360, specializations, availability, assignments | 1 | PR-1 | R05–R09 | Instructor directory + 360 + assignment history |
@@ -213,7 +213,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 ## 6. PR-0 verification results
 
-**Status:** Implemented and verified on 2026-11-28; opened as PR-0 against `main` and awaiting independent review. PR-1 and all later work remain blocked until this review is approved and explicitly accepted.
+**Status:** PR-0 implemented and verified on 2026-11-28; opened against `main` and awaiting independent review. PR-1 has since been implemented on branch `pr-1-staff-roles` (server, admin-web, mobile types and docs); its docs/mobile slice is recorded in §7. Later PRs remain blocked until PR-0 and PR-1 are reviewed and explicitly accepted.
 
 ### 6.1 Changes delivered
 
@@ -248,12 +248,34 @@ All DB commands used the isolated test instance on port 5433 with explicit URLs;
 | `npm run typecheck && npm run build` (`admin-web/`) | Passed; Vite emits the pre-existing chunk-size warning (>500 kB). |
 | `npm run lint` (`server/`) | Could not run: `eslint` is not recognized. Investigation: `server/package.json` defines `lint: eslint . --ext .ts`, but `eslint` is absent from `server/devDependencies`, `npm ls eslint --all` is empty, no `.eslintrc*`/`eslint.config.*` exists in the repo or `server/`, and no root `package.json` provides it. Pre-existing setup gap; intentionally not fixed in PR-0 to avoid a broad tooling/formatting refactor. |
 
-### 6.3 Review gates before PR-1
+### 6.3 PR-0 review gates (prerequisites for PR-1)
 
 - Confirm the dev gate is acceptable: local live relaxation now requires both `NODE_ENV=development` and `ALIF_DEV_OPEN_LIVE=true`, and never widens DB context for non-owners.
-- Confirm `app.current_school_role` stays unused by RLS until the PR-1 static matrix exists.
+- Confirm `app.current_school_role` stays unused by RLS; PR-1 added the static matrix in application code but did not change any RLS policy to reference it.
 - Confirm `withSystem` remains the exception, not the default, for user-facing reads and writes.
 - Confirm the expiry outbox is acceptable: the licence transition and notification work commit together, `Notification` remains the canonical user inbox, and retries are idempotent via the stable dedupe key.
 - Confirm the push-token lifecycle is acceptable: registration keeps ownership, revocation releases the device token, and the next account can register it only after the owner revokes it.
 - Confirm FFmpeg must be installed and discoverable on the API/media worker; in this environment the WinGet install needs an explicit `PATH` entry, which is a deployment/environment requirement, not a code failure.
 - Confirm the pre-existing `TODO.md` DRM note is still unmodified and excluded from this PR.
+
+---
+
+## 7. PR-1 implementation notes (staff roles)
+
+**Status:** Implemented on branch `pr-1-staff-roles`; R01–R04 are COMPLETE in §2. This section records the implemented PR-1 behaviour; the server and admin-web verification runs are owned by the parent PR, while the docs/mobile slice below only ran the mobile typecheck.
+
+| Item | Implemented evidence |
+|---|---|
+| R01 roles + matrix | `20261128160000_pr1_staff_roles` appends three enum values, adds `UserRole` with unique `(userId, role)` and RLS mirroring `user_read`/`user_write`, and backfills existing non-`NONE` scalar roles. Five assignable roles; `NONE` is a placeholder only. One static deny-by-default matrix in `server/src/utils/permissions.ts`: owner/operations receive `STAFF_READ/CREATE/UPDATE/DEACTIVATE`, content manager/finance/instructor/NONE receive none. No permission tables or dynamic RBAC engine. |
+| R02 staff endpoints | `server/src/modules/staff/` mounted under `/api/v1/staff`: paginated `GET /staff` with `q`, `role`, `status=ACTIVE|INACTIVE`; `POST /staff`; `PATCH /staff/:userId`; `POST /staff/:userId/deactivate`. Every route uses `requirePlatformPermission`, staff work through `withSystem`, and responses never include password hashes or tokens. Owner-only guards cover owner-role assignment/removal; self-deactivation and removing one's own owner role are rejected. |
+| R03 fresh roles | `requireAuth` re-reads scalar role, `UserRole` links, and school role every request. `/auth/me` and `/auth/profile` expose `globalRoles` plus computed `permissions`; access tokens also carry `globalRoles`. `dbContext().isPlatform` remains owner-only, so non-owner platform roles never gain RLS bypass. Role changes revoke target sessions and apply on the next request. |
+| R04 audit | `STAFF_CREATED`, `STAFF_UPDATED`, `STAFF_ROLES_CHANGED` (`from`/`to` role lists, no secrets), and `STAFF_DEACTIVATED`. Deactivation clears role links, sets scalar `globalRole=NONE` and `staffDeactivatedAt`, and revokes active refresh sessions. |
+| Seed/docs/mobile | Seed ensures the platform owner has both the scalar role and a `UserRole` link. `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`, `mobile/src/api/types.ts`, and mobile Arabic role labels updated; no staff-management UI was added to mobile. |
+
+Verification recorded for this slice: `npm run typecheck` in `mobile/` — see §7.1.
+
+### 7.1 Commands and actual results
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` (`mobile/`) | Passed (exit 0; `tsc --noEmit` produced no diagnostics). No server or admin-web verification was run by this slice. |

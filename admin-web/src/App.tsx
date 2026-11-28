@@ -21,6 +21,7 @@ import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { School360Page } from './pages/School360Page';
 import { SchoolsPage } from './pages/SchoolsPage';
+import { StaffPage } from './pages/StaffPage';
 import { Student360Page } from './pages/Student360Page';
 
 /** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
@@ -387,6 +388,7 @@ export default function App() {
               onManage={openLive}
             />
           )}
+          {current === 'staff' && <StaffPage />}
         </>
       )}
     </Layout>

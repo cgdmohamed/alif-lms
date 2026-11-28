@@ -33,4 +33,9 @@ describe('migration ordering convention', () => {
     const groups = prefixesByDirectory();
     expect(groups.get('20261128140000')).toEqual(['20261128140000_pr0_security_hardening']);
   });
+
+  it('keeps the PR-1 staff roles migration as a new unique timestamp', () => {
+    const groups = prefixesByDirectory();
+    expect(groups.get('20261128160000')).toEqual(['20261128160000_pr1_staff_roles']);
+  });
 });
