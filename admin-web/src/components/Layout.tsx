@@ -3,6 +3,7 @@ import {
   BookPlus,
   Building2,
   FileUp,
+  GraduationCap,
   LayoutDashboard,
   LibraryBig,
   LogOut,
@@ -22,7 +23,7 @@ import { GlobalSearch, type SearchIntent } from './GlobalSearch';
 import { NotificationBell } from './NotificationPanel';
 import { Badge, Button } from './ui';
 
-export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'staff';
+export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'staff' | 'instructors';
 
 export type NavAction =
   | 'manage-school'
@@ -48,11 +49,12 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'billing', label: 'الفوترة والتراخيص', icon: ReceiptText },
   { key: 'live', label: 'اللقاءات', icon: Radio },
   { key: 'staff', label: 'فريق المنصة', icon: ShieldCheck },
+  { key: 'instructors', label: 'المحاضرون', icon: GraduationCap },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الرئيسية', keys: ['overview'] },
-  { label: 'الإدارة', keys: ['schools', 'billing', 'staff'] },
+  { label: 'الإدارة', keys: ['schools', 'billing', 'staff', 'instructors'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
 ];
 
@@ -119,23 +121,23 @@ export function hasPlatformPermission(me: Me | null, permission: PlatformPermiss
 
 export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const { globalRole, schoolRole } = resolveContext(me, session);
-  const staffTab: TabKey[] = canViewStaff(me, session) ? ['staff'] : [];
+  const staffTabs: TabKey[] = canViewStaff(me, session) ? ['staff', 'instructors'] : [];
   const schoolManageTab: TabKey[] = hasPlatformPermission(me, 'SCHOOL_MANAGE') ? ['schools'] : [];
   if (globalRole === 'PLATFORM_OWNER') {
-    return ['overview', 'schools', 'library', 'billing', 'live', ...staffTab];
+    return ['overview', 'schools', 'library', 'billing', 'live', ...staffTabs];
   }
   // Operations can inspect and manage schools through SCHOOL_MANAGE; the rest
   // of the platform tabs remain owner-only.
   if (globalRole === 'PLATFORM_OPERATIONS') {
-    return ['overview', ...schoolManageTab, ...staffTab];
+    return ['overview', ...schoolManageTab, ...staffTabs];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'library', 'billing', 'live', ...staffTab];
+    return ['overview', 'library', 'billing', 'live', ...staffTabs];
   }
   if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
-    return ['overview', 'library', 'live', ...staffTab];
+    return ['overview', 'library', 'live', ...staffTabs];
   }
-  return ['overview', ...staffTab];
+  return ['overview', ...staffTabs];
 }
 
 /** The school a non-owner staff member manages, used by sidebar shortcuts. */

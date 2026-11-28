@@ -16,6 +16,10 @@ import {
   evaluateCourseAccess,
   findActiveLicense,
 } from '../billing/license-access.service.js';
+import {
+  availabilitySchema,
+  availabilityWindowContains,
+} from '../instructor/instructor.schemas.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
 import {
@@ -164,6 +168,30 @@ async function assertNoScheduleConflict(
   }
 }
 
+/**
+ * Applies the instructor's optional weekly windows and blackout dates. Empty
+ * weekly availability means unrestricted, preserving behaviour for instructors
+ * who have not set a schedule. Both checks use UTC to match scheduledAt.
+ */
+function assertInstructorAvailable(
+  instructor: {
+    instructorAvailability: Prisma.JsonValue;
+    instructorBlackoutDates: string[];
+  },
+  scheduledAt: Date,
+): void {
+  const blackoutDates = new Set(instructor.instructorBlackoutDates);
+  if (blackoutDates.has(scheduledAt.toISOString().slice(0, 10))) {
+    throw conflict('المحاضر وقّت إجازة في هذا التاريخ. اختر موعداً آخر.');
+  }
+
+  const parsed = availabilitySchema.safeParse(instructor.instructorAvailability);
+  if (!parsed.success || parsed.data.length === 0) return;
+  if (!parsed.data.some((window) => availabilityWindowContains(window, scheduledAt))) {
+    throw conflict('الموعد خارج أوقات متاحة المحاضر. اختر موعداً آخر.');
+  }
+}
+
 /** Creates a session inside an existing transaction so lesson creation stays atomic. */
 export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, auth: AuthContext) {
   const authRoles = effectiveGlobalRoles(auth);
@@ -211,7 +239,12 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
 
   const instructor = await tx.user.findUnique({
     where: { id: input.instructorId },
-    select: { globalRole: true, globalRoles: { select: { role: true } } },
+    select: {
+      globalRole: true,
+      globalRoles: { select: { role: true } },
+      instructorAvailability: true,
+      instructorBlackoutDates: true,
+    },
   });
   if (!instructor) throw notFound('المحاضر غير موجود');
   if (!isDevLiveOpen) {
@@ -241,6 +274,8 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
       }
     }
   }
+
+  assertInstructorAvailable(instructor, input.scheduledAt);
 
   // The platform owner bypasses licensing, consistent with the library gate.
   // Instructors and school staff may schedule only for a licensed course.
@@ -274,7 +309,11 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
     action: 'LIVE_SESSION_CREATED',
     targetType: 'LiveSession',
     targetId: session.id,
-    metadata: { deliverySource: source, deliveryException: input.deliveryException },
+    metadata: {
+      instructorId: input.instructorId,
+      deliverySource: source,
+      deliveryException: input.deliveryException,
+    },
   });
 
   return session;
@@ -320,6 +359,16 @@ export function toPublicLiveSession<T extends LiveSession>(
   return { ...rest, hasRecording: Boolean(recordingKey) };
 }
 
+/** Keeps the stored column name out of API DTOs while sharing the display labels. */
+function toLiveInstructorLabel(instructor: {
+  id: string;
+  name: string;
+  instructorSpecializations: string[];
+}) {
+  const { instructorSpecializations, ...identity } = instructor;
+  return { ...identity, specializations: instructorSpecializations };
+}
+
 export async function listSessions(filters: ListLiveSessionsInput, auth: AuthContext) {
   // RLS confines the page and its count to the caller's tenant/teaching scope.
   // Labels are hydrated with a trusted read so unrelated users (e.g. a platform
@@ -348,11 +397,18 @@ export async function listSessions(filters: ListLiveSessionsInput, auth: AuthCon
       select: {
         id: true,
         course: { select: { id: true, title: true } },
-        instructor: { select: { id: true, name: true } },
+        instructor: {
+          select: { id: true, name: true, instructorSpecializations: true },
+        },
         school: { select: { id: true, name: true } },
       },
     });
-    const byId = new Map(relations.map((relation) => [relation.id, relation]));
+    const byId = new Map(
+      relations.map(({ instructor, ...relation }) => [
+        relation.id,
+        { ...relation, instructor: toLiveInstructorLabel(instructor) },
+      ]),
+    );
     const decorated = rows.map((row) => toPublicLiveSession({ ...row, ...byId.get(row.id) }));
     return paginate(decorated, total, filters);
   });
@@ -371,13 +427,16 @@ export async function getSession(id: string, auth: AuthContext) {
       where: { id },
       include: {
         course: { select: { id: true, title: true } },
-        instructor: { select: { id: true, name: true } },
+        instructor: {
+          select: { id: true, name: true, instructorSpecializations: true },
+        },
         school: { select: { id: true, name: true } },
       },
     }),
   );
   if (!detailed) throw notFound('الجلسة غير موجودة');
-  return detailed;
+  const { instructor, ...sessionDetails } = detailed;
+  return { ...sessionDetails, instructor: toLiveInstructorLabel(instructor) };
 }
 
 export type LivePlaybackSource = {

@@ -14,6 +14,8 @@ import type { SearchIntent } from './components/GlobalSearch';
 import { AccountPage } from './pages/AccountPage';
 import { BillingPage } from './pages/BillingPage';
 import { CourseDetailsPage } from './pages/CourseDetailsPage';
+import { Instructor360Page } from './pages/Instructor360Page';
+import { InstructorsPage } from './pages/InstructorsPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { LivePage } from './pages/LivePage';
 import { LiveSessionPage } from './pages/LiveSessionPage';
@@ -29,6 +31,7 @@ type ProfileView =
   | { kind: 'account'; origin: TabKey }
   | { kind: 'live'; sessionId: string; origin: TabKey }
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
+  | { kind: 'instructor'; instructorId: string; instructorName: string; origin: TabKey }
   | {
       kind: 'school';
       schoolId: string;
@@ -179,6 +182,12 @@ export default function App() {
     setPendingAction(null);
     setProfiles((previous) => [...previous, { kind: 'course', courseId: id, origin: 'library' }]);
   };
+  const openInstructor = (instructorId: string, instructorName: string) => {
+    setProfiles((previous) => [
+      ...previous,
+      { kind: 'instructor', instructorId, instructorName, origin: current },
+    ]);
+  };
   const openLive = (session: LiveSession) => {
     setPendingAction(null);
     setProfiles([{ kind: 'live', sessionId: session.id, origin: 'live' }]);
@@ -309,6 +318,7 @@ export default function App() {
     const parent = profiles[index - 1];
     if (parent?.kind === 'school') return parent.schoolName;
     if (parent?.kind === 'student') return 'ملف الطالب 360';
+    if (parent?.kind === 'instructor') return 'ملف المحاضر 360';
     if (parent?.kind === 'course') return 'تفاصيل الدورة';
     return TAB_LABELS[profiles[index]?.origin ?? current];
   };
@@ -322,7 +332,15 @@ export default function App() {
       onSearchResult={handleSearchResult}
       onNotificationDeepLink={handleNotificationDeepLink}
     >
-      {profile?.kind === 'account' ? (
+      {profile?.kind === 'instructor' ? (
+        <Instructor360Page
+          key={profile.instructorId}
+          instructorId={profile.instructorId}
+          instructorName={profile.instructorName}
+          backLabel={backLabel(profiles.length - 1)}
+          onBack={popProfile}
+        />
+      ) : profile?.kind === 'account' ? (
         <AccountPage
           backLabel={backLabel(profiles.length - 1)}
           onBack={popProfile}
@@ -389,6 +407,7 @@ export default function App() {
             />
           )}
           {current === 'staff' && <StaffPage />}
+          {current === 'instructors' && <InstructorsPage onProfile={openInstructor} />}
         </>
       )}
     </Layout>

@@ -43,4 +43,9 @@ describe('migration ordering convention', () => {
     const groups = prefixesByDirectory();
     expect(groups.get('20261128170000')).toEqual(['20261128170000_pr2_school_details']);
   });
+
+  it('keeps the PR-4 instructor context migration as a new unique timestamp', () => {
+    const groups = prefixesByDirectory();
+    expect(groups.get('20261128190000')).toEqual(['20261128190000_pr4_instructor_context']);
+  });
 });

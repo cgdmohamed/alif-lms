@@ -1,6 +1,11 @@
 import type {
+  CreateInstructorInput,
   CreateStaffInput,
   DeactivateStaffResult,
+  Instructor360,
+  InstructorDto,
+  InstructorListQuery,
+  InstructorSession,
   NotificationDto,
   NotificationList,
   NotificationSince,
@@ -12,6 +17,7 @@ import type {
   StaffDto,
   StaffListQuery,
   UnreadCount,
+  UpdateInstructorContextInput,
   UpdateStaffInput,
 } from './types';
 
@@ -261,6 +267,50 @@ export const staffApi = {
     return api<DeactivateStaffResult>(`/staff/${encodeURIComponent(userId)}/deactivate`, {
       method: 'POST',
     });
+  },
+};
+
+/** Instructor directory and 360 views; static STAFF_* permissions are enforced server-side. */
+export const instructorApi = {
+  list(query: InstructorListQuery = {}): Promise<Paginated<InstructorDto>> {
+    const params = new URLSearchParams();
+    if (query.page !== undefined) params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+    if (query.q) params.set('q', query.q);
+    if (query.specialization) params.set('specialization', query.specialization);
+    if (query.status) params.set('status', query.status);
+    const suffix = params.toString();
+    return api<Paginated<InstructorDto>>(`/instructors${suffix ? `?${suffix}` : ''}`);
+  },
+  create(input: CreateInstructorInput): Promise<InstructorDto> {
+    return api<InstructorDto>('/instructors', { method: 'POST', body: input });
+  },
+  updateContext(userId: string, input: UpdateInstructorContextInput): Promise<InstructorDto> {
+    return api<InstructorDto>(`/instructors/${encodeURIComponent(userId)}/context`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  deactivate(userId: string): Promise<DeactivateStaffResult> {
+    return api<DeactivateStaffResult>(`/instructors/${encodeURIComponent(userId)}/deactivate`, {
+      method: 'POST',
+    });
+  },
+  profile(userId: string): Promise<Instructor360> {
+    return api<Instructor360>(`/instructors/${encodeURIComponent(userId)}/360`);
+  },
+  assignments(
+    userId: string,
+    query: { page?: number; pageSize?: number; schoolId?: string } = {},
+  ): Promise<Paginated<InstructorSession>> {
+    const params = new URLSearchParams();
+    if (query.page !== undefined) params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+    if (query.schoolId) params.set('schoolId', query.schoolId);
+    const suffix = params.toString();
+    return api<Paginated<InstructorSession>>(
+      `/instructors/${encodeURIComponent(userId)}/assignments${suffix ? `?${suffix}` : ''}`,
+    );
   },
 };
 
