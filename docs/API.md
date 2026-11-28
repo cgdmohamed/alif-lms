@@ -697,7 +697,7 @@
 | `DELETE` | `/notifications/:id` | حذف إشعار واحد `{ "deleted": true }` |
 | `GET` | `/notifications/push/web-config` | `{ "enabled": bool, "publicKey": string\|null }`؛ `enabled=false` إن لم يُضبط مفتاحا VAPID |
 | `POST` | `/notifications/push/subscribe` | تسجيل اشتراك دفع: `{ "platform":"WEB", "token":"<endpoint>", "endpoint":"...", "keys":{"p256dh":"...","auth":"..."} }` أو `{ "platform":"EXPO", "token":"ExpoPushToken[...]" }`. الرمز مملوك للمستخدم الذي سجّله؛ محاولة تسجيل رمز يعود لمستخدم آخر تُعيد `403 FORBIDDEN` ولا تنقل الملكية، بينما يستطيع صاحبه إعادة تسجيله وتحديث بياناته |
-| `DELETE` | `/notifications/push/subscribe` | إلغاء الاشتراك `{ "token": "..." }`؛ يحذف التسجيل المملوك للمستخدم فقط، فيصبح الرمز متاحاً لحساب لاحق على الجهاز نفسه بعد تسجيل الخروج |
+| `DELETE` | `/notifications/push/subscribe` | إلغاء الاشتراك `{ "token": "..." }`؛ يحذف التسجيل المملوك للمستخدم فقط، فيصبح الرمز متاحاً لحساب لاحق على الجهاز نفسه. تسجيل الخروج في لوحة الإدارة يستدعي هذا الحذف بصلاحية المالك قبل إلغاء جلسة التحديث، فلا يبقى اشتراك المتصفح محجوزاً للحساب السابق |
 
 شكل الإشعار:
 

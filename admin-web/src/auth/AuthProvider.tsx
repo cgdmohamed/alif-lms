@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useSyncExternalStore } from 'react';
-import { api, authStore } from '../api/client';
+import { api, authStore, notificationsApi } from '../api/client';
 import type { Me, Session } from '../api/types';
+import { currentWebPushToken } from '../notifications/webPush';
 
 type AuthValue = {
   session: Session | null;
@@ -54,6 +55,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     const current = authStore.get();
     if (current) {
+      // The browser subscription outlives the web session, so release the
+      // server-side registration while this account still owns it. Otherwise
+      // the next account on the same browser gets 403 from enablePush().
+      try {
+        const pushToken = await currentWebPushToken();
+        if (pushToken) await notificationsApi.unsubscribePush(pushToken);
+      } catch {
+        // A failed push revocation must not prevent local logout.
+      }
       try {
         await api('/auth/logout', {
           method: 'POST',
