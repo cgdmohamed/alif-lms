@@ -1,3 +1,4 @@
+import type { ContractStatus } from '@prisma/client';
 import { Router } from 'express';
 import { dbContext, requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
@@ -5,11 +6,24 @@ import { validate } from '../../middleware/validate.js';
 import { unauthorized } from '../../utils/http-error.js';
 import { buildInvoicePdf, invoiceFilename } from './invoice-pdf.service.js';
 import {
+  contractFilterSchema,
+  contractStatusSchema,
+  createContractSchema,
   createOfferSchema,
   issueInvoiceSchema,
   recordInstallmentSchema,
+  renewContractSchema,
   schoolFilterSchema,
+  seatFilterSchema,
 } from './billing.schemas.js';
+import {
+  changeContractStatus,
+  createContract,
+  getContract,
+  listContracts,
+  listSeatUsage,
+  renewContract,
+} from './contract.service.js';
 import {
   checkCourseAccess,
   createOffer,
@@ -82,6 +96,71 @@ billingRouter.post(
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
     res.json(await recordInstallment(req.params.id, req.body, req.auth.userId));
+  }),
+);
+
+billingRouter.post(
+  '/contracts',
+  requirePlatformOwner,
+  validate(createContractSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.status(201).json(await createContract(req.body, req.auth.userId));
+  }),
+);
+
+billingRouter.get(
+  '/contracts',
+  validate(contractFilterSchema, 'query'),
+  asyncHandler(async (req, res) => {
+    const { schoolId, status, page, pageSize } = req.query as unknown as {
+      schoolId?: string;
+      status?: ContractStatus;
+      page: number;
+      pageSize: number;
+    };
+    res.json(await listContracts(dbContext(req), { schoolId, status }, { page, pageSize }));
+  }),
+);
+
+billingRouter.get(
+  '/contracts/:id',
+  asyncHandler(async (req, res) => {
+    res.json(await getContract(req.params.id, dbContext(req)));
+  }),
+);
+
+billingRouter.patch(
+  '/contracts/:id/status',
+  requirePlatformOwner,
+  validate(contractStatusSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await changeContractStatus(req.params.id, req.body, req.auth.userId));
+  }),
+);
+
+billingRouter.post(
+  '/contracts/:id/renew',
+  requirePlatformOwner,
+  validate(renewContractSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.status(201).json(await renewContract(req.params.id, req.body, req.auth.userId));
+  }),
+);
+
+billingRouter.get(
+  '/seats',
+  validate(seatFilterSchema, 'query'),
+  asyncHandler(async (req, res) => {
+    const { schoolId, courseId, page, pageSize } = req.query as unknown as {
+      schoolId?: string;
+      courseId?: string;
+      page: number;
+      pageSize: number;
+    };
+    res.json(await listSeatUsage(dbContext(req), { schoolId, courseId }, { page, pageSize }));
   }),
 );
 

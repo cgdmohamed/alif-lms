@@ -139,6 +139,14 @@ enum LicenseStatus {
   EXPIRED
 }
 
+enum ContractStatus {
+  DRAFT
+  APPROVED
+  ACTIVE
+  EXPIRED
+  TERMINATED
+}
+
 enum AssignmentTarget {
   CLASS
   STUDENT
@@ -196,6 +204,8 @@ enum NotificationType {
   PAYMENT_RECORDED
   INSTALLMENT_DUE
   LICENSE_STATUS_CHANGED
+  CONTRACT_RENEWED
+  CONTRACT_EXPIRED
   MEMBER_CREATED
   MEMBER_UPDATED
   STUDENT_CODE_REGENERATED
@@ -267,6 +277,7 @@ model User {
   progress                Progress[]
   recordedInstallments    Installment[]            @relation("InstallmentRecorder")
   createdOffers           SubscriptionOffer[]      @relation("OfferCreator")
+  createdContracts        Contract[]               @relation("ContractCreator")
   requestedAccess         CourseAccessRequest[]    @relation("AccessRequestRequester")
   resolvedAccess          CourseAccessRequest[]    @relation("AccessRequestResolver")
   assignmentStudents      Assignment[]             @relation("AssignmentStudent")
@@ -342,6 +353,7 @@ model School {
   invoices                Invoice[]
   installments            Installment[]
   licenses                License[]
+  contracts               Contract[]
   assignments             Assignment[]
   liveSessions            LiveSession[]
   liveAttendance          LiveAttendance[]
@@ -413,7 +425,8 @@ model SchoolDocument {
   sizeBytes Int
   createdAt DateTime @default(now())
 
-  school School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  school    School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  contracts Contract[]
 
   @@index([schoolId, createdAt])
 }
@@ -739,6 +752,7 @@ model SubscriptionOffer {
   creator  User?       @relation("OfferCreator", fields: [createdById], references: [id], onDelete: SetNull)
   items    OfferItem[]
   invoices Invoice[]
+  contract Contract?
 
   @@index([schoolId])
 }
@@ -809,6 +823,7 @@ model License {
   schoolId     String        @db.Uuid
   courseId     String        @db.Uuid
   invoiceId    String?       @db.Uuid
+  contractId   String?       @db.Uuid
   seats        Int
   periodMonths Int           @default(1)
   status       LicenseStatus @default(PENDING)
@@ -816,13 +831,52 @@ model License {
   expiresAt    DateTime
   createdAt    DateTime      @default(now())
 
-  school  School   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  course  Course   @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  invoice Invoice? @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  school    School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course    Course    @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  invoice   Invoice?  @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  contract  Contract? @relation(fields: [contractId], references: [id], onDelete: SetNull)
 
   @@unique([schoolId, courseId, invoiceId])
   @@index([schoolId, status, expiresAt])
   @@index([courseId, status])
+  @@index([contractId])
+}
+
+/**
+ * Minimal service agreement built from an approved offer. Status transitions
+ * and renewals are audited; a renewal never rewrites the predecessor row.
+ */
+model Contract {
+  id                   String         @id @default(uuid()) @db.Uuid
+  schoolId             String         @db.Uuid
+  offerId              String         @db.Uuid
+  number               String         @unique
+  status               ContractStatus @default(DRAFT)
+  serviceScope         String?        @db.Text
+  deliveryMode         String
+  startDate            DateTime
+  endDate              DateTime
+  signedAt             DateTime?
+  attachmentDocumentId String?        @db.Uuid
+  renewedFromId        String?        @db.Uuid
+  createdById          String?        @db.Uuid
+  activatedAt          DateTime?
+  terminatedAt         DateTime?
+  terminationReason    String?        @db.Text
+  createdAt            DateTime       @default(now())
+  updatedAt            DateTime       @updatedAt
+
+  school            School            @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  offer             SubscriptionOffer @relation(fields: [offerId], references: [id], onDelete: Restrict)
+  creator           User?             @relation("ContractCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  attachmentDocument SchoolDocument?  @relation(fields: [attachmentDocumentId], references: [id], onDelete: SetNull)
+  renewedFrom       Contract?         @relation("ContractRenewals", fields: [renewedFromId], references: [id], onDelete: SetNull)
+  renewals          Contract[]        @relation("ContractRenewals")
+  licenses          License[]
+
+  @@unique([offerId])
+  @@unique([renewedFromId])
+  @@index([schoolId, status, startDate])
 }
 
 model Assignment {

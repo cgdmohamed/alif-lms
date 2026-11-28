@@ -33,6 +33,7 @@ type AccessRequestLike = Pick<
 type InvoiceLike = Pick<Invoice, 'id' | 'schoolId' | 'number' | 'totalHalalas' | 'dueAt'>;
 type InstallmentLike = Pick<Installment, 'id' | 'schoolId' | 'invoiceId' | 'amountHalalas' | 'receivedAt'>;
 type LicenseLike = Pick<License, 'id' | 'schoolId' | 'courseId' | 'expiresAt'>;
+type ContractLike = { id: string; schoolId: string; number: string; endDate: Date };
 type MembershipLike = Pick<SchoolMembership, 'id' | 'userId' | 'schoolId'>;
 
 function visibleSchools(session: LiveSessionLike): string[] {
@@ -413,6 +414,36 @@ export async function notifyLicenseStatusChanged(license: LicenseLike, status: s
     license.schoolId,
     ['SCHOOL_ADMIN'],
     licenseStatusNotificationInput(license, status, await courseTitle(license.courseId)),
+  );
+}
+
+/** Shared by immediate renewal emitters and the transactional expiry outbox. */
+export function contractNotificationInput(
+  contract: ContractLike,
+  status: 'RENEWED' | 'EXPIRED',
+): NotificationInput & { dedupeKey: string } {
+  return {
+    type: status === 'RENEWED' ? NotificationType.CONTRACT_RENEWED : NotificationType.CONTRACT_EXPIRED,
+    category: NotificationCategory.BILLING,
+    title: status === 'RENEWED' ? 'تم تجديد العقد' : 'انتهى العقد',
+    body:
+      status === 'RENEWED'
+        ? `أُنشئ تجديد للعقد ${contract.number} لفترة جديدة.`
+        : `انتهت صلاحية العقد ${contract.number}.`,
+    dedupeKey: `contract:${contract.id}:${status.toLowerCase()}:${contract.endDate.toISOString()}`,
+    payload: {
+      route: { tab: 'billing', contractId: contract.id, schoolId: contract.schoolId },
+      contractId: contract.id,
+    },
+  };
+}
+
+export async function notifyContractRenewed(contract: ContractLike) {
+  await notifySchoolRoles(
+    contract.schoolId,
+    ['SCHOOL_ADMIN'],
+    contractNotificationInput(contract, 'RENEWED'),
+    true,
   );
 }
 

@@ -74,10 +74,10 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R24 | Minimal Contract model | MISSING | `SubscriptionOffer` is a quote only | `Contract` linked to school + approved offer with contract number, service scope, delivery mode, start/end dates, status, signed date, attachment reference, renewal history; additive migration + RLS | PR-8 |
-| R25 | Subscription lifecycle | PARTIAL | Offer→invoice→licence flow (`billing.service.ts:23-215`) | Contract states draft→approved→active→expired/terminated with audited transitions; no second billing engine | PR-8 |
-| R26 | Renewals and licence extensions | MISSING | `License` has no predecessor | Renewal creates linked new contract/licence rows; old rows immutable; dates and seats validated; audit + notification | PR-8 |
-| R27 | Seat management | PARTIAL | `license-access.service.ts:26-144`; stale status in DB | Licensed/used/available view; over-seat writes blocked; expiry persisted as `EXPIRED`; no seat table | PR-0/PR-8 |
+| R24 | Minimal Contract model | COMPLETE | `Contract` model in `20261128230000_pr8_contracts`, school-owned `FORCE RLS`, one contract per issued offer, contract number sequence, attachment via existing `SchoolDocument` | `Contract` linked to school + approved offer with contract number, service scope, delivery mode, start/end dates, status, signed date, attachment reference, renewal history; additive migration + RLS | PR-8 |
+| R25 | Subscription lifecycle | COMPLETE | `contract.service.ts` enforces `DRAFT`→`APPROVED`→`ACTIVE`→`EXPIRED`/`TERMINATED` with `CONTRACT_CREATED`/`CONTRACT_STATUS_CHANGED` audits; activation requires a paid invoice and active licences | Contract states draft→approved→active→expired/terminated with audited transitions; no second billing engine | PR-8 |
+| R26 | Renewals and licence extensions | COMPLETE | `POST /billing/contracts/:id/renew` clones the issued offer through `createOfferTx`/`issueInvoiceTx`, links a new draft contract and new licences, and audits `CONTRACT_RENEWED`; predecessor rows are unchanged | Renewal creates linked new contract/licence rows; old rows immutable; dates and seats validated; audit + notification | PR-8 |
+| R27 | Seat management | COMPLETE | `GET /billing/seats` returns licensed/used/available counts from active licences and effective assignments; existing `assertSeatAvailable` guards all seat-consuming writes; expiry persists as `EXPIRED` | Licensed/used/available view; over-seat writes blocked; expiry persisted as `EXPIRED`; no seat table | PR-0/PR-8 |
 
 ### M6 — Financial administration
 
@@ -147,7 +147,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R64 | Excessive `withSystem` usage | NEEDS FIX | 137 call sites; write paths bypass RLS | User-facing push registration and tenant-owned reads use scoped context; documented rule: `withSystem` only for auth bootstrap, seed, signed webhook, scheduler/system jobs | **PR-0** |
 | R65 | RLS coverage for tenant-owned records | NEEDS FIX | `CourseCategory`, `CourseCategoryLink`, `LiveRecordingEvent` have no RLS; catalog globally shared; webhook ledger system-owned | Catalog: authenticated read + platform-only write; ledger: platform-only; every new tenant-owned table gets `FORCE RLS` + `tenant_isolation`; existing policies unchanged | **PR-0** |
 | R66 | CSV class assignment | NEEDS FIX | `className` parsed and ignored | Resolved per row against school classes; unknown class reported per row; default class used when omitted; seat check per resolved class | **PR-0** |
-| R67 | License status consistency | NEEDS FIX | Scheduler only notifies; DB stays `ACTIVE` after expiry | Scheduler persists `EXPIRED` atomically with a retryable notification outbox row; stable dedupe keeps retries idempotent; access logic unchanged | **PR-0** |
+| R67 | License status consistency | COMPLETE | Scheduler persists `EXPIRED` atomically with a retryable outbox row (PR-0); PR-8 applies the same bounded write to `Contract.EXPIRED` | Scheduler persists `EXPIRED` atomically with a retryable notification outbox row; stable dedupe keeps retries idempotent; access logic unchanged | **PR-0 / PR-8** |
 | R68 | Migration ordering conventions | NEEDS FIX | Duplicate prefixes at `20261125120000` and `20261127000000` | New migrations use unique UTC timestamp prefixes; automated test rejects duplicate prefixes; existing applied migrations are never renamed | **PR-0** |
 | R69 | Additive migrations and history preservation | COMPLETE / monitored | Most migrations additive; historical exceptions documented | All new migrations additive; no row deletion or destructive FK rewrites; snapshots preserved | All PRs |
 | R70 | Arabic RTL and fixed branding | COMPLETE | `index.html:2,7`, status registry, Latin numerals, fixed brand tokens | Every new screen uses shared status labels, RTL layout, Latin numerals; no theme/white-label config | All PRs |
@@ -183,7 +183,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-5 | `20261128200000_pr5_course_runs`: `CourseRunStatus`; `CourseRun`, `CourseRunMember` (frozen `studentId` + provenance-only `sourceClassGroupId`), `CourseRunInstructor` (additional only); nullable `courseRunId` on `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, `LiveAttendance`, `LiveAttendanceInterval` with `ON DELETE SET NULL` and indexes | `CourseRunGroup` explicitly rejected; no permission tables, no new static permissions; additive migration only |
 | PR-6 | `20261128210000_pr6_scheduling`: `LiveSession.durationMinutes` (integer, not null, default 60, CHECK 5–480) | Additive only; old sessions keep a 60-minute reservation; no permission or run-model changes |
 | PR-7 | `20261128220000_pr7_execution_results`: `AssessmentPhase` enum (`PRE`/`POST`) and nullable `Lesson.assessmentPhase` | Reuse `AttemptRun` snapshots; no report tables, no permission changes, no snapshot rewrites |
-| PR-8 | `Contract` + renewal self-link | Reuse invoice/installment/licence |
+| PR-8 | `20261128230000_pr8_contracts`: `ContractStatus`, `Contract` (school + approved offer + unique number + one renewal per contract + optional `SchoolDocument` attachment), nullable `License.contractId`, `CONTRACT_RENEWED`/`CONTRACT_EXPIRED` notification types; `FORCE RLS` with tenant read and platform-only write | Reuse offer/invoice/installment/licence engine; attachment is an existing uploaded school document; no seat table, permission table, or second billing lifecycle |
 | PR-9 | Discount fields, `Installment.dueAt`, payment evidence/approval fields | No ledger engine |
 | PR-10 | `Announcement` + `Notification.scheduledAt` only if the scheduler cannot reuse existing fields | No delivery-log table; receipt = `Notification` |
 | PR-11/12 | No schema changes planned | Reports read existing immutable records |
@@ -202,7 +202,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-5 — Course runs and training groups | 2 | PR-1, PR-3, PR-4 | R16–R18 | **Implemented on `pr-5-course-runs`, pending review:** frozen membership from classes/individuals/multiple classes, run-level instructors, run attribution on live history; see §9 |
 | PR-6 — Scheduling and bulk scheduling | 2 | PR-5 | R19–R20 | **Implemented on `pr-6-scheduling`, pending review:** explicit duration used for conflicts and whole-interval availability, reschedule/cancel with audit and notifications, atomic bulk with per-row errors and one batch audit id; see §10 |
 | PR-7 — Attendance, assessments, results | 2 | PR-5, PR-6 | R21–R23 | **Implemented on `pr-7-attendance-results`, pending review:** run-level attendance view and audited correction, `Lesson.assessmentPhase` PRE/POST with latest-run snapshot pairing, flat historical results with run/group/school/course/period filters; `tests/pr7-execution-results.test.ts` |
-| PR-8 — Contracts, renewals, seats | 3 | PR-2 | R24–R27, R67 | Contract history, renewal chain, consistent licence status |
+| PR-8 — Contracts, renewals, seats | 3 | PR-2 | R24–R27, R67 | **Implemented on `pr-8-contracts-renewals`, pending review:** audited contract lifecycle, immutable renewal chain through the existing invoice engine, `/billing/seats` view, and scheduler-persisted contract expiry with retryable notices; `tests/pr8-contracts.test.ts` |
 | PR-9 — Finance, evidence, discounts, statements, exports | 3 | PR-8 | R28–R34 | Statements, approval gate, VAT-correct discounts, financial exports |
 | PR-10 — Targeted announcements | 4 | PR-1, PR-3, PR-5 | R40–R44 | Audience preview, scheduling, history, read receipts |
 | PR-11 — Audit interface, monitoring, admin exports | 4 | PR-1…PR-10 stable | R46–R48 | Filtered audit, health checks, admin exports |
@@ -400,3 +400,29 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `git diff --check` | No whitespace errors. |
 
 `npm run lint` remains a pre-existing setup gap (ESLint is not installed/configured in this workspace) and was not changed by PR-7.
+
+## 12. PR-8 implementation notes (contracts, renewals, seats)
+
+**Status:** Implemented on branch `pr-8-contracts-renewals`, pending review. R24–R27 and the contract part of R67 are COMPLETE in §2. The only schema delta is the additive `20261128230000_pr8_contracts` migration: `ContractStatus`, `Contract`, nullable `License.contractId`, and two notification types. No permission tables, dynamic RBAC, seat table, second billing engine, or destructive rewrite of offer/invoice/licence history was introduced.
+
+| Item | Implemented evidence |
+|---|---|
+| R24 contract model | `Contract` links a school to exactly one issued `SubscriptionOffer`, keeps a sequential `CNT-<year>-<number>` identifier, service scope, delivery mode, signed date, dates, optional existing `SchoolDocument` attachment, and a unique `renewedFromId` self-link. Reads are tenant-scoped through `withDb`; writes run through `withSystem` only after `requirePlatformOwner`. Storage keys are never returned. |
+| R25 lifecycle | `PATCH /billing/contracts/:id/status` allows `DRAFT`→`APPROVED`→`ACTIVE`→`TERMINATED`; expiry is scheduler-only. Approval requires a signed date, activation requires a paid invoice plus all linked licences `ACTIVE`, and termination requires a reason. Every transition writes `CONTRACT_STATUS_CHANGED` with `from`/`to` metadata in the same transaction. |
+| R26 renewals | `POST /billing/contracts/:id/renew` validates the date window, course provenance, and that seats still cover effective students. It clones the approved offer through the extracted `createOfferTx`/`issueInvoiceTx`, creates a new draft contract and new pending licences linked to it, audits `CONTRACT_RENEWED`, and notifies school admins plus platform owners. The predecessor contract, invoice, and licences are not mutated; one renewal per contract is enforced by a unique index. |
+| R27 seats and R67 expiry | `GET /billing/seats` reports licensed, used, and available seats from active unexpired licences and effective assignments. Existing seat guards still block over-seat class/student writes. Contract activation makes contract-linked licences follow `Contract.endDate`; the scheduler persists `EXPIRED` with a bounded `status`/`endDate` write and an idempotent `NotificationOutbox` item using the PR-0 pattern. |
+| Static permissions and docs | Contract writes stay platform-owner-only; school admins read only their tenant, other tenants get `404` on detail and empty scoped lists, and teachers/students are denied. `docs/API.md`, `docs/ARCHITECTURE.md`, and `CHANGELOG.md` describe the new endpoints and guarantees. `tests/pr8-contracts.test.ts` covers creation from an issued offer, attachment-key redaction, tenant isolation, role denial, lifecycle audits, renewal immutability, contract-dated licence activation, seat guards, and audited expiry with retry. |
+
+### 12.1 Commands and actual results
+
+| Command | Result |
+|---|---|
+| `npx prisma validate` / `npx prisma generate` (`server/`) | Passed. |
+| `npx prisma migrate deploy` with explicit isolated 5433 URLs | 38 migrations found; `20261128230000_pr8_contracts` applied successfully to both `alif_platform` and `alif_platform_test`. |
+| `npm run typecheck` (`server/`), `npm run typecheck` (`admin-web/`), `npm run typecheck` (`mobile/`) | All passed after adding the two contract notification types to the web/mobile unions. |
+| `npx vitest run tests/pr8-contracts.test.ts tests/billing.test.ts tests/pr0-security.test.ts tests/migration-order.test.ts tests/notifications.test.ts` | 5 files, 41 tests passed. |
+| `npm test` (full server suite, isolated DB on port 5433) | 41 files: 40 passed, 1 failed; 330 tests passed and 2 skipped. The only failure is `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — a pre-existing environment gap (ffmpeg not installed), unrelated to PR-8. |
+| `npm run build` (`admin-web/`) | Passed; Vite emitted only the pre-existing chunk-size warning. |
+| `git diff --check` | No whitespace errors. |
+
+`npm run lint` remains a pre-existing setup gap (ESLint is not installed/configured in this workspace) and was not changed by PR-8.
