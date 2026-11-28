@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { InvoiceStatus, LicenseStatus, MembershipRole } from '@prisma/client';
 import { env } from '../../env.js';
-import { withDb, withSystem, type DbContext } from '../../db.js';
+import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { badRequest, conflict, forbidden, notFound } from '../../utils/http-error.js';
 import { invoiceTotals } from '../../utils/money.js';
 import { writeAudit } from '../../utils/audit.js';
@@ -20,109 +20,115 @@ function addMonths(date: Date, months: number): Date {
   return result;
 }
 
-export function createOffer(input: CreateOfferInput, actorId: string) {
-  return withSystem(async (tx) => {
-    const school = await tx.school.findUnique({ where: { id: input.schoolId } });
-    if (!school) throw notFound('المدرسة غير موجودة');
+/** Shared by the public offer route and contract renewals. */
+export async function createOfferTx(tx: Tx, input: CreateOfferInput, actorId: string) {
+  const school = await tx.school.findUnique({ where: { id: input.schoolId } });
+  if (!school) throw notFound('المدرسة غير موجودة');
 
-    for (const item of input.items) {
-      const course = await tx.course.findUnique({ where: { id: item.courseId } });
-      if (!course) throw notFound(`الدورة غير موجودة: ${item.courseId}`);
-    }
+  for (const item of input.items) {
+    const course = await tx.course.findUnique({ where: { id: item.courseId } });
+    if (!course) throw notFound(`الدورة غير موجودة: ${item.courseId}`);
+  }
 
-    const offer = await tx.subscriptionOffer.create({
-      data: {
-        schoolId: input.schoolId,
-        createdById: actorId,
-        validUntil: input.validUntil,
-        items: {
-          create: input.items.map((item) => ({
-            schoolId: input.schoolId,
-            courseId: item.courseId,
-            seats: item.seats,
-            periodMonths: item.periodMonths,
-            unitPriceHalalas: item.unitPriceHalalas,
-          })),
-        },
-      },
-      include: { items: true },
-    });
-
-    await writeAudit(tx, {
-      actorId,
-      action: 'OFFER_CREATED',
-      targetType: 'SubscriptionOffer',
-      targetId: offer.id,
+  const offer = await tx.subscriptionOffer.create({
+    data: {
       schoolId: input.schoolId,
-      metadata: { itemCount: input.items.length },
-    });
-
-    return offer;
+      createdById: actorId,
+      validUntil: input.validUntil,
+      items: {
+        create: input.items.map((item) => ({
+          schoolId: input.schoolId,
+          courseId: item.courseId,
+          seats: item.seats,
+          periodMonths: item.periodMonths,
+          unitPriceHalalas: item.unitPriceHalalas,
+        })),
+      },
+    },
+    include: { items: true },
   });
+
+  await writeAudit(tx, {
+    actorId,
+    action: 'OFFER_CREATED',
+    targetType: 'SubscriptionOffer',
+    targetId: offer.id,
+    schoolId: input.schoolId,
+    metadata: { itemCount: input.items.length },
+  });
+
+  return offer;
+}
+
+export function createOffer(input: CreateOfferInput, actorId: string) {
+  return withSystem((tx) => createOfferTx(tx, input, actorId));
+}
+
+/** Shared by the public invoice route and contract renewals. */
+export async function issueInvoiceTx(tx: Tx, offerId: string, actorId: string) {
+  const offer = await tx.subscriptionOffer.findUnique({
+    where: { id: offerId },
+    include: { items: true },
+  });
+  if (!offer) throw notFound('العرض غير موجود');
+  if (offer.items.length === 0) throw badRequest('العرض لا يحتوي على دورات');
+  if (offer.status === 'CANCELLED') throw conflict('العرض ملغي');
+
+  const totals = invoiceTotals(offer.items);
+  const sequence = await tx.$queryRaw<Array<{ nextval: bigint }>>`
+    SELECT nextval('invoice_number_seq') AS nextval
+  `;
+  const number = `INV-${new Date().getFullYear()}-${String(sequence[0]?.nextval ?? 0).padStart(6, '0')}`;
+  const paymentReference = `TR-${randomUUID().slice(0, 10).toUpperCase()}`;
+  const now = new Date();
+
+  const invoice = await tx.invoice.create({
+    data: {
+      schoolId: offer.schoolId,
+      offerId: offer.id,
+      number,
+      status: InvoiceStatus.AWAITING_TRANSFER,
+      subtotalHalalas: totals.subtotalHalalas,
+      vatAmountHalalas: totals.vatAmountHalalas,
+      totalHalalas: totals.totalHalalas,
+      bankAccountRef: env.BANK_ACCOUNT_REF,
+      paymentReference,
+      issuedAt: now,
+      dueAt: offer.validUntil ?? undefined,
+    },
+  });
+
+  await tx.license.createMany({
+    data: offer.items.map((item) => ({
+      schoolId: offer.schoolId,
+      courseId: item.courseId,
+      invoiceId: invoice.id,
+      seats: item.seats,
+      periodMonths: item.periodMonths,
+      expiresAt: addMonths(now, item.periodMonths),
+      status: LicenseStatus.PENDING,
+    })),
+  });
+
+  await tx.subscriptionOffer.update({
+    where: { id: offer.id },
+    data: { status: 'ISSUED' },
+  });
+
+  await writeAudit(tx, {
+    actorId,
+    action: 'INVOICE_ISSUED',
+    targetType: 'Invoice',
+    targetId: invoice.id,
+    schoolId: offer.schoolId,
+    metadata: { totalHalalas: totals.totalHalalas, paymentReference },
+  });
+
+  return { ...invoice, licenses: await tx.license.findMany({ where: { invoiceId: invoice.id } }) };
 }
 
 export async function issueInvoice(offerId: string, actorId: string) {
-  const invoice = await withSystem(async (tx) => {
-    const offer = await tx.subscriptionOffer.findUnique({
-      where: { id: offerId },
-      include: { items: true },
-    });
-    if (!offer) throw notFound('العرض غير موجود');
-    if (offer.items.length === 0) throw badRequest('العرض لا يحتوي على دورات');
-    if (offer.status === 'CANCELLED') throw conflict('العرض ملغي');
-
-    const totals = invoiceTotals(offer.items);
-    const sequence = await tx.$queryRaw<Array<{ nextval: bigint }>>`
-      SELECT nextval('invoice_number_seq') AS nextval
-    `;
-    const number = `INV-${new Date().getFullYear()}-${String(sequence[0]?.nextval ?? 0).padStart(6, '0')}`;
-    const paymentReference = `TR-${randomUUID().slice(0, 10).toUpperCase()}`;
-    const now = new Date();
-
-    const invoice = await tx.invoice.create({
-      data: {
-        schoolId: offer.schoolId,
-        offerId: offer.id,
-        number,
-        status: InvoiceStatus.AWAITING_TRANSFER,
-        subtotalHalalas: totals.subtotalHalalas,
-        vatAmountHalalas: totals.vatAmountHalalas,
-        totalHalalas: totals.totalHalalas,
-        bankAccountRef: env.BANK_ACCOUNT_REF,
-        paymentReference,
-        issuedAt: now,
-        dueAt: offer.validUntil ?? undefined,
-      },
-    });
-
-    await tx.license.createMany({
-      data: offer.items.map((item) => ({
-        schoolId: offer.schoolId,
-        courseId: item.courseId,
-        invoiceId: invoice.id,
-        seats: item.seats,
-        periodMonths: item.periodMonths,
-        expiresAt: addMonths(now, item.periodMonths),
-        status: LicenseStatus.PENDING,
-      })),
-    });
-
-    await tx.subscriptionOffer.update({
-      where: { id: offer.id },
-      data: { status: 'ISSUED' },
-    });
-
-    await writeAudit(tx, {
-      actorId,
-      action: 'INVOICE_ISSUED',
-      targetType: 'Invoice',
-      targetId: invoice.id,
-      schoolId: offer.schoolId,
-      metadata: { totalHalalas: totals.totalHalalas, paymentReference },
-    });
-
-    return { ...invoice, licenses: await tx.license.findMany({ where: { invoiceId: invoice.id } }) };
-  });
+  const invoice = await withSystem((tx) => issueInvoiceTx(tx, offerId, actorId));
   await notifyInvoiceIssued(invoice).catch(() => undefined);
   return invoice;
 }
@@ -168,14 +174,27 @@ export async function recordInstallment(
 
     if (isPaid) {
       const licenses = await tx.license.findMany({ where: { invoiceId: invoice.id } });
+      const contractIds = licenses
+        .map((license) => license.contractId)
+        .filter((id): id is string => Boolean(id));
+      const contracts = contractIds.length
+        ? await tx.contract.findMany({
+            where: { id: { in: contractIds } },
+            select: { id: true, endDate: true },
+          })
+        : [];
+      const endDates = new Map(contracts.map((contract) => [contract.id, contract.endDate]));
       const now = new Date();
       for (const license of licenses) {
+        // Renewal licences follow the signed contract period; ordinary licences
+        // keep the existing activation-date + periodMonths behaviour.
+        const expiresAt = (license.contractId && endDates.get(license.contractId)) || addMonths(now, license.periodMonths);
         await tx.license.update({
           where: { id: license.id },
           data: {
             status: LicenseStatus.ACTIVE,
             activatedAt: now,
-            expiresAt: addMonths(now, license.periodMonths),
+            expiresAt,
           },
         });
       }
@@ -256,7 +275,10 @@ export function listLicenses(ctx: DbContext, schoolId: string | undefined, pagin
         where,
         ...pageSkipTake(paging),
         orderBy: { expiresAt: 'asc' },
-        include: { course: { select: { id: true, title: true } } },
+        include: {
+          course: { select: { id: true, title: true } },
+          contract: { select: { id: true, number: true } },
+        },
       }),
       tx.license.count({ where }),
     ]);

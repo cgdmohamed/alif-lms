@@ -553,6 +553,59 @@
 }
 ```
 
+### `POST /billing/contracts` (مدير المنصة)
+
+```json
+{
+  "schoolId": "uuid",
+  "offerId": "uuid",
+  "serviceScope": "تراخيص الدورة كاملة",
+  "deliveryMode": "ONLINE",
+  "startDate": "2026-12-01T00:00:00.000Z",
+  "endDate": "2027-11-30T00:00:00.000Z",
+  "signedAt": "2026-11-28T00:00:00.000Z",
+  "attachmentDocumentId": "uuid"
+}
+```
+
+`deliveryMode` يقبل `ONLINE` أو `ONSITE` أو `HYBRID`. يجب أن يكون العرض `ISSUED` وله فاتورة، وألا يوجد عقد مرتبط به، وأن يكون تاريخ النهاية بعد البداية، وأن ينتمي المرفق إلى المدرسة نفسها. تُرفض العقود التي تقل مقاعدها عن الطلاب المسندين فعلياً. عند الإنشاء تُنسب تراخيص العرض إلى العقد ويُضبط تاريخ انتهائها إلى `endDate` العقد، حتى لو كانت الفاتورة مدفوعة قبل إنشاء العقد؛ وبهذا لا تفقد التراخيص الوصول قبل نهاية مدة العقد. تُعاد حالة `DRAFT` مع رقم العقد (`CNT-<سنة>-<رقم>`) واسم المدرسة واسم المرفق فقط، دون مفتاح التخزين.
+
+### `GET /billing/contracts?schoolId=<uuid>&status=<ContractStatus>&page=1&pageSize=20`
+
+قائمة مُرقّمة بالعقود; تقيد تلقائياً بمدرسة المستخدم غير المالك. `status` يقبل `DRAFT` أو `APPROVED` أو `ACTIVE` أو `EXPIRED` أو `TERMINATED`.
+
+### `GET /billing/contracts/:id`
+
+تفاصيل العقد: المدرسة، العرض، الحالة، المدة، المرفق، الرابط بالعقد السابق وقائمة التجديدات، عدد التراخيص، وتاريخ التفعيل/الإنهاء.
+
+### `PATCH /billing/contracts/:id/status` (مدير المنصة)
+
+```json
+{ "status": "APPROVED", "signedAt": "2026-11-28T00:00:00.000Z" }
+{ "status": "ACTIVE" }
+{ "status": "TERMINATED", "reason": "طلب إدارة المدرسة" }
+```
+
+الانتقالات المسموحة: `DRAFT` → `APPROVED` → `ACTIVE` → `TERMINATED`. يتطلب التفعيل فاتورة مدفوعة وتراخيص `ACTIVE`، ويتطلب الإنهاء سبباً. حالة `EXPIRED` لا تُقبل عبر هذه النقطة؛ يضبطها المجدول فقط عند بلوغ تاريخ النهاية. كل انتقال موثّق بـ `CONTRACT_STATUS_CHANGED` مع `from`/`to`.
+
+### `POST /billing/contracts/:id/renew` (مدير المنصة)
+
+```json
+{
+  "startDate": "2027-12-01T00:00:00.000Z",
+  "endDate": "2028-11-30T00:00:00.000Z",
+  "signedAt": "2027-11-28T00:00:00.000Z",
+  "attachmentDocumentId": "uuid",
+  "items": [{ "courseId": "uuid", "seats": 25 }]
+}
+```
+
+لا يمكن التجديد إلا من عقد `ACTIVE` أو `EXPIRED`، ويجب أن يبدأ التجديد بعد نهاية العقد السابق وأن تبقى المقاعد كافية للطلاب المسندين. `items` اختيارية وتغيّر عدد المقاعد لدورات العقد الأصلية فقط. يُنشأ عرض وفاتورة وتراخيص جديدة مرتبطة بعقد جديد `DRAFT`، وتبقى صفوف العقد والفاتورة والتراخيص السابقة دون تعديل. يُرسل إشعار `CONTRACT_RENEWED` لأدمن المدرسة ومديري المنصة، ويُوثّق `CONTRACT_RENEWED`. عقد واحد فقط لكل عرض، وتجديد واحد لكل عقد.
+
+### `GET /billing/seats?schoolId=<uuid>&courseId=<uuid>&page=1&pageSize=20`
+
+عرض مُرقّم للمقاعد من التراخيص `ACTIVE` غير المنتهية والإسنادات الفعّالة. كل صف يحوي `licenseId` و`schoolId`/`schoolName` و`courseId`/`courseTitle` و`contractId`/`contractNumber` و`seats` و`used` و`remaining` و`expiresAt`. لا توجد نقطة لإنشاء مقاعد؛ تُضاف السعة عبر العروض والفواتير، وتبقى بوابات الإسناد تمنع تجاوزها. إشعار `CONTRACT_EXPIRED` يُرسل لأدمن المدرسة عبر طابور الإشعارات عند انتهاء العقد، دون تاريخ انتهاء للإشعار نفسه، فيبقى قابلاً للاسترجاع عبر `/notifications` و`/notifications/since` و`/notifications/unread-count`.
+
 ### `POST /billing/invoices` (مدير المنصة)
 
 ```json

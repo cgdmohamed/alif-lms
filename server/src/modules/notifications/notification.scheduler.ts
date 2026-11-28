@@ -1,14 +1,16 @@
 import { InvoiceStatus, LicenseStatus, NotificationType, Prisma } from '@prisma/client';
-import { withSystem } from '../../db.js';
+import { withSystem, type Tx } from '../../db.js';
 import { env } from '../../env.js';
 import { logger } from '../../middleware/logger.js';
 import {
+  contractNotificationInput,
   licenseStatusNotificationInput,
   notifyAssignmentDue,
   notifyInvoiceDue,
   notifyLicenseStatusChanged,
   notifyLiveSessionStarting,
 } from './notification.events.js';
+import { expireDueContracts } from '../billing/contract.service.js';
 import { cleanupExpiredRecordings } from '../live/recording-retention.service.js';
 import { cleanupExpiredNotifications, notifyUsers } from './notification.service.js';
 
@@ -20,6 +22,15 @@ const OUTBOX_BATCH = 20;
 let timer: NodeJS.Timeout | null = null;
 let running = false;
 let lastCleanup = 0;
+
+/** School admins are the tenant recipients of billing lifecycle notices. */
+async function billingRecipients(tx: Tx, schoolId: string): Promise<Prisma.InputJsonValue> {
+  const admins = await tx.schoolMembership.findMany({
+    where: { schoolId, status: 'ACTIVE', role: 'SCHOOL_ADMIN' },
+    select: { userId: true },
+  });
+  return admins.map((admin) => admin.userId) as Prisma.InputJsonValue;
+}
 
 /**
  * Drains durable notification work left by state changes. Notification rows are
@@ -161,10 +172,6 @@ export async function scanNotificationWindows() {
               where: { id: license.courseId },
               select: { title: true },
             });
-            const admins = await tx.schoolMembership.findMany({
-              where: { schoolId: license.schoolId, status: 'ACTIVE', role: 'SCHOOL_ADMIN' },
-              select: { userId: true },
-            });
             const input = licenseStatusNotificationInput(
               license,
               'EXPIRED',
@@ -172,7 +179,7 @@ export async function scanNotificationWindows() {
             );
             return {
               dedupeKey: input.dedupeKey,
-              userIds: admins.map((admin) => admin.userId) as Prisma.InputJsonValue,
+              userIds: await billingRecipients(tx, license.schoolId),
               type: input.type,
               category: input.category,
               title: input.title,
@@ -187,7 +194,31 @@ export async function scanNotificationWindows() {
           await tx.notificationOutbox.createMany({ data: expiredJobs, skipDuplicates: true });
         }
       }
-      return { sessions, dueSoon, overdue, invoices, expiring, expiredJobs };
+
+      // Contract expiry follows the same atomic state-change + outbox pattern.
+      // The write is bounded by endDate so a renewal cannot be overwritten.
+      // The notice itself has no expiry: endDate is already in the past, so using
+      // it here would hide the notice from every notification API query.
+      const expiredContracts = await expireDueContracts(tx, now);
+      const contractJobs: Prisma.NotificationOutboxCreateManyInput[] = await Promise.all(
+        expiredContracts.map(async (contract) => {
+          const input = contractNotificationInput(contract, 'EXPIRED');
+          return {
+            dedupeKey: input.dedupeKey,
+            userIds: await billingRecipients(tx, contract.schoolId),
+            type: input.type,
+            category: input.category,
+            title: input.title,
+            body: input.body,
+            payload: (input.payload ?? {}) as Prisma.InputJsonValue,
+            schoolId: contract.schoolId,
+          };
+        }),
+      );
+      if (contractJobs.length > 0) {
+        await tx.notificationOutbox.createMany({ data: contractJobs, skipDuplicates: true });
+      }
+      return { sessions, dueSoon, overdue, invoices, expiring, expiredJobs, expiredContracts };
     });
 
     for (const session of windows.sessions) {
