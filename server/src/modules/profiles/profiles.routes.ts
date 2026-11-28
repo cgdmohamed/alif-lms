@@ -2,7 +2,8 @@ import { Router, type Request } from 'express';
 import {
   dbContext,
   requireAuth,
-  requireSchoolAdminOrPlatform,
+  requireSchoolManagerOrSchoolAdmin,
+  requireSchoolManagerParamAccess,
   requireSchoolParamAccess,
   requireSchoolStaff,
 } from '../../middleware/auth.js';
@@ -51,8 +52,8 @@ schoolProfilesRouter.get(
 schoolProfilesRouter.get(
   '/:schoolId/profiles/school',
   requireAuth,
-  requireSchoolParamAccess,
-  requireSchoolAdminOrPlatform,
+  requireSchoolManagerParamAccess,
+  requireSchoolManagerOrSchoolAdmin,
   asyncHandler(async (req, res) => {
     res.json(await getSchoolProfile(schoolContext(req), req.params.schoolId));
   }),

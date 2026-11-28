@@ -120,13 +120,14 @@ export function hasPlatformPermission(me: Me | null, permission: PlatformPermiss
 export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const { globalRole, schoolRole } = resolveContext(me, session);
   const staffTab: TabKey[] = canViewStaff(me, session) ? ['staff'] : [];
+  const schoolManageTab: TabKey[] = hasPlatformPermission(me, 'SCHOOL_MANAGE') ? ['schools'] : [];
   if (globalRole === 'PLATFORM_OWNER') {
     return ['overview', 'schools', 'library', 'billing', 'live', ...staffTab];
   }
-  // Operations only has the static staff permissions in PR-1; other platform
-  // tabs remain owner-only.
+  // Operations can inspect and manage schools through SCHOOL_MANAGE; the rest
+  // of the platform tabs remain owner-only.
   if (globalRole === 'PLATFORM_OPERATIONS') {
-    return ['overview', ...staffTab];
+    return ['overview', ...schoolManageTab, ...staffTab];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
     return ['overview', 'library', 'billing', 'live', ...staffTab];

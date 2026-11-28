@@ -12,8 +12,13 @@ export type GlobalRole =
   | 'PLATFORM_FINANCE'
   | 'PLATFORM_INSTRUCTOR'
   | 'NONE';
-/** Platform-wide permissions returned by /auth/me; staff actions are gated by these. */
-export type PlatformPermission = 'STAFF_READ' | 'STAFF_CREATE' | 'STAFF_UPDATE' | 'STAFF_DEACTIVATE';
+/** Platform-wide permissions returned by /auth/me; staff and school actions are gated by these. */
+export type PlatformPermission =
+  | 'STAFF_READ'
+  | 'STAFF_CREATE'
+  | 'STAFF_UPDATE'
+  | 'STAFF_DEACTIVATE'
+  | 'SCHOOL_MANAGE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
@@ -292,14 +297,36 @@ export type AccountProfile = {
   loginHistory: AccountLoginEvent[];
 };
 
+export type SchoolStatus = 'ACTIVE' | 'SUSPENDED' | 'CLOSED';
+
+export type SchoolDocument = {
+  id: string;
+  fileName: string;
+  mimeType: string | null;
+  sizeBytes: number;
+  createdAt: string;
+};
+
+export type SchoolInternalNote = {
+  id: string;
+  body: string;
+  createdAt: string;
+  authorId: string;
+  authorName: string;
+};
+
 export type School = {
   id: string;
   name: string;
   code: string;
-  vatNumber?: string;
-  address?: string;
+  vatNumber?: string | null;
+  address?: string | null;
+  contactName?: string | null;
+  contactPhone?: string | null;
+  contactEmail?: string | null;
   liveDeliveryMode: LiveDeliveryMode;
-  status: 'ACTIVE' | 'SUSPENDED';
+  status: SchoolStatus;
+  primaryAdminMembershipId?: string | null;
   createdAt: string;
   classes?: ClassGroup[];
   _count?: { memberships: number; licenses: number; invoices: number };
@@ -787,9 +814,13 @@ export type SchoolProfile = {
     id: string;
     name: string;
     code: string;
-    vatNumber?: string;
-    address?: string;
-    status: 'ACTIVE' | 'SUSPENDED';
+    vatNumber?: string | null;
+    address?: string | null;
+    contactName?: string | null;
+    contactPhone?: string | null;
+    contactEmail?: string | null;
+    status: SchoolStatus;
+    primaryAdminMembershipId?: string | null;
     liveDeliveryMode: LiveDeliveryMode;
     createdAt: string;
     counts: { memberships: number; licenses: number; invoices: number; liveSessions: number };
@@ -816,6 +847,7 @@ export type SchoolProfile = {
     studentCode: string | null;
     classGroup: { id: string; name: string } | null;
     joinedAt: string;
+    isPrimary?: boolean;
   }>;
   classes: Array<{ id: string; name: string; grade: string | null; studentCount: number }>;
   licenses: Array<{
@@ -869,4 +901,6 @@ export type SchoolProfile = {
     actorName: string;
     createdAt: string;
   }>;
+  documents: SchoolDocument[];
+  internalNotes: SchoolInternalNote[];
 };

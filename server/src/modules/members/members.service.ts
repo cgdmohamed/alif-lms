@@ -27,7 +27,7 @@ function generatedPassword(): string {
   return randomBytes(9).toString('base64url');
 }
 
-async function revokeUserSessions(
+export async function revokeUserSessions(
   tx: Tx,
   userId: string,
   keepSessionId?: string,

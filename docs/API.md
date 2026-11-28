@@ -21,7 +21,7 @@
 | الدور | الصلاحية |
 | --- | --- |
 | `PLATFORM_OWNER` | كل شيء: المدارس، المكتبة، العروض، الفواتير، الدفعات، اللقاءات، وإدارة الفريق |
-| `PLATFORM_OPERATIONS` | إدارة الفريق (`STAFF_*`)؛ لا يمنح تجاوز RLS ولا صلاحيات مدير المنصة الأخرى |
+| `PLATFORM_OPERATIONS` | إدارة الفريق (`STAFF_*`) وإدارة المدارس (`SCHOOL_MANAGE`: القائمة والتفاصيل وملف 360 وتغيير الحالة وتبديل المدير الأساسي)؛ لا يمنح تجاوز RLS ولا صلاحيات مدير المنصة الأخرى |
 | `PLATFORM_CONTENT_MANAGER` | دور محتوى معرَّف مسبقاً؛ بلا صلاحيات إدارة فريق في PR-1 |
 | `PLATFORM_FINANCE` | دور مالي معرَّف مسبقاً؛ بلا صلاحيات إدارة فريق في PR-1 |
 | `PLATFORM_INSTRUCTOR` | لقاءات مصدرها `PLATFORM`، ومحتوى مكتبة منشور |
@@ -29,7 +29,7 @@
 | `SCHOOL_TEACHER` | لقاءات مدرسته وإدارة لقاءاته، محتوى منشور |
 | `STUDENT` | قراءة المحتوى المنشور واللقاءات المرئية لمدرسته |
 
-> `NONE` عنصر نائب توافق ولا يُسنَد كدور فريق. قد يحمل الموظف أكثر من دور من الأدوار الخمسة `PLATFORM_OWNER` و`PLATFORM_OPERATIONS` و`PLATFORM_CONTENT_MANAGER` و`PLATFORM_FINANCE` و`PLATFORM_INSTRUCTOR`؛ الصلاحيات مصفوفة ثابتة في الكود وتُمنح بالاستبعاد الافتراضي (deny by default)، ولا توجد جداول صلاحيات أو محرك RBAC ديناميكي. المالك والعمليات فقط يحصلان على `STAFF_READ`/`STAFF_CREATE`/`STAFF_UPDATE`/`STAFF_DEACTIVATE`؛ بقية الأدوار بلا صلاحيات فريق.
+> `NONE` عنصر نائب توافق ولا يُسنَد كدور فريق. قد يحمل الموظف أكثر من دور من الأدوار الخمسة `PLATFORM_OWNER` و`PLATFORM_OPERATIONS` و`PLATFORM_CONTENT_MANAGER` و`PLATFORM_FINANCE` و`PLATFORM_INSTRUCTOR`؛ الصلاحيات مصفوفة ثابتة في الكود وتُمنح بالاستبعاد الافتراضي (deny by default)، ولا توجد جداول صلاحيات أو محرك RBAC ديناميكي. المالك والعمليات فقط يحصلان على `STAFF_READ`/`STAFF_CREATE`/`STAFF_UPDATE`/`STAFF_DEACTIVATE` و`SCHOOL_MANAGE`؛ بقية الأدوار بلا هذه الصلاحيات. لا يمنح `SCHOOL_MANAGE` تجاوز RLS، و`dbContext().isPlatform` يبقى حصراً لـ `PLATFORM_OWNER`.
 
 > تُعاد قراءة الدور العام (`globalRole`) وروابط الأدوار (`globalRoles`) ودور المدرسة (`schoolRole`) من قاعدة البيانات في كل طلب مصادَقة؛ لذلك تسري ترقية أو سحب الصلاحية في الطلب التالي دون انتظار إعادة تسجيل الدخول. انظر «المصادقة» في `docs/ARCHITECTURE.md`.
 
@@ -107,7 +107,7 @@
 
 ### `GET /auth/me`
 
-يُعيد المستخدم مع عضوياته النشطة (المدرسة، الدور، الصف، `liveDeliveryMode`، وللطلاب `studentCode`). أُضيف الحقلان `globalRoles` (قائمة أدوار المنصة من روابط `UserRole`، وهي المصدر المعتمد) و`permissions` (قائمة رمزية محسوبة من المصفوفة الثابتة، مثل `STAFF_READ`) إلى جانب `globalRole` التوافقي. مثال:
+يُعيد المستخدم مع عضوياته النشطة (المدرسة، الدور، الصف، `liveDeliveryMode`، وللطلاب `studentCode`). أُضيف الحقلان `globalRoles` (قائمة أدوار المنصة من روابط `UserRole`، وهي المصدر المعتمد) و`permissions` (قائمة رمزية محسوبة من المصفوفة الثابتة، مثل `STAFF_READ` و`SCHOOL_MANAGE`) إلى جانب `globalRole` التوافقي. مثال:
 
 ```json
 {
@@ -224,11 +224,11 @@
 
 ## المدارس — `/schools`
 
-مسارات إنشاء المدرسة وعرض قائمتها تتطلب `PLATFORM_OWNER`. تعديل بيانات المدرسة متاح لأدمن المدرسة على مدرسته فقط أو لمدير المنصة على أي مدرسة. أمّا مسارات الأعضاء والصفوف والتعيينات والملفات فتتطلب مصادقة وصلاحية على المدرسة تُحدَّد لكل مسار (انظر أدناه).
+إنشاء المدرسة يبقى لـ `PLATFORM_OWNER`. قائمة المدارس وتفاصيلها متاحة لمدير المنصة أو لمن يحمل `SCHOOL_MANAGE` من موظفي المنصة. تعديل بيانات المدرسة متاح لأدمن المدرسة على مدرسته فقط أو لمدير المنصة على أي مدرسة. تغيير الحالة وتبديل المدير الأساسي متاحان لمدير المنصة أو `SCHOOL_MANAGE`. المستندات لأدمن المدرسة أو مدير المنصة، والملاحظات الداخلية للإدارة (مدير المنصة أو `SCHOOL_MANAGE` أو أدمن المدرسة) فقط. أمّا مسارات الأعضاء والصفوف والتعيينات والملفات فتتطلب مصادقة وصلاحية على المدرسة تُحدَّد لكل مسار (انظر أدناه).
 
 ### `GET /schools`
 
-قائمة المدارس مع أعداد الأعضاء والتراخيص والفواتير.
+قائمة المدارس صفّياً (`page`/`pageSize`) مع أعداد الأعضاء والتراخيص والفواتير؛ تتطلب `SCHOOL_MANAGE` أو `PLATFORM_OWNER`.
 
 ### `POST /schools`
 
@@ -238,32 +238,67 @@
   "code": "NOOR",
   "vatNumber": "300000000000003",
   "address": "الرياض",
+  "contactName": "أحمد",
+  "contactPhone": "+966 50 123 4567",
+  "contactEmail": "contact@example.com",
   "liveDeliveryMode": "BOTH"
 }
 ```
 
-`liveDeliveryMode` أحد: `PLATFORM_ONLY` | `SCHOOL_ONLY` | `BOTH` (الافتراضي `BOTH`).
+`liveDeliveryMode` أحد: `PLATFORM_ONLY` | `SCHOOL_ONLY` | `BOTH` (الافتراضي `BOTH`). حقول التواصل اختيارية؛ `contactEmail` يُفحص كإيميل، و`contactPhone` يقبل الأرقام و`+` و`()` و`-` والمسافات فقط، والقيمة الفارغة تُخزَّن `null`.
 
 ### `PATCH /schools/:schoolId`
 
-يعدّل بيانات المدرسة. الحقول القابلة للتعديل: `name` و`vatNumber` و`address` و`liveDeliveryMode`. إرسال قيمة فارغة لـ `vatNumber` أو `address` يمسحها. لا يمكن تغيير `code` أو `status` عبر هذه النقطة.
+يعدّل بيانات المدرسة. الحقول القابلة للتعديل: `name` و`vatNumber` و`address` و`contactName` و`contactPhone` و`contactEmail` و`liveDeliveryMode`. إرسال قيمة فارغة لحقول النص أو التواصل يمسحها (`null`). لا يمكن تغيير `code` أو `status` عبر هذه النقطة، ويُسجَّل التعديل كـ `SCHOOL_UPDATED` بأسماء الحقول المغيّرة فقط. تُرفض التعديلات على مدرسة `SUSPENDED` أو `CLOSED` بـ `403`، وتبقى القراءة متاحة.
 
 ```json
 {
   "name": "مدرسة النور",
   "vatNumber": "300000000000003",
   "address": "الرياض",
+  "contactName": "أحمد",
+  "contactPhone": "+966 50 123 4567",
+  "contactEmail": "contact@example.com",
   "liveDeliveryMode": "BOTH"
 }
 ```
 
 ### `GET /schools/:id`
 
-مدرسة واحدة مع صفوفها وأعدادها.
+مدرسة واحدة مع صفوفها وأعدادها؛ تتطلب `SCHOOL_MANAGE` أو `PLATFORM_OWNER`.
+
+### دورة حياة المدرسة وإدارة المدير الأساسي
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| PATCH | `/schools/:schoolId/status` | `{ "status", "reason" }`؛ `status` أحد `ACTIVE` \| `SUSPENDED` \| `CLOSED` والسبب مطلوب (3–500 حرف). يتطلب `SCHOOL_MANAGE` أو `PLATFORM_OWNER`. تغيير الحالة نفسه أو تغيير مدرسة مغلقة يُعيد `409`. يُسجَّل كـ `SCHOOL_STATUS_CHANGED` مع `from`/`to` والسبب. المدرسة المغلقة نهائية؛ والمدرسة الموقوفة تُقرأ لكن تُمنع كتاباتها. |
+| POST | `/schools/:schoolId/admin/replace` | `{ "membershipId" }` لعضو موظف نشط في المدرسة نفسها؛ لا يجوز تعيين طالب. يتطلب `SCHOOL_MANAGE` أو `PLATFORM_OWNER`. في معاملة واحدة يُوقف المدير السابق ويُرقّي العضو المحدد إلى `SCHOOL_ADMIN` ويحدّث `School.primaryAdminMembershipId` ويلغي جلسات المدير السابق ويُغلق مقابسه. يُعيد `{ schoolId, primaryAdminMembershipId, previousAdminMembershipId, sessionsEnded }` ويُسجَّل كـ `SCHOOL_ADMIN_REPLACED` بلا توكنات.|
+
+### مستندات المدرسة — `/schools/:schoolId/documents`
+
+ممرات خاصة بالمدرسة تُدار بصلاحية أدمن المدرسة أو مدير المنصة؛ لا يظهر مفتاح التخزين في أي قائمة أو استجابة.
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| GET | `/schools/:schoolId/documents?page=1&pageSize=10` | `{ items, total, page, pageSize, totalPages }` ببيانات وصفية فقط: `id` و`fileName` و`mimeType` و`sizeBytes` و`createdAt`. |
+| POST | `/schools/:schoolId/documents` | رفع `multipart/form-data` بالحقل `file` عبر مسار رفع المرفقات الحالي؛ الصيغ المدعومة pdf/doc/docx/txt/rtf/odt وصور وzip. يُسجَّل كـ `SCHOOL_DOCUMENT_ADDED`. |
+| GET | `/schools/:schoolId/documents/:documentId/file` | تنزيل المرفق بعد مصادَقة وتأكيد ملكية المدرسة؛ يضع `Content-Disposition` باسم الملف ولا يكشف المسار. |
+| DELETE | `/schools/:schoolId/documents/:documentId` | حذف السجل والملف، مع تدقيق `SCHOOL_DOCUMENT_REMOVED`. |
+
+### الملاحظات الداخلية — `/schools/:schoolId/notes`
+
+للإدارة فقط: مدير المنصة أو `SCHOOL_MANAGE` أو أدمن المدرسة. المعلمون والطلاب ممنوعون (`403`). السجلات تُضاف ولا تُعدَّل أو تُحذف (مسارات التعديل/الحذف غير موجودة).
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| GET | `/schools/:schoolId/notes?page=1&pageSize=10` | ملاحظات مرتّبة من الأحدث، وكل عنصر `{ id, body, createdAt, authorId, authorName }`. |
+| POST | `/schools/:schoolId/notes` | `{ "body" }` بطول 1–2000 حرف؛ الكاتب ووقته يُخزَّنان تلقائياً ويُسجَّل كـ `SCHOOL_NOTE_ADDED`. |
+
+كتابة المستندات والملاحظات، كتعديل بيانات المدرسة وأعضائها وتعييناتها، تُرفض بـ `403` عندما تكون المدرسة `SUSPENDED` أو `CLOSED`؛ القراءة تبقى متاحة لعرض السجل.
 
 ### أعضاء وصفوف المدرسة — `/schools/:schoolId/...`
 
-تتطلب القراءة مصادقة + صلاحية على المدرسة، وكل عمليات الكتابة في هذا القسم تتطلب صلاحية مدير المدرسة أو مدير المنصة.
+تتطلب القراءة مصادقة + صلاحية على المدرسة، وكل عمليات الكتابة في هذا القسم تتطلب صلاحية مدير المدرسة أو مدير المنصة. تُرفض الكتابات بـ `403` إذا كانت المدرسة `SUSPENDED` أو `CLOSED`، وتبقى القراءة متاحة.
 
 | الطريقة | المسار | الوصف |
 | --- | --- | --- |
@@ -285,7 +320,7 @@
 
 ### تعيين الدورات والمقاعد — `/schools/:schoolId/assignments`
 
-تتطلب القراءة مصادقة وصلاحية على المدرسة، والإنشاء/الحذف صلاحية مدير المدرسة أو مدير المنصة. التعيين هو الذي يمنح الطلاب حق الوصول إلى الدورة؛ لا يكفي وجود ترخيص نشط.
+تتطلب القراءة مصادقة وصلاحية على المدرسة، والإنشاء/الحذف صلاحية مدير المدرسة أو مدير المنصة؛ وتُرفض الكتابات بـ `403` إذا كانت المدرسة غير نشطة. التعيين هو الذي يمنح الطلاب حق الوصول إلى الدورة؛ لا يكفي وجود ترخيص نشط.
 
 | الطريقة | المسار | الوصف |
 | --- | --- | --- |
@@ -312,7 +347,7 @@
 | --- | --- | --- |
 | GET | `/profiles/me` | طالب داخل مدرسته؛ يُعيد ملفه هو فقط |
 | GET | `/schools/:schoolId/profiles/students/:membershipId` | أدمن المدرسة أو معلمها أو مدير المنصة |
-| GET | `/schools/:schoolId/profiles/school` | أدمن المدرسة أو مدير المنصة فقط (لا يُسمح للمعلم) |
+| GET | `/schools/:schoolId/profiles/school` | أدمن المدرسة أو مدير المنصة أو `SCHOOL_MANAGE` (لا يُسمح للمعلم) |
 
 الاستجابة من `profiles/students/...` و`profiles/me` واحدة وتحوي:
 
@@ -323,7 +358,7 @@
 - `liveSessions`: اللقاءات المرتبطة بدورات الطالب مع `hasRecording` و`hasAttendance` ووقت الانضمام/المغادرة المسجّل فعلياً.
 - `activity`: آخر الأحداث مرتّبة من الأحدث.
 
-استجابة `profiles/school` تحوي `school` و`stats` (الطلاب، الفريق، الصفوف، التراخيص، المقاعد، وإجمالي المفوتر/المدفوع/المتبقي بالهللات) و`members` و`classes` و`licenses` و`assignments` و`billing.invoices` و`liveSessions` و`activity`.
+استجابة `profiles/school` تحوي `school` (بما فيها بيانات التواصل و`status` و`primaryAdminMembershipId`) و`stats` (الطلاب، الفريق، الصفوف، التراخيص، المقاعد، وإجمالي المفوتر/المدفوع/المتبقي بالهللات) و`members` (مع علم `isPrimary`) و`classes` و`licenses` و`assignments` و`billing.invoices` و`liveSessions` و`documents` و`internalNotes` (للإدارة فقط) و`activity` (بما فيها سجل تغييرات الحالة).
 
 كل ملفات 360 تُخفي `recordingKey` و`roomName` و`fileKey` و`videoKey` والتوكنات، وتُعيد الأرقام بصيغة ASCII `0123456789` في الواجهات.
 

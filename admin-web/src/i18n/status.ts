@@ -63,6 +63,7 @@ const REGISTRY = {
   school: {
     ACTIVE: { label: 'نشط', tone: 'success', icon: CheckCircle2 },
     SUSPENDED: { label: 'موقوف', tone: 'danger', icon: Ban },
+    CLOSED: { label: 'مغلق', tone: 'neutral', icon: Ban },
   },
   submission: {
     SUBMITTED: { label: 'قيد المراجعة', tone: 'info', icon: Clock3 },

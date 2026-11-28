@@ -1,21 +1,23 @@
 import { GlobalRole } from '@prisma/client';
 import { effectiveGlobalRoles, type RoleHolder } from './roles.js';
 
-/** Static, code-level permissions. PR-1 only uses the four staff actions. */
+/** Static, code-level permissions. No permission tables or runtime RBAC engine. */
 export const PLATFORM_PERMISSIONS = [
   'STAFF_READ',
   'STAFF_CREATE',
   'STAFF_UPDATE',
   'STAFF_DEACTIVATE',
+  'SCHOOL_MANAGE',
 ] as const;
 
 export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
 
-const STAFF_MANAGEMENT: PlatformPermission[] = [
+const OPERATIONS_MANAGEMENT: PlatformPermission[] = [
   'STAFF_READ',
   'STAFF_CREATE',
   'STAFF_UPDATE',
   'STAFF_DEACTIVATE',
+  'SCHOOL_MANAGE',
 ];
 
 /**
@@ -23,8 +25,8 @@ const STAFF_MANAGEMENT: PlatformPermission[] = [
  * permission tables or a runtime RBAC engine; every grant lives here.
  */
 const ROLE_PERMISSIONS: Record<GlobalRole, readonly PlatformPermission[]> = {
-  [GlobalRole.PLATFORM_OWNER]: STAFF_MANAGEMENT,
-  [GlobalRole.PLATFORM_OPERATIONS]: STAFF_MANAGEMENT,
+  [GlobalRole.PLATFORM_OWNER]: PLATFORM_PERMISSIONS,
+  [GlobalRole.PLATFORM_OPERATIONS]: OPERATIONS_MANAGEMENT,
   [GlobalRole.PLATFORM_CONTENT_MANAGER]: [],
   [GlobalRole.PLATFORM_FINANCE]: [],
   [GlobalRole.PLATFORM_INSTRUCTOR]: [],

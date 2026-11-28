@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   dbContext,
+  requireActiveSchoolForWrite,
   requireAuth,
   requireSchoolAdminOrPlatform,
   requireSchoolParamAccess,
@@ -22,7 +23,7 @@ import {
 export const assignmentsRouter = Router();
 
 assignmentsRouter.use(requireAuth);
-assignmentsRouter.use('/:schoolId', requireSchoolParamAccess);
+assignmentsRouter.use('/:schoolId', requireSchoolParamAccess, requireActiveSchoolForWrite);
 
 assignmentsRouter.get(
   '/:schoolId/assignments/seats',

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
   dbContext,
+  requireActiveSchoolForWrite,
   requireAuth,
   requireSchoolAdminOrPlatform,
   requireSchoolParamAccess,
@@ -32,7 +33,7 @@ import {
 export const membersRouter = Router();
 
 membersRouter.use(requireAuth);
-membersRouter.use('/:schoolId', requireSchoolParamAccess);
+membersRouter.use('/:schoolId', requireSchoolParamAccess, requireActiveSchoolForWrite);
 
 membersRouter.get(
   '/:schoolId/classes',
