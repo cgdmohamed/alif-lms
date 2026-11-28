@@ -42,6 +42,7 @@ export type ActivityConfig = (BaseConfig & {
 }) | (BaseConfig & {
     kind: 'FILL_IN_THE_BLANKS';
     blankIds: string[];
+    text?: string;
 }) | (BaseConfig & {
     kind: 'POLL';
     options: string[];

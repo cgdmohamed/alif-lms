@@ -24,6 +24,8 @@ import type {
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { ActivityDefinitionEditor } from '../components/ActivityDefinitionEditor';
+import { ActivityBuilder } from '../components/activity-builder/ActivityBuilder';
+import { makeDefinition, validateDefinition, type ActivityDefinition } from '../components/activity-builder/definition';
 import { CourseCover } from '../components/CourseCover';
 import { CourseRecordingsPanel } from '../components/CourseRecordingsPanel';
 import { RichTextEditor } from '../components/RichTextEditor';
@@ -86,6 +88,8 @@ const newQuestionForm = () => ({
   options: ['', '', '', ''],
   correctIndex: 0,
   points: 1,
+  mode: 'CHOICE' as 'CHOICE' | 'ACTIVITY',
+  definition: makeDefinition('SINGLE_CHOICE') as ActivityDefinition,
 });
 
 export function LibraryPage({
@@ -115,6 +119,8 @@ export function LibraryPage({
   const [collapsedModules, setCollapsedModules] = useState<Set<string>>(new Set());
   const [editingLessonId, setEditingLessonId] = useState('');
   const [editingQuestionId, setEditingQuestionId] = useState('');
+  const [lockedActivityQuestion, setLockedActivityQuestion] = useState(false);
+  const [definitionLoading, setDefinitionLoading] = useState(false);
   const [expandedQuizLessonId, setExpandedQuizLessonId] = useState<string | null>(null);
   const [submissionPage, setSubmissionPage] = useState(1);
   const [submissionResult, setSubmissionResult] = useState<Paginated<Submission>>({
@@ -413,15 +419,34 @@ export function LibraryPage({
         setVideoFile(null);
         setVideoUrl('');
       } else if (kind === 'question' && parentId) {
+        const isActivity = questionForm.mode === 'ACTIVITY';
+        if (isActivity) {
+          const errors = validateDefinition(questionForm.definition);
+          if (errors.length > 0) throw new Error(errors[0]);
+        }
+        const body = {
+          prompt: questionForm.prompt,
+          points: questionForm.points,
+          ...(isActivity
+            ? {
+                activityKind: questionForm.definition.config.kind,
+                activityConfig: questionForm.definition.config,
+                answerSpec: questionForm.definition.answerSpec,
+              }
+            : {
+                options: questionForm.options,
+                correctIndex: questionForm.correctIndex,
+              }),
+        };
         if (editingQuestionId) {
           await api(`/library/questions/${editingQuestionId}`, {
             method: 'PATCH',
-            body: questionForm,
+            body,
           });
         } else {
           await api(`/library/lessons/${parentId}/questions`, {
             method: 'POST',
-            body: questionForm,
+            body,
           });
         }
         setQuestionForm(newQuestionForm());
@@ -583,17 +608,34 @@ export function LibraryPage({
     setKind('question');
     setParentId(lessonId);
     setEditingQuestionId(question?.id ?? '');
+    const isActivityQuestion = Boolean(question?.activityKind && question.activityConfig);
+    setLockedActivityQuestion(isActivityQuestion);
+    setDefinitionLoading(isActivityQuestion);
     setQuestionForm(
       question
         ? {
+            ...newQuestionForm(),
             prompt: question.prompt,
             options: [...question.options],
             correctIndex: question.correctIndex,
             points: question.points,
+            mode: isActivityQuestion ? 'ACTIVITY' : 'CHOICE',
+            definition: makeDefinition(question.activityKind ?? 'SINGLE_CHOICE'),
           }
         : newQuestionForm(),
     );
     setError(null);
+    if (question && isActivityQuestion) {
+      void api<ActivityDefinition>(`/library/questions/${question.id}/definition`)
+        .then((definition) =>
+          setQuestionForm((current) => ({ ...current, definition })),
+        )
+        .catch((err: unknown) => {
+          setError(errorText(err));
+          setKind(null);
+        })
+        .finally(() => setDefinitionLoading(false));
+    }
   };
 
   const removeQuestion = (questionId: string, prompt: string) => {
@@ -1602,6 +1644,35 @@ export function LibraryPage({
                 onChange={(e) => setQuestionForm((current) => ({ ...current, prompt: e.target.value }))}
               />
             </Field>
+            <Field label="نوع السؤال">
+              <SegmentedToggle
+                value={questionForm.mode}
+                disabled={lockedActivityQuestion}
+                onChange={(mode) =>
+                  setQuestionForm((current) => ({
+                    ...current,
+                    mode,
+                    definition: makeDefinition(current.definition.config.kind),
+                  }))
+                }
+                options={[
+                  { value: 'CHOICE', label: 'اختيار من متعدد' },
+                  { value: 'ACTIVITY', label: 'نشاط تفاعلي' },
+                ]}
+              />
+            </Field>
+            {questionForm.mode === 'ACTIVITY' ? (
+              definitionLoading ? (
+                <p className="py-8 text-center text-sm text-muted-foreground">جارٍ تحميل التعريف...</p>
+              ) : (
+                <ActivityBuilder
+                  definition={questionForm.definition}
+                  onChange={(definition) =>
+                    setQuestionForm((current) => ({ ...current, definition }))
+                  }
+                />
+              )
+            ) : (
             <Field label="الخيارات والإجابة الصحيحة" hint="اضغط على زر «الصحيحة» بجانب الخيار الصحيح؛ لا حاجة لإدخال رقم">
               <div className="space-y-2">
                 {questionForm.options.map((option, index) => (
@@ -1668,6 +1739,7 @@ export function LibraryPage({
                 </Button>
               </div>
             </Field>
+            )}
             <Field label="النقاط">
               <Input
                 type="number"
@@ -1680,7 +1752,16 @@ export function LibraryPage({
             </Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setKind(null)}>إلغاء</Button>
-              <Button type="submit" disabled={busy}>حفظ</Button>
+              <Button
+                type="submit"
+                disabled={
+                  busy ||
+                  definitionLoading ||
+                  (questionForm.mode === 'ACTIVITY' && validateDefinition(questionForm.definition).length > 0)
+                }
+              >
+                حفظ
+              </Button>
             </div>
           </form>
         </Modal>

@@ -74,7 +74,12 @@ export const activityConfigSchema = z.discriminatedUnion('kind', [
   }),
   z.object({ kind: z.literal('MATCHING'), ...baseConfig, left: options, right: options }),
   z.object({ kind: z.literal('ORDERING'), ...baseConfig, items: options }),
-  z.object({ kind: z.literal('FILL_IN_THE_BLANKS'), ...baseConfig, blankIds: z.array(id).min(1).max(ACTIVITY_LIMITS.maxOptions) }),
+  z.object({
+    kind: z.literal('FILL_IN_THE_BLANKS'),
+    ...baseConfig,
+    blankIds: z.array(id).min(1).max(ACTIVITY_LIMITS.maxOptions),
+    text: z.string().trim().max(5000).optional(),
+  }),
   z.object({ kind: z.literal('POLL'), ...baseConfig, options }),
   z.object({ kind: z.literal('OPEN'), ...baseConfig }),
 ]);

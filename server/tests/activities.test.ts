@@ -391,6 +391,27 @@ describe('activity authoring and persistence', () => {
     expect(toPublicLesson(raw)).not.toHaveProperty('answerSpec');
   });
 
+  it('keeps the teacher passage when saving and reopening a blanks definition', async () => {
+    const blanks = activityDefinitionSchema.parse({
+      config: {
+        ...base,
+        kind: 'FILL_IN_THE_BLANKS',
+        blankIds: ['b1'],
+        text: 'المدرسة {{b1}} مفتوحة',
+      },
+      answerSpec: {
+        kind: 'FILL_IN_THE_BLANKS',
+        blanks: [{ id: 'b1', acceptedAnswers: ['نور'] }],
+      },
+    });
+    await saveActivityDefinition(lessonId, blanks);
+    expect(await getActivityDefinition(lessonId)).toMatchObject({
+      config: { text: 'المدرسة {{b1}} مفتوحة', blankIds: ['b1'] },
+      answerSpec: { blanks: [{ id: 'b1', acceptedAnswers: ['نور'] }] },
+    });
+    await saveActivityDefinition(lessonId, definition);
+  });
+
   it('publishes crossword clues and word-search targets without positions or answers', async () => {
     const crossword = activityDefinitionSchema.parse({
       config: {

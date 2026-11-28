@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
+  blankPassage,
   emptyAnswer,
   type ActivityAnswer,
   type ActivityConfig,
@@ -266,17 +267,23 @@ export function ActivityPlayer({
       </View>
     ));
   } else if (config.kind === 'FILL_IN_THE_BLANKS' && answer.kind === 'FILL_IN_THE_BLANKS') {
-    fields = config.blankIds.map((id) => (
-      <View key={id} style={localStyles.field}>
-        <Text style={localStyles.label}>فراغ {id}</Text>
-        <TextInput
-          style={localStyles.input}
-          accessibilityLabel={`الفراغ ${id}`}
-          value={answer.blanks[id] ?? ''}
-          onChangeText={(value) => patch({ blanks: { ...answer.blanks, [id]: value } })}
-        />
-      </View>
-    ));
+    const passage = blankPassage(config);
+    fields = (
+      <>
+        {passage ? <Text style={localStyles.passage}>{passage}</Text> : null}
+        {config.blankIds.map((id, index) => (
+          <View key={id} style={localStyles.field}>
+            <Text style={localStyles.label}>الفراغ {index + 1}</Text>
+            <TextInput
+              style={localStyles.input}
+              accessibilityLabel={`الفراغ ${index + 1}`}
+              value={answer.blanks[id] ?? ''}
+              onChangeText={(value) => patch({ blanks: { ...answer.blanks, [id]: value } })}
+            />
+          </View>
+        ))}
+      </>
+    );
   } else if (config.kind === 'OPEN' && answer.kind === 'OPEN') {
     fields = (
       <TextInput
@@ -346,6 +353,7 @@ const localStyles = StyleSheet.create({
   fields: { maxHeight: 320 },
   field: { gap: 4, marginBottom: space.sm },
   label: { color: colors.text, fontSize: fontSize.body },
+  passage: { color: colors.text, fontSize: fontSize.body, lineHeight: 24, marginBottom: space.sm },
   input: {
     minHeight: minTouch,
     borderWidth: 1,

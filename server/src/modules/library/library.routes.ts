@@ -47,6 +47,7 @@ import {
   deleteQuestion,
   getCatalogCourse,
   getCourse,
+  getQuestionDefinition,
   listCategories,
   listCourses,
   reorderLessons,
@@ -501,6 +502,14 @@ libraryRouter.post(
   validate(createQuestionSchema),
   asyncHandler(async (req, res) => {
     res.status(201).json(await createQuestion(req.params.id, req.body));
+  }),
+);
+
+libraryRouter.get(
+  '/questions/:id/definition',
+  requirePlatformOwner,
+  asyncHandler(async (req, res) => {
+    res.json(await getQuestionDefinition(req.params.id));
   }),
 );
 

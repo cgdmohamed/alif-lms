@@ -43,7 +43,7 @@ beforeAll(async () => {
     const module = await tx.module.create({ data: { courseId, title: 'وحدة الأسئلة', order: 0 } });
     moduleId = module.id;
     const lesson = await tx.lesson.create({
-      data: { moduleId, title: 'درس الأسئلة', order: 0, type: 'VIDEO' },
+      data: { moduleId, title: 'درس الأسئلة', order: 0, type: 'VIDEO', kind: 'QUIZ' },
     });
     lessonId = lesson.id;
   });
@@ -123,6 +123,58 @@ describe('question editor endpoints', () => {
 
     await request(app)
       .delete(`/api/v1/library/questions/${questionId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+  });
+
+  it('reopens activity question definitions for the owner only', async () => {
+    const created = await request(app)
+      .post(`/api/v1/library/lessons/${lessonId}/questions`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({
+        prompt: 'سؤال نشاط تفاعلي',
+        points: 1,
+        activityKind: 'FILL_IN_THE_BLANKS',
+        activityConfig: {
+          skillCodes: [],
+          participantMode: 'INDIVIDUAL',
+          kind: 'FILL_IN_THE_BLANKS',
+          blankIds: ['b1'],
+          text: 'المدرسة {{b1}}',
+        },
+        answerSpec: {
+          kind: 'FILL_IN_THE_BLANKS',
+          blanks: [{ id: 'b1', acceptedAnswers: ['نور'] }],
+        },
+      });
+    expect(created.status).toBe(201);
+    const questionId = created.body.id as string;
+    const path = `/api/v1/library/questions/${questionId}/definition`;
+
+    expect((await request(app).get(path).set('Authorization', `Bearer ${studentToken}`)).status).toBe(403);
+    const definition = await request(app).get(path).set('Authorization', `Bearer ${ownerToken}`);
+    expect(definition.status).toBe(200);
+    expect(definition.body.config).toMatchObject({
+      kind: 'FILL_IN_THE_BLANKS',
+      text: 'المدرسة {{b1}}',
+    });
+    expect(definition.body.answerSpec).toMatchObject({
+      blanks: [{ id: 'b1', acceptedAnswers: ['نور'] }],
+    });
+
+    const legacyId = await createQuestion();
+    expect(
+      (
+        await request(app)
+          .get(`/api/v1/library/questions/${legacyId}/definition`)
+          .set('Authorization', `Bearer ${ownerToken}`)
+      ).status,
+    ).toBe(404);
+
+    await request(app)
+      .delete(`/api/v1/library/questions/${questionId}`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    await request(app)
+      .delete(`/api/v1/library/questions/${legacyId}`)
       .set('Authorization', `Bearer ${ownerToken}`);
   });
 });

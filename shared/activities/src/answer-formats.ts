@@ -28,7 +28,7 @@ export type ActivityConfig =
   | (BaseConfig & { kind: 'WORD_SEARCH'; grid: string[][]; targets: WordSearchTarget[] })
   | (BaseConfig & { kind: 'MATCHING'; left: string[]; right: string[] })
   | (BaseConfig & { kind: 'ORDERING'; items: string[] })
-  | (BaseConfig & { kind: 'FILL_IN_THE_BLANKS'; blankIds: string[] })
+  | (BaseConfig & { kind: 'FILL_IN_THE_BLANKS'; blankIds: string[]; text?: string })
   | (BaseConfig & { kind: 'POLL'; options: string[] })
   | (BaseConfig & { kind: 'OPEN' });
 

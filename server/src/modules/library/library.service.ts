@@ -870,6 +870,23 @@ export function setLessonVideo(lessonId: string, videoKey: string) {
   });
 }
 
+/** Admin-only authoring read: the builder needs the private key to reopen a question. */
+export function getQuestionDefinition(questionId: string) {
+  return withSystem(async (tx) => {
+    const question = await tx.question.findUnique({
+      where: { id: questionId },
+      select: { activityKind: true, activityConfig: true, answerSpec: true },
+    });
+    if (!question?.activityKind || !question.activityConfig || !question.answerSpec) {
+      throw notFound('لم يُعرّف هذا السؤال كنشاط');
+    }
+    return {
+      config: question.activityConfig as unknown as ActivityConfig,
+      answerSpec: question.answerSpec as unknown as ActivityAnswerSpec,
+    };
+  });
+}
+
 /** Private answer specs and internal authorization joins never leave question CRUD. */
 function publicQuestion<T extends { answerSpec?: unknown; lesson?: unknown }>(
   question: T,

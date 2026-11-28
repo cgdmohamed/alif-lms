@@ -2,6 +2,7 @@ import {
   ACADEMIC_ARABIC_NORMALIZATION,
   ACTIVITY_KINDS,
   ACTIVITY_SCHEMA_DESCRIPTORS,
+  blankPassage,
   emptyAnswer,
   normalizeText,
   STRICT_TEXT_NORMALIZATION,
@@ -29,5 +30,17 @@ describe('shared activity contracts', () => {
     expect(normalizeText('إلكتب', ACADEMIC_ARABIC_NORMALIZATION)).toBe('الكتب');
     expect(normalizeText('مَدرَسة', ACADEMIC_ARABIC_NORMALIZATION)).toBe('مدرسه');
     expect(normalizeText('مدرسة', STRICT_TEXT_NORMALIZATION)).toBe('مدرسة');
+  });
+
+  it('renders saved blank passages with slots aligned to blank ids', () => {
+    const config = {
+      kind: 'FILL_IN_THE_BLANKS' as const,
+      skillCodes: [],
+      participantMode: 'INDIVIDUAL' as const,
+      blankIds: ['b1', 'b2'],
+      text: 'الطالب {{b1}} في {{b2}} و{{unknown}}',
+    };
+    expect(blankPassage(config)).toBe('الطالب 〔1〕 في 〔2〕 و');
+    expect(blankPassage({ ...config, text: undefined })).toBe('');
   });
 });

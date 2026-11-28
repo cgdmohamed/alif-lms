@@ -320,6 +320,8 @@ export type Question = {
   correctIndex: number;
   points: number;
   order: number;
+  activityKind?: ActivityKind | null;
+  activityConfig?: ActivityConfig | null;
 };
 
 export type LessonAttachment = {
