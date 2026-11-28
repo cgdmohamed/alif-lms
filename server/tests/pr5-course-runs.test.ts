@@ -1,0 +1,544 @@
+import { randomUUID } from 'node:crypto';
+import {
+  CourseStatus,
+  GlobalRole,
+  LiveDeliveryMode,
+  LiveDeliverySource,
+  LiveParticipantRole,
+  MembershipRole,
+} from '@prisma/client';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createApp } from '../src/app.js';
+import { prisma, withSchool, withSystem } from '../src/db.js';
+import { submitActivity } from '../src/modules/activities/activity.service.js';
+import { createSessionInTx, issueRtcToken } from '../src/modules/live/live.service.js';
+import { launchLiveActivity } from '../src/modules/live/live-activity.service.js';
+import { recordAttendanceInterval } from '../src/modules/live/livekit-webhook.service.js';
+import type { AuthContext } from '../src/types/auth.js';
+import { hashPassword } from '../src/utils/password.js';
+import { primaryGlobalRole } from '../src/utils/roles.js';
+
+const unique = randomUUID().slice(0, 8);
+const password = 'Password123!';
+const api = createApp();
+
+const createdUserIds: string[] = [];
+const schoolIds: string[] = [];
+const courseIds: string[] = [];
+const runIds: string[] = [];
+const sessionIds: string[] = [];
+const lessonIds: string[] = [];
+const moduleIds: string[] = [];
+const classIds: string[] = [];
+
+let ownerId: string;
+let instructorId: string;
+let teacherId: string;
+let adminId: string;
+let studentClassAId: string;
+let studentClassBId: string;
+let studentDirectId: string;
+let activityStudentId: string;
+let schoolAId: string;
+let schoolBId: string;
+let classAId: string;
+let classBId: string;
+let courseId: string;
+let draftCourseId: string;
+let unlicensedCourseId: string;
+let lessonId: string;
+let runId: string;
+let otherSchoolRunId: string;
+let sessionId: string;
+let ownerToken: string;
+let adminToken: string;
+let teacherToken: string;
+
+async function createUser(email: string, name: string, roles: GlobalRole[] = []): Promise<string> {
+  const id = await withSystem(async (tx) => {
+    const user = await tx.user.create({
+      data: {
+        email,
+        name,
+        passwordHash: await hashPassword(password),
+        globalRole: primaryGlobalRole(roles),
+        globalRoles: { create: roles.map((role) => ({ role })) },
+      },
+      select: { id: true },
+    });
+    return user.id;
+  });
+  createdUserIds.push(id);
+  return id;
+}
+
+async function login(email: string): Promise<string> {
+  const response = await request(api)
+    .post('/api/v1/auth/login')
+    .send({ email, password });
+  expect(response.status).toBe(200);
+  return response.body.accessToken as string;
+}
+
+async function createSchool(name: string, code: string): Promise<string> {
+  const school = await withSystem((tx) =>
+    tx.school.create({
+      data: { name, code, liveDeliveryMode: LiveDeliveryMode.PLATFORM_ONLY },
+      select: { id: true },
+    }),
+  );
+  schoolIds.push(school.id);
+  return school.id;
+}
+
+async function createCourse(
+  title: string,
+  status: CourseStatus = CourseStatus.PUBLISHED,
+): Promise<string> {
+  const course = await withSystem((tx) =>
+    tx.course.create({ data: { title, status }, select: { id: true } }),
+  );
+  courseIds.push(course.id);
+  return course.id;
+}
+
+async function licenseCourse(
+  targetSchoolId: string,
+  targetCourseId: string,
+  studentId?: string,
+) {
+  await withSystem(async (tx) => {
+    await tx.license.create({
+      data: {
+        schoolId: targetSchoolId,
+        courseId: targetCourseId,
+        seats: 20,
+        status: 'ACTIVE',
+        activatedAt: new Date(),
+        expiresAt: new Date(Date.now() + 30 * 86_400_000),
+      },
+    });
+    if (studentId) {
+      await tx.assignment.create({
+        data: {
+          schoolId: targetSchoolId,
+          courseId: targetCourseId,
+          target: 'STUDENT',
+          studentId,
+        },
+      });
+    }
+  });
+}
+
+async function createClass(name: string): Promise<string> {
+  const group = await withSystem((tx) =>
+    tx.classGroup.create({ data: { schoolId: schoolAId, name }, select: { id: true } }),
+  );
+  classIds.push(group.id);
+  return group.id;
+}
+
+async function postRun(
+  token: string,
+  targetSchoolId: string,
+  body: Record<string, unknown>,
+) {
+  return request(api)
+    .post(`/api/v1/schools/${targetSchoolId}/course-runs`)
+    .set('Authorization', `Bearer ${token}`)
+    .send(body);
+}
+
+beforeAll(async () => {
+  ownerId = await createUser(`pr5-owner-${unique}@test.local`, 'PR5 Owner', [
+    GlobalRole.PLATFORM_OWNER,
+  ]);
+  instructorId = await createUser(`pr5-instructor-${unique}@test.local`, 'PR5 Instructor', [
+    GlobalRole.PLATFORM_INSTRUCTOR,
+  ]);
+  teacherId = await createUser(`pr5-teacher-${unique}@test.local`, 'PR5 Teacher');
+  adminId = await createUser(`pr5-admin-${unique}@test.local`, 'PR5 Admin');
+  studentClassAId = await createUser(`pr5-student-a-${unique}@test.local`, 'PR5 Student A');
+  studentClassBId = await createUser(`pr5-student-b-${unique}@test.local`, 'PR5 Student B');
+  studentDirectId = await createUser(`pr5-student-direct-${unique}@test.local`, 'PR5 Student Direct');
+  activityStudentId = await createUser(`pr5-student-activity-${unique}@test.local`, 'PR5 Student Activity');
+
+  schoolAId = await createSchool(`PR5 School A ${unique}`, `P5A${unique}`);
+  schoolBId = await createSchool(`PR5 School B ${unique}`, `P5B${unique}`);
+  classAId = await createClass(`PR5 Class A ${unique}`);
+  classBId = await createClass(`PR5 Class B ${unique}`);
+
+  await withSystem((tx) =>
+    tx.schoolMembership.createMany({
+      data: [
+        { userId: teacherId, schoolId: schoolAId, role: MembershipRole.SCHOOL_TEACHER },
+        { userId: adminId, schoolId: schoolAId, role: MembershipRole.SCHOOL_ADMIN },
+        {
+          userId: studentClassAId,
+          schoolId: schoolAId,
+          role: MembershipRole.STUDENT,
+          classGroupId: classAId,
+        },
+        {
+          userId: studentClassBId,
+          schoolId: schoolAId,
+          role: MembershipRole.STUDENT,
+          classGroupId: classBId,
+        },
+        { userId: studentDirectId, schoolId: schoolAId, role: MembershipRole.STUDENT },
+        { userId: activityStudentId, schoolId: schoolAId, role: MembershipRole.STUDENT },
+      ],
+    }),
+  );
+
+  courseId = await createCourse(`PR5 Course ${unique}`);
+  draftCourseId = await createCourse(`PR5 Draft Course ${unique}`, CourseStatus.DRAFT);
+  unlicensedCourseId = await createCourse(`PR5 Unlicensed Course ${unique}`);
+  await licenseCourse(schoolAId, courseId, activityStudentId);
+
+  await withSystem(async (tx) => {
+    const module = await tx.module.create({
+      data: { courseId, title: 'وحدة النشاط', order: 0 },
+    });
+    moduleIds.push(module.id);
+    const lesson = await tx.lesson.create({
+      data: {
+        moduleId: module.id,
+        title: 'نشاط مباشر',
+        order: 0,
+        kind: 'ACTIVITY',
+        activityKind: 'SINGLE_CHOICE',
+        activityConfig: {
+          skillCodes: [],
+          participantMode: 'INDIVIDUAL',
+          kind: 'SINGLE_CHOICE',
+          options: ['أ', 'ب'],
+        },
+        answerSpec: {
+          kind: 'SINGLE_CHOICE',
+          options: ['أ', 'ب'],
+          correctIndex: 1,
+        },
+      },
+    });
+    lessonIds.push(lesson.id);
+    lessonId = lesson.id;
+  });
+
+  ownerToken = await login(`pr5-owner-${unique}@test.local`);
+  adminToken = await login(`pr5-admin-${unique}@test.local`);
+  teacherToken = await login(`pr5-teacher-${unique}@test.local`);
+
+  const created = await postRun(ownerToken, schoolAId, {
+    name: `PR5 Run ${unique}`,
+    courseId,
+    period: '1448',
+    status: 'ACTIVE',
+    leadInstructorId: instructorId,
+    additionalInstructorIds: [],
+    members: {
+      classGroupIds: [classAId, classBId],
+      studentIds: [studentDirectId, studentClassAId],
+    },
+  });
+  expect(created.status).toBe(201);
+  runId = created.body.id as string;
+  runIds.push(runId);
+
+  const other = await postRun(ownerToken, schoolBId, {
+    name: `PR5 Other Run ${unique}`,
+    courseId,
+    leadInstructorId: instructorId,
+  });
+  expect(other.status).toBe(201);
+  otherSchoolRunId = other.body.id as string;
+  runIds.push(otherSchoolRunId);
+});
+
+afterAll(async () => {
+  await withSystem(async (tx) => {
+    await tx.auditLog.deleteMany({
+      where: {
+        OR: [
+          { actorId: { in: createdUserIds } },
+          { targetId: { in: [...createdUserIds, ...runIds, ...sessionIds] } },
+        ],
+      },
+    });
+    await tx.attemptRun.deleteMany({ where: { schoolId: { in: schoolIds } } });
+    await tx.liveActivityLaunch.deleteMany({ where: { sessionId: { in: sessionIds } } });
+    await tx.liveAttendanceInterval.deleteMany({ where: { sessionId: { in: sessionIds } } });
+    await tx.liveAttendance.deleteMany({ where: { userId: { in: createdUserIds } } });
+    await tx.liveSession.deleteMany({ where: { id: { in: sessionIds } } });
+    await tx.lessonCompletion.deleteMany({ where: { lessonId: { in: lessonIds } } });
+    await tx.progress.deleteMany({ where: { courseId: { in: courseIds } } });
+    await tx.lesson.deleteMany({ where: { id: { in: lessonIds } } });
+    await tx.module.deleteMany({ where: { id: { in: moduleIds } } });
+    await tx.courseRun.deleteMany({ where: { id: { in: runIds } } });
+    await tx.assignment.deleteMany({ where: { courseId: { in: courseIds } } });
+    await tx.license.deleteMany({ where: { courseId: { in: courseIds } } });
+    await tx.schoolMembership.deleteMany({ where: { userId: { in: createdUserIds } } });
+    await tx.classGroup.deleteMany({ where: { id: { in: classIds } } });
+    await tx.school.deleteMany({ where: { id: { in: schoolIds } } });
+    await tx.course.deleteMany({ where: { id: { in: courseIds } } });
+    await tx.user.deleteMany({ where: { id: { in: createdUserIds } } });
+  });
+  await prisma.$disconnect();
+});
+
+describe('PR-5 course runs and frozen training groups', () => {
+  it('freezes multiple-class and individual membership independently of later class changes', async () => {
+    const detail = await withSystem((tx) =>
+      tx.courseRun.findUniqueOrThrow({
+        where: { id: runId },
+        include: { members: true },
+      }),
+    );
+    const byStudent = new Map(detail.members.map((member) => [member.studentId, member]));
+    expect(detail.members).toHaveLength(3);
+    expect(byStudent.get(studentClassAId)?.sourceClassGroupId).toBe(classAId);
+    expect(byStudent.get(studentClassBId)?.sourceClassGroupId).toBe(classBId);
+    expect(byStudent.get(studentDirectId)?.sourceClassGroupId).toBeNull();
+
+    await withSystem(async (tx) => {
+      await tx.schoolMembership.update({
+        where: { userId_schoolId: { userId: studentClassAId, schoolId: schoolAId } },
+        data: { classGroupId: classBId },
+      });
+      await tx.classGroup.delete({ where: { id: classAId } });
+    });
+
+    const response = await request(api)
+      .get(`/api/v1/schools/${schoolAId}/course-runs/${runId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(response.status).toBe(200);
+    const members = response.body.members as Array<{
+      studentId: string;
+      sourceClassGroupId: string | null;
+    }>;
+    expect(members).toHaveLength(3);
+    expect(members.find((member) => member.studentId === studentClassAId)?.sourceClassGroupId).toBe(
+      classAId,
+    );
+    expect(
+      members.find((member) => member.studentId === studentClassBId)?.sourceClassGroupId,
+    ).toBe(classBId);
+  });
+
+  it('keeps runs tenant-isolated under RLS and school-param guards', async () => {
+    const visible = await withSchool(schoolAId, adminId, (tx) =>
+      tx.courseRun.findMany({ where: { id: { in: [runId, otherSchoolRunId] } } }),
+    );
+    expect(visible.map((run) => run.id)).toEqual([runId]);
+
+    const leaked = await withSchool(schoolAId, adminId, (tx) =>
+      tx.courseRun.findUnique({ where: { id: otherSchoolRunId } }),
+    );
+    expect(leaked).toBeNull();
+
+    const crossSchool = await request(api)
+      .get(`/api/v1/schools/${schoolBId}/course-runs`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(crossSchool.status).toBe(403);
+  });
+
+  it('enforces published course, active licence and qualified instructor gates', async () => {
+    const unqualified = await postRun(adminToken, schoolAId, {
+      name: `PR5 Unqualified ${unique}`,
+      courseId,
+      leadInstructorId: studentDirectId,
+    });
+    expect(unqualified.status).toBe(400);
+
+    const draft = await postRun(adminToken, schoolAId, {
+      name: `PR5 Draft ${unique}`,
+      courseId: draftCourseId,
+      leadInstructorId: instructorId,
+    });
+    expect(draft.status).toBe(403);
+
+    const noLicense = await postRun(adminToken, schoolAId, {
+      name: `PR5 No License ${unique}`,
+      courseId: unlicensedCourseId,
+      leadInstructorId: instructorId,
+    });
+    expect(noLicense.status).toBe(403);
+
+    const ownerBypass = await postRun(ownerToken, schoolAId, {
+      name: `PR5 Owner Bypass ${unique}`,
+      courseId: draftCourseId,
+      leadInstructorId: instructorId,
+    });
+    expect(ownerBypass.status).toBe(201);
+    runIds.push(ownerBypass.body.id as string);
+  });
+
+  it('keeps additional instructors independent of frozen student membership', async () => {
+    const add = await request(api)
+      .post(`/api/v1/schools/${schoolAId}/course-runs/${runId}/instructors`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ userIds: [teacherId] });
+    expect(add.status).toBe(201);
+    expect(add.body.added).toBe(1);
+
+    const detail = await withSystem((tx) =>
+      tx.courseRun.findUniqueOrThrow({
+        where: { id: runId },
+        include: { members: true, instructors: true },
+      }),
+    );
+    expect(detail.leadInstructorId).toBe(instructorId);
+    expect(detail.instructors.map((link) => link.userId)).toEqual([teacherId]);
+    expect(detail.members).toHaveLength(3);
+
+    const remove = await request(api)
+      .delete(`/api/v1/schools/${schoolAId}/course-runs/${runId}/instructors/${teacherId}`)
+      .set('Authorization', `Bearer ${adminToken}`);
+    expect(remove.status).toBe(200);
+    expect(remove.body.removed).toBe(1);
+
+    const reAdd = await request(api)
+      .post(`/api/v1/schools/${schoolAId}/course-runs/${runId}/instructors`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ userIds: [teacherId] });
+    expect(reAdd.status).toBe(201);
+  });
+
+  it('attributes sessions, attendance and live activities to the run', async () => {
+    const auth: AuthContext = { userId: ownerId, globalRole: GlobalRole.PLATFORM_OWNER };
+    const run = await withSystem((tx) =>
+      tx.courseRun.findUniqueOrThrow({ where: { id: runId }, select: { courseId: true } }),
+    );
+    const session = await withSystem((tx) =>
+      createSessionInTx(
+        tx,
+        {
+          schoolId: schoolAId,
+          courseId: run.courseId,
+          courseRunId: runId,
+          instructorId,
+          scheduledAt: new Date('2031-03-04T10:00:00.000Z'),
+          deliverySource: LiveDeliverySource.PLATFORM,
+          deliveryException: false,
+          visibleSchoolIds: [],
+        },
+        auth,
+      ),
+    );
+    sessionIds.push(session.id);
+    expect(session.courseRunId).toBe(runId);
+
+    const token = await issueRtcToken(session.id, auth);
+    expect(token).toBeTruthy();
+    const attendance = await withSystem((tx) =>
+      tx.liveAttendance.findUniqueOrThrow({
+        where: { sessionId_userId: { sessionId: session.id, userId: ownerId } },
+      }),
+    );
+    expect(attendance.courseRunId).toBe(runId);
+
+    await withSystem((tx) =>
+      recordAttendanceInterval(tx, 'joined', {
+        sessionId: session.id,
+        schoolId: schoolAId,
+        courseRunId: runId,
+        userId: ownerId,
+        identity: `owner-${unique}`,
+        role: LiveParticipantRole.HOST,
+      }),
+    );
+    const interval = await withSystem((tx) =>
+      tx.liveAttendanceInterval.findFirstOrThrow({ where: { sessionId: session.id } }),
+    );
+    expect(interval.courseRunId).toBe(runId);
+
+    await withSystem(async (tx) => {
+      await tx.liveAttendance.create({
+        data: {
+          schoolId: schoolAId,
+          sessionId: session.id,
+          courseRunId: runId,
+          userId: activityStudentId,
+          identity: `activity-${unique}`,
+        },
+      });
+      await tx.liveSession.update({
+        where: { id: session.id },
+        data: { status: 'LIVE', startedAt: new Date() },
+      });
+    });
+
+    const launch = await launchLiveActivity(session.id, { lessonId }, auth);
+    const result = await submitActivity(
+      lessonId,
+      {
+        answer: { kind: 'SINGLE_CHOICE', choiceIndex: 1 },
+        mode: 'LIVE',
+        liveSessionId: session.id,
+        launchId: launch.launchId,
+        idempotencyKey: `pr5-${unique}`,
+      },
+      { userId: activityStudentId, schoolId: schoolAId, schoolRole: 'STUDENT' },
+    );
+
+    const attributed = await withSystem(async (tx) => {
+      const [attempt, completion, progress] = await Promise.all([
+        tx.attemptRun.findUniqueOrThrow({ where: { id: result.runId } }),
+        tx.lessonCompletion.findUniqueOrThrow({
+          where: {
+            schoolId_studentId_lessonId: {
+              schoolId: schoolAId,
+              studentId: activityStudentId,
+              lessonId,
+            },
+          },
+        }),
+        tx.progress.findUniqueOrThrow({
+          where: {
+            schoolId_studentId_courseId: {
+              schoolId: schoolAId,
+              studentId: activityStudentId,
+              courseId,
+            },
+          },
+        }),
+      ]);
+      return { attempt, completion, progress };
+    });
+    expect(attributed.attempt.courseRunId).toBe(runId);
+    expect(attributed.completion.courseRunId).toBe(runId);
+    expect(attributed.progress.courseRunId).toBe(runId);
+  });
+
+  it('includes run links in instructor access and assignment history', async () => {
+    const ownerHistory = await request(api)
+      .get(`/api/v1/instructors/${instructorId}/assignments?page=1&pageSize=50`)
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(ownerHistory.status).toBe(200);
+    const items = ownerHistory.body.items as Array<{
+      kind: string;
+      id: string;
+      runRole?: string | null;
+      historyKey?: string;
+    }>;
+    expect(items.some((item) => item.kind === 'COURSE_RUN' && item.id === runId)).toBe(true);
+    expect(items.some((item) => item.kind === 'SESSION' && sessionIds.includes(item.id))).toBe(true);
+
+    const teacherProfile = await request(api)
+      .get(`/api/v1/instructors/${instructorId}/360`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(teacherProfile.status).toBe(200);
+
+    const teacherHistory = await request(api)
+      .get(`/api/v1/instructors/${instructorId}/assignments?page=1&pageSize=50`)
+      .set('Authorization', `Bearer ${teacherToken}`);
+    expect(teacherHistory.status).toBe(200);
+    expect(
+      (teacherHistory.body.items as Array<{ id: string; kind: string }>).some(
+        (item) => item.kind === 'COURSE_RUN' && item.id === runId,
+      ),
+    ).toBe(true);
+  });
+});

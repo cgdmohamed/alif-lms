@@ -28,6 +28,7 @@ import type {
 import { useAuth } from '../auth/AuthProvider';
 import { ROLE_LABELS, type PageActionProps } from '../components/Layout';
 import { SchoolOperations } from '../components/SchoolOperations';
+import { CourseRunsPage } from './CourseRunsPage';
 import { MembersPage } from './MembersPage';
 import {
   Badge,
@@ -216,6 +217,7 @@ export function School360Page({
         : initialAction === 'import-students'
           ? 'import'
           : null;
+  const initialRunModal = initialAction === 'create-run';
   const [activeTab, setActiveTab] = useState(initialTab);
   const [focusAssignments, setFocusAssignments] = useState(false);
   const [profile, setProfile] = useState<SchoolProfile | null>(null);
@@ -490,6 +492,7 @@ export function School360Page({
             <TabsTrigger value="overview">نظرة عامة</TabsTrigger>
             <TabsTrigger value="staff">الفريق المدرسي</TabsTrigger>
             <TabsTrigger value="members">الطلاب والصفوف</TabsTrigger>
+            <TabsTrigger value="course-runs">المجموعات التدريبية</TabsTrigger>
             <TabsTrigger value="licenses">التراخيص والإسناد</TabsTrigger>
             <TabsTrigger value="billing">الفوترة</TabsTrigger>
             <TabsTrigger value="live">اللقاءات والنشاط</TabsTrigger>
@@ -576,6 +579,16 @@ export function School360Page({
               onStudentProfile={onStudent}
               onChanged={refreshAfterMemberChange}
               initialModal={initialModal}
+              onActionConsumed={onActionConsumed}
+            />
+          </TabsContent>
+
+          <TabsContent value="course-runs" className="space-y-4">
+            <CourseRunsPage
+              embedded
+              schoolId={schoolId}
+              initialModal={initialRunModal}
+              onChanged={refreshAfterMemberChange}
               onActionConsumed={onActionConsumed}
             />
           </TabsContent>

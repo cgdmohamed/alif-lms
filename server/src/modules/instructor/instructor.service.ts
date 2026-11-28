@@ -1,4 +1,10 @@
-import { GlobalRole, Prisma, type MembershipRole } from '@prisma/client';
+import {
+  GlobalRole,
+  Prisma,
+  type CourseRunStatus,
+  type LiveSessionStatus,
+  type MembershipRole,
+} from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
@@ -121,11 +127,23 @@ async function resolveAccess(
     if (requestedSchoolId && requestedSchoolId !== actor.schoolId) {
       throw forbidden('لا توجد صلاحية على هذه المدرسة');
     }
-    const related = await tx.liveSession.findFirst({
-      where: { instructorId, schoolId: actor.schoolId },
-      select: { id: true },
-    });
-    if (!related) throw forbidden('لا توجد صلاحية على ملف هذا المحاضر');
+    const [session, run] = await Promise.all([
+      tx.liveSession.findFirst({
+        where: { instructorId, schoolId: actor.schoolId },
+        select: { id: true },
+      }),
+      tx.courseRun.findFirst({
+        where: {
+          schoolId: actor.schoolId,
+          OR: [
+            { leadInstructorId: instructorId },
+            { instructors: { some: { userId: instructorId } } },
+          ],
+        },
+        select: { id: true },
+      }),
+    ]);
+    if (!session && !run) throw forbidden('لا توجد صلاحية على ملف هذا المحاضر');
     return { schoolId: actor.schoolId };
   }
 
@@ -136,6 +154,7 @@ const publicSessionSelect = Prisma.validator<Prisma.LiveSessionSelect>()({
   id: true,
   schoolId: true,
   courseId: true,
+  courseRunId: true,
   scheduledAt: true,
   startedAt: true,
   endedAt: true,
@@ -154,6 +173,84 @@ type PublicSessionRow = Prisma.LiveSessionGetPayload<{ select: typeof publicSess
 function toSessionView(row: PublicSessionRow) {
   const { recordingKey, ...safe } = row;
   return { ...safe, hasRecording: Boolean(recordingKey) };
+}
+
+/** Assignment history keeps sessions and run-level links in one paginated stream. */
+export type InstructorAssignmentDto = {
+  id: string;
+  kind: 'SESSION' | 'COURSE_RUN';
+  schoolId: string;
+  courseId: string;
+  school: { id: string; name: string };
+  course: { id: string; title: string };
+  assignedAt: string;
+  scheduledAt: string | null;
+  status: LiveSessionStatus | CourseRunStatus;
+  attendanceCount?: number;
+  hasRecording?: boolean;
+  deliverySource?: string | null;
+  deliveryException?: boolean;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  courseRunId?: string | null;
+  runName?: string | null;
+  runRole?: 'LEAD' | 'ADDITIONAL' | null;
+  createdAt: string;
+};
+
+function toSessionAssignment(row: PublicSessionRow): InstructorAssignmentDto {
+  const view = toSessionView(row);
+  return {
+    id: row.id,
+    kind: 'SESSION',
+    schoolId: row.schoolId,
+    courseId: row.courseId,
+    school: row.school,
+    course: row.course,
+    assignedAt: row.createdAt.toISOString(),
+    scheduledAt: row.scheduledAt.toISOString(),
+    status: row.status,
+    attendanceCount: row._count.attendance,
+    hasRecording: view.hasRecording,
+    deliverySource: row.deliverySource,
+    deliveryException: row.deliveryException,
+    startedAt: row.startedAt?.toISOString() ?? null,
+    endedAt: row.endedAt?.toISOString() ?? null,
+    courseRunId: row.courseRunId,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+const publicRunSelect = Prisma.validator<Prisma.CourseRunSelect>()({
+  id: true,
+  schoolId: true,
+  courseId: true,
+  name: true,
+  status: true,
+  leadInstructorId: true,
+  createdAt: true,
+  school: { select: { id: true, name: true } },
+  course: { select: { id: true, title: true } },
+});
+
+type PublicRunRow = Prisma.CourseRunGetPayload<{ select: typeof publicRunSelect }>;
+
+function toRunAssignment(row: PublicRunRow, instructorId: string): InstructorAssignmentDto {
+  return {
+    id: row.id,
+    kind: 'COURSE_RUN',
+    schoolId: row.schoolId,
+    courseId: row.courseId,
+    school: row.school,
+    course: row.course,
+    assignedAt: row.createdAt.toISOString(),
+    scheduledAt: null,
+    status: row.status,
+    courseRunId: row.id,
+    runName: row.name,
+    runRole: row.leadInstructorId === instructorId ? 'LEAD' : 'ADDITIONAL',
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
 export async function listInstructors(query: ListInstructorsQuery): Promise<Paginated<InstructorDto>> {
@@ -409,27 +506,38 @@ export async function listInstructorAssignments(
   userId: string,
   query: ListInstructorAssignmentsQuery,
   actor: AuthContext,
-): Promise<Paginated<ReturnType<typeof toSessionView> & { assignedAt: string }>> {
+): Promise<Paginated<InstructorAssignmentDto>> {
   return withSystem(async (tx) => {
     await findInstructor(tx, userId);
     const access = await resolveAccess(tx, actor, userId, query.schoolId);
-    const where: Prisma.LiveSessionWhereInput = {
+    const sessionWhere: Prisma.LiveSessionWhereInput = {
       instructorId: userId,
       ...(access.schoolId ? { schoolId: access.schoolId } : {}),
     };
-    const [rows, total] = await Promise.all([
+    const runWhere: Prisma.CourseRunWhereInput = {
+      ...(access.schoolId ? { schoolId: access.schoolId } : {}),
+      OR: [
+        { leadInstructorId: userId },
+        { instructors: { some: { userId } } },
+      ],
+    };
+    const [sessions, runs] = await Promise.all([
       tx.liveSession.findMany({
-        where,
+        where: sessionWhere,
         select: publicSessionSelect,
-        orderBy: { scheduledAt: 'desc' },
-        ...pageSkipTake(query),
+        orderBy: { createdAt: 'desc' },
       }),
-      tx.liveSession.count({ where }),
+      tx.courseRun.findMany({
+        where: runWhere,
+        select: publicRunSelect,
+        orderBy: { createdAt: 'desc' },
+      }),
     ]);
-    return paginate(
-      rows.map((row) => ({ ...toSessionView(row), assignedAt: row.createdAt.toISOString() })),
-      total,
-      query,
-    );
+    const assignments = [
+      ...sessions.map(toSessionAssignment),
+      ...runs.map((run) => toRunAssignment(run, userId)),
+    ].sort((a, b) => b.assignedAt.localeCompare(a.assignedAt));
+    const { skip, take } = pageSkipTake(query);
+    return paginate(assignments.slice(skip, skip + take), assignments.length, query);
   });
 }

@@ -44,7 +44,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R06 | Instructor 360 profile | COMPLETE | `GET /instructors/:userId/360` aggregates identity, courses, sessions, attendance, results and activity; self/related-school scope tested; no raw keys | Single profile aggregates identity, assigned runs/courses, sessions, attendance, results, activity; scope: owner/operations or self or related school staff; no raw keys | PR-4 |
 | R07 | Instructor specializations | COMPLETE | `User.instructorSpecializations`, directory filter, 360 display, and `instructor.specializations` on live sessions | Specializations stored as simple enum/label list on instructor context; filterable in directory and shown in 360; no taxonomy engine | PR-4 |
 | R08 | Instructor availability | COMPLETE (PR-4 slice) | Weekly UTC windows + blackout dates, creation-time 409 check, and context audit; duration-based/bulk scheduling remains PR-6 | Weekly availability windows and blackout dates captured; scheduling validates against them; past availability remains in audit/history | PR-4/PR-6 |
-| R09 | Instructor course assignments | PARTIAL | `GET /instructors/:userId/assignments` exposes `LiveSession.instructorId` history; run-level lead/additional instructors still require PR-5 | Runs have a lead instructor and optional additional instructors via `CourseRunMember`-independent link; assignment history preserved; conflicts use existing advisory locks | PR-4/PR-5 |
+| R09 | Instructor course assignments | COMPLETE | `GET /instructors/:userId/assignments` merges `LiveSession.instructorId` with `CourseRun.leadInstructorId`/`CourseRunInstructor`; run access counts toward related-school scope in the instructor guard; `tests/pr5-course-runs.test.ts` | Runs have a lead instructor and optional additional instructors; assignment history preserved with `kind`/`runRole`; conflicts use existing advisory locks | PR-4/PR-5 |
 
 ### M3 — School administration and lifecycle
 
@@ -61,9 +61,9 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R16 | Course runs | MISSING | No run model | `CourseRun` links school + course + period + status + lead instructor; RLS tenant-owned; reuse course content/licence gates | PR-5 |
-| R17 | Training groups with frozen membership | MISSING | `ClassGroup` is school class; `groupContext` is activity snapshot | `CourseRunMember` stores frozen student snapshot; selection supports whole class, individual students, and multiple classes in one operation; later class changes do not mutate run membership | PR-5 |
-| R18 | Instructor assignment to runs | PARTIAL | Session-level instructor only | Lead + additional instructors per run; assignment history; only qualified roles selectable | PR-5 |
+| R16 | Course runs | COMPLETE | `CourseRun` + `CourseRunStatus` (`DRAFT`/`ACTIVE`/`COMPLETED`/`CANCELLED`), eight endpoints under `/schools/:schoolId/course-runs`, tenant RLS and audit; `tests/pr5-course-runs.test.ts` | Links school + course + period + status + lead instructor; RLS tenant-owned; reuses course content/licence gates | PR-5 |
+| R17 | Training groups with frozen membership | COMPLETE | `CourseRunMember` with `studentId` snapshot + provenance-only `sourceClassGroupId` (no FK); class/direct/multi-class selection in one operation; `skipDuplicates` and class-wins dedupe; `tests/pr5-course-runs.test.ts` | Frozen student snapshot; selection supports whole class, individual students, and multiple classes in one operation; later class changes do not mutate run membership | PR-5 |
+| R18 | Instructor assignment to runs | COMPLETE | Lead on `CourseRun.leadInstructorId`, extras on `CourseRunInstructor`; qualified-role validation; merged assignment history; `assertCourseRunForSession` gates run attribution | Lead + additional instructors per run; assignment history; only qualified roles selectable | PR-5 |
 | R19 | Single-session scheduling | NEEDS FIX | Conflict lock good (`live.service.ts:114-162`); fixed 1h slot (`44-45`); dev bypass (`63-98`) | Explicit duration used for conflicts; no bypass in normal operation; PATCH/cancel with audit and notifications | PR-0/PR-6 |
 | R20 | Bulk scheduling | MISSING | No batch endpoint | All-or-nothing batch with per-row errors, conflict detection for every row, one audit batch id | PR-6 |
 | R21 | Attendance attributed to course execution | PARTIAL | `LiveAttendance` has no run link | Nullable `courseRunId` on attendance/interval rows; run-level attendance view and correction with audit | PR-7 |
@@ -180,7 +180,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-2 | School contact columns; document + internal-note storage using existing media/JSON where possible | Attachments reuse media upload; no white-label fields |
 | PR-3 | `20261128180000_pr3_students_classes`: transition snapshots on `SchoolMembership` and `ClassGroup` (`statusReason`, `deactivatedAt`, `previousRole`, `roleChangedAt`, `previousClassGroupId`, `previousGrade`, `academicPeriod`, `promotedAt`); `Installment.dueAt` is PR-9 | Additive columns only; reuse `MembershipStatus` and `ClassGroup.grade`; full chain stays in `AuditLog` |
 | PR-4 | `20261128190000_pr4_instructor_context`: `instructorSpecializations` (`TEXT[]`), `instructorAvailability` (`JSONB`), `instructorBlackoutDates` (`TEXT[]`) on `User`; `20261128193000_pr4_former_instructor_marker`: `instructorDeactivatedAt` backfilled from deactivation audits | 360 and assignment history computed from existing `LiveSession`/`LiveAttendance`/`AttemptRun`/`AuditLog` records; full scope for aggregates, 50-item cap for the recent list only; no `CourseRun` or `CourseRunGroup` |
-| PR-5 | `CourseRun`, `CourseRunMember` (frozen snapshot); nullable `courseRunId` on `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, `LiveAttendance` | `CourseRunGroup` explicitly rejected |
+| PR-5 | `20261128200000_pr5_course_runs`: `CourseRunStatus`; `CourseRun`, `CourseRunMember` (frozen `studentId` + provenance-only `sourceClassGroupId`), `CourseRunInstructor` (additional only); nullable `courseRunId` on `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, `LiveAttendance`, `LiveAttendanceInterval` with `ON DELETE SET NULL` and indexes | `CourseRunGroup` explicitly rejected; no permission tables, no new static permissions; additive migration only |
 | PR-6 | `LiveSession.durationMinutes` (default 60) | Replaces hard-coded slot |
 | PR-7 | `Lesson.assessmentPhase` nullable enum | Reuse `AttemptRun` snapshots |
 | PR-8 | `Contract` + renewal self-link | Reuse invoice/installment/licence |
@@ -199,7 +199,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-2 — School lifecycle and details | 1 | PR-1 | R11–R15 | Lifecycle, contact, documents, notes, admin replacement |
 | PR-3 — Students/classes/bulk/promotion | 1 | PR-0, PR-2 | R35, R37–R39 | **Implemented on `pr-3-students-classes-bulk-promotion`, pending review:** CSV class (PR-0) plus status/role changes, per-row bulk with dry-run, atomic student promotion and in-place class promotion; snapshots, audits and `tests/pr3-students-classes.test.ts` |
 | PR-4 — Instructor management, 360, specializations, availability, assignments | 1 | PR-1 | R05–R09 | **Implemented on `pr-4-instructor-management`, pending review:** instructor directory + 360 + assignment history, specializations and availability checks; see §8 |
-| PR-5 — Course runs and training groups | 2 | PR-1, PR-3, PR-4 | R16–R18 | Frozen membership from classes/individuals/multiple classes |
+| PR-5 — Course runs and training groups | 2 | PR-1, PR-3, PR-4 | R16–R18 | **Implemented on `pr-5-course-runs`, pending review:** frozen membership from classes/individuals/multiple classes, run-level instructors, run attribution on live history; see §9 |
 | PR-6 — Scheduling and bulk scheduling | 2 | PR-5 | R19–R20 | Duration-based conflicts, atomic bulk, availability checks |
 | PR-7 — Attendance, assessments, results | 2 | PR-5, PR-6 | R21–R23 | Run attribution, PRE/POST pairing, snapshot-based results |
 | PR-8 — Contracts, renewals, seats | 3 | PR-2 | R24–R27, R67 | Contract history, renewal chain, consistent licence status |
@@ -321,3 +321,28 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `npm run typecheck` (`mobile/`) | Passed. |
 
 `npm run lint` remains a pre-existing setup gap (ESLint is not installed/configured in this workspace) and was not changed by PR-4.
+
+## 9. PR-5 implementation notes (course runs and training groups)
+
+**Status:** Implemented on branch `pr-5-course-runs`, pending review; R16–R18 and R09 are COMPLETE in §2. PR-6 onwards remains out of scope.
+
+| Item | Implemented evidence |
+|---|---|
+| R16 course runs | `server/src/modules/course-runs/` mounted under `/api/v1/schools/:schoolId/course-runs`: paginated list with `q`/`courseId`/`status`/`instructorId`, detail, create, update (no course change), and member/instructor add/remove. `CourseRunStatus` is `DRAFT`/`ACTIVE`/`COMPLETED`/`CANCELLED`; all writes are audited with `COURSE_RUN_*` actions. Course `PUBLISHED` + active licence gates are enforced for non-owner creators; platform owner bypasses. |
+| R17 frozen membership | `CourseRunMember` stores `studentId` with provenance-only `sourceClassGroupId` (no FK/relation); whole-class, direct-student and multi-class selection in one operation, `skipDuplicates` plus class-wins dedupe. Later class edits, promotions and deletions never mutate run membership. |
+| R18 run instructors | Lead on `CourseRun.leadInstructorId`, extras on `CourseRunInstructor` only; both validated as active platform owner/instructor or active school teacher/admin; lead cannot be removed as an extra, only changed via PATCH. Run links count toward instructor related-school access and merge into `GET /instructors/:userId/assignments` as `COURSE_RUN` entries with `runRole`. |
+| Attribution | Nullable `courseRunId` on six execution tables with `ON DELETE SET NULL`. Validated in `assertCourseRunForSession` at session creation (school, course, assigned instructor); copied to attendance/intervals from session rows, and to `AttemptRun`/`LessonCompletion`/`Progress` from the live session. Quiz submissions stay unattributed by design. |
+| Tenancy/UI | Tenant-owned tables with `FORCE RLS` and static permission matrix unchanged; reads use `withSystem` only after route guards because User RLS hides platform instructors during relation hydration. Admin gets an Arabic RTL course-runs tab embedded in School 360, a `create-run` nav action for school admins, and merged assignment history in Instructor 360. |
+
+### 9.1 Commands and actual results
+
+| Command | Result |
+|---|---|
+| `npx prisma format` / `npx prisma generate` (`server/`) | Passed. |
+| `npx prisma migrate deploy` with explicit isolated 5433 URLs | 35 migrations found; "No pending migrations to apply" for both `alif_platform` and `alif_platform_test`. |
+| `npm run typecheck` (`server/`), `npm run typecheck` (`admin-web/`), `npm run typecheck` (`mobile/`) | All passed. |
+| `npx vitest run tests/pr5-course-runs.test.ts tests/migration-order.test.ts` | 2 files, 12 tests passed. |
+| `npm test` (full server suite, isolated DB on port 5433) | 38 files: 37 passed, 1 failed; 299 tests passed and 2 skipped. The only failure is `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — a pre-existing environment gap (ffmpeg not installed), unrelated to PR-5. |
+| `npm run build` (`admin-web/`) | Passed; Vite emitted only the pre-existing chunk-size warning. |
+
+`npm run lint` remains a pre-existing setup gap (ESLint is not installed/configured in this workspace) and was not changed by PR-5.

@@ -9,7 +9,7 @@ import {
   UsersRound,
 } from 'lucide-react';
 import { formatDate, formatTime, instructorApi } from '../api/client';
-import type { Instructor360, InstructorSession, Paginated } from '../api/types';
+import type { Instructor360, InstructorAssignment, InstructorSession, Paginated } from '../api/types';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   Badge,
@@ -74,6 +74,59 @@ function SessionRows({ sessions, showAssignment }: { sessions: InstructorSession
   );
 }
 
+function AssignmentRows({ items }: { items: InstructorAssignment[] }) {
+  return (
+    <div className="table-wrap">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>النوع</TableHead>
+            <TableHead>الدورة / المجموعة</TableHead>
+            <TableHead>المدرسة</TableHead>
+            <TableHead>الموعد</TableHead>
+            <TableHead>الحالة</TableHead>
+            <TableHead>الحضور</TableHead>
+            <TableHead>تاريخ التعيين</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {items.map((item) => (
+            <TableRow key={`${item.kind}-${item.id}`}>
+              <TableCell>
+                <Badge tone={item.kind === 'COURSE_RUN' ? 'info' : 'neutral'}>
+                  {item.kind === 'COURSE_RUN' ? 'مجموعة تدريبية' : 'لقاء'}
+                </Badge>
+              </TableCell>
+              <TableCell>
+                {item.runName ? `${item.course.title} — ${item.runName}` : item.course.title}
+                {item.runRole && (
+                  <small className="muted block">
+                    {item.runRole === 'LEAD' ? 'المحاضر الرئيسي' : 'محاضر إضافي'}
+                  </small>
+                )}
+              </TableCell>
+              <TableCell>{item.school.name}</TableCell>
+              <TableCell>
+                {item.scheduledAt
+                  ? `${formatDate(item.scheduledAt)} · ${formatTime(item.scheduledAt)}`
+                  : '—'}
+              </TableCell>
+              <TableCell>
+                <StatusBadge
+                  status={item.status}
+                  domain={item.kind === 'COURSE_RUN' ? 'courseRun' : 'live'}
+                />
+              </TableCell>
+              <TableCell dir="ltr">{item.attendanceCount ?? '—'}</TableCell>
+              <TableCell>{formatDate(item.assignedAt)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
 export function Instructor360Page({
   instructorId,
   instructorName,
@@ -86,7 +139,7 @@ export function Instructor360Page({
   onBack: () => void;
 }) {
   const [profile, setProfile] = useState<Instructor360 | null>(null);
-  const [history, setHistory] = useState<Paginated<InstructorSession>>({
+  const [history, setHistory] = useState<Paginated<InstructorAssignment>>({
     items: [], total: 0, page: 1, pageSize: 10, totalPages: 1,
   });
   const [page, setPage] = useState(1);
@@ -207,12 +260,12 @@ export function Instructor360Page({
             )}
           </Card>
 
-          <Card title="سجل التعيينات" subtitle={`${history.total} لقاء`}>
+          <Card title="سجل التعيينات" subtitle={`${history.total} تعيين`}>
             {history.items.length === 0 ? (
-              <Empty>لا توجد لقاءات مسندة لهذا المحاضر.</Empty>
+              <Empty>لا توجد تعيينات لهذا المحاضر.</Empty>
             ) : (
               <>
-                <SessionRows sessions={history.items} showAssignment />
+                <AssignmentRows items={history.items} />
                 <Pagination {...history} onPageChange={setPage} />
               </>
             )}

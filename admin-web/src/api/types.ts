@@ -32,6 +32,7 @@ export type LicenseStatus = 'PENDING' | 'ACTIVE' | 'EXPIRED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
 export type AssignmentTarget = 'CLASS' | 'STUDENT';
+export type CourseRunStatus = 'DRAFT' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED';
 
 // ------------------------- notifications ------------------------------------
 
@@ -332,6 +333,95 @@ export type InstructorSession = {
   school?: { id: string; name: string };
   course?: { id: string; title: string };
 };
+
+/** Assignment history merges live sessions with run-level instructor links. */
+export type InstructorAssignment = {
+  id: string;
+  kind: 'SESSION' | 'COURSE_RUN';
+  schoolId: string;
+  courseId: string;
+  school: { id: string; name: string };
+  course: { id: string; title: string };
+  assignedAt: string;
+  scheduledAt: string | null;
+  status: LiveSessionStatus | CourseRunStatus;
+  attendanceCount?: number;
+  hasRecording?: boolean;
+  deliverySource?: LiveDeliverySource | null;
+  deliveryException?: boolean;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  courseRunId?: string | null;
+  runName?: string | null;
+  runRole?: 'LEAD' | 'ADDITIONAL' | null;
+  createdAt: string;
+};
+
+/** School-owned training group; student membership is frozen at selection time. */
+export type CourseRunSummary = {
+  id: string;
+  schoolId: string;
+  courseId: string;
+  name: string;
+  period: string | null;
+  status: CourseRunStatus;
+  leadInstructorId: string;
+  school: { id: string; name: string };
+  course: { id: string; title: string };
+  leadInstructor: { id: string; name: string };
+  memberCount: number;
+  instructorCount: number;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type CourseRunDetail = CourseRunSummary & {
+  members: Array<{
+    id: string;
+    studentId: string;
+    sourceClassGroupId: string | null;
+    joinedAt: string;
+    student: { id: string; name: string; email: string };
+  }>;
+  instructors: Array<{
+    id: string;
+    userId: string;
+    createdAt: string;
+    user: { id: string; name: string; email: string };
+  }>;
+};
+
+export type CourseRunListQuery = {
+  page?: number;
+  pageSize?: number;
+  q?: string;
+  courseId?: string;
+  status?: CourseRunStatus;
+  instructorId?: string;
+};
+
+export type CreateCourseRunInput = {
+  name: string;
+  courseId: string;
+  period?: string;
+  status: CourseRunStatus;
+  leadInstructorId: string;
+  additionalInstructorIds: string[];
+  members?: { classGroupIds: string[]; studentIds: string[] };
+};
+
+export type UpdateCourseRunInput = {
+  name?: string;
+  period?: string | null;
+  status?: CourseRunStatus;
+  leadInstructorId?: string;
+};
+
+export type AddRunMembersInput = { classGroupIds: string[]; studentIds: string[] };
+export type AddRunInstructorsInput = { userIds: string[] };
+export type CourseRunMemberResult = { added: number; totalMembers: number };
+export type CourseRunInstructorResult = { added: number };
+export type CourseRunRemovalResult = { removed: number };
 
 export type InstructorCourseSummary = {
   courseId: string;

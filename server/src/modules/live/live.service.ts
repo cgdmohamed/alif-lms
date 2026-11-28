@@ -16,6 +16,7 @@ import {
   evaluateCourseAccess,
   findActiveLicense,
 } from '../billing/license-access.service.js';
+import { assertCourseRunForSession } from '../course-runs/course-runs.service.js';
 import {
   availabilitySchema,
   availabilityWindowContains,
@@ -286,6 +287,13 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
     throw forbidden('المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة');
   }
 
+  const courseRunId = await assertCourseRunForSession(tx, {
+    schoolId,
+    courseId: input.courseId,
+    instructorId: input.instructorId,
+    courseRunId: input.courseRunId,
+  });
+
   await lockScheduleSlots(tx, schoolId, input.instructorId);
   await assertNoScheduleConflict(tx, schoolId, input);
 
@@ -293,6 +301,7 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
     data: {
       schoolId,
       courseId: input.courseId,
+      courseRunId,
       instructorId: input.instructorId,
       deliverySource: source,
       deliveryException: input.deliveryException,
@@ -311,6 +320,7 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
     targetId: session.id,
     metadata: {
       instructorId: input.instructorId,
+      courseRunId,
       deliverySource: source,
       deliveryException: input.deliveryException,
     },
@@ -377,6 +387,7 @@ export async function listSessions(filters: ListLiveSessionsInput, auth: AuthCon
     const where: Prisma.LiveSessionWhereInput = {
       ...(filters.schoolId ? { schoolId: filters.schoolId } : {}),
       ...(filters.courseId ? { courseId: filters.courseId } : {}),
+      ...(filters.courseRunId ? { courseRunId: filters.courseRunId } : {}),
       ...(filters.status ? { status: filters.status } : {}),
       ...visibilityWhere(auth),
     };
@@ -602,6 +613,7 @@ export async function issueRtcToken(sessionId: string, auth: AuthContext, rawDev
       create: {
         sessionId: session.id,
         schoolId: session.schoolId,
+        courseRunId: session.courseRunId,
         userId: auth.userId,
         role: participantRole,
         identity,
@@ -609,6 +621,7 @@ export async function issueRtcToken(sessionId: string, auth: AuthContext, rawDev
         lastSeenAt: new Date(),
       },
       update: {
+        courseRunId: session.courseRunId,
         role: participantRole,
         identity,
         deviceId,

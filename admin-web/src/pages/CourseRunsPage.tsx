@@ -1,0 +1,985 @@
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { Pencil, Plus, RefreshCw, Trash2, UsersRound, X } from 'lucide-react';
+import { api, courseRunsApi, formatDate, instructorApi } from '../api/client';
+import type {
+  ClassGroup,
+  Course,
+  CourseRunDetail,
+  CourseRunStatus,
+  CourseRunSummary,
+  InstructorDto,
+  Member,
+  Paginated,
+} from '../api/types';
+import { useAuth } from '../auth/AuthProvider';
+import { ConfirmDialog } from '../components/ConfirmDialog';
+import { StatusBadge } from '../components/StatusBadge';
+import {
+  Button,
+  Card,
+  Empty,
+  ErrorBanner,
+  errorText,
+  Field,
+  Input,
+  Modal,
+  NativeSelect,
+  Pagination,
+  SearchableSelect,
+  SuccessBanner,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '../components/ui';
+import { statusLabel } from '../i18n/status';
+
+const STATUSES: CourseRunStatus[] = ['DRAFT', 'ACTIVE', 'COMPLETED', 'CANCELLED'];
+
+type RunForm = {
+  name: string;
+  courseId: string;
+  period: string;
+  status: CourseRunStatus;
+  leadInstructorId: string;
+  additionalInstructorIds: string[];
+  classGroupIds: string[];
+  studentIds: string[];
+};
+
+type InstructorOption = { value: string; label: string; hint: string };
+
+type PendingRemoval =
+  | { kind: 'member'; id: string; label: string }
+  | { kind: 'instructor'; id: string; label: string }
+  | null;
+
+const EMPTY_FORM: RunForm = {
+  name: '',
+  courseId: '',
+  period: '',
+  status: 'DRAFT',
+  leadInstructorId: '',
+  additionalInstructorIds: [],
+  classGroupIds: [],
+  studentIds: [],
+};
+
+function emptyPage<T>(pageSize: number): Paginated<T> {
+  return { items: [], total: 0, page: 1, pageSize, totalPages: 1 };
+}
+
+function SelectionChips({
+  labels,
+  onRemove,
+  empty,
+}: {
+  labels: Array<{ id: string; label: string }>;
+  onRemove: (id: string) => void;
+  empty: string;
+}) {
+  if (labels.length === 0) return <p className="muted text-sm">{empty}</p>;
+  return (
+    <div className="flex flex-wrap gap-2">
+      {labels.map((item) => (
+        <span key={item.id} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs">
+          {item.label}
+          <button
+            type="button"
+            className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+            aria-label={`إزالة ${item.label}`}
+            onClick={() => onRemove(item.id)}
+          >
+            <X className="size-3" aria-hidden />
+          </button>
+        </span>
+      ))}
+    </div>
+  );
+}
+
+export function CourseRunsPage({
+  schoolId,
+  embedded = false,
+  initialModal = false,
+  onChanged,
+  onActionConsumed,
+}: {
+  schoolId: string;
+  embedded?: boolean;
+  initialModal?: boolean;
+  onChanged?: () => void;
+  onActionConsumed?: () => void;
+}) {
+  const { me, session } = useAuth();
+  const isOwner =
+    me?.globalRole === 'PLATFORM_OWNER' || session?.user.globalRole === 'PLATFORM_OWNER';
+  const canManage =
+    isOwner ||
+    Boolean(me?.permissions?.includes('SCHOOL_MANAGE')) ||
+    Boolean(me?.memberships.some((item) => item.schoolId === schoolId && item.role === 'SCHOOL_ADMIN')) ||
+    Boolean(
+      schoolId && session?.user.schoolId === schoolId && session?.user.schoolRole === 'SCHOOL_ADMIN',
+    );
+  const canReadPlatformInstructors =
+    isOwner ||
+    Boolean(me?.permissions?.includes('STAFF_READ')) ||
+    Boolean(
+      session?.user.globalRoles?.some(
+        (role) => role === 'PLATFORM_OWNER' || role === 'PLATFORM_OPERATIONS',
+      ),
+    );
+
+  const [result, setResult] = useState<Paginated<CourseRunSummary>>(emptyPage<CourseRunSummary>(10));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+  const [queryInput, setQueryInput] = useState('');
+  const [query, setQuery] = useState('');
+  const [courseFilter, setCourseFilter] = useState('');
+  const [statusFilter, setStatusFilter] = useState<CourseRunStatus | ''>('');
+  const [instructorFilter, setInstructorFilter] = useState('');
+  const [courses, setCourses] = useState<Course[]>([]);
+  const [classes, setClasses] = useState<ClassGroup[]>([]);
+  const [students, setStudents] = useState<Member[]>([]);
+  const [instructorOptions, setInstructorOptions] = useState<InstructorOption[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [modal, setModal] = useState<'create' | 'edit' | null>(null);
+  const [detail, setDetail] = useState<CourseRunDetail | null>(null);
+  const [form, setForm] = useState<RunForm>(EMPTY_FORM);
+  const [pickClass, setPickClass] = useState('');
+  const [pickStudent, setPickStudent] = useState('');
+  const [pickAdditional, setPickAdditional] = useState('');
+  const [pendingClassIds, setPendingClassIds] = useState<string[]>([]);
+  const [pendingStudentIds, setPendingStudentIds] = useState<string[]>([]);
+  const [pendingInstructorIds, setPendingInstructorIds] = useState<string[]>([]);
+  const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval>(null);
+
+  const loadOptions = useCallback(async () => {
+    if (!schoolId) {
+      setCourses([]);
+      setClasses([]);
+      setStudents([]);
+      setInstructorOptions([]);
+      return;
+    }
+    try {
+      const [coursePage, classPage, studentPage, staffPage, platformPage] = await Promise.all([
+        api<Paginated<Course>>('/library/courses?pageSize=100'),
+        api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?pageSize=100`),
+        api<Paginated<Member>>(`/schools/${schoolId}/members?role=STUDENT&pageSize=100`),
+        api<Paginated<Member>>(`/schools/${schoolId}/members?role=STAFF&pageSize=100`),
+        canReadPlatformInstructors
+          ? instructorApi.list({ pageSize: 100, status: 'ACTIVE' })
+          : Promise.resolve(emptyPage<InstructorDto>(100)),
+      ]);
+      setCourses(coursePage.items);
+      setClasses(classPage.items);
+      setStudents(studentPage.items);
+      const options = new Map<string, InstructorOption>();
+      for (const member of staffPage.items) {
+        if (
+          member.status === 'ACTIVE' &&
+          (member.role === 'SCHOOL_TEACHER' || member.role === 'SCHOOL_ADMIN')
+        ) {
+          options.set(member.user.id, {
+            value: member.user.id,
+            label: member.user.name,
+            hint: member.role === 'SCHOOL_ADMIN' ? 'أدمن المدرسة' : 'معلم المدرسة',
+          });
+        }
+      }
+      for (const instructor of platformPage.items) {
+        if (instructor.active) {
+          options.set(instructor.id, {
+            value: instructor.id,
+            label: instructor.name,
+            hint: 'مدرس المنصة',
+          });
+        }
+      }
+      setInstructorOptions([...options.values()]);
+    } catch (err: unknown) {
+      setError(errorText(err));
+    }
+  }, [schoolId, canReadPlatformInstructors]);
+
+  const load = useCallback(async () => {
+    if (!schoolId) {
+      setResult(emptyPage<CourseRunSummary>(pageSize));
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const params = new URLSearchParams({
+        page: String(page),
+        pageSize: String(pageSize),
+      });
+      if (query) params.set('q', query);
+      if (courseFilter) params.set('courseId', courseFilter);
+      if (statusFilter) params.set('status', statusFilter);
+      if (instructorFilter) params.set('instructorId', instructorFilter);
+      const next = await courseRunsApi.list(schoolId, Object.fromEntries(params));
+      setResult(next);
+      if (next.totalPages > 0 && page > next.totalPages) setPage(next.totalPages);
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [schoolId, page, pageSize, query, courseFilter, statusFilter, instructorFilter]);
+
+  useEffect(() => {
+    void load();
+    void loadOptions();
+  }, [load, loadOptions]);
+
+  useEffect(() => {
+    setPage(1);
+    setQuery('');
+    setCourseFilter('');
+    setStatusFilter('');
+    setInstructorFilter('');
+  }, [schoolId]);
+
+  useEffect(() => {
+    if (!initialModal) return;
+    if (canManage) {
+      setForm(EMPTY_FORM);
+      setDetail(null);
+      setModal('create');
+      setNotice(null);
+    }
+    onActionConsumed?.();
+  }, [initialModal, canManage, onActionConsumed]);
+
+  const labelFor = {
+    course: (id: string) => courses.find((course) => course.id === id)?.title ?? '—',
+    instructor: (id: string) => instructorOptions.find((item) => item.value === id)?.label ?? '—',
+    classGroup: (id: string) => classes.find((item) => item.id === id)?.name ?? '—',
+    student: (id: string) => students.find((item) => item.user.id === id)?.user.name ?? '—',
+  };
+
+  const openCreate = () => {
+    setForm(EMPTY_FORM);
+    setDetail(null);
+    setPickClass('');
+    setPickStudent('');
+    setPickAdditional('');
+    setPendingClassIds([]);
+    setPendingStudentIds([]);
+    setPendingInstructorIds([]);
+    setError(null);
+    setNotice(null);
+    setModal('create');
+  };
+
+  const openEdit = async (runId: string) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await courseRunsApi.get(schoolId, runId);
+      setDetail(next);
+      setForm({
+        name: next.name,
+        courseId: next.courseId,
+        period: next.period ?? '',
+        status: next.status,
+        leadInstructorId: next.leadInstructorId,
+        additionalInstructorIds: next.instructors.map((item) => item.userId),
+        classGroupIds: [
+          ...new Set(next.members.map((item) => item.sourceClassGroupId).filter(Boolean) as string[]),
+        ],
+        studentIds: next.members.map((item) => item.studentId),
+      });
+      setPickClass('');
+      setPickStudent('');
+      setPickAdditional('');
+      setPendingClassIds([]);
+      setPendingStudentIds([]);
+      setPendingInstructorIds([]);
+      setModal('edit');
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const refreshDetail = useCallback(async () => {
+    if (!detail) return;
+    const next = await courseRunsApi.get(schoolId, detail.id);
+    setDetail(next);
+    await load();
+    onChanged?.();
+  }, [detail, schoolId, load, onChanged]);
+
+  const save = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!canManage) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (modal === 'create') {
+        const created = await courseRunsApi.create(schoolId, {
+          name: form.name.trim(),
+          courseId: form.courseId,
+          period: form.period.trim() || undefined,
+          status: form.status,
+          leadInstructorId: form.leadInstructorId,
+          additionalInstructorIds: form.additionalInstructorIds,
+          members: {
+            classGroupIds: form.classGroupIds,
+            studentIds: form.studentIds,
+          },
+        });
+        setNotice(`تم إنشاء المجموعة «${created.name}».`);
+        setModal(null);
+      } else if (detail) {
+        const updated = await courseRunsApi.update(schoolId, detail.id, {
+          name: form.name.trim(),
+          period: form.period.trim() || null,
+          status: form.status,
+          leadInstructorId: form.leadInstructorId,
+        });
+        setDetail(updated);
+        setNotice(`تم حفظ المجموعة «${updated.name}».`);
+      }
+      await load();
+      onChanged?.();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addMembers = async () => {
+    if (!detail || (pendingClassIds.length === 0 && pendingStudentIds.length === 0)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const added = await courseRunsApi.addMembers(schoolId, detail.id, {
+        classGroupIds: pendingClassIds,
+        studentIds: pendingStudentIds,
+      });
+      setNotice(`تمت إضافة ${added.added} عضواً؛ العدد الكلي ${added.totalMembers}.`);
+      setPendingClassIds([]);
+      setPendingStudentIds([]);
+      await refreshDetail();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addInstructors = async () => {
+    if (!detail || pendingInstructorIds.length === 0) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const added = await courseRunsApi.addInstructors(schoolId, detail.id, {
+        userIds: pendingInstructorIds,
+      });
+      setNotice(`تمت إضافة ${added.added} محاضر.`);
+      setPendingInstructorIds([]);
+      await refreshDetail();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const confirmRemoval = async () => {
+    if (!detail || !pendingRemoval) return;
+    setBusy(true);
+    setError(null);
+    try {
+      if (pendingRemoval.kind === 'member') {
+        await courseRunsApi.removeMember(schoolId, detail.id, pendingRemoval.id);
+        setNotice('تمت إزالة العضو من المجموعة.');
+      } else {
+        await courseRunsApi.removeInstructor(schoolId, detail.id, pendingRemoval.id);
+        setNotice('تمت إزالة المحاضر من المجموعة.');
+      }
+      setPendingRemoval(null);
+      await refreshDetail();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const classOptions = classes.map((item) => ({
+    value: item.id,
+    label: item.name,
+    hint: `${item.studentCount} طالب`,
+  }));
+  const studentOptions = students.map((item) => ({
+    value: item.user.id,
+    label: item.user.name,
+    hint: item.classGroup?.name ?? 'بدون صف',
+  }));
+  const instructorPickOptions = instructorOptions.filter(
+    (option) =>
+      option.value !== form.leadInstructorId &&
+      !form.additionalInstructorIds.includes(option.value),
+  );
+
+  const content = (
+    <Card
+      title="المجموعات التدريبية"
+      subtitle="تجميد عضوية الطلاب وربط المحاضرين واللقاءات بمجموعة تدريبية واحدة"
+      actions={
+        canManage ? (
+          <Button type="button" size="sm" onClick={openCreate}>
+            <Plus className="size-4" aria-hidden />
+            مجموعة جديدة
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="mb-4 grid gap-3 md:grid-cols-4">
+        <Field label="بحث">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setPage(1);
+              setQuery(queryInput.trim());
+            }}
+            className="flex gap-2"
+          >
+            <Input
+              value={queryInput}
+              maxLength={80}
+              placeholder="اسم المجموعة أو الدورة"
+              onChange={(event) => setQueryInput(event.target.value)}
+            />
+            <Button type="submit" variant="outline" size="sm">بحث</Button>
+          </form>
+        </Field>
+        <Field label="الدورة">
+          <SearchableSelect
+            options={[
+              { value: '', label: 'كل الدورات' },
+              ...courses.map((course) => ({ value: course.id, label: course.title })),
+            ]}
+            value={courseFilter}
+            onValueChange={(value) => {
+              setPage(1);
+              setCourseFilter(value);
+            }}
+            clearable
+          />
+        </Field>
+        <Field label="الحالة">
+          <NativeSelect
+            value={statusFilter}
+            onChange={(event) => {
+              setPage(1);
+              setStatusFilter(event.target.value as CourseRunStatus | '');
+            }}
+          >
+            <option value="">كل الحالات</option>
+            {STATUSES.map((status) => (
+              <option key={status} value={status}>{statusLabel(status, 'courseRun')}</option>
+            ))}
+          </NativeSelect>
+        </Field>
+        <Field label="المحاضر">
+          <SearchableSelect
+            options={[
+              { value: '', label: 'كل المحاضرين' },
+              ...instructorOptions,
+            ]}
+            value={instructorFilter}
+            onValueChange={(value) => {
+              setPage(1);
+              setInstructorFilter(value);
+            }}
+            clearable
+          />
+        </Field>
+      </div>
+
+      {result.items.length === 0 ? (
+        <Empty>{loading ? 'جارٍ تحميل المجموعات...' : 'لا توجد مجموعات تدريبية مطابقة.'}</Empty>
+      ) : (
+        <div className="table-wrap">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>المجموعة</TableHead>
+                <TableHead>الدورة</TableHead>
+                <TableHead>المحاضر الرئيسي</TableHead>
+                <TableHead>الفترة</TableHead>
+                <TableHead>الحالة</TableHead>
+                <TableHead>الأعضاء</TableHead>
+                <TableHead>المحاضرون</TableHead>
+                <TableHead>آخر تحديث</TableHead>
+                <TableHead>إجراءات</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {result.items.map((run) => (
+                <TableRow key={run.id}>
+                  <TableCell><strong>{run.name}</strong></TableCell>
+                  <TableCell>{run.course.title}</TableCell>
+                  <TableCell>{run.leadInstructor.name}</TableCell>
+                  <TableCell dir="ltr">{run.period ?? '—'}</TableCell>
+                  <TableCell><StatusBadge status={run.status} domain="courseRun" /></TableCell>
+                  <TableCell dir="ltr">{run.memberCount}</TableCell>
+                  <TableCell dir="ltr">{run.instructorCount}</TableCell>
+                  <TableCell>{formatDate(run.updatedAt)}</TableCell>
+                  <TableCell>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={busy}
+                      onClick={() => void openEdit(run.id)}
+                    >
+                      <Pencil className="size-4" aria-hidden />
+                      تفاصيل
+                    </Button>
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+      <Pagination
+        page={result.page}
+        pageSize={result.pageSize}
+        total={result.total}
+        totalPages={result.totalPages}
+        onPageChange={setPage}
+        onPageSizeChange={(size) => {
+          setPageSize(size);
+          setPage(1);
+        }}
+      />
+    </Card>
+  );
+
+  return (
+    <div className={embedded ? 'space-y-4' : 'page-stack'}>
+      {!embedded && (
+        <div className="page-title">
+          <div>
+            <h1>المجموعات التدريبية</h1>
+            <p className="muted">إدارة المجموعات المرتبطة بالمدرسة والدورات والمحاضرين.</p>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={loading}
+            onClick={() => {
+              void load();
+              void loadOptions();
+            }}
+          >
+            <RefreshCw className="size-4" aria-hidden />
+            تحديث
+          </Button>
+        </div>
+      )}
+      <ErrorBanner error={error} />
+      <SuccessBanner message={notice} />
+      {content}
+
+      {modal && (
+        <Modal
+          title={modal === 'create' ? 'مجموعة تدريبية جديدة' : `تفاصيل ${detail?.name ?? 'المجموعة'}`}
+          onClose={() => setModal(null)}
+          wide
+        >
+          <form className="form-grid" onSubmit={(event) => void save(event)}>
+            <Field label="اسم المجموعة">
+              <Input
+                required
+                minLength={2}
+                maxLength={120}
+                value={form.name}
+                disabled={!canManage}
+                onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
+              />
+            </Field>
+            <Field label="الدورة" hint={modal === 'edit' ? 'لا يمكن تغيير دورة المجموعة بعد إنشائها' : undefined}>
+              <SearchableSelect
+                options={courses.map((course) => ({ value: course.id, label: course.title }))}
+                value={form.courseId}
+                disabled={modal === 'edit' || !canManage}
+                required
+                onValueChange={(value) => setForm((current) => ({ ...current, courseId: value }))}
+              />
+            </Field>
+            <Field label="الفترة (اختياري)">
+              <Input
+                maxLength={50}
+                value={form.period}
+                disabled={!canManage}
+                onChange={(event) => setForm((current) => ({ ...current, period: event.target.value }))}
+              />
+            </Field>
+            <Field label="الحالة">
+              <NativeSelect
+                value={form.status}
+                disabled={!canManage}
+                onChange={(event) =>
+                  setForm((current) => ({
+                    ...current,
+                    status: event.target.value as CourseRunStatus,
+                  }))
+                }
+              >
+                {STATUSES.map((status) => (
+                  <option key={status} value={status}>{statusLabel(status, 'courseRun')}</option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="المحاضر الرئيسي">
+              <SearchableSelect
+                options={instructorOptions.map((option) => option)}
+                value={form.leadInstructorId}
+                disabled={!canManage}
+                required
+                onValueChange={(value) =>
+                  setForm((current) => ({
+                    ...current,
+                    leadInstructorId: value,
+                    additionalInstructorIds: current.additionalInstructorIds.filter((id) => id !== value),
+                  }))
+                }
+              />
+            </Field>
+
+            {modal === 'create' && (
+              <>
+                <Field label="إضافة صفوف كاملة" hint="يمكن اختيار أكثر من صف في المجموعة الواحدة">
+                  <SearchableSelect
+                    options={classOptions}
+                    value={pickClass}
+                    placeholder="اختر صفاً لإضافته"
+                    onValueChange={(value) => {
+                      if (value && !form.classGroupIds.includes(value)) {
+                        setForm((current) => ({
+                          ...current,
+                          classGroupIds: [...current.classGroupIds, value],
+                        }));
+                      }
+                      setPickClass('');
+                    }}
+                  />
+                </Field>
+                <div>
+                  <p className="mb-1 text-sm font-medium">الصفوف المختارة</p>
+                  <SelectionChips
+                    labels={form.classGroupIds.map((id) => ({ id, label: labelFor.classGroup(id) }))}
+                    empty="لم تُختر صفوف؛ يمكن اختيار طلاب مباشرة."
+                    onRemove={(id) =>
+                      setForm((current) => ({
+                        ...current,
+                        classGroupIds: current.classGroupIds.filter((item) => item !== id),
+                      }))
+                    }
+                  />
+                </div>
+                <Field label="إضافة طلاب مباشرة" hint="تُسجَّل العضوية تلقائياً عند الإنشاء ولا تتغير مع تنقّل الصفوف لاحقاً">
+                  <SearchableSelect
+                    options={studentOptions}
+                    value={pickStudent}
+                    placeholder="اختر طالباً لإضافته"
+                    onValueChange={(value) => {
+                      if (value && !form.studentIds.includes(value)) {
+                        setForm((current) => ({
+                          ...current,
+                          studentIds: [...current.studentIds, value],
+                        }));
+                      }
+                      setPickStudent('');
+                    }}
+                  />
+                </Field>
+                <div>
+                  <p className="mb-1 text-sm font-medium">الطلاب المباشرون</p>
+                  <SelectionChips
+                    labels={form.studentIds.map((id) => ({ id, label: labelFor.student(id) }))}
+                    empty="لا يوجد طلاب مباشرون."
+                    onRemove={(id) =>
+                      setForm((current) => ({
+                        ...current,
+                        studentIds: current.studentIds.filter((item) => item !== id),
+                      }))
+                    }
+                  />
+                </div>
+                <Field label="محاضرون إضافيون">
+                  <SearchableSelect
+                    options={instructorPickOptions}
+                    value={pickAdditional}
+                    placeholder="اختر محاضراً إضافياً"
+                    onValueChange={(value) => {
+                      if (value && !form.additionalInstructorIds.includes(value)) {
+                        setForm((current) => ({
+                          ...current,
+                          additionalInstructorIds: [...current.additionalInstructorIds, value],
+                        }));
+                      }
+                      setPickAdditional('');
+                    }}
+                  />
+                </Field>
+                <div>
+                  <p className="mb-1 text-sm font-medium">المحاضرون الإضافيون</p>
+                  <SelectionChips
+                    labels={form.additionalInstructorIds.map((id) => ({
+                      id,
+                      label: labelFor.instructor(id),
+                    }))}
+                    empty="لا يوجد محاضرون إضافيون."
+                    onRemove={(id) =>
+                      setForm((current) => ({
+                        ...current,
+                        additionalInstructorIds: current.additionalInstructorIds.filter(
+                          (item) => item !== id,
+                        ),
+                      }))
+                    }
+                  />
+                </div>
+              </>
+            )}
+
+            {canManage && (
+              <div className="form-actions">
+                <Button type="button" variant="ghost" onClick={() => setModal(null)}>
+                  إغلاق
+                </Button>
+                <Button type="submit" disabled={busy || !form.courseId || !form.leadInstructorId}>
+                  {busy ? 'جارٍ الحفظ...' : modal === 'create' ? 'إنشاء المجموعة' : 'حفظ التعديلات'}
+                </Button>
+              </div>
+            )}
+          </form>
+
+          {modal === 'edit' && detail && (
+            <div className="mt-5 space-y-4 border-t pt-4">
+              <Card title="الأعضاء المجمدون" subtitle={`${detail.members.length} عضو`}>
+                {detail.members.length === 0 ? (
+                  <Empty>لا يوجد أعضاء في هذه المجموعة.</Empty>
+                ) : (
+                  <div className="table-wrap">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>الطالب</TableHead>
+                          <TableHead>الصف المصدر</TableHead>
+                          <TableHead>تاريخ الإضافة</TableHead>
+                          <TableHead>إزالة</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {detail.members.map((member) => (
+                          <TableRow key={member.id}>
+                            <TableCell>
+                              {member.student.name}
+                              <small className="muted block" dir="ltr">{member.student.email}</small>
+                            </TableCell>
+                            <TableCell>{labelFor.classGroup(member.sourceClassGroupId ?? '')}</TableCell>
+                            <TableCell>{formatDate(member.joinedAt)}</TableCell>
+                            <TableCell>
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`إزالة ${member.student.name}`}
+                                  onClick={() =>
+                                    setPendingRemoval({
+                                      kind: 'member',
+                                      id: member.id,
+                                      label: member.student.name,
+                                    })
+                                  }
+                                >
+                                  <Trash2 className="size-4" aria-hidden />
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+                {canManage && (
+                  <div className="mt-4 grid gap-3 md:grid-cols-2">
+                    <Field label="إضافة صفوف">
+                      <SearchableSelect
+                        options={classOptions}
+                        value={pickClass}
+                        placeholder="اختر صفاً"
+                        onValueChange={(value) => {
+                          if (value && !pendingClassIds.includes(value)) {
+                            setPendingClassIds((current) => [...current, value]);
+                          }
+                          setPickClass('');
+                        }}
+                      />
+                    </Field>
+                    <Field label="إضافة طلاب">
+                      <SearchableSelect
+                        options={studentOptions}
+                        value={pickStudent}
+                        placeholder="اختر طالباً"
+                        onValueChange={(value) => {
+                          if (value && !pendingStudentIds.includes(value)) {
+                            setPendingStudentIds((current) => [...current, value]);
+                          }
+                          setPickStudent('');
+                        }}
+                      />
+                    </Field>
+                    <div>
+                      <p className="mb-1 text-sm font-medium">صفوف جديدة</p>
+                      <SelectionChips
+                        labels={pendingClassIds.map((id) => ({ id, label: labelFor.classGroup(id) }))}
+                        empty="لم تُختر صفوف جديدة."
+                        onRemove={(id) => setPendingClassIds((current) => current.filter((item) => item !== id))}
+                      />
+                    </div>
+                    <div>
+                      <p className="mb-1 text-sm font-medium">طلاب جدد</p>
+                      <SelectionChips
+                        labels={pendingStudentIds.map((id) => ({ id, label: labelFor.student(id) }))}
+                        empty="لم يُختر طلاب جدد."
+                        onRemove={(id) => setPendingStudentIds((current) => current.filter((item) => item !== id))}
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy || (pendingClassIds.length === 0 && pendingStudentIds.length === 0)}
+                        onClick={() => void addMembers()}
+                      >
+                        <UsersRound className="size-4" aria-hidden />
+                        إضافة الأعضاء المحددين
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </Card>
+
+              <Card title="المحاضرون الإضافيون" subtitle={`${detail.instructors.length} محاضر`}>
+                {detail.instructors.length === 0 ? (
+                  <Empty>لا يوجد محاضرون إضافيون.</Empty>
+                ) : (
+                  <div className="table-wrap">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>الاسم</TableHead>
+                          <TableHead>الإيميل</TableHead>
+                          <TableHead>تاريخ الإضافة</TableHead>
+                          <TableHead>إزالة</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {detail.instructors.map((instructor) => (
+                          <TableRow key={instructor.id}>
+                            <TableCell>{instructor.user.name}</TableCell>
+                            <TableCell dir="ltr">{instructor.user.email}</TableCell>
+                            <TableCell>{formatDate(instructor.createdAt)}</TableCell>
+                            <TableCell>
+                              {canManage && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  aria-label={`إزالة ${instructor.user.name}`}
+                                  onClick={() =>
+                                    setPendingRemoval({
+                                      kind: 'instructor',
+                                      id: instructor.userId,
+                                      label: instructor.user.name,
+                                    })
+                                  }
+                                >
+                                  <Trash2 className="size-4" aria-hidden />
+                                </Button>
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                )}
+                {canManage && (
+                  <div className="mt-4 grid gap-3 md:grid-cols-2">
+                    <Field label="إضافة محاضر">
+                      <SearchableSelect
+                        options={instructorPickOptions}
+                        value={pickAdditional}
+                        placeholder="اختر محاضراً"
+                        onValueChange={(value) => {
+                          if (value && !pendingInstructorIds.includes(value)) {
+                            setPendingInstructorIds((current) => [...current, value]);
+                          }
+                          setPickAdditional('');
+                        }}
+                      />
+                    </Field>
+                    <div>
+                      <p className="mb-1 text-sm font-medium">محاضرون جدد</p>
+                      <SelectionChips
+                        labels={pendingInstructorIds.map((id) => ({ id, label: labelFor.instructor(id) }))}
+                        empty="لم يُختر محاضرون جدد."
+                        onRemove={(id) => setPendingInstructorIds((current) => current.filter((item) => item !== id))}
+                      />
+                    </div>
+                    <div className="md:col-span-2">
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={busy || pendingInstructorIds.length === 0}
+                        onClick={() => void addInstructors()}
+                      >
+                        <Plus className="size-4" aria-hidden />
+                        إضافة المحاضرين المحددين
+                      </Button>
+                    </div>
+                  </div>
+                )}
+              </Card>
+            </div>
+          )}
+        </Modal>
+      )}
+
+      <ConfirmDialog
+        open={pendingRemoval !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingRemoval(null);
+        }}
+        title={pendingRemoval?.kind === 'member' ? 'إزالة عضو من المجموعة' : 'إزالة محاضر من المجموعة'}
+        description={`سيُزال «${pendingRemoval?.label ?? ''}» من هذه المجموعة التدريبية فقط.`}
+        confirmLabel="إزالة"
+        busy={busy}
+        onConfirm={() => void confirmRemoval()}
+      />
+    </div>
+  );
+}

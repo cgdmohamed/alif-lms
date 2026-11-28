@@ -280,6 +280,8 @@ export async function markLessonComplete(
     lessonId: string;
     runId: string;
     mode: ExecutionMode;
+    /** Optional execution-run attribution; a null retry never clears prior attribution. */
+    courseRunId?: string | null;
   },
 ) {
   await tx.lessonCompletion.upsert({
@@ -296,10 +298,15 @@ export async function markLessonComplete(
       courseId: input.courseId,
       lessonId: input.lessonId,
       sourceRunId: input.runId,
+      courseRunId: input.courseRunId ?? null,
       mode: input.mode,
     },
     // The first completion timestamp is historical data and is never rewritten.
-    update: { sourceRunId: input.runId, mode: input.mode },
+    update: {
+      sourceRunId: input.runId,
+      ...(input.courseRunId ? { courseRunId: input.courseRunId } : {}),
+      mode: input.mode,
+    },
   });
 
   const [totalLessons, completedLessons] = await Promise.all([
@@ -324,11 +331,13 @@ export async function markLessonComplete(
       schoolId: input.schoolId,
       studentId: input.studentId,
       courseId: input.courseId,
+      courseRunId: input.courseRunId ?? null,
       totalLessons,
       completedLessons,
       pct: totalLessons ? Math.round((completedLessons / totalLessons) * 100) : 0,
     },
     update: {
+      ...(input.courseRunId ? { courseRunId: input.courseRunId } : {}),
       totalLessons,
       completedLessons,
       pct: totalLessons ? Math.min(100, Math.round((completedLessons / totalLessons) * 100)) : 0,

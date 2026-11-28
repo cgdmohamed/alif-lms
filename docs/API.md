@@ -233,13 +233,36 @@
 | PATCH | `/instructors/:userId/context` | `{ "specializations"?, "availability"?, "blackoutDates"? }` — حقل واحد على الأقل؛ يستبدل السياق المُرسل ويُسجّل `INSTRUCTOR_CONTEXT_UPDATED` بـ `from`/`to` وأسماء الحقول بلا أسرار. |
 | POST | `/instructors/:userId/deactivate` | يُوقف محاضراً عبر مسار الفريق المشترك؛ يُعيد ملخص الفريق مع `revokedSessions`. |
 | GET | `/instructors/:userId/360` | ملف مجمّع للهوية والسياق والدورات واللقاءات والحضور والنتائج والنشاط. |
-| GET | `/instructors/:userId/assignments?page=1&pageSize=20&schoolId=<uuid>` | سجل التعيينات المبني على `LiveSession.instructorId`، مرتّباً من الأحدث، مع ترقيم وتصفية اختيارية بالمدرسة. |
+| GET | `/instructors/:userId/assignments?page=1&pageSize=20&schoolId=<uuid>` | سجل التعيينات، مرتّباً من الأحدث مع ترقيم وتصفية اختيارية بالمدرسة. يدمج لقاءات `LiveSession.instructorId` مع تعيينات المجموعات التدريبية (`CourseRun.leadInstructorId` و`CourseRunInstructor`)؛كل عنصر يحمل `kind` (`SESSION` \| `COURSE_RUN`) و`courseRunId`، وتفرّق عناصر المجموعات بـ `runName` و`runRole` (`LEAD` \| `ADDITIONAL`). |
 
 ملخص المحاضر يحمل حقول الفريق نفسها مضافاً إليها `specializations` و`availability` و`blackoutDates`. نوافذ الأسبوع `{ "day", "start", "end" }` تستخدم أيام UTC (`0` الأحد إلى `6` السبت) ووقت `HH:mm` UTC؛ القبول للبداية داخل النافذة هو `start <= time < end`، ونافذة فارغة تعني «بلا قيود». تواريخ الإجازة `YYYY-MM-DD`. عند إنشاء لقاء يُرفض الموعد بـ `409` إن كان في يوم إجازة أو خارج كل النوافذ؛ التدقيق `LIVE_SESSION_CREATED` يحمل الآن `instructorId`. التخصصات والإجازات تُطبَّع عند الكتابة (إزالة التكرار مع بقاء الترتيب) ولا تُقبل التواريخ غير الصالحة أو النوافذ المتداخلة أو المعكوسة.
 
 لا يُعدّ موظف مُوقف سابقاً محاضراً إلا إذا حفظ الترحيل `20261128193000_pr4_former_instructor_marker` أثر دور `PLATFORM_INSTRUCTOR` قبل مسح روابط الأدوار؛ لذلك لا يظهر الموظف المالي أو المعلم المُوقف في دليل المحاضرين أو ملفهم 360، ويُمسح الأثر عند إسناد أدوار جديدة عبر `/staff`. تحسب ملفات 360 جميع المجاميع من كامل اللقاءات داخل نطاق الصلاحية، بينما تُعرض «اللقاءات الأخيرة» بحد أقصى 50 لقاءً.
 
 قراءة 360 والسجل مخصّصة: مدير المنصة أو `STAFF_READ` يرى كل شيء، والمحاضر نفسه يرى ملفه، وطاقم المدرسة يرى فقط اللقاءات المرتبطة بمدرسته عبر لقاء حقيقي؛ أدمن المدرسة المعني، والمعلمون، والمحاضرون من مدارس أخرى يرون نطاق مدرستهم، بينما يُرفض طاقم مدرسة بلا علاقة والطلاب بـ `403`. لا تُعاد `recordingKey` أو `roomName` أو كلمات المرور أو التوكنات في الملفات أو السجل. استجابات اللقاءات تعرض تخصصات المحاضر في `instructor.specializations` دون اسم العمود الخام.
+
+---
+
+## المجموعات التدريبية — `/schools/:schoolId/course-runs`
+
+المجموعة التدريبية (`CourseRun`) هي سياق تنفيذ تابع للمدرسة يربط دورة وفترة وحالة ومحاضراً رئيسياً، وتُجمّد عضوية طلابها عند الإنشاء، بخلاف `ClassGroup` الذي يمثل صفاً دراسياً متغيراً (ترحيل `20261128200000_pr5_course_runs`). لا توجد قيم enum جديدة سوى `CourseRunStatus` (`DRAFT` \| `ACTIVE` \| `COMPLETED` \| `CANCELLED`)، ولا جدول `CourseRunGroup`، ولا صلاحيات أو قواعد RBAC جديدة. الجداول الثلاثة `CourseRun` و`CourseRunMember` و`CourseRunInstructor` مملوكة للمدرسة بمفتاح `schoolId` وسياستَي RLS `course_run*_read` (المنصة أو المدرسة الحالية) و`course_run*_write` (المنصة فقط) مع `FORCE RLS`؛ وتُجرى القراءة بعد حراس المسار عبر `withSystem` لأن RLS الخاص بالمستخدم يخفي محاضري المنصة عند ملء العلاقات، بينما يبقى العزل المباشر بين المستأجرين مختبراً في اختبارات RLS.
+
+القراءة (قائمة وتفاصيل) متاحة لمدير المنصة أو لمن يحمل `SCHOOL_MANAGE` أو لأدمن المدرسة على مدرسته؛ والكتابة متاحة لمدير المنصة أو أدمن المدرسة على مدرسته فقط (`requireSchoolManagerOrSchoolAdmin`)، وتبقى الكتابات ممنوعة على مدرسة `SUSPENDED`/`CLOSED`. إنشاء المجموعة أو إضافة أعضاء يتطلب أن تكون الدورة `PUBLISHED` وأن للمدرسة ترخيصاً فعّالاً بها عبر `findActiveLicense`؛ ومدير المنصة وحده يتجاوز هذا الشرط. المحاضر الرئيسي والإضافيون يجب أن يكونوا مدرس منصة أو مالك منصة فعّالين، أو معلماً/أدمن مدرسة نشطاً في المدرسة نفسها؛ والمحاضر الرئيسي يُخزَّن على `CourseRun.leadInstructorId` بينما يخزّن `CourseRunInstructor` الإضافيين فقط.
+
+| الطريقة | المسار | الوصف |
+| --- | --- | --- |
+| GET | `/schools/:schoolId/course-runs?page=1&pageSize=20&q=<نص>&courseId=<uuid>&status=<حالة>&instructorId=<uuid>` | قائمة مُرقّمة مرتّبة من الأحدث، قابلة للبحث بالاسم أو عنوان الدورة والتصفية بالدورة والحالة والمحاضر (رئيسي أو إضافي). كل عنصر يحمل `memberCount` و`instructorCount` (المحاضر الرئيسي مشمول). |
+| GET | `/schools/:schoolId/course-runs/:runId` | تفاصيل المجموعة مع الأعضاء المجمدين (`studentId`، `sourceClassGroupId`، `joinedAt`) والمحاضرين الإضافيين. |
+| POST | `/schools/:schoolId/course-runs` | `{ "name", "courseId", "period"?, "status"?, "leadInstructorId", "additionalInstructorIds": [], "members"?: { "classGroupIds": [], "studentIds": [] } }` — الاستجابة `201`. الحالة الافتراضية `DRAFT`. الاستجابة تفاصيل المجموعة. |
+| PATCH | `/schools/:schoolId/course-runs/:runId` | `{ "name"?, "period"?, "status"?, "leadInstructorId"? }` — حقل واحد على الأقل؛ لا يمكن تغيير الدورة، وتغيير المحاضر الرئيسي يُزيله من الإضافيين إن كان مسجلاً كأحدهم. |
+| POST | `/schools/:schoolId/course-runs/:runId/members` | `{ "classGroupIds": [], "studentIds": [] }` — صف واحد على الأقل؛ الاستجابة `{ "added", "totalMembers" }`. إضافة صفوف كاملة أو طلاب مباشرين أو أكثر من صف في عملية واحدة؛ المكرَّر يتجاهله `skipDuplicates`. |
+| DELETE | `/schools/:schoolId/course-runs/:runId/members/:memberId` | يُعيد `{ "removed" }`؛ يزيل العضوية من هذه المجموعة فقط ولا يغيّر عضوية المدرسة أو الصف. |
+| POST | `/schools/:schoolId/course-runs/:runId/instructors` | `{ "userIds": [] }` — الاستجابة `{ "added" }`؛ المحاضر الرئيسي لا يُضاف كإضافي. |
+| DELETE | `/schools/:schoolId/course-runs/:runId/instructors/:userId` | يُعيد `{ "removed" }`؛ لا يمكن إزالة المحاضر الرئيسي (يُغيَّر عبر `PATCH`). |
+
+تُجمَّد العضوية كلقطة `studentId` مع `sourceClassGroupId` اختياري كمصدر فقط بلا مفتاح خارجي ولا علاقة حيّة؛ لذلك لا تؤدي ترقية الصف أو نقل الطالب أو حذف الصف إلى تغيير عضوية المجموعة، ويتقدّم مصدر الصف على الإضافة المباشرة إذا تكرّر الطالب في الاختيار. تُسجَّل كل عملية في `AuditLog` بـ `COURSE_RUN_CREATED` و`COURSE_RUN_UPDATED` (بـ `from`/`to`) و`COURSE_RUN_MEMBERS_ADDED` و`COURSE_RUN_MEMBER_REMOVED` و`COURSE_RUN_INSTRUCTORS_ADDED` و`COURSE_RUN_INSTRUCTOR_REMOVED`.
+
+نسب التنفيذ إلى المجموعة اختياري وقابل للإضافة: `courseRunId` يقبل عند إنشاء اللقاء (`POST /live/sessions`) بعد التحقق أن المجموعة تخص المدرسة والدورة نفسها وأن المحاضر مسند إليها، ثم يُنسخ تلقائياً إلى الحضور وفواصل الحضور من صف اللقاء، وإلى `AttemptRun` و`LessonCompletion` و`Progress` من سياق اللقاء المباشر؛ ولا تُدار الإجابات عبر العميل، فيبقى تقديم الاختبار (`/activities`) بلا نسب مجموعة. الأعمدة قابلة للـ `null` على الجداول الستة (`LiveSession` و`AttemptRun` و`LessonCompletion` و`Progress` و`LiveAttendance` و`LiveAttendanceInterval`) مع `ON DELETE SET NULL`، فتبقى السجلات القديمة والإحصاءات التاريخية دون تغيير، ولا تُمسح عند حذف المجموعة.
 
 ---
 

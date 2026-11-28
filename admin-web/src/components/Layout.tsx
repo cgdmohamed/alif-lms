@@ -33,6 +33,7 @@ export type NavAction =
   | 'create-live'
   | 'create-student'
   | 'create-class'
+  | 'create-run'
   | 'import-students';
 
 export type SchoolContext = { schoolId: string; schoolName: string };
@@ -66,6 +67,7 @@ const ACTION_ITEMS: Record<NavAction, string> = {
   'create-live': 'لقاء جديد',
   'create-student': 'طالب جديد',
   'create-class': 'صف جديد',
+  'create-run': 'مجموعة تدريبية جديدة',
   'import-students': 'استيراد طلاب من CSV',
 };
 
@@ -77,6 +79,7 @@ const ACTION_ICONS: Record<NavAction, LucideIcon> = {
   'create-live': Video,
   'create-student': UserPlus,
   'create-class': UsersRound,
+  'create-run': GraduationCap,
   'import-students': FileUp,
 };
 
@@ -159,7 +162,14 @@ export function navActions(me: Me | null, session: Session | null): NavAction[] 
     return ['create-school', 'create-course', 'create-invoice', 'create-live'];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['manage-school', 'create-student', 'create-class', 'import-students', 'create-live'];
+    return [
+      'manage-school',
+      'create-student',
+      'create-class',
+      'create-run',
+      'import-students',
+      'create-live',
+    ];
   }
   if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
     return ['create-live'];
