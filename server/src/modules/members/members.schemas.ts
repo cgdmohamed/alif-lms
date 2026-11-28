@@ -1,4 +1,4 @@
-import { MembershipRole } from '@prisma/client';
+import { MembershipRole, MembershipStatus } from '@prisma/client';
 import { z } from 'zod';
 import { paginationQuery } from '../../utils/pagination.js';
 
@@ -43,6 +43,58 @@ export const importStudentsSchema = z.object({
   defaultClassId: z.string().uuid().optional(),
 });
 
+const changeableRoleSchema = z.enum([MembershipRole.STUDENT, MembershipRole.SCHOOL_TEACHER]);
+const transitionReason = z.string().trim().min(3).max(500).optional();
+
+export const setMemberStatusSchema = z
+  .object({ status: z.nativeEnum(MembershipStatus), reason: transitionReason })
+  .strict();
+
+export const setMemberRoleSchema = z.object({ role: changeableRoleSchema }).strict();
+
+const bulkActionBase = { membershipId: z.string().uuid() };
+export const bulkMembersSchema = z
+  .object({
+    items: z
+      .array(
+        z.discriminatedUnion('action', [
+          z.object({ ...bulkActionBase, action: z.literal('DEACTIVATE'), reason: transitionReason }),
+          z.object({ ...bulkActionBase, action: z.literal('ACTIVATE') }),
+          z.object({
+            ...bulkActionBase,
+            action: z.literal('SET_CLASS'),
+            classGroupId: z.string().uuid().nullable(),
+          }),
+          z.object({ ...bulkActionBase, action: z.literal('SET_ROLE'), role: changeableRoleSchema }),
+        ]),
+      )
+      .min(1)
+      .max(200),
+    dryRun: z.boolean().optional(),
+  })
+  .strict();
+
+export const promoteStudentsSchema = z
+  .object({
+    membershipIds: z.array(z.string().uuid()).min(1).max(200),
+    targetClassGroupId: z.string().uuid(),
+    period: z.string().trim().min(2).max(50),
+    reason: transitionReason,
+  })
+  .strict();
+
+export const promoteClassSchema = z
+  .object({
+    name: z.string().trim().min(2).max(120).optional(),
+    grade: z.union([z.string().trim().max(50), z.null()]).optional(),
+    period: z.string().trim().min(2).max(50),
+    reason: transitionReason,
+  })
+  .strict()
+  .refine((value) => value.name !== undefined || value.grade !== undefined, {
+    message: 'يجب إدخال اسم أو مرحلة واحدة على الأقل',
+  });
+
 export const listClassesQuerySchema = z.object({
   ...paginationQuery,
   q: z.string().trim().max(120).optional(),
@@ -64,3 +116,8 @@ export type UpdateMemberInput = z.infer<typeof updateMemberSchema>;
 export type CreateClassInput = z.infer<typeof createClassSchema>;
 export type UpdateClassInput = z.infer<typeof updateClassSchema>;
 export type ImportStudentsInput = z.infer<typeof importStudentsSchema>;
+export type SetMemberStatusInput = z.infer<typeof setMemberStatusSchema>;
+export type SetMemberRoleInput = z.infer<typeof setMemberRoleSchema>;
+export type BulkMembersInput = z.infer<typeof bulkMembersSchema>;
+export type PromoteStudentsInput = z.infer<typeof promoteStudentsSchema>;
+export type PromoteClassInput = z.infer<typeof promoteClassSchema>;

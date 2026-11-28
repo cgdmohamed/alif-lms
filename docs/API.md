@@ -312,12 +312,19 @@
 | POST | `/schools/:schoolId/members/import` | `{ "csv": "اسم,ايميل,صف\n...", "defaultClassId"? }` — يُعيد `{ created, failed, errors, codes: [{ email, code }] }` |
 | POST | `/schools/:schoolId/members/:membershipId/student-code` | توليد رمز دخول جديد للطالب ويُبطل القديم؛ يُعيد `{ "studentCode": "ALF-XXXX-XXXX" }`. يتطلب صلاحية مدير المدرسة أو مدير المنصة |
 | PATCH | `/schools/:schoolId/members/:membershipId` | `{ "name"?, "email"?, "password"? }` لتعديل بيانات موظف (مدير/معلم)؛ يتطلب صلاحية مدير المدرسة أو مدير المنصة. يُرفض تعديل الطلاب وأي حقل `role`/`status` بـ `400`، والإيميل المكرر بـ `409`، وعضوية مدرسة أخرى أو غير الموجودة بـ `404`. يُعاد `{ id, name, email, sessionsEnded }` بلا أي تجزئة كلمة مرور. تغيير الإيميل أو كلمة المرور يُنهي جلسات الموظف الأخرى، وتبقى جلسة الفاعل إن كان يعدّل نفسه. يُسجَّل التعديل في سجل التدقيق |
+| PATCH | `/schools/:schoolId/members/:membershipId/status` | `{ "status": "ACTIVE" \| "INACTIVE", "reason"? }` للطلاب فقط؛ الإيقاف يُلغي جلسات الطالب ويمنع دخوله برمزه ويُسجَّل `STUDENT_STATUS_CHANGED` مع `from`/`to` والسبب وعدد الجلسات المُنهاة. يُعاد `{ membershipId, status, sessionsEnded }`؛ الإعادة للنشاط تُزيل سبب الإيقاف ووقته |
+| PATCH | `/schools/:schoolId/members/:membershipId/role` | `{ "role": "STUDENT" \| "SCHOOL_TEACHER" }` للتبديل بين الدورين فقط؛ `SCHOOL_ADMIN` يُدار عبر `POST /schools/:schoolId/admin/replace`. التحويل إلى معلم يُلغي رمز الطالب والصف، والتحويل إلى طالب يُنشئ رمزاً جديداً ويفحص السعة إن وُجد صف، وتُلغى الجلسات ويُسجَّل `MEMBER_ROLE_CHANGED`. يُعاد `{ membershipId, role, studentCode, sessionsEnded }` |
+| POST | `/schools/:schoolId/members/bulk` | `{ "items": [...], "dryRun"? }` حتى 200 صف؛ الإجراءات `DEACTIVATE` (مع `reason` اختياري)، `ACTIVATE`، `SET_CLASS` (`classGroupId` أو `null`)، `SET_ROLE` (`role`). كل صف في معاملة مستقلة عند التنفيذ، و`dryRun: true` يعيد تشغيل الدفعة بالترتيب داخل معاملة واحدة ثم يتراجع عنها، فتعكس النتائج أثر الصفوف السابقة على المقاعد وحالة العضوية والدور دون كتابة دائمة. يُعاد `{ dryRun, total, succeeded, failed, results: [{ membershipId, action, ok, error?, status?, role?, classGroupId?, sessionsEnded? }] }`؛ الفشل الجزئي مُعلن في النتائج ولا يُخفى |
+| POST | `/schools/:schoolId/members/promote` | `{ "membershipIds": [...], "targetClassGroupId", "period", "reason"? }` حتى 200 طالب؛ عملية ذرية واحدة تُعيد فحص مقاعد الترخيص للصف الهدف قبل أي تعديل، وترفض الطالب غير النشط أو غير الموجود. تُحدَّث لقطة الانتقال على العضويات ويُسجَّل `STUDENTS_PROMOTED` بالفترتين والمعرّفات. يُعاد `{ promoted, targetClassGroupId, period }` |
+| POST | `/schools/:schoolId/classes/:classId/promote` | `{ "name"?, "grade"? (أو `null`), "period", "reason"? }`؛ ترقية الصف في مكانه دون تغيير `id`، فتبقى الإسنادات وسجل الطلاب مرتبطة به. تُحفظ لقطة الاسم/المرحلة السابقة على الصف والطلاب النشطين، ويُسجَّل `CLASS_PROMOTED` بعدد الطلاب. اسم مكرر يُعيد `409` والصف غير الموجود `404` |
 
 صيغة سطر CSV: `الاسم,الإيميل,اسم الصف` (الصف اختياري ويُستخدم `defaultClassId` بدلاً منه). يُتجاهل سطر العنوان إن احتوى `email` أو `الإيميل` أو `البريد`.
 
 - يُحلَّ اسم الصف في كل سطر مقابل صفوف المدرسة نفسها (مقارنة غير حساسة لحالة الحروف). الصف غير المعروف يُبلَّغ عنه في `errors` للسطر نفسه ولا يُنشأ الطالب.
 - يُستخدم `defaultClassId` فقط عندما يُحذف اسم الصف من السطر، ويُرفض إن لم يكن الصف تابعاً للمدرسة.
 - يُعاد فحص سعة المقعد للصف الذي حُدِّد في السطر قبل إنشاء العضوية؛ امتلاء الترخيص يُسجَّل كخطأ للسطر ولا يُوقف بقية الاستيراد.
+
+إيقاف الطلاب وتغيير أدوارهم وعمليات الجملة والترقية كلها تخضع لحارس المدرسة النشطة ذاته: تُرفض الكتابة بـ `403` إن كانت المدرسة `SUSPENDED` أو `CLOSED`، وتبقى القراءة والتاريخ متاحين. تُخزَّن أحدث لقطة انتقال فقط على `SchoolMembership` و`ClassGroup` (`statusReason`، `deactivatedAt`، `previousRole`، `previousClassGroupId`، `previousGrade`، `academicPeriod`، `promotedAt`)؛ أما السلسلة الكاملة فتبقى في `AuditLog` بلا تاريخ متغير في جدول العضوية نفسه.
 
 ### تعيين الدورات والمقاعد — `/schools/:schoolId/assignments`
 

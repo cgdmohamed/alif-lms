@@ -342,6 +342,15 @@ model SchoolMembership {
    */
   studentCode  String?          @unique @db.VarChar(16)
   status       MembershipStatus @default(ACTIVE)
+  /** Latest transition snapshots; the full chain stays in AuditLog. */
+  statusReason          String?         @db.VarChar(500)
+  deactivatedAt         DateTime?
+  previousRole          MembershipRole?
+  roleChangedAt         DateTime?
+  previousClassGroupId  String?         @db.Uuid
+  previousGrade         String?         @db.VarChar(50)
+  academicPeriod        String?         @db.VarChar(50)
+  promotedAt            DateTime?
   createdAt    DateTime         @default(now())
   updatedAt    DateTime         @updatedAt
 
@@ -390,6 +399,11 @@ model ClassGroup {
   schoolId  String   @db.Uuid
   name      String
   grade     String?
+  /** Latest promotion snapshot; the full chain stays in AuditLog. Class id never changes. */
+  previousName    String?   @db.VarChar(120)
+  previousGrade   String?   @db.VarChar(50)
+  academicPeriod  String?   @db.VarChar(50)
+  promotedAt      DateTime?
   createdAt DateTime @default(now())
 
   school      School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)

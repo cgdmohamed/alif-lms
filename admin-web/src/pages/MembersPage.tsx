@@ -3,7 +3,19 @@ import { Pencil, Plus, Search, Trash2, Upload, Users } from 'lucide-react';
 import { api } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import { useAuth } from '../auth/AuthProvider';
-import type { ClassGroup, Member, MembershipRole, Paginated } from '../api/types';
+import type {
+  BulkMemberAction,
+  BulkMembersResult,
+  ChangeableRole,
+  ClassGroup,
+  Member,
+  MembershipRole,
+  MembershipStatus,
+  Paginated,
+  PromoteStudentsResult,
+  SetMemberRoleInput,
+  SetMemberStatusInput,
+} from '../api/types';
 import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -12,8 +24,16 @@ import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
 type ClassFilter = { id: string; name: string };
+type BulkActionKind = BulkMemberAction['action'];
 
 const ROLES: MembershipRole[] = ['SCHOOL_ADMIN', 'SCHOOL_TEACHER', 'STUDENT'];
+const CHANGEABLE_ROLES: ChangeableRole[] = ['STUDENT', 'SCHOOL_TEACHER'];
+const BULK_ACTIONS: Array<{ value: BulkActionKind; label: string }> = [
+  { value: 'DEACTIVATE', label: 'إيقاف' },
+  { value: 'ACTIVATE', label: 'تفعيل' },
+  { value: 'SET_CLASS', label: 'نقل إلى صف' },
+  { value: 'SET_ROLE', label: 'تغيير الدور' },
+];
 
 export function MembersPage({
   schoolId,
@@ -55,13 +75,25 @@ export function MembersPage({
   const [classSearchInput, setClassSearchInput] = useState('');
   const [classSearch, setClassSearch] = useState('');
   const [classFilter, setClassFilter] = useState<ClassFilter | null>(null);
-  const [modal, setModal] = useState<'class' | 'member' | 'import' | null>(null);
+  const [modal, setModal] = useState<'class' | 'member' | 'import' | 'bulk' | 'promote' | null>(null);
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [pendingClassDeletion, setPendingClassDeletion] = useState<ClassGroup | null>(null);
   const [classForm, setClassForm] = useState({ name: '', grade: '' });
   const [memberForm, setMemberForm] = useState({ email: '', name: '', role: 'STUDENT' as MembershipRole, password: '', classGroupId: '' });
   const [csv, setCsv] = useState('');
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [bulkForm, setBulkForm] = useState<{
+    action: BulkActionKind;
+    reason: string;
+    classGroupId: string;
+    role: ChangeableRole;
+    dryRun: boolean;
+  }>({ action: 'DEACTIVATE', reason: '', classGroupId: '', role: 'STUDENT', dryRun: true });
+  const [bulkResult, setBulkResult] = useState<BulkMembersResult | null>(null);
+  const [promotionForm, setPromotionForm] = useState({ targetClassGroupId: '', period: '', reason: '' });
+  const [promotingClass, setPromotingClass] = useState<ClassGroup | null>(null);
+  const [classPromotionForm, setClassPromotionForm] = useState({ name: '', grade: '', period: '', reason: '' });
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -112,6 +144,8 @@ export function MembersPage({
     setClassSearch('');
     setClassFilter(null);
     setMemberForm((current) => ({ ...current, classGroupId: '' }));
+    setSelectedMemberIds([]);
+    setBulkResult(null);
   }, [schoolId]);
 
   useEffect(() => {
@@ -121,6 +155,7 @@ export function MembersPage({
   const closeModal = () => {
     setModal(null);
     setEditingClassId(null);
+    setBulkResult(null);
     setError(null);
   };
 
@@ -147,6 +182,223 @@ export function MembersPage({
     setClassFilter({ id: item.id, name: item.name });
     setMemberPage(1);
     document.getElementById('members-manager')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const toggleMemberSelection = (member: Member) => {
+    if (!CHANGEABLE_ROLES.includes(member.role as ChangeableRole)) return;
+    setSelectedMemberIds((current) =>
+      current.includes(member.id)
+        ? current.filter((id) => id !== member.id)
+        : [...current, member.id],
+    );
+  };
+
+  const selectAllChangeable = () => {
+    const selectable = memberResult.items
+      .filter((member) => CHANGEABLE_ROLES.includes(member.role as ChangeableRole))
+      .map((member) => member.id);
+    setSelectedMemberIds((current) =>
+      selectable.every((id) => current.includes(id)) ? [] : selectable,
+    );
+  };
+
+  const memberLabel = (membershipId: string) =>
+    memberResult.items.find((member) => member.id === membershipId)?.user.name ?? membershipId;
+
+  const openBulk = () => {
+    if (selectedMemberIds.length === 0) {
+      setError('اختر الأعضاء المطلوب تعديلهم أولاً');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBulkResult(null);
+    setModal('bulk');
+  };
+
+  const openPromotion = () => {
+    if (selectedMemberIds.length === 0) {
+      setError('اختر الطلاب المطلوب ترقيتهم أولاً');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setPromotionForm({ targetClassGroupId: '', period: '', reason: '' });
+    setModal('promote');
+  };
+
+  const openClassPromotion = (item: ClassGroup) => {
+    setError(null);
+    setNotice(null);
+    setPromotingClass(item);
+    setClassPromotionForm({ name: item.name, grade: item.grade ?? '', period: '', reason: '' });
+  };
+
+  const changeMemberStatus = async (member: Member) => {
+    const status: MembershipStatus = member.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    const body: SetMemberStatusInput = {
+      status,
+      ...(status === 'INACTIVE' ? { reason: 'تغيير من لوحة الأعضاء' } : {}),
+    };
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api<{ sessionsEnded: number }>(
+        `/schools/${schoolId}/members/${member.id}/status`,
+        { method: 'PATCH', body },
+      );
+      setNotice(
+        status === 'INACTIVE'
+          ? `تم إيقاف ${member.user.name} وإنهاء ${result.sessionsEnded} جلسة`
+          : `تم تفعيل ${member.user.name}`,
+      );
+      load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeMemberRole = async (member: Member) => {
+    const role: ChangeableRole = member.role === 'STUDENT' ? 'SCHOOL_TEACHER' : 'STUDENT';
+    const body: SetMemberRoleInput = { role };
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await api<{ studentCode: string | null; sessionsEnded: number }>(
+        `/schools/${schoolId}/members/${member.id}/role`,
+        { method: 'PATCH', body },
+      );
+      setNotice(
+        result.studentCode
+          ? `تم تحويل ${member.user.name} إلى طالب — رمز الدخول: ${result.studentCode}`
+          : `تم تحويل ${member.user.name} إلى معلم`,
+      );
+      load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitBulk = async (event: FormEvent) => {
+    event.preventDefault();
+    const reason = bulkForm.reason.trim();
+    if (bulkForm.action === 'DEACTIVATE' && reason.length > 0 && reason.length < 3) {
+      setError('السبب يجب أن يتكون من 3 أحرف على الأقل');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const items = selectedMemberIds.map<BulkMemberAction>((membershipId) => {
+        switch (bulkForm.action) {
+          case 'DEACTIVATE':
+            return { action: 'DEACTIVATE', membershipId, ...(reason ? { reason } : {}) };
+          case 'ACTIVATE':
+            return { action: 'ACTIVATE', membershipId };
+          case 'SET_CLASS':
+            return {
+              action: 'SET_CLASS',
+              membershipId,
+              classGroupId: bulkForm.classGroupId || null,
+            };
+          case 'SET_ROLE':
+            return { action: 'SET_ROLE', membershipId, role: bulkForm.role };
+        }
+      });
+      const result = await api<BulkMembersResult>(`/schools/${schoolId}/members/bulk`, {
+        method: 'POST',
+        body: { items, dryRun: bulkForm.dryRun },
+      });
+      setBulkResult(result);
+      setNotice(
+        result.dryRun
+          ? `معاينة: ${result.succeeded} ناجح، ${result.failed} فاشل — لم تُجرَ أي تغييرات`
+          : `تم تنفيذ ${result.succeeded} إجراء، وفشل ${result.failed} إجراء`,
+      );
+      if (!result.dryRun) {
+        setSelectedMemberIds([]);
+        load();
+        onChanged?.();
+      }
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitPromotion = async (event: FormEvent) => {
+    event.preventDefault();
+    const period = promotionForm.period.trim();
+    if (!promotionForm.targetClassGroupId || period.length < 2) {
+      setError('اختر الصف الهدف وأدخل الفصل الدراسي');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      const result = await api<PromoteStudentsResult>(`/schools/${schoolId}/members/promote`, {
+        method: 'POST',
+        body: {
+          membershipIds: selectedMemberIds,
+          targetClassGroupId: promotionForm.targetClassGroupId,
+          period,
+          ...(promotionForm.reason.trim() ? { reason: promotionForm.reason.trim() } : {}),
+        },
+      });
+      setNotice(`تم ترقية ${result.promoted} طالب إلى الصف المحدد للفصل ${result.period}`);
+      setSelectedMemberIds([]);
+      closeModal();
+      load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitClassPromotion = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!promotingClass) return;
+    const name = classPromotionForm.name.trim();
+    const period = classPromotionForm.period.trim();
+    if (!name || period.length < 2) {
+      setError('أدخل اسم الصف والفصل الدراسي');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setBusy(true);
+    try {
+      await api(`/schools/${schoolId}/classes/${promotingClass.id}/promote`, {
+        method: 'POST',
+        body: {
+          name,
+          grade: classPromotionForm.grade.trim() || null,
+          period,
+          ...(classPromotionForm.reason.trim() ? { reason: classPromotionForm.reason.trim() } : {}),
+        },
+      });
+      setNotice(`تم ترقية الصف «${promotingClass.name}» للفصل ${period}`);
+      setPromotingClass(null);
+      load();
+      onChanged?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const submit = async (event: FormEvent) => {
@@ -389,6 +641,15 @@ export function MembersPage({
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  onClick={() => openClassPromotion(item)}
+                                  aria-label={`ترقية ${item.name}`}
+                                >
+                                  ترقية
+                                </Button>
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
                                   onClick={() => openClassForm(item)}
                                   aria-label={`تعديل ${item.name}`}
                                 >
@@ -440,6 +701,12 @@ export function MembersPage({
                   <Upload className="size-4" aria-hidden />
                   استيراد CSV
                 </Button>
+                <Button type="button" variant="outline" onClick={openBulk}>
+                  عمليات جماعية{selectedMemberIds.length > 0 ? ` (${selectedMemberIds.length})` : ''}
+                </Button>
+                <Button type="button" variant="outline" onClick={openPromotion}>
+                  ترقية طلاب
+                </Button>
               </div>
             ) : null}
           >
@@ -459,15 +726,45 @@ export function MembersPage({
                 </Button>
               </div>
             )}
+            {canManage && memberResult.items.length > 0 && (
+              <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+                <span className="muted">{selectedMemberIds.length} عضو محدد</span>
+                <Button type="button" variant="ghost" size="sm" onClick={selectAllChangeable}>
+                  تحديد/إلغاء كل الصف الحالي
+                </Button>
+              </div>
+            )}
             {memberResult.items.length === 0 ? (
               <Empty>لا توجد أعضاء.</Empty>
             ) : (
               <div className="table-wrap">
                 <Table>
-                  <TableHeader><TableRow><TableHead>الاسم</TableHead><TableHead>الإيميل</TableHead><TableHead>رمز الدخول</TableHead><TableHead>الدور</TableHead><TableHead>الصف</TableHead><TableHead>الحالة</TableHead></TableRow></TableHeader>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead><span className="sr-only">تحديد</span></TableHead>
+                      <TableHead>الاسم</TableHead>
+                      <TableHead>الإيميل</TableHead>
+                      <TableHead>رمز الدخول</TableHead>
+                      <TableHead>الدور</TableHead>
+                      <TableHead>الصف</TableHead>
+                      <TableHead>الحالة</TableHead>
+                      <TableHead>إجراءات</TableHead>
+                    </TableRow>
+                  </TableHeader>
                   <TableBody>
                     {memberResult.items.map((member) => (
                       <TableRow key={member.id}>
+                        <TableCell>
+                          {CHANGEABLE_ROLES.includes(member.role as ChangeableRole) && (
+                            <input
+                              type="checkbox"
+                              className="size-4 accent-primary"
+                              aria-label={`تحديد ${member.user.name}`}
+                              checked={selectedMemberIds.includes(member.id)}
+                              onChange={() => toggleMemberSelection(member)}
+                            />
+                          )}
+                        </TableCell>
                         <TableCell>
                           {member.role === 'STUDENT' && onStudentProfile ? (
                             <Button
@@ -507,6 +804,32 @@ export function MembersPage({
                         <TableCell>{ROLE_LABELS[member.role] ?? member.role}</TableCell>
                         <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
                         <TableCell><StatusBadge status={member.status} domain="member" /></TableCell>
+                        <TableCell>
+                          {canManage && CHANGEABLE_ROLES.includes(member.role as ChangeableRole) && (
+                            <div className="row">
+                              {member.role === 'STUDENT' && (
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={busy}
+                                  onClick={() => void changeMemberStatus(member)}
+                                >
+                                  {member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'}
+                                </Button>
+                              )}
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                disabled={busy}
+                                onClick={() => void changeMemberRole(member)}
+                              >
+                                {member.role === 'STUDENT' ? 'تحويل لمعلم' : 'تحويل لطالب'}
+                              </Button>
+                            </div>
+                          )}
+                        </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -602,6 +925,140 @@ export function MembersPage({
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
               <Button type="submit" disabled={busy || !csv.trim()}>استيراد</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {modal === 'bulk' && (
+        <Modal title={`عمليات جماعية (${selectedMemberIds.length})`} onClose={closeModal} wide>
+          <form className="form-grid" onSubmit={(event) => void submitBulk(event)}>
+            <Field label="الإجراء">
+              <NativeSelect
+                value={bulkForm.action}
+                onChange={(event) => setBulkForm({ ...bulkForm, action: event.target.value as BulkActionKind })}
+              >
+                {BULK_ACTIONS.map((action) => (
+                  <option key={action.value} value={action.value}>{action.label}</option>
+                ))}
+              </NativeSelect>
+            </Field>
+            {bulkForm.action === 'DEACTIVATE' && (
+              <Field label="سبب الإيقاف (اختياري)">
+                <Textarea
+                  rows={2}
+                  value={bulkForm.reason}
+                  onChange={(event) => setBulkForm({ ...bulkForm, reason: event.target.value })}
+                />
+              </Field>
+            )}
+            {bulkForm.action === 'SET_CLASS' && (
+              <Field label="الصف الهدف" hint="اتركه فارغاً لإزالة الطالب من صفه الحالي">
+                <SearchableSelect
+                  clearable
+                  label="الصف الهدف"
+                  placeholder="اختر صفاً"
+                  clearLabel="بدون صف"
+                  searchPlaceholder="ابحث عن صف"
+                  emptyMessage="لا توجد صفوف"
+                  value={bulkForm.classGroupId}
+                  onValueChange={(classGroupId) => setBulkForm({ ...bulkForm, classGroupId })}
+                  options={classResult.items.map((item) => ({ value: item.id, label: item.name }))}
+                />
+              </Field>
+            )}
+            {bulkForm.action === 'SET_ROLE' && (
+              <Field label="الدور الجديد">
+                <NativeSelect
+                  value={bulkForm.role}
+                  onChange={(event) => setBulkForm({ ...bulkForm, role: event.target.value as ChangeableRole })}
+                >
+                  {CHANGEABLE_ROLES.map((role) => (
+                    <option key={role} value={role}>{ROLE_LABELS[role]}</option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
+            <Field label="معاينة قبل التنفيذ" hint="تتحقق المعاينة من كل صف دون تعديل أي بيانات.">
+              <NativeSelect
+                value={bulkForm.dryRun ? 'yes' : 'no'}
+                onChange={(event) => setBulkForm({ ...bulkForm, dryRun: event.target.value === 'yes' })}
+              >
+                <option value="yes">نعم — معاينة فقط</option>
+                <option value="no">لا — تنفيذ مباشر</option>
+              </NativeSelect>
+            </Field>
+            {bulkResult && (
+              <div className="list">
+                <div className="list-item">
+                  <strong>{bulkResult.dryRun ? 'نتيجة المعاينة' : 'نتيجة التنفيذ'}</strong>
+                  <span>{bulkResult.succeeded} ناجح · {bulkResult.failed} فاشل</span>
+                </div>
+                {bulkResult.results
+                  .filter((row) => !row.ok)
+                  .map((row) => (
+                    <div key={row.membershipId} className="list-item text-destructive">
+                      <span>{memberLabel(row.membershipId)}</span>
+                      <span>{row.error ?? 'تعذر تنفيذ الإجراء'}</span>
+                    </div>
+                  ))}
+              </div>
+            )}
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <Button type="submit" disabled={busy || selectedMemberIds.length === 0}>
+                {bulkForm.dryRun ? 'معاينة' : 'تنفيذ'}
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {modal === 'promote' && (
+        <Modal title="ترقية الطلاب" onClose={closeModal}>
+          <form className="form-grid" onSubmit={(event) => void submitPromotion(event)}>
+            <Field label="الطلاب المحددون">
+              <div className="list max-h-40 overflow-y-auto">
+                {selectedMemberIds.map((membershipId) => (
+                  <div key={membershipId} className="list-item">
+                    <span>{memberLabel(membershipId)}</span>
+                  </div>
+                ))}
+              </div>
+            </Field>
+            <Field label="الصف الهدف">
+              <SearchableSelect
+                label="الصف الهدف"
+                placeholder="اختر صفاً"
+                searchPlaceholder="ابحث عن صف"
+                emptyMessage="لا توجد صفوف"
+                value={promotionForm.targetClassGroupId}
+                onValueChange={(targetClassGroupId) =>
+                  setPromotionForm({ ...promotionForm, targetClassGroupId })
+                }
+                options={classResult.items.map((item) => ({ value: item.id, label: item.name }))}
+              />
+            </Field>
+            <Field label="الفصل الدراسي"><Input required minLength={2} value={promotionForm.period} onChange={(event) => setPromotionForm({ ...promotionForm, period: event.target.value })} /></Field>
+            <Field label="السبب (اختياري)"><Textarea rows={2} value={promotionForm.reason} onChange={(event) => setPromotionForm({ ...promotionForm, reason: event.target.value })} /></Field>
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <Button type="submit" disabled={busy}>ترقية</Button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {promotingClass && (
+        <Modal title={`ترقية الصف «${promotingClass.name}»`} onClose={() => setPromotingClass(null)}>
+          <form className="form-grid" onSubmit={(event) => void submitClassPromotion(event)}>
+            <Field label="الاسم الجديد"><Input required minLength={2} value={classPromotionForm.name} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, name: event.target.value })} /></Field>
+            <Field label="المرحلة الجديدة" hint="اتركها فارغة لإزالة المرحلة"><Input value={classPromotionForm.grade} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, grade: event.target.value })} /></Field>
+            <Field label="الفصل الدراسي"><Input required minLength={2} value={classPromotionForm.period} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, period: event.target.value })} /></Field>
+            <Field label="السبب (اختياري)"><Textarea rows={2} value={classPromotionForm.reason} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, reason: event.target.value })} /></Field>
+            <div className="form-actions">
+              <Button type="button" variant="ghost" onClick={() => setPromotingClass(null)}>إلغاء</Button>
+              <Button type="submit" disabled={busy}>ترقية الصف</Button>
             </div>
           </form>
         </Modal>

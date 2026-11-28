@@ -332,6 +332,9 @@ export type School = {
   _count?: { memberships: number; licenses: number; invoices: number };
 };
 
+export type MembershipStatus = 'ACTIVE' | 'INACTIVE';
+export type ChangeableRole = Extract<MembershipRole, 'STUDENT' | 'SCHOOL_TEACHER'>;
+
 export type ClassGroup = {
   id: string;
   name: string;
@@ -339,16 +342,68 @@ export type ClassGroup = {
   studentCount: number;
   assignmentCount: number;
   createdAt?: string;
+  previousName?: string | null;
+  previousGrade?: string | null;
+  academicPeriod?: string | null;
+  promotedAt?: string | null;
 };
 
 export type Member = {
   id: string;
   role: SchoolRole;
-  status: 'ACTIVE' | 'INACTIVE';
+  status: MembershipStatus;
   studentCode?: string | null;
   createdAt: string;
   user: { id: string; name: string; email: string };
   classGroup?: { id: string; name: string } | null;
+  statusReason?: string | null;
+  previousRole?: MembershipRole | null;
+  previousGrade?: string | null;
+  academicPeriod?: string | null;
+  promotedAt?: string | null;
+};
+
+export type SetMemberStatusInput = { status: MembershipStatus; reason?: string };
+export type SetMemberRoleInput = { role: ChangeableRole };
+export type BulkMemberAction =
+  | { action: 'DEACTIVATE'; membershipId: string; reason?: string }
+  | { action: 'ACTIVATE'; membershipId: string }
+  | { action: 'SET_CLASS'; membershipId: string; classGroupId: string | null }
+  | { action: 'SET_ROLE'; membershipId: string; role: ChangeableRole };
+export type BulkMembersInput = { items: BulkMemberAction[]; dryRun?: boolean };
+export type BulkMemberResult = {
+  membershipId: string;
+  action: BulkMemberAction['action'];
+  ok: boolean;
+  error?: string;
+  status?: MembershipStatus;
+  role?: ChangeableRole;
+  classGroupId?: string | null;
+  sessionsEnded?: number;
+};
+export type BulkMembersResult = {
+  dryRun: boolean;
+  total: number;
+  succeeded: number;
+  failed: number;
+  results: BulkMemberResult[];
+};
+export type PromoteStudentsInput = {
+  membershipIds: string[];
+  targetClassGroupId: string;
+  period: string;
+  reason?: string;
+};
+export type PromoteStudentsResult = {
+  promoted: number;
+  targetClassGroupId: string;
+  period: string;
+};
+export type PromoteClassInput = {
+  name?: string;
+  grade?: string | null;
+  period: string;
+  reason?: string;
 };
 
 export type UpdateMemberInput = {
