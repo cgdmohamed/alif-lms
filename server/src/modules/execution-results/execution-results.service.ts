@@ -5,7 +5,7 @@ import {
   MembershipRole,
   Prisma,
 } from '@prisma/client';
-import { withSystem } from '../../db.js';
+import { withSystem, type Tx } from '../../db.js';
 import type { AuthContext } from '../../types/auth.js';
 import { forbidden } from '../../utils/http-error.js';
 import { paginate, pageSkipTake, type Paginated } from '../../utils/pagination.js';
@@ -119,7 +119,11 @@ function scopedSchoolId(auth: AuthContext, requested?: string): string | null {
 
 type Filters = ExecutionResultsQuery | PrePostQuery;
 
-function buildWhere(auth: AuthContext, query: Filters): Prisma.AttemptRunWhereInput {
+async function buildWhere(
+  tx: Tx,
+  auth: AuthContext,
+  query: Filters,
+): Promise<Prisma.AttemptRunWhereInput> {
   const conditions: Prisma.AttemptRunWhereInput[] = [];
   const schoolId = scopedSchoolId(auth, query.schoolId);
   if (schoolId) conditions.push({ schoolId });
@@ -127,9 +131,30 @@ function buildWhere(auth: AuthContext, query: Filters): Prisma.AttemptRunWhereIn
   if (query.courseId) conditions.push({ courseId: query.courseId });
   if (query.studentId) conditions.push({ studentId: query.studentId });
   if (query.classGroupId) {
-    conditions.push({
-      courseRun: { members: { some: { sourceClassGroupId: query.classGroupId } } },
+    // Provenance belongs to the attempt owner, not to the run as a whole.
+    // A run may mix class-derived and directly added students, so resolving
+    // the matching (run, student) pairs keeps class reports from leaking
+    // attempts by classmates from other classes or by direct members.
+    const members = await tx.courseRunMember.findMany({
+      where: {
+        sourceClassGroupId: query.classGroupId,
+        ...(schoolId ? { schoolId } : {}),
+        ...(query.courseRunId ? { courseRunId: query.courseRunId } : {}),
+        ...(query.studentId ? { studentId: query.studentId } : {}),
+      },
+      select: { courseRunId: true, studentId: true },
     });
+    if (members.length === 0) {
+      // No frozen member came from this class, so no attempt can match.
+      conditions.push({ id: { in: [] } });
+    } else {
+      conditions.push({
+        OR: members.map((member) => ({
+          courseRunId: member.courseRunId,
+          studentId: member.studentId,
+        })),
+      });
+    }
   }
   if (query.period) conditions.push({ courseRun: { period: query.period } });
   if ('phase' in query && query.phase) {
@@ -201,7 +226,7 @@ export async function listExecutionResults(
   auth: AuthContext,
 ): Promise<Paginated<ExecutionResultDto>> {
   return withSystem(async (tx) => {
-    const where = buildWhere(auth, query);
+    const where = await buildWhere(tx, auth, query);
     const [rows, total] = await Promise.all([
       tx.attemptRun.findMany({
         where,
@@ -296,7 +321,7 @@ export async function comparePrePost(query: PrePostQuery, auth: AuthContext) {
   return withSystem(async (tx) => {
     const where: Prisma.AttemptRunWhereInput = {
       AND: [
-        buildWhere(auth, query),
+        await buildWhere(tx, auth, query),
         {
           lesson: {
             assessmentPhase: { in: [AssessmentPhase.PRE, AssessmentPhase.POST] },

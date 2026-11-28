@@ -21,7 +21,12 @@ const attendanceSelect = Prisma.validator<Prisma.LiveAttendanceSelect>()({
 
 type AttendanceRow = Prisma.LiveAttendanceGetPayload<{ select: typeof attendanceSelect }>;
 type Interval = { joinedAt: string; leftAt: string | null };
-type IntervalsByUser = Map<string, Interval[]>;
+type IntervalsBySessionAndUser = Map<string, Interval[]>;
+
+/** UUIDs contain no `|`, so this composite key cannot collide. */
+function intervalKey(sessionId: string, userId: string): string {
+  return `${sessionId}|${userId}`;
+}
 
 export type RunAttendanceDto = {
   id: string;
@@ -38,26 +43,31 @@ export type RunAttendanceDto = {
 };
 
 /** Intervals are read-only history; only the row's stored times may be corrected. */
-async function loadIntervals(tx: Tx, schoolId: string, runId: string): Promise<IntervalsByUser> {
+async function loadIntervals(
+  tx: Tx,
+  schoolId: string,
+  runId: string,
+): Promise<IntervalsBySessionAndUser> {
   const rows = await tx.liveAttendanceInterval.findMany({
     where: { schoolId, courseRunId: runId },
-    select: { userId: true, joinedAt: true, leftAt: true },
+    select: { sessionId: true, userId: true, joinedAt: true, leftAt: true },
     orderBy: { joinedAt: 'asc' },
     take: 1000,
   });
-  const byUser: IntervalsByUser = new Map();
+  const bySessionAndUser: IntervalsBySessionAndUser = new Map();
   for (const row of rows) {
-    const list = byUser.get(row.userId) ?? [];
+    const key = intervalKey(row.sessionId, row.userId);
+    const list = bySessionAndUser.get(key) ?? [];
     list.push({
       joinedAt: row.joinedAt.toISOString(),
       leftAt: row.leftAt?.toISOString() ?? null,
     });
-    byUser.set(row.userId, list);
+    bySessionAndUser.set(key, list);
   }
-  return byUser;
+  return bySessionAndUser;
 }
 
-function toDto(row: AttendanceRow, byUser: IntervalsByUser): RunAttendanceDto {
+function toDto(row: AttendanceRow, bySessionAndUser: IntervalsBySessionAndUser): RunAttendanceDto {
   return {
     id: row.id,
     courseRunId: row.courseRunId,
@@ -69,7 +79,7 @@ function toDto(row: AttendanceRow, byUser: IntervalsByUser): RunAttendanceDto {
     lastSeenAt: row.lastSeenAt.toISOString(),
     leftAt: row.leftAt?.toISOString() ?? null,
     removedAt: row.removedAt?.toISOString() ?? null,
-    intervals: byUser.get(row.userId) ?? [],
+    intervals: bySessionAndUser.get(intervalKey(row.sessionId, row.userId)) ?? [],
   };
 }
 
@@ -77,7 +87,7 @@ function toDto(row: AttendanceRow, byUser: IntervalsByUser): RunAttendanceDto {
 export async function listRunAttendance(schoolId: string, runId: string) {
   return withSystem(async (tx) => {
     await assertRun(tx, schoolId, runId);
-    const [rows, byUser] = await Promise.all([
+    const [rows, bySessionAndUser] = await Promise.all([
       tx.liveAttendance.findMany({
         where: { schoolId, courseRunId: runId },
         select: attendanceSelect,
@@ -86,7 +96,7 @@ export async function listRunAttendance(schoolId: string, runId: string) {
       }),
       loadIntervals(tx, schoolId, runId),
     ]);
-    return { runId, items: rows.map((row) => toDto(row, byUser)) };
+    return { runId, items: rows.map((row) => toDto(row, bySessionAndUser)) };
   });
 }
 
@@ -130,7 +140,7 @@ export async function correctRunAttendance(
       },
     });
 
-    const byUser = await loadIntervals(tx, schoolId, runId);
-    return toDto({ ...stored, joinedAt, leftAt }, byUser);
+    const bySessionAndUser = await loadIntervals(tx, schoolId, runId);
+    return toDto({ ...stored, joinedAt, leftAt }, bySessionAndUser);
   });
 }

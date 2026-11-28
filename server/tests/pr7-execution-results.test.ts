@@ -44,7 +44,9 @@ let authoringLessonId: string;
 let runAId: string;
 let runBId: string;
 let sessionAId: string;
+let sessionBId: string;
 let attendanceAId: string;
+let attendanceBId: string;
 let preRunId: string;
 let postRunId: string;
 let ownerToken: string;
@@ -199,6 +201,11 @@ beforeAll(async () => {
     await tx.assignment.create({
       data: { schoolId: schoolAId, courseId, target: 'STUDENT', studentId: studentAId },
     });
+    // Directly added run member: no class provenance, so class-scoped reports
+    // must exclude their attempts even though they share the run.
+    await tx.assignment.create({
+      data: { schoolId: schoolAId, courseId, target: 'STUDENT', studentId: studentBId },
+    });
   });
 
   moduleId = (
@@ -268,6 +275,26 @@ beforeAll(async () => {
   ).id;
   sessionIds.push(sessionAId);
 
+  // Same learner and run, a different live session: intervals must not bleed
+  // across the two attendance rows.
+  sessionBId = (
+    await withSystem((tx) =>
+      createSessionInTx(
+        tx,
+        {
+          schoolId: schoolAId,
+          courseId,
+          courseRunId: runAId,
+          instructorId,
+          scheduledAt: new Date(Date.now() + 2 * 86_400_000),
+          deliverySource: LiveDeliverySource.PLATFORM,
+        },
+        authOf(ownerId, GlobalRole.PLATFORM_OWNER, schoolAId, MembershipRole.SCHOOL_ADMIN),
+      ),
+    )
+  ).id;
+  sessionIds.push(sessionBId);
+
   attendanceAId = (
     await withSystem((tx) =>
       tx.liveAttendance.create({
@@ -284,6 +311,22 @@ beforeAll(async () => {
     )
   ).id;
   attendanceIds.push(attendanceAId);
+  attendanceBId = (
+    await withSystem((tx) =>
+      tx.liveAttendance.create({
+        data: {
+          schoolId: schoolAId,
+          sessionId: sessionBId,
+          courseRunId: runAId,
+          userId: studentAId,
+          joinedAt: new Date('2026-02-01T10:00:00.000Z'),
+          lastSeenAt: new Date('2026-02-01T10:30:00.000Z'),
+        },
+        select: { id: true },
+      }),
+    )
+  ).id;
+  attendanceIds.push(attendanceBId);
   const otherAttendanceId = (
     await withSystem((tx) =>
       tx.liveAttendance.create({
@@ -311,6 +354,15 @@ beforeAll(async () => {
           identity: `pr7-a-${unique}`,
           joinedAt: new Date('2026-01-01T10:00:00.000Z'),
           leftAt: new Date('2026-01-01T10:30:00.000Z'),
+        },
+        {
+          schoolId: schoolAId,
+          sessionId: sessionBId,
+          courseRunId: runAId,
+          userId: studentAId,
+          identity: `pr7-a2-${unique}`,
+          joinedAt: new Date('2026-02-01T10:00:00.000Z'),
+          leftAt: new Date('2026-02-01T10:30:00.000Z'),
         },
         {
           schoolId: schoolBId,
@@ -343,6 +395,19 @@ beforeAll(async () => {
   );
   preRunId = pre.runId;
   postRunId = post.runId;
+
+  // Directly added member of runA (no class provenance) with both phases.
+  const directAuth = authOf(studentBId, GlobalRole.NONE, schoolAId, MembershipRole.STUDENT);
+  await submitQuiz(
+    preLessonId,
+    { answers: [0, 0], idempotencyKey: `pre-direct-${unique}`, courseRunId: runAId },
+    directAuth,
+  );
+  await submitQuiz(
+    postLessonId,
+    { answers: [0, 0], idempotencyKey: `post-direct-${unique}`, courseRunId: runAId },
+    directAuth,
+  );
 });
 
 afterAll(async () => {
@@ -404,11 +469,12 @@ describe('PR-7 attendance, assessments and historical results', () => {
       .set('Authorization', `Bearer ${adminAToken}`);
     expect(response.status).toBe(200);
     expect(response.body.runId).toBe(runAId);
-    expect(response.body.items).toHaveLength(1);
+    expect(response.body.items).toHaveLength(2);
     expect(response.body.items[0]).toMatchObject({
       id: attendanceAId,
       userId: studentAId,
       courseRunId: runAId,
+      sessionId: sessionAId,
     });
     expect(response.body.items[0].intervals).toHaveLength(1);
 
@@ -421,6 +487,34 @@ describe('PR-7 attendance, assessments and historical results', () => {
       .get(`/api/v1/schools/${schoolAId}/course-runs/${runAId}/attendance`)
       .set('Authorization', `Bearer ${teacherToken}`);
     expect(teacher.status).toBe(403);
+  });
+
+  it('keeps attendance intervals scoped to their own session and user', async () => {
+    const response = await request(api)
+      .get(`/api/v1/schools/${schoolAId}/course-runs/${runAId}/attendance`)
+      .set('Authorization', `Bearer ${adminAToken}`);
+    expect(response.status).toBe(200);
+    const byId = new Map(
+      (response.body.items as Array<{ id: string; intervals: Array<{ joinedAt: string; leftAt: string | null }> }>).map(
+        (row) => [row.id, row],
+      ),
+    );
+    expect(byId.get(attendanceAId)?.intervals).toEqual([
+      { joinedAt: '2026-01-01T10:00:00.000Z', leftAt: '2026-01-01T10:30:00.000Z' },
+    ]);
+    expect(byId.get(attendanceBId)?.intervals).toEqual([
+      { joinedAt: '2026-02-01T10:00:00.000Z', leftAt: '2026-02-01T10:30:00.000Z' },
+    ]);
+
+    // The correction response uses the same interval helper and must stay isolated.
+    const corrected = await request(api)
+      .patch(`/api/v1/schools/${schoolAId}/course-runs/${runAId}/attendance/${attendanceBId}`)
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ leftAt: '2026-02-01T11:00:00.000Z' });
+    expect(corrected.status).toBe(200);
+    expect(corrected.body.intervals).toEqual([
+      { joinedAt: '2026-02-01T10:00:00.000Z', leftAt: '2026-02-01T10:30:00.000Z' },
+    ]);
   });
 
   it('audits attendance corrections and rejects invalid or out-of-scope edits', async () => {
@@ -524,6 +618,16 @@ describe('PR-7 attendance, assessments and historical results', () => {
     expect(JSON.stringify(response.body)).not.toContain('answerSpecSnapshot');
     expect(JSON.stringify(response.body)).not.toContain('correctIndex');
 
+    // The same run also holds a directly added student's PRE attempt. The
+    // class filter must follow the attempt owner's frozen provenance, not the
+    // run as a whole.
+    const unscoped = await request(api)
+      .get('/api/v1/execution-results')
+      .query({ courseRunId: runAId, phase: 'PRE' })
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(unscoped.status).toBe(200);
+    expect(unscoped.body.total).toBe(2);
+
     const after = await withSystem((tx) =>
       tx.attemptRun.findUniqueOrThrow({
         where: { id: preRunId },
@@ -579,7 +683,7 @@ describe('PR-7 attendance, assessments and historical results', () => {
   it('pairs the latest PRE/POST runs from frozen snapshots', async () => {
     const response = await request(api)
       .get('/api/v1/execution-results/pre-post')
-      .query({ courseRunId: runAId })
+      .query({ courseRunId: runAId, studentId: studentAId })
       .set('Authorization', `Bearer ${ownerToken}`);
     expect(response.status).toBe(200);
     expect(response.body.items).toHaveLength(1);
@@ -604,7 +708,7 @@ describe('PR-7 attendance, assessments and historical results', () => {
     );
     const repeated = await request(api)
       .get('/api/v1/execution-results/pre-post')
-      .query({ courseRunId: runAId })
+      .query({ courseRunId: runAId, studentId: studentAId })
       .set('Authorization', `Bearer ${ownerToken}`);
     expect(repeated.status).toBe(200);
     expect(repeated.body.items[0].pre.snapshotTitle).toBe('قياس قبلي');
@@ -619,6 +723,23 @@ describe('PR-7 attendance, assessments and historical results', () => {
     expect(plainOnly.body.items).toEqual([]);
   });
 
+  it('pairs PRE/POST by the attempt owner\'s frozen class provenance', async () => {
+    const all = await request(api)
+      .get('/api/v1/execution-results/pre-post')
+      .query({ courseRunId: runAId })
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(all.status).toBe(200);
+    expect(all.body.items).toHaveLength(2);
+
+    const scoped = await request(api)
+      .get('/api/v1/execution-results/pre-post')
+      .query({ courseRunId: runAId, classGroupId: classAId })
+      .set('Authorization', `Bearer ${ownerToken}`);
+    expect(scoped.status).toBe(200);
+    expect(scoped.body.items).toHaveLength(1);
+    expect(scoped.body.items[0]).toMatchObject({ studentId: studentAId, courseRunId: runAId });
+  });
+
   it('uses the latest graded run for each phase when pairing', async () => {
     const studentAuth = authOf(studentAId, GlobalRole.NONE, schoolAId, MembershipRole.STUDENT);
     const improved = await submitQuiz(
@@ -630,7 +751,7 @@ describe('PR-7 attendance, assessments and historical results', () => {
 
     const response = await request(api)
       .get('/api/v1/execution-results/pre-post')
-      .query({ schoolId: schoolAId, courseRunId: runAId })
+      .query({ schoolId: schoolAId, courseRunId: runAId, studentId: studentAId })
       .set('Authorization', `Bearer ${ownerToken}`);
     expect(response.status).toBe(200);
     expect(response.body.items).toHaveLength(1);
