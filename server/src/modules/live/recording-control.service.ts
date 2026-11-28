@@ -809,15 +809,23 @@ async function markFinalizationFailed(
     mergedAt: new Date().toISOString(),
   };
   await persistStateForSessionId(sessionId, failed);
-  await withSystem((tx) =>
-    writeAudit(tx, {
-      actorId: 'system',
+  await withSystem(async (tx) => {
+    // AuditLog.actorId is a UUID with a User FK, so attribute system-triggered
+    // failures to the session instructor instead of the literal 'system'.
+    const session = await tx.liveSession.findUnique({
+      where: { id: sessionId },
+      select: { instructorId: true, schoolId: true },
+    });
+    if (!session) return;
+    await writeAudit(tx, {
+      actorId: session.instructorId,
+      schoolId: session.schoolId,
       action: 'LIVE_RECORDING_MERGE_FAILED',
       targetType: 'LiveSession',
       targetId: sessionId,
       metadata: { reason: failed.error, segments: state.segments.length },
-    }),
-  );
+    });
+  });
 }
 
 async function persistStateForSessionId(
@@ -972,9 +980,11 @@ export async function tryFinalizeRecording(sessionId: string): Promise<FinalizeR
   const previous = finalizeChains.get(sessionId) ?? Promise.resolve();
   const created = previous.catch(() => undefined).then(() => performFinalize(sessionId));
   finalizeChains.set(sessionId, created);
-  void created.finally(() => {
-    if (finalizeChains.get(sessionId) === created) finalizeChains.delete(sessionId);
-  });
+  void created
+    .finally(() => {
+      if (finalizeChains.get(sessionId) === created) finalizeChains.delete(sessionId);
+    })
+    .catch(() => undefined);
   return created;
 }
 

@@ -10,7 +10,7 @@ import {
   type TextStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LIVE_ACTIVITY_EVENT } from '@alif/activities';
+import { LIVE_ACTIVITY_EVENT, type LiveActivitySummary } from '@alif/activities';
 import { api, formatDate, getLiveSessionToken } from '../api/client';
 import type {
   LiveActivityLaunchView,
@@ -333,25 +333,19 @@ export function LiveRoomScreen({
       const data = event.data as { sessionId?: unknown; launchId?: unknown };
       if (data?.sessionId !== session.id) return;
       if (event.type === LIVE_ACTIVITY_EVENT.SUMMARY && data.launchId) {
-        const summary = event.data as Partial<LiveActivityLaunchView['summary']>;
+        const summary = event.data as Partial<LiveActivitySummary>;
         if (
+          typeof summary.participantCount !== 'number' ||
           typeof summary.submissionCount !== 'number' ||
           typeof summary.gradedCount !== 'number' ||
-          typeof summary.correctCount !== 'number'
+          !Array.isArray(summary.groups)
         ) {
           void refresh();
           return;
         }
         setLiveActivity((current) =>
           current && current.launchId === data.launchId
-            ? {
-                ...current,
-                summary: {
-                  submissionCount: summary.submissionCount as number,
-                  gradedCount: summary.gradedCount as number,
-                  correctCount: summary.correctCount as number,
-                },
-              }
+            ? { ...current, summary: summary as LiveActivitySummary }
             : current,
         );
         return;

@@ -9,7 +9,8 @@ import {
   ActivityResultStatus,
   CourseStatus,
   ExecutionMode,
-  type Prisma,
+  LessonKind,
+  Prisma,
 } from '@prisma/client';
 import { withDb, withSystem, type DbContext } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
@@ -24,25 +25,29 @@ import {
   type ActivityDefinitionInput,
   type ActivitySubmitInput,
 } from './activity.schemas.js';
-import { AnswerKindMismatchError, gradeActivity } from './activity-engine.js';
+import {
+  AnswerKindMismatchError,
+  gradableItemCount,
+  gradeActivity,
+  InvalidActivityAnswerError,
+} from './activity-engine.js';
 import {
   assertLiveParticipant,
   broadcastLiveActivitySummary,
   getLiveLaunchForSubmission,
 } from '../live/live-activity.service.js';
 
-/** Number of independently scoreable items, used when a lesson has no maxPoints. */
-function gradableItemCount(config: ActivityConfig, spec: ActivityAnswerSpec): number {
-  if (!ACTIVITY_CAPABILITIES[config.kind].autoGradable) return 1;
-  switch (spec.kind) {
-    case 'CROSSWORD':
-      return spec.entries.length;
-    case 'MATCHING':
-      return Object.keys(spec.correctPairs).length;
-    case 'FILL_IN_THE_BLANKS':
-      return spec.blanks.length;
-    default:
-      return 1;
+/** A concurrent retry won the idempotency race; this transaction is now aborted. */
+class IdempotentRunCollision extends Error {
+  constructor(
+    readonly lookup: {
+      schoolId: string;
+      studentId: string;
+      contextKey: string;
+      idempotencyKey: string;
+    },
+  ) {
+    super('Activity run already committed');
   }
 }
 
@@ -51,9 +56,13 @@ export function saveActivityDefinition(lessonId: string, input: ActivityDefiniti
   return withSystem(async (tx) => {
     const lesson = await tx.lesson.findUnique({
       where: { id: lessonId },
-      select: { id: true },
+      select: { id: true, kind: true },
     });
     if (!lesson) throw notFound('الدرس غير موجود');
+    // Interactive definitions belong only to standalone ACTIVITY content items.
+    if (lesson.kind !== LessonKind.ACTIVITY) {
+      throw badRequest('الأنشطة التفاعلية متاحة فقط لعناصر النشاط المستقلة');
+    }
     const config = activityConfigSchema.parse(input.config);
     const spec = activityAnswerSpecSchema.parse(input.answerSpec);
     assertConfigSpecMatch(config, spec);
@@ -95,6 +104,7 @@ function toActivityResult(run: {
   score: number;
   maxScore: number;
   scorePercent: number | null;
+  startedAt: Date;
   completedAt: Date | null;
   attempts: Array<{
     ordinal: number | null;
@@ -124,6 +134,7 @@ function toActivityResult(run: {
       pointsPossible: attempt.pointsPossible ?? 0,
       status: attempt.resultStatus,
     })),
+    startedAt: run.startedAt,
     completedAt: run.completedAt,
   };
 }
@@ -139,15 +150,21 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
   const studentId = ctx.userId;
   // Direct service calls (and existing tests) rely on the schema default too.
   const mode = input.mode ?? ExecutionMode.PRACTICE;
-  const liveSessionId = input.liveSessionId;
-  const launchId = input.launchId;
+  // Live identifiers are only valid for LIVE runs, even on direct service calls.
+  const liveSessionId = mode === ExecutionMode.LIVE ? input.liveSessionId : undefined;
+  const launchId = mode === ExecutionMode.LIVE ? input.launchId : undefined;
   if (mode === ExecutionMode.LIVE && (!liveSessionId || !launchId)) {
     throw badRequest('بيانات تنفيذ نشاط البث المباشر غير مكتملة');
   }
 
   // LIVE grading uses the definition frozen at launch, never the mutable lesson.
   const frozen = mode === ExecutionMode.LIVE
-    ? await getLiveLaunchForSubmission({ launchId: launchId!, lessonId, sessionId: liveSessionId! })
+    ? await getLiveLaunchForSubmission({
+        launchId: launchId!,
+        lessonId,
+        sessionId: liveSessionId!,
+        schoolId,
+      })
     : null;
   if (frozen) await assertLiveParticipant(liveSessionId!, studentId);
   const frozenGroupKey =
@@ -177,6 +194,10 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
       },
     });
     if (!lesson) throw notFound('الدرس غير موجود');
+    // Regular lessons, recordings, assignments and videos never carry activities.
+    if (lesson.kind !== LessonKind.ACTIVITY) {
+      throw badRequest('هذا العنصر ليس نشاطاً تفاعلياً');
+    }
     if (!frozen && (!lesson.activityKind || !lesson.activityConfig || !lesson.answerSpec)) {
       throw badRequest('لم يُعرّف هذا النشاط بعد');
     }
@@ -188,8 +209,11 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
     const config = frozen?.config ?? activityConfigSchema.parse(lesson.activityConfig);
     const spec = frozen?.answerSpec ?? activityAnswerSpecSchema.parse(lesson.answerSpec);
     if (!frozen) assertConfigSpecMatch(config, spec);
+    // Existing launches predate the frozen score column and carry 0 as an
+    // unset sentinel; a real 0 still resolves to 0 for ungraded kinds.
     const maxScore =
-      lesson.maxPoints ??
+      frozen?.launch.maxScore ||
+      lesson.maxPoints ||
       (ACTIVITY_CAPABILITIES[config.kind].autoGradable
         ? gradableItemCount(config, spec)
         : config.kind === 'OPEN'
@@ -203,7 +227,31 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
       include: { attempts: { orderBy: { ordinal: 'asc' } } },
     });
     if (existing) return toActivityResult(existing);
-    if (launchId) broadcastLaunchId = launchId;
+    if (frozen) {
+      // Serialize submissions for this launch so the limit cannot be raced.
+      await tx.$queryRaw`SELECT id FROM "LiveActivityLaunch" WHERE id = ${frozen.launch.id}::uuid FOR UPDATE`;
+      // The frozen limit is per participant/group, not per distinct participant.
+      const prior = await tx.attemptRun.findMany({
+        where: { liveLaunchId: frozen.launch.id },
+        select: { studentId: true, participantMode: true, groupContext: true },
+      });
+      const identityOf = (run: (typeof prior)[number]) => {
+        if (run.participantMode === 'GROUP' && run.groupContext && typeof run.groupContext === 'object') {
+          const key = (run.groupContext as { groupKey?: unknown }).groupKey;
+          if (typeof key === 'string') return `group:${key}`;
+        }
+        return `student:${run.studentId}`;
+      };
+      const candidate =
+        config.participantMode === 'GROUP' && (frozenGroupKey ?? input.groupKey)
+          ? `group:${frozenGroupKey ?? input.groupKey}`
+          : `student:${studentId}`;
+      const priorCount = prior.filter((run) => identityOf(run) === candidate).length;
+      if (priorCount >= frozen.launch.attemptLimit) {
+        throw badRequest('تم تجاوز عدد محاولات نشاط البث المباشر');
+      }
+      broadcastLaunchId = frozen.launch.id;
+    }
 
     let grade;
     try {
@@ -212,48 +260,65 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
       if (error instanceof AnswerKindMismatchError) {
         throw badRequest('نوع الإجابة لا يطابق نوع النشاط');
       }
+      if (error instanceof InvalidActivityAnswerError) {
+        throw badRequest('قيمة إجابة غير صالحة');
+      }
       throw error;
     }
 
     const completedAt = new Date();
-    const run = await tx.attemptRun.create({
-      data: {
-        schoolId,
-        studentId,
-        courseId: lesson.module.course.id,
-        lessonId,
-        mode,
-        liveSessionId,
-        liveLaunchId: launchId,
-        participantMode: config.participantMode,
-        groupContext: frozen
-          ? {
-              launchId,
-              groupKey: frozenGroupKey ?? input.groupKey,
-              participantMode: config.participantMode,
-              frozenAt: frozen.launch.launchedAt.toISOString(),
-            }
-          : input.groupKey
-            ? { groupKey: input.groupKey }
-            : undefined,
-        contextKey,
-        idempotencyKey,
-        definitionSnapshot: {
-          schemaVersion: 1,
+    const startedAt = input.startedAt
+      ? new Date(input.startedAt)
+      : (frozen?.launch.launchedAt ?? completedAt);
+    let run: { id: string };
+    try {
+      run = await tx.attemptRun.create({
+        data: {
+          schoolId,
+          studentId,
+          courseId: lesson.module.course.id,
           lessonId,
-          kind: config.kind,
-          config,
-        } as unknown as Prisma.InputJsonValue,
-        answerSpecSnapshot: spec as unknown as Prisma.InputJsonValue,
-        answerSnapshot: answer as unknown as Prisma.InputJsonValue,
-        score: grade.score,
-        maxScore: grade.maxScore,
-        scorePercent: grade.scorePercent,
-        resultStatus: grade.status,
-        completedAt,
-      },
-      select: { id: true },
-    });
+          mode,
+          liveSessionId,
+          liveLaunchId: launchId,
+          participantMode: config.participantMode,
+          groupContext: frozen
+            ? {
+                launchId,
+                groupKey: frozenGroupKey ?? input.groupKey,
+                participantMode: config.participantMode,
+                frozenAt: frozen.launch.launchedAt.toISOString(),
+              }
+            : input.groupKey
+              ? { groupKey: input.groupKey }
+              : undefined,
+          contextKey,
+          idempotencyKey,
+          definitionSnapshot: {
+            schemaVersion: 1,
+            lessonId,
+            kind: config.kind,
+            config,
+          } as unknown as Prisma.InputJsonValue,
+          answerSpecSnapshot: spec as unknown as Prisma.InputJsonValue,
+          answerSnapshot: answer as unknown as Prisma.InputJsonValue,
+          score: grade.score,
+          maxScore: grade.maxScore,
+          scorePercent: grade.scorePercent,
+          resultStatus: grade.status,
+          startedAt,
+          completedAt,
+        },
+        select: { id: true },
+      });
+    } catch (error) {
+      // Following the failed INSERT inside this transaction would hit 25P02;
+      // hand the collision to the outer handler, which uses a fresh transaction.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new IdempotentRunCollision({ schoolId, studentId, contextKey, idempotencyKey });
+      }
+      throw error;
+    }
 
     await tx.attempt.createMany({
       data: grade.items.map((item) => ({
@@ -300,8 +365,22 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
         pointsPossible: item.pointsPossible,
         status: item.status,
       })),
+      startedAt,
       completedAt,
     };
+  }).catch(async (error: unknown) => {
+    if (!(error instanceof IdempotentRunCollision)) throw error;
+    // The failed INSERT aborted its transaction, so read the winner in a new one.
+    const committed = await withSystem((tx) =>
+      tx.attemptRun.findUnique({
+        where: {
+          schoolId_studentId_contextKey_idempotencyKey: error.lookup,
+        },
+        include: { attempts: { orderBy: { ordinal: 'asc' } } },
+      }),
+    );
+    if (!committed) throw badRequest('تعذر استرجاع نتيجة المحاولة السابقة');
+    return toActivityResult(committed);
   });
 
   if (broadcastLaunchId) {

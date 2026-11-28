@@ -5,7 +5,7 @@
 export function emptyActivityDefinition(kind) {
     const base = { skillCodes: [], participantMode: 'INDIVIDUAL' };
     const grid = [
-        ['', ''],
+        ['a', 'b'],
         ['', ''],
     ];
     const options = ['الخيار ١', 'الخيار ٢'];
@@ -53,7 +53,8 @@ export function emptyActivityDefinition(kind) {
             const items = ['الأول', 'الثاني'];
             return {
                 config: { kind, ...base, items },
-                answerSpec: { kind, correctOrderIds: items },
+                // The public list is the display order, never the answer key.
+                answerSpec: { kind, correctOrderIds: [...items].reverse() },
             };
         }
         case 'FILL_IN_THE_BLANKS':

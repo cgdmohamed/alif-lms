@@ -1,3 +1,11 @@
+import { ACTIVITY_KINDS } from '@alif/activities';
+import {
+  activityAnswerSchema,
+  activityAnswerSpecSchema,
+  activityConfigSchema,
+  assertConfigSpecMatch,
+  startedAtSchema,
+} from '../activities/activity.schemas.js';
 import {
   ActivityResultStatus,
   CourseAccessRequestStatus,
@@ -104,13 +112,28 @@ export const createLessonSchema = lessonFields
   .refine((data) => data.type === LessonType.LIVE || data.live === undefined, {
     message: 'بيانات الجلسة المباشرة مسموحة للدروس المباشرة فقط',
     path: ['live'],
-  });
+  })
+  .refine(
+    (data) =>
+      data.kind !== LessonKind.ACTIVITY ||
+      (data.videoKey === undefined && data.durationSeconds === undefined),
+    { message: 'عنصر النشاط لا يقبل حقول الفيديو', path: ['kind'] },
+  )
+  .refine(
+    (data) =>
+      data.kind === LessonKind.ASSIGNMENT ||
+      (data.instructions === undefined && data.dueAt === undefined),
+    { message: 'حقول التسليم مسموحة للمهام فقط', path: ['kind'] },
+  );
 
 /** Content kind and delivery type are fixed at creation time. */
 export const updateLessonSchema = lessonFields
   .partial()
   .omit({ kind: true, type: true, live: true })
   .extend({
+    // `partial()` keeps the create default; PATCH must distinguish "absent"
+    // from an explicit attempt to attach assignment-only submission settings.
+    submissionType: z.nativeEnum(SubmissionType).optional(),
     content: z.string().max(50000).nullable().optional(),
   });
 
@@ -125,28 +148,85 @@ export const gradeSubmissionSchema = z.object({
   status: z.nativeEnum(SubmissionStatus).default(SubmissionStatus.GRADED),
 });
 
-const questionFields = z.object({
+/**
+ * A quiz question is either a legacy choice question or one reusable activity
+ * definition. Activity fields are private to the server and only valid on QUIZ
+ * items (enforced in the service).
+ */
+const questionShape = z.object({
   prompt: z.string().min(2).max(1000),
-  options: z.array(z.string().min(1).max(500)).min(2).max(6),
-  correctIndex: z.number().int().min(0),
+  options: z.array(z.string().min(1).max(500)).min(2).max(6).optional(),
+  correctIndex: z.number().int().min(0).optional(),
+  activityKind: z.enum(ACTIVITY_KINDS).optional(),
+  activityConfig: activityConfigSchema.optional(),
+  answerSpec: activityAnswerSpecSchema.optional(),
   points: z.number().int().positive().default(1),
   order: z.number().int().min(0).default(0),
 });
 
-const correctIndexInRange = (data: { options?: string[]; correctIndex?: number }) =>
-  data.correctIndex === undefined ||
-  data.options === undefined ||
-  data.correctIndex < data.options.length;
-
-const correctIndexIssue = {
-  message: 'رقم الإجابة الصحيحة خارج نطاق الخيارات',
-  path: ['correctIndex'] as ['correctIndex'],
+const validateQuestion = (
+  data: z.infer<typeof questionShape>,
+  ctx: z.RefinementCtx,
+  requireLegacy: boolean,
+) => {
+  const config = data.activityConfig;
+  const spec = data.answerSpec;
+  if (data.activityKind !== undefined && config && spec) {
+    if (config.kind !== data.activityKind) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'نوع النشاط لا يطابق تعريفه',
+        path: ['activityKind'],
+      });
+    }
+    try {
+      assertConfigSpecMatch(config, spec);
+    } catch (error) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: (error as Error).message,
+        path: ['answerSpec'],
+      });
+    }
+    return;
+  }
+  if (data.activityKind || config || spec) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'تعريف النشاط غير مكتمل',
+      path: ['activityConfig'],
+    });
+    return;
+  }
+  if (requireLegacy && (data.options === undefined || data.correctIndex === undefined)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'السؤال يحتاج خيارات وإجابة صحيحة',
+      path: ['options'],
+    });
+    return;
+  }
+  if (
+    data.correctIndex !== undefined &&
+    data.options !== undefined &&
+    data.correctIndex >= data.options.length
+  ) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: 'رقم الإجابة الصحيحة خارج نطاق الخيارات',
+      path: ['correctIndex'],
+    });
+  }
 };
 
-export const createQuestionSchema = questionFields.refine(correctIndexInRange, correctIndexIssue);
+export const createQuestionSchema = questionShape.superRefine((data, ctx) =>
+  validateQuestion(data, ctx, true),
+);
 
-/** Partial so omitted fields keep their current value; range check applies when both are sent. */
-export const updateQuestionSchema = questionFields.partial().refine(correctIndexInRange, correctIndexIssue);
+/** Partial so omitted fields keep their current value; service merges before grading. */
+export const updateQuestionSchema = questionShape
+  .partial()
+  .superRefine((data, ctx) => validateQuestion(data as z.infer<typeof questionShape>, ctx, false));
 
 export const reorderModulesSchema = z.object({
   orderedIds: z.array(z.string().uuid()).min(1).max(500),
@@ -161,7 +241,10 @@ export const reorderLessonsSchema = z.object({
  * checks every index against the frozen definition, never against client data.
  */
 export const submitQuizSchema = z.object({
-  answers: z.array(z.number().int().min(-1).max(999)).max(200),
+  /** Legacy choice index per question, or a full answer for an activity question. */
+  answers: z
+    .array(z.union([z.number().int().min(-1).max(999), activityAnswerSchema]))
+    .max(200),
   /** Client-generated retry key, scoped by the server to student + lesson + mode. */
   idempotencyKey: z
     .string()
@@ -171,6 +254,7 @@ export const submitQuizSchema = z.object({
     .regex(/^[A-Za-z0-9._:-]+$/, 'مفتاح محاولة غير صالح')
     .optional(),
   mode: z.nativeEnum(ExecutionMode).optional(),
+  startedAt: startedAtSchema.optional(),
 });
 
 /** Grading for open/non-auto-graded activity runs reuses assignment grade limits. */

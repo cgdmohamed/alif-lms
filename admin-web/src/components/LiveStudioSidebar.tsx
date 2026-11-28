@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import {
   Check,
   EyeOff,
@@ -111,11 +111,13 @@ export function LiveStudioSidebar({
   busy: string | null;
   activityLessons?: LiveActivityLessonOption[];
   liveActivity?: LiveActivityLaunchView | null;
-  onLaunchActivity?: (lessonId: string) => void;
+  onLaunchActivity?: (lessonId: string, groupKey?: string) => void;
   onCloseActivity?: () => void;
   activityBusy?: boolean;
   activityError?: string | null;
 }) {
+  const [groupKey, setGroupKey] = useState('');
+  const needsGroupKey = activityLessons.some((lesson) => lesson.participantMode === 'GROUP');
   const participation = useLiveParticipation(session.id, canManage);
   const {
     attendance,
@@ -383,14 +385,34 @@ export function LiveStudioSidebar({
       <TabsContent value="activities" className={TAB_CONTENT_CLASS}>
         <div className="mb-3 space-y-2">
           {activityError ? <ErrorBanner error={activityError} /> : null}
+          {needsGroupKey ? (
+            <Input
+              value={groupKey}
+              onChange={(event) => setGroupKey(event.target.value)}
+              placeholder="مفتاح المجموعة (مطلوب للأنشطة الجماعية)"
+              aria-label="مفتاح المجموعة"
+            />
+          ) : null}
           {liveActivity && !liveActivity.closedAt ? (
             <div className="rounded-xl bg-primary/10 p-3 text-sm">
               <p className="font-semibold text-primary">{liveActivity.title}</p>
-              <p className="mt-1 text-xs text-muted-foreground">
-                الإرسال: {liveActivity.summary.submissionCount} · التصحيح:{' '}
-                {liveActivity.summary.gradedCount} · الإجابات الصحيحة:{' '}
-                {liveActivity.summary.correctCount}
-              </p>
+              {liveActivity.summary ? (
+                <>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    المشاركون: {liveActivity.summary.participantCount} · الإرسال:{' '}
+                    {liveActivity.summary.submissionCount} · التصحيح:{' '}
+                    {liveActivity.summary.gradedCount} · كامل:{' '}
+                    {liveActivity.summary.fullCorrectCount}
+                  </p>
+                  {liveActivity.summary.groups.length > 0 ? (
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {liveActivity.summary.groups
+                        .map((group) => `${group.groupKey}: ${group.participantCount}`)
+                        .join(' · ')}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
               {onCloseActivity ? (
                 <Button
                   type="button"
@@ -429,7 +451,12 @@ export function LiveStudioSidebar({
                   type="button"
                   size="sm"
                   disabled={activityBusy || !onLaunchActivity}
-                  onClick={() => onLaunchActivity?.(lesson.lessonId)}
+                  onClick={() =>
+                    onLaunchActivity?.(
+                      lesson.lessonId,
+                      lesson.participantMode === 'GROUP' ? groupKey.trim() || undefined : undefined,
+                    )
+                  }
                 >
                   إطلاق
                 </Button>

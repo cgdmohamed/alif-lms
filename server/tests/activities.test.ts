@@ -5,8 +5,13 @@ import { prisma, withDb, withSystem, type DbContext } from '../src/db.js';
 import {
   gradeActivity,
   distributePoints,
+  InvalidActivityAnswerError,
 } from '../src/modules/activities/activity-engine.js';
-import { activityDefinitionSchema } from '../src/modules/activities/activity.schemas.js';
+import {
+  activityAnswerSchema,
+  activityDefinitionSchema,
+  activitySubmitSchema,
+} from '../src/modules/activities/activity.schemas.js';
 import {
   getActivityDefinition,
   saveActivityDefinition,
@@ -56,7 +61,7 @@ beforeAll(async () => {
     });
     moduleId = module.id;
     const lesson = await tx.lesson.create({
-      data: { moduleId: module.id, title: 'نشاط تفاعلي', order: 0 },
+      data: { moduleId: module.id, title: 'نشاط تفاعلي', order: 0, kind: 'ACTIVITY' },
     });
     lessonId = lesson.id;
     await tx.license.create({
@@ -237,6 +242,112 @@ describe('shared activity engine', () => {
     expect(result.status).toBe(ActivityResultStatus.UNANSWERED);
     expect(result.items[0].status).toBe(ActivityResultStatus.UNANSWERED);
   });
+
+  it('rejects duplicate, unknown and out-of-range learner values', () => {
+    const choiceConfig = { ...base, kind: 'MULTIPLE_CHOICE' as const, options: ['أ', 'ب', 'ج'] };
+    const choiceSpec = {
+      kind: 'MULTIPLE_CHOICE' as const,
+      options: ['أ', 'ب', 'ج'],
+      correctIndexes: [0, 2],
+    };
+    expect(() =>
+      gradeActivity(choiceConfig, choiceSpec, { kind: 'MULTIPLE_CHOICE', choiceIndexes: [1, 1] }, 3),
+    ).toThrow(InvalidActivityAnswerError);
+    expect(() =>
+      gradeActivity(choiceConfig, choiceSpec, { kind: 'MULTIPLE_CHOICE', choiceIndexes: [0, 3] }, 3),
+    ).toThrow(InvalidActivityAnswerError);
+    expect(() =>
+      gradeActivity(
+        { ...base, kind: 'SINGLE_CHOICE', options: ['أ', 'ب'] },
+        { kind: 'SINGLE_CHOICE', options: ['أ', 'ب'], correctIndex: 0 },
+        { kind: 'SINGLE_CHOICE', choiceIndex: 2 },
+        1,
+      ),
+    ).toThrow(InvalidActivityAnswerError);
+
+    const grid = [
+      ['a', 'b'],
+      ['c', 'd'],
+    ];
+    const wordConfig = {
+      ...base,
+      kind: 'WORD_SEARCH' as const,
+      grid,
+      targets: [
+        { id: 'w1', label: 'ab' },
+        { id: 'w2', label: 'cd' },
+      ],
+    };
+    const wordSpec = {
+      kind: 'WORD_SEARCH' as const,
+      words: [
+        { id: 'w1', value: 'ab', start: { row: 0, col: 0 }, direction: 'ACROSS' as const },
+        { id: 'w2', value: 'cd', start: { row: 1, col: 0 }, direction: 'ACROSS' as const },
+      ],
+    };
+    expect(() =>
+      gradeActivity(wordConfig, wordSpec, { kind: 'WORD_SEARCH', selectedWordIds: ['w1', 'w1'] }, 2),
+    ).toThrow(InvalidActivityAnswerError);
+    expect(() =>
+      gradeActivity(wordConfig, wordSpec, { kind: 'WORD_SEARCH', selectedWordIds: ['unknown'] }, 2),
+    ).toThrow(InvalidActivityAnswerError);
+
+    // Strict schemas reject extra fields before grading is even attempted.
+    expect(activityAnswerSchema.safeParse({ kind: 'SINGLE_CHOICE', choiceIndex: 0, extra: 1 }).success).toBe(
+      false,
+    );
+  });
+
+  it('scores multiple-choice sets exactly and word-search targets independently', () => {
+    const choiceConfig = { ...base, kind: 'MULTIPLE_CHOICE' as const, options: ['أ', 'ب', 'ج'] };
+    const choiceSpec = {
+      kind: 'MULTIPLE_CHOICE' as const,
+      options: ['أ', 'ب', 'ج'],
+      correctIndexes: [0, 2],
+    };
+    const partial = gradeActivity(
+      choiceConfig,
+      choiceSpec,
+      { kind: 'MULTIPLE_CHOICE', choiceIndexes: [0] },
+      3,
+    );
+    expect(partial).toMatchObject({ score: 0, status: 'GRADED' });
+    const exact = gradeActivity(
+      choiceConfig,
+      choiceSpec,
+      { kind: 'MULTIPLE_CHOICE', choiceIndexes: [2, 0] },
+      3,
+    );
+    expect(exact).toMatchObject({ score: 3, status: 'GRADED' });
+
+    const grid = [
+      ['a', 'b'],
+      ['c', 'd'],
+    ];
+    const words = gradeActivity(
+      {
+        ...base,
+        kind: 'WORD_SEARCH',
+        grid,
+        targets: [
+          { id: 'w1', label: 'ab' },
+          { id: 'w2', label: 'cd' },
+        ],
+      },
+      {
+        kind: 'WORD_SEARCH',
+        words: [
+          { id: 'w1', value: 'ab', start: { row: 0, col: 0 }, direction: 'ACROSS' },
+          { id: 'w2', value: 'cd', start: { row: 1, col: 0 }, direction: 'ACROSS' },
+        ],
+      },
+      { kind: 'WORD_SEARCH', selectedWordIds: ['w1'] },
+      4,
+    );
+    expect(words.score).toBe(2);
+    expect(words.items.map((item) => item.correct)).toEqual([true, false]);
+    expect(words.items.map((item) => item.pointsEarned)).toEqual([2, 0]);
+  });
 });
 
 describe('activity authoring and persistence', () => {
@@ -388,6 +499,25 @@ describe('activity authoring and persistence', () => {
     expect(otherMode.runId).not.toBe(first.runId);
   });
 
+  it('returns the committed run when two submissions race on one idempotency key', async () => {
+    const key = `race-${unique}`;
+    const input = {
+      answer: { kind: 'SINGLE_CHOICE' as const, choiceIndex: 1 },
+      idempotencyKey: key,
+      mode: 'PRACTICE' as const,
+    };
+    const [first, second] = await Promise.all([
+      submitActivity(lessonId, input, studentCtx()),
+      submitActivity(
+        lessonId,
+        { ...input, answer: { kind: 'SINGLE_CHOICE', choiceIndex: 0 } },
+        studentCtx(),
+      ),
+    ]);
+    expect(second.runId).toBe(first.runId);
+    expect(second.score).toBe(first.score);
+  });
+
   it('rejects an answer whose kind does not match the activity', async () => {
     await expect(
       submitActivity(
@@ -438,6 +568,30 @@ describe('activity authoring and persistence', () => {
     await saveActivityDefinition(lessonId, definition);
   });
 
+  it('records a supplied startedAt separately from the submission time', async () => {
+    const startedAt = new Date(Date.now() - 60_000).toISOString();
+    const answer = { kind: 'SINGLE_CHOICE' as const, choiceIndex: 1 };
+    expect(
+      activitySubmitSchema.safeParse({
+        answer,
+        startedAt: new Date(Date.now() + 60_000).toISOString(),
+      }).success,
+    ).toBe(false);
+    const result = await submitActivity(
+      lessonId,
+      { answer, startedAt, idempotencyKey: `clock-${unique}` },
+      studentCtx(),
+    );
+    expect(new Date(result.startedAt).toISOString()).toBe(startedAt);
+    expect(result.completedAt).not.toBeNull();
+    expect(result.completedAt!.getTime()).toBeGreaterThan(new Date(startedAt).getTime());
+    const row = await withSystem((tx) =>
+      tx.attemptRun.findUniqueOrThrow({ where: { id: result.runId } }),
+    );
+    expect(row.startedAt.toISOString()).toBe(startedAt);
+    expect(row.completedAt!.getTime()).toBeGreaterThan(row.startedAt.getTime());
+  });
+
   it('confines new run rows to the owning school tenant', async () => {
     const runId = (
       await submitActivity(
@@ -455,5 +609,18 @@ describe('activity authoring and persistence', () => {
     );
     expect(visible?.id).toBe(runId);
     expect(foreign).toBeNull();
+  });
+
+  it('requires a school license before a standalone activity can be submitted', async () => {
+    await expect(
+      submitActivity(
+        lessonId,
+        {
+          answer: { kind: 'SINGLE_CHOICE', choiceIndex: 1 },
+          idempotencyKey: `no-license-${unique}`,
+        },
+        { userId: studentId, schoolId: otherSchoolId },
+      ),
+    ).rejects.toThrow(/ترخيص|مكلف/);
   });
 });

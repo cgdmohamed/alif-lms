@@ -1,4 +1,11 @@
+import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
+import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { MembershipRole } from '@prisma/client';
 import { AccessToken, RoomServiceClient } from 'livekit-server-sdk';
 import request from 'supertest';
@@ -19,6 +26,7 @@ import { hashPassword } from '../src/utils/password.js';
 type Check = { name: string; ok: boolean; detail: string };
 
 const PLACEHOLDER_PREFIX = 'change-me';
+const runProcess = promisify(execFile);
 
 function configured(value: string | undefined): boolean {
   return Boolean(
@@ -45,12 +53,8 @@ function webhookSecretConfigured(): boolean {
 function checks(allowProduction: boolean, requireConsent: boolean): Check[] {
   const production = env.NODE_ENV === 'production';
   const urlOk = livekitUrlValid(env.LIVEKIT_URL, production);
-  const s3KeysProvided = Boolean(env.EGRESS_S3_ACCESS_KEY || env.EGRESS_S3_SECRET_ACCESS_KEY);
   const s3KeysOk =
-    !s3KeysProvided ||
-    Boolean(
-      configured(env.EGRESS_S3_ACCESS_KEY) && configured(env.EGRESS_S3_SECRET_ACCESS_KEY),
-    );
+    configured(env.EGRESS_S3_ACCESS_KEY) && configured(env.EGRESS_S3_SECRET_ACCESS_KEY);
 
   return [
     {
@@ -106,13 +110,18 @@ function checks(allowProduction: boolean, requireConsent: boolean): Check[] {
         : 'using AWS S3',
     },
     {
-      name: 'EGRESS_S3 credentials (optional)',
+      name: 'EGRESS_S3 credentials',
       ok: s3KeysOk,
-      detail: s3KeysProvided
-        ? s3KeysOk
-          ? 'local/dev credentials configured'
-          : 'both keys must be real values'
-        : 'IAM role expected on Egress worker',
+      detail: s3KeysOk
+        ? 'access and secret keys configured'
+        : 'real access and secret keys are required for Egress verification',
+    },
+    {
+      name: 'LIVE_RECORDING_FFMPEG_PATH',
+      ok: configured(env.LIVE_RECORDING_FFMPEG_PATH),
+      detail: configured(env.LIVE_RECORDING_FFMPEG_PATH)
+        ? env.LIVE_RECORDING_FFMPEG_PATH
+        : 'missing',
     },
     ...(requireConsent
       ? [
@@ -158,6 +167,56 @@ function statusOf(
     response.status === expected,
     `${label}: expected HTTP ${expected}, got ${response.status} (${errorCode(response.body)}) ${JSON.stringify(response.body)}`,
   );
+}
+
+/** The signed webhook describes a completed Egress file; upload a real MP4 so the merge path can probe it. */
+async function uploadVerificationSegment(key: string): Promise<() => Promise<void>> {
+  const workDir = await mkdtemp(join(tmpdir(), 'alif-livekit-e2e-'));
+  try {
+    const [width, height] = env.LIVE_EGRESS_RESOLUTION.toLowerCase().split('x').map(Number);
+    ensure(width > 0 && height > 0, 'invalid LIVE_EGRESS_RESOLUTION');
+    const file = join(workDir, 'segment.mp4');
+    await runProcess(
+      env.LIVE_RECORDING_FFMPEG_PATH,
+      [
+        '-y', '-f', 'lavfi', '-i', `color=c=black:s=${width}x${height}:r=30`,
+        '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000',
+        '-t', '2', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-shortest', file,
+      ],
+      { timeout: 120_000, maxBuffer: 4 * 1024 * 1024 },
+    );
+    const client = new S3Client({
+      region: env.EGRESS_S3_REGION,
+      credentials: {
+        accessKeyId: env.EGRESS_S3_ACCESS_KEY!,
+        secretAccessKey: env.EGRESS_S3_SECRET_ACCESS_KEY!,
+      },
+      ...(env.EGRESS_S3_ENDPOINT ? { endpoint: env.EGRESS_S3_ENDPOINT, forcePathStyle: true } : {}),
+    });
+    await client.send(
+      new PutObjectCommand({
+        Bucket: env.EGRESS_S3_BUCKET,
+        Key: key,
+        Body: createReadStream(file),
+        ContentType: 'video/mp4',
+      }),
+    );
+  } catch (error) {
+    await rm(workDir, { recursive: true, force: true }).catch(() => undefined);
+    throw error;
+  }
+  return () => rm(workDir, { recursive: true, force: true });
+}
+
+async function waitFor<T>(label: string, read: () => Promise<T | null>, timeoutMs = 20_000): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const value = await read();
+    if (value) return value;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  throw new Error(`timed out waiting for ${label}`);
 }
 
 type JwtClaims = {
@@ -345,6 +404,7 @@ async function run(): Promise<void> {
   );
   let authHeader: string | undefined;
   let stopAttempted = false;
+  let removeSegmentDir: (() => Promise<void>) | undefined;
 
   try {
     await rooms.createRoom({
@@ -485,8 +545,24 @@ async function run(): Promise<void> {
     ensure(!('roomName' in statusResponse.body.state), 'roomName leaked in recording status');
     console.log('PASS recording status returned only safe state');
 
+    // The terminal Egress webhook is only final when the host has requested a
+    // stop; stop first so the webhook can close the last segment.
+    const stop = await request(app)
+      .post(`/api/v1/live/sessions/${fixture.sessionId}/recording/stop`)
+      .set('Authorization', authHeader);
+    statusOf(stop, 200, 'stop Egress');
+    ensure(
+      stop.body.status === 'stopped' || stop.body.status === 'already_stopped',
+      `Egress did not stop (${String(stop.body.error?.code ?? 'unknown')})`,
+    );
+    stopAttempted = true;
+    console.log(`PASS Egress recording stopped (requestId=${String(stop.body.requestId ?? 'n/a')})`);
+
     const prefix = env.EGRESS_S3_KEY_PREFIX.replace(/^\/+|\/+$/g, '');
     const filename = `${prefix ? `${prefix}/` : ''}livekit-e2e/${fixture.sessionId}/${unique}.mp4`;
+    removeSegmentDir = await uploadVerificationSegment(filename);
+    console.log('PASS real MP4 uploaded to the Egress recording key');
+
     const webhookRaw = JSON.stringify({
       event: 'egress_ended',
       egressInfo: {
@@ -505,7 +581,12 @@ async function run(): Promise<void> {
       .set('Authorization', webhookToken)
       .send(webhookRaw);
     statusOf(webhookResponse, 200, 'signed Egress webhook');
-    ensure(webhookResponse.body.status === 'processed', 'Egress webhook was not processed');
+    // Segmented recordings are finalized asynchronously, so the webhook returns
+    // 'ignored' after scheduling the merge; legacy single segments return 'processed'.
+    ensure(
+      webhookResponse.body.status === 'processed' || webhookResponse.body.status === 'ignored',
+      `Egress webhook was not processed (${String(webhookResponse.body.status)})`,
+    );
 
     const duplicate = await request(app)
       .post('/api/v1/live/recordings/webhook')
@@ -515,12 +596,15 @@ async function run(): Promise<void> {
     statusOf(duplicate, 200, 'duplicate Egress webhook');
     ensure(duplicate.body.status === 'duplicate', 'Egress webhook is not idempotent');
 
-    const stored = await withSystem(async (tx) => {
-      const lessons = await tx.lesson.findMany({
-        where: { type: 'LIVE_RECORDING', videoKey: filename },
+    const stored = await waitFor('recording lesson and session key', async () => {
+      const value = await withSystem(async (tx) => {
+        const lessons = await tx.lesson.findMany({
+          where: { type: 'LIVE_RECORDING', videoKey: filename },
+        });
+        const session = await tx.liveSession.findUnique({ where: { id: fixture.sessionId } });
+        return { lessons, session };
       });
-      const session = await tx.liveSession.findUnique({ where: { id: fixture.sessionId } });
-      return { lessons, session };
+      return value.lessons.length === 1 && value.session?.recordingKey ? value : null;
     });
     ensure(stored.lessons.length === 1, 'expected exactly one recording lesson');
     ensure(stored.lessons[0]?.liveSessionId === fixture.sessionId, 'lesson is not linked to session');
@@ -537,34 +621,25 @@ async function run(): Promise<void> {
     }
     console.log('PASS session detail exposes hasRecording without internal identifiers');
 
-    if (env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE) {
-      const playback = await request(app)
-        .get(`/api/v1/live/sessions/${fixture.sessionId}/playback`)
-        .set('Authorization', authHeader);
-      statusOf(playback, 200, 'recording playback');
-      ensure(playback.body.kind === 'RECORDING', 'playback kind is not RECORDING');
-      ensure(typeof playback.body.url === 'string' && playback.body.url.length > 0, 'playback URL missing');
-      console.log('PASS authorized playback URL resolved from server-side template');
-    } else {
-      console.log('SKIP playback URL check: LIVE_RECORDING_PLAYBACK_URL_TEMPLATE is not set');
-    }
-
-    const stop = await request(app)
-      .post(`/api/v1/live/sessions/${fixture.sessionId}/recording/stop`)
-      .set('Authorization', authHeader);
-    statusOf(stop, 200, 'stop Egress');
-    ensure(
-      stop.body.status === 'stopped' || stop.body.status === 'already_stopped',
-      `Egress did not stop (${String(stop.body.error?.code ?? 'unknown')})`,
-    );
-    stopAttempted = true;
-    console.log(`PASS Egress recording stopped (requestId=${String(stop.body.requestId ?? 'n/a')})`);
-
     const end = await request(app)
       .post(`/api/v1/live/sessions/${fixture.sessionId}/end`)
       .set('Authorization', authHeader);
     statusOf(end, 200, 'end live session');
     ensure(end.body.status === 'ENDED', 'session did not enter ENDED');
+
+    // After the session ends, playback must resolve server-side without leaking
+    // the recording key. Presigned S3 is the primary path; the CDN template is
+    // the fallback when app-side read credentials are unavailable.
+    const playback = await request(app)
+      .get(`/api/v1/live/sessions/${fixture.sessionId}/playback`)
+      .set('Authorization', authHeader);
+    statusOf(playback, 200, 'recording playback');
+    ensure(playback.body.kind === 'RECORDING', 'playback kind is not RECORDING');
+    ensure(typeof playback.body.url === 'string' && playback.body.url.length > 0, 'playback URL missing');
+    for (const key of ['recordingKey', 'egressId', 'apiKey', 'apiSecret']) {
+      ensure(!(key in playback.body), `${key} leaked in playback response`);
+    }
+    console.log('PASS authorized recording playback URL resolved server-side');
 
     console.log('PASS real LiveKit RTC + Egress + webhook integration test completed');
   } finally {
@@ -579,6 +654,7 @@ async function run(): Promise<void> {
     }
     await rooms.deleteRoom(fixture.roomName).catch(() => undefined);
     await cleanup(fixture);
+    if (removeSegmentDir) await removeSegmentDir().catch(() => undefined);
   }
 }
 

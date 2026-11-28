@@ -8,6 +8,9 @@ export declare const PARTICIPANT_MODES: readonly ["INDIVIDUAL", "GROUP"];
 export type ParticipantMode = (typeof PARTICIPANT_MODES)[number];
 export declare const GRADING_STATUSES: readonly ["GRADED", "PENDING", "POLL", "UNANSWERED", "INVALID"];
 export type GradingStatus = (typeof GRADING_STATUSES)[number];
+/** Optional reporting classification carried in the public activity config. */
+export declare const ASSESSMENT_KINDS: readonly ["PRE", "POST", "NONE"];
+export type AssessmentKind = (typeof ASSESSMENT_KINDS)[number];
 export declare const ACTIVITY_CAPABILITIES: Record<ActivityKind, {
     autoGradable: boolean;
     exposesCorrectAnswer: boolean;

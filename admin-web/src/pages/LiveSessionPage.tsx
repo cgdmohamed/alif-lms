@@ -182,8 +182,25 @@ export function LiveSessionPage({
     void refreshLiveActivity().catch((err) => setActivityError(errorText(err)));
   }, [canManage, refreshLiveActivity, session?.status]);
 
+  // The launch response has no summary; refresh the host-only aggregate so the
+  // answer-free canvas keeps showing live results while the activity is open.
+  useEffect(() => {
+    if (
+      !canManage ||
+      session?.status !== 'LIVE' ||
+      !liveActivity ||
+      liveActivity.closedAt
+    ) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      void refreshLiveActivity().catch((err) => setActivityError(errorText(err)));
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [canManage, session?.status, liveActivity?.launchId, liveActivity?.closedAt, refreshLiveActivity]);
+
   const launchActivity = useCallback(
-    async (lessonId: string) => {
+    async (lessonId: string, groupKey?: string) => {
       if (!currentSessionId) return;
       setActivityBusy(true);
       setActivityError(null);
@@ -191,7 +208,7 @@ export function LiveSessionPage({
         setLiveActivity(
           await api<LiveActivityLaunchView>(`/live/sessions/${currentSessionId}/activities`, {
             method: 'POST',
-            body: { lessonId },
+            body: { lessonId, ...(groupKey?.trim() ? { groupKey: groupKey.trim() } : {}) },
           }),
         );
         setNotice('تم إطلاق النشاط على شاشة البث');
@@ -529,6 +546,8 @@ export function LiveSessionPage({
                           launchId: liveActivity.launchId,
                           title: liveActivity.title,
                           config: liveActivity.config,
+                          launchedAt: liveActivity.launchedAt,
+                          summary: liveActivity.summary,
                         }
                       : null
                   }
@@ -579,7 +598,7 @@ export function LiveSessionPage({
                 busy={busy}
                 activityLessons={activityLessons}
                 liveActivity={liveActivity}
-                onLaunchActivity={(lessonId) => void launchActivity(lessonId)}
+                onLaunchActivity={(lessonId, groupKey) => void launchActivity(lessonId, groupKey)}
                 onCloseActivity={() => void closeActivity()}
                 activityBusy={activityBusy}
                 activityError={activityError}

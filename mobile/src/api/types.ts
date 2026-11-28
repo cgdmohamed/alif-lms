@@ -1,9 +1,13 @@
-import type { ActivityConfig, LiveActivityInfo } from '@alif/activities';
+import type {
+  ActivityConfig,
+  LiveActivityInfo,
+  LiveActivitySummary,
+} from '@alif/activities';
 
 export type GlobalRole = 'PLATFORM_OWNER' | 'PLATFORM_INSTRUCTOR' | 'NONE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
-export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT';
+export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT' | 'ACTIVITY';
 export type LessonType = 'VIDEO' | 'TEXT' | 'LIVE_RECORDING' | 'LIVE';
 export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
 export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
@@ -147,6 +151,9 @@ export type Question = {
   options: string[];
   points: number;
   order: number;
+  /** Reusable activity definition; the private answer spec is never serialized. */
+  activityKind?: string | null;
+  activityConfig?: unknown;
 };
 
 export type LessonAttachment = {
@@ -288,11 +295,8 @@ export type LiveActivityLaunchView = LiveActivityInfo & {
   title: string;
   config: ActivityConfig;
   closedAt: string | null;
-  summary: {
-    submissionCount: number;
-    gradedCount: number;
-    correctCount: number;
-  };
+  /** Answer-free aggregate results broadcast to session attendees; optional on REST current-activity responses. */
+  summary?: LiveActivitySummary;
 };
 
 export type LivePlaybackSource = {

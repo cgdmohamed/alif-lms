@@ -283,6 +283,47 @@ describe('course content items', () => {
     expect(res.body.content).toContain('محتوى محدّث');
   });
 
+  it('rejects interactive definitions on text, video, recording and assignment items', async () => {
+    const definition = {
+      config: {
+        kind: 'SINGLE_CHOICE',
+        skillCodes: [],
+        participantMode: 'INDIVIDUAL',
+        options: ['أ', 'ب'],
+      },
+      answerSpec: {
+        kind: 'SINGLE_CHOICE',
+        options: ['أ', 'ب'],
+        correctIndex: 0,
+      },
+    };
+    const recordingId = await withSystem(async (tx) => {
+      const recording = await tx.lesson.create({
+        data: { moduleId, title: 'تسجيل لقاء', type: 'LIVE_RECORDING', order: 4 },
+      });
+      return recording.id;
+    });
+    for (const id of [textLessonId, lessonId, recordingId, assignmentId]) {
+      const res = await request(app)
+        .put(`/api/v1/activities/lessons/${id}/definition`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send(definition);
+      expect(res.status).toBe(400);
+    }
+
+    const activity = await request(app)
+      .post(`/api/v1/library/modules/${moduleId}/lessons`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ title: 'نشاط مستقل', kind: 'ACTIVITY', order: 5 });
+    expect(activity.status).toBe(201);
+    const saved = await request(app)
+      .put(`/api/v1/activities/lessons/${activity.body.id}/definition`)
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send(definition);
+    expect(saved.status).toBe(200);
+    expect(saved.body).not.toHaveProperty('answerSpec');
+  });
+
   it('lists quiz and assignment items in student overviews', async () => {
     const quizzes = await request(app)
       .get('/api/v1/library/quizzes/me')

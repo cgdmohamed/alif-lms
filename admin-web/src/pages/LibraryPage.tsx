@@ -56,6 +56,7 @@ const CONTENT_KIND_LABELS: Record<LessonKind, string> = {
   LESSON: 'درس',
   QUIZ: 'اختبار',
   ASSIGNMENT: 'تكليف',
+  ACTIVITY: 'نشاط تفاعلي',
 };
 
 const SUBMISSION_TYPE_LABELS: Record<SubmissionType, string> = {
@@ -315,6 +316,7 @@ export function LibraryPage({
       } else if (kind === 'lesson' && parentId) {
         const isAssignment = lessonForm.itemKind === 'ASSIGNMENT';
         const isQuiz = lessonForm.itemKind === 'QUIZ';
+        const isActivity = lessonForm.itemKind === 'ACTIVITY';
         const isLive = lessonForm.itemKind === 'LESSON' && lessonForm.type === 'LIVE';
         if (
           lessonForm.itemKind === 'LESSON' &&
@@ -351,13 +353,13 @@ export function LibraryPage({
             content: lessonForm.content,
             ...assignmentFields,
           };
-          if (!isQuiz && !isAssignment && lessonForm.type === 'VIDEO' && videoMode === 'link') {
+          if (!isQuiz && !isAssignment && !isActivity && lessonForm.type === 'VIDEO' && videoMode === 'link') {
             const url = videoUrl.trim();
             if (!url) throw new Error('أدخل رابط الفيديو الخارجي');
             Object.assign(body, { videoKey: url });
           }
           await api(`/library/lessons/${editingLessonId}`, { method: 'PATCH', body });
-          if (!isQuiz && !isAssignment && lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
+          if (!isQuiz && !isAssignment && !isActivity && lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
             const data = new FormData();
             data.append('file', videoFile);
             await apiUpload(`/library/lessons/${editingLessonId}/video`, data);
@@ -369,7 +371,7 @@ export function LibraryPage({
           const body = {
             title: lessonForm.title,
             kind: lessonForm.itemKind,
-            type: isQuiz || isAssignment ? 'VIDEO' : lessonForm.type,
+            type: isQuiz || isAssignment || isActivity ? 'VIDEO' : lessonForm.type,
             ...(lessonForm.content ? { content: lessonForm.content } : {}),
             order: module?.lessons.length ?? 0,
             ...assignmentFields,
@@ -386,7 +388,7 @@ export function LibraryPage({
                 }
               : {}),
           };
-          if (!isQuiz && !isAssignment && lessonForm.type === 'VIDEO') {
+          if (!isQuiz && !isAssignment && !isActivity && lessonForm.type === 'VIDEO') {
             if (videoMode === 'link') {
               const url = videoUrl.trim();
               if (!url) throw new Error('أدخل رابط الفيديو الخارجي');
@@ -399,7 +401,7 @@ export function LibraryPage({
             method: 'POST',
             body,
           });
-          if (!isQuiz && !isAssignment && lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
+          if (!isQuiz && !isAssignment && !isActivity && lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
             const data = new FormData();
             data.append('file', videoFile);
             await apiUpload(`/library/lessons/${created.id}/video`, data);
@@ -915,6 +917,7 @@ export function LibraryPage({
                           { label: 'درس جديد', onSelect: () => open('lesson', module.id, 'LESSON') },
                           { label: 'اختبار جديد', onSelect: () => open('lesson', module.id, 'QUIZ') },
                           { label: 'تكليف جديد', onSelect: () => open('lesson', module.id, 'ASSIGNMENT') },
+                          { label: 'نشاط تفاعلي جديد', onSelect: () => open('lesson', module.id, 'ACTIVITY') },
                         ]}
                       />
                     )}
@@ -939,17 +942,19 @@ export function LibraryPage({
                               <div className="min-w-0">
                                 <strong>{lesson.title}</strong>
                                 <small className="muted block">
-                                  {lesson.kind === 'QUIZ'
-                                    ? `اختبار · ${lesson.questions.length} سؤال`
-                                    : lesson.kind === 'ASSIGNMENT'
-                                      ? `تكليف · ${SUBMISSION_TYPE_LABELS[lesson.submissionType]}${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`
-                                      : lesson.type === 'TEXT'
-                                        ? 'نص'
-                                        : lesson.type === 'LIVE_RECORDING'
-                                          ? 'تسجيل لقاء'
-                                          : lesson.type === 'LIVE'
-                                            ? 'لقاء مباشر'
-                                            : 'فيديو'}
+                                  {lesson.kind === 'ACTIVITY'
+                                    ? CONTENT_KIND_LABELS.ACTIVITY
+                                    : lesson.kind === 'QUIZ'
+                                      ? `اختبار · ${lesson.questions.length} سؤال`
+                                      : lesson.kind === 'ASSIGNMENT'
+                                        ? `تكليف · ${SUBMISSION_TYPE_LABELS[lesson.submissionType]}${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`
+                                        : lesson.type === 'TEXT'
+                                          ? 'نص'
+                                          : lesson.type === 'LIVE_RECORDING'
+                                            ? 'تسجيل لقاء'
+                                            : lesson.type === 'LIVE'
+                                              ? 'لقاء مباشر'
+                                              : 'فيديو'}
                                   {lesson.kind === 'LESSON' && lesson.durationSeconds
                                     ? ` · ${lesson.durationSeconds} ث`
                                     : ''}
@@ -1011,14 +1016,16 @@ export function LibraryPage({
                                       سؤال جديد
                                     </Button>
                                   )}
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => setActivityLesson(lesson)}
-                                  >
-                                    {lesson.activityKind ? 'تعديل النشاط' : 'نشاط تفاعلي'}
-                                  </Button>
+                                  {lesson.kind === 'ACTIVITY' && (
+                                    <Button
+                                      type="button"
+                                      variant="ghost"
+                                      size="sm"
+                                      onClick={() => setActivityLesson(lesson)}
+                                    >
+                                      {lesson.activityKind ? 'تعديل النشاط' : 'نشاط تفاعلي'}
+                                    </Button>
+                                  )}
                                   <Button
                                     type="button"
                                     variant="ghost"

@@ -1,4 +1,4 @@
-import { useRef, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import {
   emptyAnswer,
@@ -8,7 +8,7 @@ import {
 } from '@alif/activities';
 import { api } from '../api/client';
 import { createRequestId } from '../api/deviceId';
-import type { ActivityResult, Lesson, LiveActivityLaunchView } from '../api/types';
+import type { ActivityResult, Lesson, LiveActivityLaunchView, Question } from '../api/types';
 import { colors, fontSize, minTouch, radius, space } from '../theme';
 import { AppButton } from './ui/AppButton';
 import { Banner } from './ui/Banner';
@@ -34,6 +34,11 @@ function updateAnswer(
   return { ...answer, ...patch } as ActivityAnswer;
 }
 
+function formatSeconds(seconds: number): string {
+  const minutes = Math.floor(seconds / 60);
+  return `${String(minutes).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+}
+
 /**
  * One generic renderer for every shared activity kind. The same component
  * serves QUIZ/PRACTICE and live launches; live submissions use the snapshot
@@ -42,22 +47,66 @@ function updateAnswer(
 export function ActivityPlayer({
   lesson,
   liveLaunch,
+  question,
+  initialAnswer,
+  onAnswerChange,
 }: {
   lesson?: Lesson;
   liveLaunch?: LiveActivityLaunchView;
+  /** Quiz question mode: the parent owns the final quiz submission. */
+  question?: Question;
+  /** Parent-held answer so reopening a quiz shows the learner's previous input. */
+  initialAnswer?: ActivityAnswer;
+  onAnswerChange?: (answer: ActivityAnswer) => void;
 }): ReactElement | null {
-  const config = (liveLaunch?.config ?? lesson?.activityConfig) as ActivityConfig | undefined;
+  const config = (liveLaunch?.config ?? question?.activityConfig ?? lesson?.activityConfig) as
+    | ActivityConfig
+    | undefined;
   const [answer, setAnswer] = useState<ActivityAnswer>(() =>
-    config ? emptyAnswer(config.kind) : { kind: 'OPEN', text: '' },
+    initialAnswer ?? (config ? emptyAnswer(config.kind) : { kind: 'OPEN', text: '' }),
   );
+  const [remaining, setRemaining] = useState<number | null>(null);
   const [result, setResult] = useState<ActivityResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestKey = useRef(createRequestId());
+  // The countdown and submission timestamp must survive effect reruns/remounts.
+  const launchedAtMs = liveLaunch?.launchedAt ? Date.parse(liveLaunch.launchedAt) : NaN;
+  const startedAtRef = useRef(Number.isFinite(launchedAtMs) ? launchedAtMs : Date.now());
+  const answerCallbackRef = useRef(onAnswerChange);
+  const answerTouchedRef = useRef(false);
+
+  useEffect(() => {
+    answerCallbackRef.current = onAnswerChange;
+  }, [onAnswerChange]);
+
+  // Parent-owned quiz answers are synced after commit, never from inside the
+  // state updater, so rapid edits stay in order without render-phase callbacks.
+  useEffect(() => {
+    if (answerTouchedRef.current) answerCallbackRef.current?.(answer);
+  }, [answer]);
+
+  useEffect(() => {
+    if (!config?.timeLimitSeconds) {
+      setRemaining(null);
+      return;
+    }
+    const started = startedAtRef.current;
+    const update = () => {
+      const elapsed = Number.isFinite(started)
+        ? Math.max(0, Math.floor((Date.now() - started) / 1000))
+        : 0;
+      setRemaining(Math.max(0, config.timeLimitSeconds! - elapsed));
+    };
+    update();
+    const timer = setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [config]);
 
   if (!config) return null;
 
   function patch(patchValue: Partial<ActivityAnswer>) {
+    answerTouchedRef.current = true;
     setAnswer((current) => updateAnswer(current, patchValue));
   }
 
@@ -65,21 +114,25 @@ export function ActivityPlayer({
     setBusy(true);
     setError(null);
     try {
+      const startedAt = new Date(startedAtRef.current).toISOString();
       setResult(
         await api<ActivityResult>(
           `/activities/lessons/${liveLaunch?.lessonId ?? lesson?.id}/submit`,
           {
             method: 'POST',
-            body: liveLaunch
-              ? {
-                  answer,
-                  mode: 'LIVE',
-                  liveSessionId: liveLaunch.sessionId,
-                  launchId: liveLaunch.launchId,
-                  groupKey: liveLaunch.groupKey,
-                  idempotencyKey: requestKey.current,
-                }
-              : { answer, mode: 'PRACTICE', idempotencyKey: requestKey.current },
+            body: {
+              answer,
+              startedAt,
+              ...(liveLaunch
+                ? {
+                    mode: 'LIVE',
+                    liveSessionId: liveLaunch.sessionId,
+                    launchId: liveLaunch.launchId,
+                    groupKey: liveLaunch.groupKey,
+                    idempotencyKey: requestKey.current,
+                  }
+                : { mode: 'PRACTICE', idempotencyKey: requestKey.current }),
+            },
           },
         ),
       );
@@ -250,13 +303,20 @@ export function ActivityPlayer({
         <Text style={localStyles.title}>{liveLaunch.title}</Text>
       ) : null}
       <Text style={localStyles.kind}>{KIND_LABELS[config.kind]}</Text>
+      {remaining !== null ? (
+        <Text accessibilityLiveRegion="polite" style={localStyles.kind}>
+          الوقت المتبقي: {formatSeconds(remaining)}
+        </Text>
+      ) : null}
       <ScrollView nestedScrollEnabled style={localStyles.fields}>
         {fields}
       </ScrollView>
       {error ? <Banner tone="error" message={error} /> : null}
-      {statusMessage ? <Banner tone="success" message={statusMessage} /> : null}
-      <AppButton label="إرسال" icon="send" busy={busy} onPress={() => void submit()} />
-      {result ? (
+      {statusMessage && !question ? <Banner tone="success" message={statusMessage} /> : null}
+      {question ? null : (
+        <AppButton label="إرسال" icon="send" busy={busy} onPress={() => void submit()} />
+      )}
+      {result && !question ? (
         <AppButton
           label="محاولة جديدة"
           variant="quiet"

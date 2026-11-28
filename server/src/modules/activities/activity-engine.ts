@@ -1,4 +1,5 @@
 import {
+  ACTIVITY_CAPABILITIES,
   normalizeText,
   STRICT_TEXT_NORMALIZATION,
   type ActivityAnswer,
@@ -12,6 +13,13 @@ import { ActivityResultStatus } from '@prisma/client';
 export class AnswerKindMismatchError extends Error {
   constructor() {
     super('ACTIVITY_ANSWER_KIND_MISMATCH');
+  }
+}
+
+/** Duplicate, unknown or out-of-range learner values are never graded. */
+export class InvalidActivityAnswerError extends Error {
+  constructor() {
+    super('ACTIVITY_INVALID_ANSWER');
   }
 }
 
@@ -47,12 +55,137 @@ export function distributePoints(total: number, count: number): number[] {
   return points;
 }
 
-function sameSet(left: string[], right: string[]): boolean {
-  return left.length === right.length && new Set(left).size === new Set([...left, ...right]).size;
+function sameSet<T>(left: T[], right: T[]): boolean {
+  const first = new Set(left);
+  const second = new Set(right);
+  return (
+    first.size === left.length &&
+    second.size === right.length &&
+    first.size === second.size &&
+    [...second].every((value) => first.has(value))
+  );
 }
 
 function normalized(value: string, options?: TextNormalizationOptions): string {
   return normalizeText(value, options ?? STRICT_TEXT_NORMALIZATION);
+}
+
+function invalid(): never {
+  throw new InvalidActivityAnswerError();
+}
+
+function inRange(index: number, length: number): boolean {
+  return Number.isInteger(index) && index >= 0 && index < length;
+}
+
+/**
+ * Validates learner values against the frozen definition. Schema parsing checks
+ * shapes; only this function knows which ids/indexes belong to this activity.
+ */
+export function assertActivityAnswerValid(
+  config: ActivityConfig,
+  spec: ActivityAnswerSpec,
+  answer: ActivityAnswer,
+): void {
+  if (answer.kind !== config.kind || answer.kind !== spec.kind) {
+    throw new AnswerKindMismatchError();
+  }
+  switch (answer.kind) {
+    case 'SINGLE_CHOICE':
+      if (spec.kind !== 'SINGLE_CHOICE' || config.kind !== 'SINGLE_CHOICE') {
+        throw new AnswerKindMismatchError();
+      }
+      if (answer.choiceIndex !== null && !inRange(answer.choiceIndex, config.options.length)) {
+        invalid();
+      }
+      break;
+    case 'MULTIPLE_CHOICE':
+      if (spec.kind !== 'MULTIPLE_CHOICE' || config.kind !== 'MULTIPLE_CHOICE') {
+        throw new AnswerKindMismatchError();
+      }
+      if (
+        new Set(answer.choiceIndexes).size !== answer.choiceIndexes.length ||
+        answer.choiceIndexes.some((index) => !inRange(index, config.options.length))
+      ) {
+        invalid();
+      }
+      break;
+    case 'TRUE_FALSE':
+      break;
+    case 'CROSSWORD': {
+      if (spec.kind !== 'CROSSWORD') throw new AnswerKindMismatchError();
+      const ids = new Set(spec.entries.map((entry) => entry.id));
+      if (Object.keys(answer.entries).some((key) => !ids.has(key))) invalid();
+      break;
+    }
+    case 'WORD_SEARCH': {
+      if (spec.kind !== 'WORD_SEARCH') throw new AnswerKindMismatchError();
+      const ids = new Set(spec.words.map((word) => word.id));
+      if (
+        new Set(answer.selectedWordIds).size !== answer.selectedWordIds.length ||
+        answer.selectedWordIds.some((id) => !ids.has(id))
+      ) {
+        invalid();
+      }
+      break;
+    }
+    case 'MATCHING': {
+      if (spec.kind !== 'MATCHING' || config.kind !== 'MATCHING') {
+        throw new AnswerKindMismatchError();
+      }
+      const left = new Set(config.left);
+      const right = new Set(config.right);
+      const values = Object.values(answer.pairs);
+      if (
+        Object.keys(answer.pairs).some((key) => !left.has(key)) ||
+        values.some((value) => !right.has(value)) ||
+        new Set(values).size !== values.length
+      ) {
+        invalid();
+      }
+      break;
+    }
+    case 'ORDERING':
+      if (config.kind !== 'ORDERING') throw new AnswerKindMismatchError();
+      if (
+        new Set(answer.orderedIds).size !== answer.orderedIds.length ||
+        answer.orderedIds.some((id) => !config.items.includes(id))
+      ) {
+        invalid();
+      }
+      break;
+    case 'FILL_IN_THE_BLANKS': {
+      if (spec.kind !== 'FILL_IN_THE_BLANKS') throw new AnswerKindMismatchError();
+      const ids = new Set(spec.blanks.map((blank) => blank.id));
+      if (Object.keys(answer.blanks).some((key) => !ids.has(key))) invalid();
+      break;
+    }
+    case 'POLL':
+      if (config.kind !== 'POLL') throw new AnswerKindMismatchError();
+      if (answer.optionIndex !== null && !inRange(answer.optionIndex, config.options.length)) {
+        invalid();
+      }
+      break;
+    case 'OPEN':
+      break;
+  }
+}
+
+/** Number of independently scoreable items, used when a lesson has no maxPoints. */
+export function gradableItemCount(config: ActivityConfig, spec: ActivityAnswerSpec): number {
+  if (!ACTIVITY_CAPABILITIES[config.kind].autoGradable) return 1;
+  switch (spec.kind) {
+    case 'CROSSWORD':
+      return spec.entries.length;
+    case 'WORD_SEARCH':
+      return spec.words.length;
+    case 'MATCHING':
+      return Object.keys(spec.correctPairs).length;
+    case 'FILL_IN_THE_BLANKS':
+      return spec.blanks.length;
+    default:
+      return 1;
+  }
 }
 
 /**
@@ -65,9 +198,7 @@ export function gradeActivity(
   answer: ActivityAnswer,
   maxScore: number,
 ): ActivityGrade {
-  if (answer.kind !== config.kind || answer.kind !== spec.kind) {
-    throw new AnswerKindMismatchError();
-  }
+  assertActivityAnswerValid(config, spec, answer);
   const options = config.normalization;
   let draft: DraftItem[];
 
@@ -95,10 +226,7 @@ export function gradeActivity(
           ordinal: 0,
           answer: { kind: answer.kind, choiceIndexes: choices },
           answerIndex: -1,
-          correct:
-            choices.length > 0 &&
-            choices.length === spec.correctIndexes.length &&
-            choices.every((choice) => spec.correctIndexes.includes(choice)),
+          correct: choices.length > 0 && sameSet(choices, spec.correctIndexes),
           status:
             choices.length === 0 ? ActivityResultStatus.UNANSWERED : ActivityResultStatus.GRADED,
         },
@@ -137,17 +265,24 @@ export function gradeActivity(
     case 'WORD_SEARCH': {
       if (spec.kind !== 'WORD_SEARCH') throw new AnswerKindMismatchError();
       const selected = answer.selectedWordIds;
-      const expected = spec.words.map((word) => word.id);
-      draft = [
-        {
-          ordinal: 0,
-          answer: { kind: answer.kind, selectedWordIds: selected },
+      // Each target is scored separately, like crossword entries and blanks.
+      draft = spec.words.map((word, ordinal) => {
+        const found = selected.includes(word.id);
+        return {
+          ordinal,
+          itemId: word.id,
+          answer: {
+            kind: answer.kind,
+            selectedWordIds: found ? [word.id] : [],
+          },
           answerIndex: -1,
-          correct: sameSet(selected, expected),
+          correct: found,
           status:
-            selected.length === 0 ? ActivityResultStatus.UNANSWERED : ActivityResultStatus.GRADED,
-        },
-      ];
+            selected.length === 0
+              ? ActivityResultStatus.UNANSWERED
+              : ActivityResultStatus.GRADED,
+        };
+      });
       break;
     }
     case 'MATCHING': {

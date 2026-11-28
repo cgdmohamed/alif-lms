@@ -1,12 +1,15 @@
 import {
+  ACTIVITY_CAPABILITIES,
   LIVE_ACTIVITY_EVENT,
   type ActivityConfig,
+  type LiveActivityGroupSummary,
   type LiveActivityInfo,
   type LiveActivityLaunchView,
   type LiveActivitySummary,
 } from '@alif/activities';
 import {
   ActivityResultStatus,
+  LessonKind,
   LiveSessionStatus,
   Prisma,
   type LiveSession,
@@ -20,7 +23,8 @@ import {
   activityConfigSchema,
   assertConfigSpecMatch,
 } from '../activities/activity.schemas.js';
-import { assertCanManage, getSession } from './live.service.js';
+import { gradableItemCount } from '../activities/activity-engine.js';
+import { assertCanManage, canManageLive, getSession } from './live.service.js';
 
 export type LaunchLiveActivityInput = { lessonId: string; groupKey?: string };
 
@@ -32,6 +36,8 @@ type LaunchRow = {
   config: Prisma.JsonValue;
   participantMode: 'INDIVIDUAL' | 'GROUP';
   groupContext: Prisma.JsonValue;
+  maxScore: number;
+  attemptLimit: number;
   launchedAt: Date;
   closedAt: Date | null;
 };
@@ -96,12 +102,19 @@ export async function getLiveLaunchForSubmission(input: {
   launchId: string;
   lessonId: string;
   sessionId: string;
+  schoolId: string;
 }) {
   const launch = await withSystem((tx) =>
-    tx.liveActivityLaunch.findUnique({ where: { id: input.launchId } }),
+    tx.liveActivityLaunch.findUnique({
+      where: { id: input.launchId },
+      include: { session: { select: { status: true, schoolId: true, courseId: true } } },
+    }),
   );
   if (
     !launch ||
+    launch.schoolId !== input.schoolId ||
+    launch.session.schoolId !== input.schoolId ||
+    launch.session.status !== LiveSessionStatus.LIVE ||
     launch.sessionId !== input.sessionId ||
     launch.lessonId !== input.lessonId ||
     launch.closedAt
@@ -125,25 +138,100 @@ export async function assertLiveParticipant(sessionId: string, userId: string): 
   if (!attendance || attendance.removedAt) throw forbidden('لست مشاركاً في هذا اللقاء');
 }
 
+type RunForSummary = {
+  studentId: string;
+  score: number;
+  maxScore: number;
+  resultStatus: ActivityResultStatus;
+  participantMode: 'INDIVIDUAL' | 'GROUP';
+  groupContext: Prisma.JsonValue;
+};
+
+function groupKeyOfRun(run: RunForSummary): string | undefined {
+  if (run.participantMode !== 'GROUP' || !run.groupContext) return undefined;
+  const key = (run.groupContext as { groupKey?: unknown }).groupKey;
+  return typeof key === 'string' ? key : undefined;
+}
+
+/** Aggregate, answer-free counts. Never exposes individual answers or specs. */
 export async function buildLiveActivitySummary(launchId: string): Promise<LiveActivitySummary> {
-  const summary = await withSystem(async (tx) => {
-    const [launch, submissions, graded, correct] = await Promise.all([
+  const { launch, runs } = await withSystem(async (tx) => {
+    const [launchRow, runRows] = await Promise.all([
       tx.liveActivityLaunch.findUniqueOrThrow({ where: { id: launchId } }),
-      tx.attemptRun.count({ where: { liveLaunchId: launchId } }),
-      tx.attemptRun.count({
-        where: { liveLaunchId: launchId, resultStatus: ActivityResultStatus.GRADED },
-      }),
-      tx.attemptRun.count({
-        where: { liveLaunchId: launchId, resultStatus: ActivityResultStatus.GRADED, score: { gt: 0 } },
+      tx.attemptRun.findMany({
+        where: { liveLaunchId: launchId },
+        select: {
+          studentId: true,
+          score: true,
+          maxScore: true,
+          resultStatus: true,
+          participantMode: true,
+          groupContext: true,
+        },
       }),
     ]);
-    return { launch, submissions, graded, correct };
+    return { launch: launchRow, runs: runRows as RunForSummary[] };
   });
+
+  const identities = new Set<string>();
+  const groups = new Map<string, LiveActivityGroupSummary & { students: Set<string> }>();
+  let graded = 0;
+  let correct = 0;
+  let fullCorrect = 0;
+  let partial = 0;
+  let incorrect = 0;
+  let unanswered = 0;
+  let pending = 0;
+
+  for (const run of runs) {
+    const groupKey = groupKeyOfRun(run);
+    const identity = groupKey ? `group:${groupKey}` : `student:${run.studentId}`;
+    identities.add(identity);
+    if (groupKey) {
+      const group = groups.get(groupKey) ?? {
+        groupKey,
+        participantCount: 0,
+        submissionCount: 0,
+        correctCount: 0,
+        students: new Set<string>(),
+      };
+      group.students.add(run.studentId);
+      group.submissionCount += 1;
+      if (run.resultStatus === ActivityResultStatus.GRADED && run.score > 0) {
+        group.correctCount += 1;
+      }
+      groups.set(groupKey, group);
+    }
+
+    if (run.resultStatus === ActivityResultStatus.GRADED) {
+      graded += 1;
+      if (run.score > 0) correct += 1;
+      if (run.maxScore > 0 && run.score >= run.maxScore) fullCorrect += 1;
+      else if (run.score > 0) partial += 1;
+      else incorrect += 1;
+    } else if (run.resultStatus === ActivityResultStatus.UNANSWERED) {
+      unanswered += 1;
+    } else if (run.resultStatus === ActivityResultStatus.INVALID) {
+      incorrect += 1;
+    } else {
+      pending += 1;
+    }
+  }
+
   return {
-    ...toInfo(summary.launch),
-    submissionCount: summary.submissions,
-    gradedCount: summary.graded,
-    correctCount: summary.correct,
+    ...toInfo(launch),
+    participantCount: identities.size,
+    submissionCount: runs.length,
+    gradedCount: graded,
+    correctCount: correct,
+    fullCorrectCount: fullCorrect,
+    partialCount: partial,
+    incorrectCount: incorrect,
+    unansweredCount: unanswered,
+    pendingCount: pending,
+    groups: [...groups.values()]
+      .map(({ students, ...group }) => ({ ...group, participantCount: students.size }))
+      .sort((left, right) => left.groupKey.localeCompare(right.groupKey)),
   };
 }
 
@@ -174,6 +262,8 @@ export async function launchLiveActivity(
         id: true,
         title: true,
         module: { select: { courseId: true } },
+        kind: true,
+        maxPoints: true,
         activityKind: true,
         activityConfig: true,
         answerSpec: true,
@@ -181,6 +271,10 @@ export async function launchLiveActivity(
     });
     if (!lesson || lesson.module.courseId !== session.courseId) {
       throw badRequest('النشاط ليس جزءاً من مادة هذا اللقاء');
+    }
+    // A live session launches reusable activity items; it never becomes one.
+    if (lesson.kind !== LessonKind.ACTIVITY) {
+      throw badRequest('يمكن إطلاق عناصر النشاط المستقلة فقط في البث المباشر');
     }
     if (!lesson.activityKind || !lesson.activityConfig || !lesson.answerSpec) {
       throw badRequest('لم يُعرّف هذا النشاط بعد');
@@ -201,18 +295,36 @@ export async function launchLiveActivity(
         data: { closedAt: new Date() },
       });
     }
-    const launch = await tx.liveActivityLaunch.create({
-      data: {
-        schoolId: session.schoolId,
-        sessionId,
-        lessonId: input.lessonId,
-        launchedById: auth.userId,
-        config: asJson(config),
-        answerSpec: asJson(answerSpec),
-        participantMode: config.participantMode,
-        groupContext: input.groupKey ? { groupKey: input.groupKey } : undefined,
-      },
-    });
+    const maxScore =
+      lesson.maxPoints ??
+      (ACTIVITY_CAPABILITIES[config.kind].autoGradable
+        ? gradableItemCount(config, answerSpec)
+        : config.kind === 'OPEN'
+          ? 1
+          : 0);
+    let launch;
+    try {
+      launch = await tx.liveActivityLaunch.create({
+        data: {
+          schoolId: session.schoolId,
+          sessionId,
+          lessonId: input.lessonId,
+          launchedById: auth.userId,
+          config: asJson(config),
+          answerSpec: asJson(answerSpec),
+          participantMode: config.participantMode,
+          groupContext: input.groupKey ? { groupKey: input.groupKey } : undefined,
+          maxScore,
+          attemptLimit: config.attemptLimit ?? 1,
+        },
+      });
+    } catch (error) {
+      // Partial unique index guarantees one open launch even under concurrent calls.
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw badRequest('هناك نشاط مباشر بالفعل');
+      }
+      throw error;
+    }
     return { launch, previous, title: lesson.title };
   });
 
@@ -236,8 +348,8 @@ export async function launchLiveActivity(
 export async function getCurrentLiveActivity(
   sessionId: string,
   auth: AuthContext,
-): Promise<(LiveActivityLaunchView & { summary: LiveActivitySummary }) | null> {
-  await getSession(sessionId, auth);
+): Promise<(LiveActivityLaunchView & { summary?: LiveActivitySummary }) | null> {
+  const session = await getSession(sessionId, auth);
   const found = await withSystem((tx) =>
     tx.liveActivityLaunch.findFirst({
       where: { sessionId, closedAt: null },
@@ -247,10 +359,10 @@ export async function getCurrentLiveActivity(
   );
   if (!found) return null;
   const { lesson, ...launch } = found;
-  return {
-    ...toView(launch, lesson.title),
-    summary: await buildLiveActivitySummary(launch.id),
-  };
+  const view = toView(launch, lesson.title);
+  // Aggregate results are author/host-only; learners receive content and state.
+  if (!canManageLive(auth, session)) return view;
+  return { ...view, summary: await buildLiveActivitySummary(launch.id) };
 }
 
 export async function closeLiveActivity(
@@ -282,15 +394,26 @@ export async function closeLiveActivity(
 /** Selectable definitions for the live session's course; answer specs are never listed. */
 export async function listLiveActivityLessons(
   session: LiveSession,
-): Promise<Array<{ lessonId: string; title: string; kind: string }>> {
+): Promise<Array<{ lessonId: string; title: string; kind: string; participantMode: string }>> {
   return withSystem((tx) =>
     tx.lesson.findMany({
-      where: { module: { courseId: session.courseId }, activityKind: { not: null } },
-      select: { id: true, title: true, activityKind: true },
+      where: {
+        module: { courseId: session.courseId },
+        kind: LessonKind.ACTIVITY,
+        activityKind: { not: null },
+      },
+      select: { id: true, title: true, activityKind: true, activityConfig: true },
       orderBy: { title: 'asc' },
       take: 200,
     }),
   ).then((rows) =>
-    rows.map((row) => ({ lessonId: row.id, title: row.title, kind: row.activityKind as string })),
+    rows.map((row) => ({
+      lessonId: row.id,
+      title: row.title,
+      kind: row.activityKind as string,
+      participantMode: String(
+        (row.activityConfig as { participantMode?: unknown } | null)?.participantMode ?? 'INDIVIDUAL',
+      ),
+    })),
   );
 }

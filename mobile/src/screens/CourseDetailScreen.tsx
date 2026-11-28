@@ -11,6 +11,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native';
+import { emptyAnswer, type ActivityAnswer, type ActivityConfig } from '@alif/activities';
 import * as DocumentPicker from 'expo-document-picker';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 import { downloadAttachment } from '../api/attachments';
@@ -105,6 +106,7 @@ function lessonIcon(lesson: CourseLesson): IconName {
 }
 
 function lessonKindLabel(lesson: CourseLesson): string {
+  if (lesson.kind === 'ACTIVITY') return 'نشاط تفاعلي';
   if (lesson.kind === 'QUIZ') return `اختبار · ${lesson.questions.length} سؤال`;
   if (lesson.kind === 'ASSIGNMENT') return `تكليف${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`;
   if (lesson.type === 'TEXT') return 'درس نصي';
@@ -132,7 +134,7 @@ export function CourseDetailScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [openLesson, setOpenLesson] = useState<string | null>(initialLessonId ?? null);
-  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [answers, setAnswers] = useState<Record<string, number | ActivityAnswer>>({});
   const [result, setResult] = useState<QuizResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pendingQuiz, setPendingQuiz] = useState<CourseLesson | null>(null);
@@ -146,6 +148,8 @@ export function CourseDetailScreen({
   const [downloading, setDownloading] = useState<string | null>(null);
   const listRef = useRef<FlatList<CourseModule>>(null);
   const inputRef = useRef<TextInputInstance>(null);
+  // One clock per quiz, captured when it is opened (also for deep links).
+  const quizStartedAtRef = useRef<Record<string, string>>({});
   // Stable renderers keep FlatList from remounting mounted players when
   // unrelated screen state changes; the refs always hold the latest closures.
   const headerRef = useRef<() => ReactElement>(() => <></>);
@@ -195,6 +199,16 @@ export function CourseDetailScreen({
     void loadLive();
   }, [load, loadLive]);
 
+  useEffect(() => {
+    if (!openLesson || !detail) return;
+    const lesson = detail.modules
+      .flatMap((module) => module.lessons)
+      .find((item) => item.id === openLesson);
+    if (lesson?.kind === 'QUIZ' && !quizStartedAtRef.current[lesson.id]) {
+      quizStartedAtRef.current[lesson.id] = new Date().toISOString();
+    }
+  }, [openLesson, detail]);
+
   // Quiz and assignment lists open the course at a specific content item.
   useEffect(() => {
     setOpenLesson(initialLessonId ?? null);
@@ -217,6 +231,11 @@ export function CourseDetailScreen({
     setSubmissionFile(null);
     setError(null);
     setSuccess('');
+    if (next && lesson.kind === 'QUIZ') {
+      quizStartedAtRef.current[lesson.id] = new Date().toISOString();
+    } else if (!next) {
+      delete quizStartedAtRef.current[lesson.id];
+    }
     if (next && lesson.kind === 'ASSIGNMENT') {
       try {
         const existing = await api<Submission | null>(`/library/lessons/${lesson.id}/submissions/me`);
@@ -294,7 +313,14 @@ export function CourseDetailScreen({
       const graded = await api<QuizResult>(`/library/lessons/${lesson.id}/quiz/submit`, {
         method: 'POST',
         body: {
-          answers: lesson.questions.map((question) => answers[question.id] ?? -1),
+          answers: lesson.questions.map((question) => {
+            const answer = answers[question.id];
+            if (answer != null) return answer;
+            const config = question.activityConfig as ActivityConfig | undefined;
+            if (question.activityKind && config) return emptyAnswer(config.kind);
+            return -1;
+          }),
+          startedAt: quizStartedAtRef.current[lesson.id] ?? new Date().toISOString(),
           idempotencyKey,
         },
       });
@@ -660,18 +686,32 @@ export function CourseDetailScreen({
                     <Text style={styles.text}>
                       {index + 1}. {question.prompt}
                     </Text>
-                    {question.options.map((option, optionIndex) => (
-                      <SelectableOption
-                        key={optionIndex}
-                        label={option}
-                        selected={answers[question.id] === optionIndex}
-                        onPress={() =>
-                          setAnswers((current) => ({ ...current, [question.id]: optionIndex }))
+                    {question.activityKind && question.activityConfig ? (
+                      <ActivityPlayer
+                        question={question}
+                        initialAnswer={
+                          typeof answers[question.id] === 'object'
+                            ? (answers[question.id] as ActivityAnswer)
+                            : undefined
                         }
-                        role="radio"
-                        hint={`الخيار ${optionIndex + 1} من السؤال ${index + 1}`}
+                        onAnswerChange={(answer) =>
+                          setAnswers((current) => ({ ...current, [question.id]: answer }))
+                        }
                       />
-                    ))}
+                    ) : (
+                      question.options.map((option, optionIndex) => (
+                        <SelectableOption
+                          key={optionIndex}
+                          label={option}
+                          selected={answers[question.id] === optionIndex}
+                          onPress={() =>
+                            setAnswers((current) => ({ ...current, [question.id]: optionIndex }))
+                          }
+                          role="radio"
+                          hint={`الخيار ${optionIndex + 1} من السؤال ${index + 1}`}
+                        />
+                      ))
+                    )}
                   </View>
                 ))}
                 {lesson.questions.length > 0 ? (

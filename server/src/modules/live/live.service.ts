@@ -97,10 +97,18 @@ export function liveDbContext(auth: AuthContext): DbContext {
   return { userId: auth.userId, schoolId: auth.schoolId, isPlatform: false };
 }
 
+export function canManageLive(auth: AuthContext, session: LiveSession): boolean {
+  return (
+    auth.globalRole === 'PLATFORM_OWNER' ||
+    auth.userId === session.instructorId ||
+    (auth.schoolId === session.schoolId && auth.schoolRole === 'SCHOOL_ADMIN')
+  );
+}
+
 export function assertCanManage(auth: AuthContext, session: LiveSession): void {
-  if (auth.globalRole === 'PLATFORM_OWNER' || auth.userId === session.instructorId) return;
-  if (auth.schoolId === session.schoolId && auth.schoolRole === 'SCHOOL_ADMIN') return;
-  throw forbidden('فقط المحاضر المُسند أو أدمن المدرسة يمكنه إدارة الجلسة');
+  if (!canManageLive(auth, session)) {
+    throw forbidden('فقط المحاضر المُسند أو أدمن المدرسة يمكنه إدارة الجلسة');
+  }
 }
 
 /** Stable Postgres advisory-lock pair, scoped so schools and instructors cannot collide. */

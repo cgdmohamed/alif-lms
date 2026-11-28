@@ -21,6 +21,8 @@ export const GRADING_STATUSES = [
     'UNANSWERED',
     'INVALID',
 ];
+/** Optional reporting classification carried in the public activity config. */
+export const ASSESSMENT_KINDS = ['PRE', 'POST', 'NONE'];
 export const ACTIVITY_CAPABILITIES = {
     SINGLE_CHOICE: { autoGradable: true, exposesCorrectAnswer: true, requiresOptions: true },
     MULTIPLE_CHOICE: { autoGradable: true, exposesCorrectAnswer: true, requiresOptions: true },

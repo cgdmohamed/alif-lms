@@ -30,6 +30,10 @@ export const GRADING_STATUSES = [
 ] as const;
 export type GradingStatus = (typeof GRADING_STATUSES)[number];
 
+/** Optional reporting classification carried in the public activity config. */
+export const ASSESSMENT_KINDS = ['PRE', 'POST', 'NONE'] as const;
+export type AssessmentKind = (typeof ASSESSMENT_KINDS)[number];
+
 export const ACTIVITY_CAPABILITIES: Record<
   ActivityKind,
   { autoGradable: boolean; exposesCorrectAnswer: boolean; requiresOptions: boolean }

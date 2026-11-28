@@ -11,7 +11,7 @@ export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
 export type CourseStatus = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 export type LessonType = 'VIDEO' | 'TEXT' | 'LIVE_RECORDING' | 'LIVE';
-export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT';
+export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT' | 'ACTIVITY';
 export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
 export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
 export type InvoiceStatus = 'DRAFT' | 'AWAITING_TRANSFER' | 'PARTIAL' | 'PAID' | 'VOID';
@@ -546,6 +546,7 @@ export type LiveActivityLessonOption = {
   lessonId: string;
   title: string;
   kind: string;
+  participantMode: ParticipantMode;
 };
 
 export type LiveActivityLaunchView = {
@@ -559,7 +560,8 @@ export type LiveActivityLaunchView = {
   closedAt: string | null;
   title: string;
   config: ActivityConfig;
-  summary: LiveActivitySummary;
+  /** Answer-free aggregates are broadcast live; REST exposes them only to hosts. */
+  summary?: LiveActivitySummary;
 };
 
 export type LiveSessionSummary = {

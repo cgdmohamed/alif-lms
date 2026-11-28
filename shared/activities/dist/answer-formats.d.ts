@@ -1,4 +1,4 @@
-import type { ParticipantMode } from './kinds.js';
+import type { AssessmentKind, ParticipantMode } from './kinds.js';
 import type { TextNormalizationOptions } from './normalize.js';
 export interface GridPosition {
     row: number;
@@ -9,6 +9,12 @@ interface BaseConfig {
     skillCodes: string[];
     participantMode: ParticipantMode;
     normalization?: TextNormalizationOptions;
+    /** Optional reporting metadata; never affects grading. */
+    assessmentKind?: AssessmentKind;
+    /** Optional live/self-paced countdown shown by the player and broadcast canvas. */
+    timeLimitSeconds?: number;
+    /** Frozen at launch; default is one attempt per participant/group. */
+    attemptLimit?: number;
 }
 export type ActivityConfig = (BaseConfig & {
     kind: 'SINGLE_CHOICE';

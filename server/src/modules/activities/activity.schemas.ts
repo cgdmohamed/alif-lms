@@ -1,5 +1,6 @@
 import {
   ACTIVITY_LIMITS,
+  ASSESSMENT_KINDS,
   type ActivityAnswerSpec,
   type ActivityConfig,
 } from '@alif/activities';
@@ -23,6 +24,12 @@ const baseConfig = {
     .default([]),
   participantMode: z.enum(['INDIVIDUAL', 'GROUP']),
   normalization: textNormalizationSchema.optional(),
+  /** Reporting-only classification; never affects grading. */
+  assessmentKind: z.enum(ASSESSMENT_KINDS).optional(),
+  /** Countdown shown by player and broadcast canvas. */
+  timeLimitSeconds: z.number().int().min(1).max(86_400).optional(),
+  /** Frozen at launch; server-enforced for live runs. */
+  attemptLimit: z.number().int().min(1).max(100).optional(),
 };
 
 const text = z.string().trim().min(1).max(500);
@@ -142,28 +149,45 @@ export const activityAnswerSpecSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const activityAnswerSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('SINGLE_CHOICE'), choiceIndex: z.number().int().nullable() }),
-  z.object({
-    kind: z.literal('MULTIPLE_CHOICE'),
-    choiceIndexes: z.array(z.number().int()).max(ACTIVITY_LIMITS.maxOptions),
-  }),
-  z.object({ kind: z.literal('TRUE_FALSE'), value: z.boolean().nullable() }),
-  z.object({
-    kind: z.literal('CROSSWORD'),
-    entries: z.record(id, z.string().max(ACTIVITY_LIMITS.maxAnswerLength)),
-  }),
-  z.object({
-    kind: z.literal('WORD_SEARCH'),
-    selectedWordIds: z.array(id).max(50),
-  }),
-  z.object({ kind: z.literal('MATCHING'), pairs: z.record(id, id) }),
-  z.object({ kind: z.literal('ORDERING'), orderedIds: z.array(id).max(ACTIVITY_LIMITS.maxOptions) }),
-  z.object({
-    kind: z.literal('FILL_IN_THE_BLANKS'),
-    blanks: z.record(id, z.string().max(ACTIVITY_LIMITS.maxAnswerLength)),
-  }),
-  z.object({ kind: z.literal('POLL'), optionIndex: z.number().int().nullable() }),
-  z.object({ kind: z.literal('OPEN'), text: z.string().max(ACTIVITY_LIMITS.maxOpenAnswerLength) }),
+  z
+    .object({ kind: z.literal('SINGLE_CHOICE'), choiceIndex: z.number().int().nullable() })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('MULTIPLE_CHOICE'),
+      choiceIndexes: z.array(z.number().int()).max(ACTIVITY_LIMITS.maxOptions),
+    })
+    .strict(),
+  z.object({ kind: z.literal('TRUE_FALSE'), value: z.boolean().nullable() }).strict(),
+  z
+    .object({
+      kind: z.literal('CROSSWORD'),
+      entries: z.record(id, z.string().max(ACTIVITY_LIMITS.maxAnswerLength)),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('WORD_SEARCH'),
+      selectedWordIds: z.array(id).max(50),
+    })
+    .strict(),
+  z.object({ kind: z.literal('MATCHING'), pairs: z.record(id, id) }).strict(),
+  z
+    .object({ kind: z.literal('ORDERING'), orderedIds: z.array(id).max(ACTIVITY_LIMITS.maxOptions) })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('FILL_IN_THE_BLANKS'),
+      blanks: z.record(id, z.string().max(ACTIVITY_LIMITS.maxAnswerLength)),
+    })
+    .strict(),
+  z.object({ kind: z.literal('POLL'), optionIndex: z.number().int().nullable() }).strict(),
+  z
+    .object({
+      kind: z.literal('OPEN'),
+      text: z.string().max(ACTIVITY_LIMITS.maxOpenAnswerLength),
+    })
+    .strict(),
 ]);
 
 function unique<T>(values: T[]): boolean {
@@ -335,25 +359,59 @@ export const activityDefinitionSchema = z
 
 export type ActivityDefinitionInput = z.infer<typeof activityDefinitionSchema>;
 
-export const activitySubmitSchema = z.object({
-  answer: activityAnswerSchema,
-  mode: z.enum(['QUIZ', 'PRACTICE', 'LIVE']).default('PRACTICE'),
-  liveSessionId: z.string().uuid().optional(),
-  launchId: z.string().uuid().optional(),
-  idempotencyKey: z
-    .string()
-    .trim()
-    .min(1)
-    .max(128)
-    .regex(/^[A-Za-z0-9._:-]+$/, 'مفتاح محاولة غير صالح')
-    .optional(),
-  groupKey: z
-    .string()
-    .trim()
-    .min(1)
-    .max(ACTIVITY_LIMITS.maxGroupKeyLength)
-    .regex(/^[A-Za-z0-9._:-]+$/, 'مجموعة غير صالحة')
-    .optional(),
-});
+/** Optional client clock; the server never accepts a start in the future. */
+export const startedAtSchema = z
+  .string()
+  .datetime({ offset: true })
+  .refine((value) => Date.parse(value) <= Date.now(), 'تاريخ البدء لا يمكن أن يكون في المستقبل');
+
+export const activitySubmitSchema = z
+  .object({
+    answer: activityAnswerSchema,
+    mode: z.enum(['QUIZ', 'PRACTICE', 'LIVE']).default('PRACTICE'),
+    liveSessionId: z.string().uuid().optional(),
+    launchId: z.string().uuid().optional(),
+    startedAt: startedAtSchema.optional(),
+    idempotencyKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(128)
+      .regex(/^[A-Za-z0-9._:-]+$/, 'مفتاح محاولة غير صالح')
+      .optional(),
+    groupKey: z
+      .string()
+      .trim()
+      .min(1)
+      .max(ACTIVITY_LIMITS.maxGroupKeyLength)
+      .regex(/^[A-Za-z0-9._:-]+$/, 'مجموعة غير صالحة')
+      .optional(),
+  })
+  .superRefine((value, ctx) => {
+    if (value.mode === 'LIVE') {
+      if (!value.liveSessionId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'بيانات تنفيذ نشاط البث المباشر غير مكتملة',
+          path: ['liveSessionId'],
+        });
+      }
+      if (!value.launchId) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          message: 'بيانات تنفيذ نشاط البث المباشر غير مكتملة',
+          path: ['launchId'],
+        });
+      }
+      return;
+    }
+    if (value.liveSessionId !== undefined || value.launchId !== undefined) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'معرفات البث المباشر مسموحة لأنشطة البث المباشر فقط',
+        path: [value.launchId !== undefined ? 'launchId' : 'liveSessionId'],
+      });
+    }
+  });
 
 export type ActivitySubmitInput = z.infer<typeof activitySubmitSchema>;

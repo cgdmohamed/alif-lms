@@ -69,6 +69,8 @@ enum LessonKind {
   LESSON
   QUIZ
   ASSIGNMENT
+  /// Standalone interactive activity content item.
+  ACTIVITY
 }
 
 enum SubmissionType {
@@ -484,6 +486,10 @@ model Question {
   prompt       String
   options      Json
   correctIndex Int
+  /** Optional reusable activity definition for heterogeneous QUIZ items. */
+  activityKind   String?
+  activityConfig Json?
+  answerSpec     Json?
   points       Int      @default(1)
   order        Int      @default(0)
   createdAt    DateTime @default(now())
@@ -876,6 +882,9 @@ model LiveActivityLaunch {
   answerSpec     Json
   participantMode ParticipantMode
   groupContext   Json?
+  /** Scoring context frozen at launch; later lesson edits cannot change results. */
+  maxScore       Int             @default(0)
+  attemptLimit   Int             @default(1)
   launchedAt     DateTime        @default(now())
   closedAt       DateTime?
 

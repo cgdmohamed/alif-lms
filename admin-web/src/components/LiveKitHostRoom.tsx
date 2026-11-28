@@ -12,7 +12,7 @@ import {
   type RemoteVideoTrack,
 } from 'livekit-client';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ActivityConfig } from '@alif/activities';
+import type { ActivityConfig, LiveActivitySummary } from '@alif/activities';
 import type { LiveKitToken } from '../api/types';
 import { ActivityBroadcaster } from './ActivityBroadcaster';
 import { LiveStudioStage } from './LiveStudioStage';
@@ -108,7 +108,13 @@ export function LiveKitHostRoom({
   /** Publishes non-sensitive connection state so the settings dialog can render diagnostics. */
   onStateChange?: (state: LiveHostState | null) => void;
   /** Current launched activity, projected automatically while open. */
-  activity?: { launchId: string; title: string; config: ActivityConfig } | null;
+  activity?: {
+    launchId: string;
+    title: string;
+    config: ActivityConfig;
+    launchedAt?: string;
+    summary?: LiveActivitySummary;
+  } | null;
 }) {
   const [status, setStatus] = useState<HostStatus>('connecting');
   const [notice, setNotice] = useState<string | null>(null);
@@ -883,6 +889,8 @@ export function LiveKitHostRoom({
           canvasRef={activityCanvasRef}
           config={activity.config}
           title={activity.title}
+          launchedAt={activity.launchedAt}
+          summary={activity.summary}
         />
       ) : null}
       {!screenEnabled && !cameraEnabled && !whiteboardEnabled && !activityEnabled && (

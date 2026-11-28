@@ -48,6 +48,7 @@ vi.mock('livekit-server-sdk', async () => {
 });
 
 import type { AuthContext } from '../src/types/auth.js';
+import { writeAudit } from '../src/utils/audit.js';
 import {
   applyEgressEvent,
   pauseRecording,
@@ -138,6 +139,7 @@ beforeEach(() => {
   mocks.list.mockReset();
   mocks.merge.mockReset();
   mocks.notify.mockReset();
+  vi.mocked(writeAudit).mockClear();
   mocks.start.mockResolvedValue({ egressId: 'eg-1', status: 1 });
   mocks.merge.mockResolvedValue({ recordingKey: 'live-recordings/final.mp4', durationSeconds: 42 });
   mocks.notify.mockResolvedValue(undefined);
@@ -234,6 +236,14 @@ describe('recording pause/resume segments', () => {
     expect(controlRow!.payload.phase).toBe('FAILED');
     expect(lessons).toHaveLength(0);
     expect(sessionRow.recordingKey).toBeUndefined();
+    expect(writeAudit).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        actorId: session.instructorId,
+        schoolId: session.schoolId,
+        action: 'LIVE_RECORDING_MERGE_FAILED',
+      }),
+    );
   });
 
   it('ignores stale egress ids in webhook events', () => {

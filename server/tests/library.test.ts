@@ -5,10 +5,13 @@ import { prisma, withSystem, type DbContext } from '../src/db.js';
 import { gradeActivityRun } from '../src/modules/library/attempt-run.service.js';
 import {
   activityContextKey,
+  createQuestion,
   reorderLessons,
   reorderModules,
   submitQuiz,
+  updateQuestion,
 } from '../src/modules/library/library.service.js';
+import { submitQuizSchema } from '../src/modules/library/library.schemas.js';
 import type { AuthContext } from '../src/types/auth.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -197,6 +200,29 @@ describe('lesson quizzes', () => {
     expect(attempts[1].answer).toEqual({ kind: 'SINGLE_CHOICE', choiceIndex: null });
   });
 
+  it('records a supplied quiz startedAt separately from the submission time', async () => {
+    const startedAt = new Date(Date.now() - 90_000).toISOString();
+    expect(
+      submitQuizSchema.safeParse({
+        answers: [1, 0],
+        startedAt: new Date(Date.now() + 90_000).toISOString(),
+      }).success,
+    ).toBe(false);
+    const result = await submitQuiz(
+      lessonId,
+      { answers: [1, 0], startedAt, idempotencyKey: `clock-${unique}` },
+      studentAuth(),
+    );
+    expect(new Date(result.startedAt).toISOString()).toBe(startedAt);
+    expect(result.completedAt).not.toBeNull();
+    expect(result.completedAt!.getTime()).toBeGreaterThan(new Date(startedAt).getTime());
+    const row = await withSystem((tx) =>
+      tx.attemptRun.findUniqueOrThrow({ where: { id: result.runId! } }),
+    );
+    expect(row.startedAt.toISOString()).toBe(startedAt);
+    expect(row.completedAt!.getTime()).toBeGreaterThan(row.startedAt.getTime());
+  });
+
   it('rejects an answer count that does not match the frozen definition', async () => {
     await expect(
       submitQuiz(
@@ -257,6 +283,198 @@ describe('lesson quizzes', () => {
         foreignTeacher,
       ),
     ).rejects.toThrow(/غير موجودة/);
+  });
+
+  it('splits a manual grade across attempts without duplicating the run score', async () => {
+    const platformAuth: DbContext = { userId: studentId, isPlatform: true };
+    const createPendingRun = (key: string, weights: Array<number | null>) =>
+      withSystem(async (tx) => {
+        const run = await tx.attemptRun.create({
+          data: {
+            schoolId,
+            studentId,
+            courseId,
+            lessonId,
+            mode: 'PRACTICE',
+            contextKey: `manual|${key}`,
+            idempotencyKey: key,
+            definitionSnapshot: { schemaVersion: 1, questions: [] },
+            answerSpecSnapshot: { schemaVersion: 1, questions: [] },
+            maxScore: 6,
+            resultStatus: ActivityResultStatus.PENDING,
+          },
+          select: { id: true },
+        });
+        await tx.attempt.createMany({
+          data: weights.map((pointsPossible, ordinal) => ({
+            schoolId,
+            studentId,
+            lessonId,
+            runId: run.id,
+            ordinal,
+            answerIndex: -1,
+            isCorrect: false,
+            score: 0,
+            pointsPossible,
+            resultStatus: ActivityResultStatus.PENDING,
+          })),
+        });
+        return run.id;
+      });
+
+    const weightedId = await createPendingRun(`weighted-${unique}`, [3, 2, 1]);
+    const weightedGrade = await gradeActivityRun(
+      weightedId,
+      { points: 4, status: ActivityResultStatus.GRADED },
+      platformAuth,
+    );
+    expect(weightedGrade.score).toBe(4);
+    const weighted = await withSystem((tx) =>
+      tx.attempt.findMany({ where: { runId: weightedId }, orderBy: { ordinal: 'asc' } }),
+    );
+    expect(weighted.map((attempt) => attempt.pointsEarned)).toEqual([2, 1, 1]);
+    expect(weighted.map((attempt) => attempt.score)).toEqual([2, 1, 1]);
+    expect(weighted.reduce((sum, attempt) => sum + (attempt.pointsEarned ?? 0), 0)).toBe(4);
+    expect(weighted.every((attempt) => attempt.resultStatus === 'GRADED')).toBe(true);
+    // Only the item that earned all of its possible points is correct.
+    expect(weighted.map((attempt) => attempt.isCorrect)).toEqual([false, false, true]);
+
+    const evenId = await createPendingRun(`even-${unique}`, [null, null]);
+    const evenGrade = await gradeActivityRun(
+      evenId,
+      { points: 5, status: ActivityResultStatus.GRADED },
+      platformAuth,
+    );
+    expect(evenGrade.score).toBe(5);
+    const even = await withSystem((tx) =>
+      tx.attempt.findMany({ where: { runId: evenId }, orderBy: { ordinal: 'asc' } }),
+    );
+    expect(even.map((attempt) => attempt.pointsEarned)).toEqual([3, 2]);
+    expect(even.reduce((sum, attempt) => sum + (attempt.pointsEarned ?? 0), 0)).toBe(5);
+  });
+
+  it('grades heterogeneous quiz questions from frozen definitions', async () => {
+    const mixedLessonId = await withSystem(async (tx) => {
+      const lesson = await tx.lesson.create({
+        data: { moduleId: firstModuleId, title: 'اختبار مختلط', kind: 'QUIZ', order: 5 },
+      });
+      await tx.question.create({
+        data: {
+          lessonId: lesson.id,
+          prompt: 'سؤال تقليدي',
+          options: ['أ', 'ب'],
+          correctIndex: 1,
+          points: 2,
+          order: 0,
+        },
+      });
+      await tx.question.create({
+        data: {
+          lessonId: lesson.id,
+          prompt: 'نشاط متعدد الإجابات',
+          options: [],
+          correctIndex: -1,
+          points: 3,
+          order: 1,
+          activityKind: 'MULTIPLE_CHOICE',
+          activityConfig: {
+            skillCodes: [],
+            participantMode: 'INDIVIDUAL',
+            kind: 'MULTIPLE_CHOICE',
+            options: ['أ', 'ب', 'ج'],
+          },
+          answerSpec: {
+            kind: 'MULTIPLE_CHOICE',
+            options: ['أ', 'ب', 'ج'],
+            correctIndexes: [0, 2],
+          },
+        },
+      });
+      return lesson.id;
+    });
+
+    try {
+      const result = await submitQuiz(
+        mixedLessonId,
+        {
+          answers: [1, { kind: 'MULTIPLE_CHOICE', choiceIndexes: [2, 0] }],
+          idempotencyKey: `mixed-${unique}`,
+        },
+        studentAuth(),
+      );
+      expect(result).toMatchObject({
+        totalQuestions: 2,
+        correctAnswers: 2,
+        earnedPoints: 5,
+        totalPoints: 5,
+      });
+      const run = await withSystem((tx) =>
+        tx.attemptRun.findUniqueOrThrow({
+          where: { id: result.runId! },
+          include: { attempts: { orderBy: { ordinal: 'asc' } } },
+        }),
+      );
+      const definition = run.definitionSnapshot as { questions: Array<Record<string, unknown>> };
+      const spec = run.answerSpecSnapshot as { questions: Array<Record<string, unknown>> };
+      expect(definition.questions[1]).toMatchObject({ kind: 'MULTIPLE_CHOICE' });
+      expect(spec.questions[1]).toMatchObject({ correctIndexes: [0, 2] });
+      expect(run.attempts.map((attempt) => attempt.isCorrect)).toEqual([true, true]);
+      expect(JSON.stringify(run.definitionSnapshot)).not.toContain('correctIndexes');
+
+      await expect(
+        submitQuiz(
+          mixedLessonId,
+          {
+            answers: [1, { kind: 'MULTIPLE_CHOICE', choiceIndexes: [0, 0] }],
+            idempotencyKey: `mixed-invalid-${unique}`,
+          },
+          studentAuth(),
+        ),
+      ).rejects.toThrow(/إجابة/);
+    } finally {
+      await withSystem(async (tx) => {
+        await tx.lessonCompletion.deleteMany({ where: { lessonId: mixedLessonId } });
+        await tx.attemptRun.deleteMany({ where: { lessonId: mixedLessonId } });
+        await tx.question.deleteMany({ where: { lessonId: mixedLessonId } });
+        await tx.lesson.delete({ where: { id: mixedLessonId } });
+      });
+    }
+  });
+
+  it('allows activity questions only inside quiz items and hides their answer specs', async () => {
+    const activityFields = {
+      prompt: 'نشاط سؤال',
+      activityKind: 'MULTIPLE_CHOICE' as const,
+      activityConfig: {
+        skillCodes: [],
+        participantMode: 'INDIVIDUAL' as const,
+        kind: 'MULTIPLE_CHOICE' as const,
+        options: ['أ', 'ب'],
+      },
+      answerSpec: {
+        kind: 'MULTIPLE_CHOICE' as const,
+        options: ['أ', 'ب'],
+        correctIndexes: [0],
+      },
+    };
+    await expect(createQuestion(lessonId, activityFields)).rejects.toThrow(/الاختبار/);
+
+    const quizLessonId = await withSystem(async (tx) => {
+      const lesson = await tx.lesson.create({
+        data: { moduleId: firstModuleId, title: 'اختبار الأسئلة', kind: 'QUIZ', order: 6 },
+      });
+      return lesson.id;
+    });
+    try {
+      const created = await createQuestion(quizLessonId, activityFields);
+      expect(created).not.toHaveProperty('answerSpec');
+      await expect(updateQuestion(created.id, { options: ['أ', 'ب'] })).rejects.toThrow(/الخيارات/);
+    } finally {
+      await withSystem(async (tx) => {
+        await tx.question.deleteMany({ where: { lessonId: quizLessonId } });
+        await tx.lesson.delete({ where: { id: quizLessonId } });
+      });
+    }
   });
 });
 

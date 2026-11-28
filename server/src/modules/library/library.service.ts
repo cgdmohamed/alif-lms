@@ -11,8 +11,18 @@ import {
   type Lesson,
   type Prisma,
 } from '@prisma/client';
-import type { ActivityAnswer } from '@alif/activities';
+import type { ActivityAnswer, ActivityAnswerSpec, ActivityConfig } from '@alif/activities';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
+import {
+  activityAnswerSpecSchema,
+  activityConfigSchema,
+  assertConfigSpecMatch,
+} from '../activities/activity.schemas.js';
+import {
+  AnswerKindMismatchError,
+  gradeActivity,
+  InvalidActivityAnswerError,
+} from '../activities/activity-engine.js';
 import {
   assertCourseContentAccess,
   evaluateCourseAccess,
@@ -202,7 +212,15 @@ export async function getCourse(courseId: string, ctx: DbContext) {
               include: {
                 questions: {
                   orderBy: { order: 'asc' },
-                  select: { id: true, prompt: true, options: true, points: true, order: true },
+                  select: {
+                    id: true,
+                    prompt: true,
+                    options: true,
+                    points: true,
+                    order: true,
+                    activityKind: true,
+                    activityConfig: true,
+                  },
                 },
                 attachments: {
                   orderBy: { createdAt: 'asc' },
@@ -318,10 +336,38 @@ export async function markLessonComplete(
   });
 }
 
+type QuizQuestionResult = {
+  question: {
+    id: string;
+    prompt: string;
+    options: Prisma.JsonValue;
+    correctIndex: number;
+    points: number;
+    activityKind: string | null;
+    activityConfig: Prisma.JsonValue | null;
+    answerSpec: Prisma.JsonValue | null;
+  };
+  answer: ActivityAnswer;
+  answerIndex: number;
+  correct: boolean;
+  points: number;
+  status: ActivityResultStatus;
+  /** Public config and private spec are frozen in the run, never returned to clients. */
+  config?: ActivityConfig;
+  spec?: ActivityAnswerSpec;
+};
+
+function quizRunStatus(statuses: ActivityResultStatus[]): ActivityResultStatus {
+  if (statuses.includes(ActivityResultStatus.PENDING)) return ActivityResultStatus.PENDING;
+  if (statuses.includes(ActivityResultStatus.GRADED)) return ActivityResultStatus.GRADED;
+  if (statuses.includes(ActivityResultStatus.POLL)) return ActivityResultStatus.POLL;
+  return ActivityResultStatus.UNANSWERED;
+}
+
 /**
  * Grades a lesson quiz on the server and persists one immutable AttemptRun plus
- * one Attempt per answer. Correct answers are frozen in the run snapshot, not
- * in every answer row, and are never shipped to clients.
+ * one Attempt per question. Legacy choice questions and reusable activity
+ * questions share the same snapshot, reporting and idempotency contract.
  */
 export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: DbContext) {
   if (!ctx.userId || !ctx.schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
@@ -368,50 +414,115 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
         scorePercent: existing.scorePercent ?? 0,
         results: existing.attempts.map((attempt) => attempt.isCorrect),
         resultStatus: existing.resultStatus,
+        startedAt: existing.startedAt,
         completedAt: existing.completedAt,
       };
     }
+
+    const results: QuizQuestionResult[] = lesson.questions.map((question, index) => {
+      const raw = input.answers[index];
+      if (!question.activityKind) {
+        if (typeof raw !== 'number') {
+          throw badRequest('نوع الإجابة لا يطابق نوع السؤال');
+        }
+        const options = Array.isArray(question.options) ? question.options : [];
+        if (raw !== -1 && (raw < -1 || raw >= options.length)) {
+          throw badRequest('رقم الإجابة خارج نطاق الخيارات');
+        }
+        const answer: ActivityAnswer = {
+          kind: 'SINGLE_CHOICE',
+          choiceIndex: raw < 0 ? null : raw,
+        };
+        return {
+          question,
+          answer,
+          answerIndex: raw,
+          correct: raw >= 0 && raw === question.correctIndex,
+          points: raw >= 0 && raw === question.correctIndex ? question.points : 0,
+          status: raw < 0 ? ActivityResultStatus.UNANSWERED : ActivityResultStatus.GRADED,
+        };
+      }
+
+      if (!question.activityConfig || !question.answerSpec) {
+        throw badRequest('لم يُعرّف هذا السؤال بعد');
+      }
+      const config = activityConfigSchema.parse(question.activityConfig);
+      const spec = activityAnswerSpecSchema.parse(question.answerSpec);
+      assertConfigSpecMatch(config, spec);
+      let answer: ActivityAnswer;
+      if (typeof raw === 'number') {
+        // Old clients still send a numeric choice for single-choice items.
+        if (config.kind !== 'SINGLE_CHOICE') {
+          throw badRequest('نوع الإجابة لا يطابق نوع السؤال');
+        }
+        if (raw !== -1 && (raw < -1 || raw >= config.options.length)) {
+          throw badRequest('رقم الإجابة خارج نطاق الخيارات');
+        }
+        answer = { kind: 'SINGLE_CHOICE', choiceIndex: raw < 0 ? null : raw };
+      } else {
+        answer = raw;
+      }
+      if (answer.kind !== config.kind) {
+        throw badRequest('نوع الإجابة لا يطابق نوع السؤال');
+      }
+      let grade;
+      try {
+        grade = gradeActivity(config, spec, answer, question.points);
+      } catch (error) {
+        if (
+          error instanceof AnswerKindMismatchError ||
+          error instanceof InvalidActivityAnswerError
+        ) {
+          throw badRequest('قيمة إجابة غير صالحة');
+        }
+        throw error;
+      }
+      return {
+        question,
+        answer,
+        answerIndex:
+          answer.kind === 'SINGLE_CHOICE' ? (answer.choiceIndex ?? -1) : -1,
+        correct: grade.items.length > 0 && grade.items.every((item) => item.correct),
+        points: grade.score,
+        status: grade.status,
+        config,
+        spec,
+      };
+    });
 
     const definitionSnapshot = {
       schemaVersion: 1,
       lessonId,
       title: lesson.title,
       kind: 'QUIZ_LESSON',
-      questions: lesson.questions.map((question) => ({
-        id: question.id,
-        order: question.order,
-        prompt: question.prompt,
-        options: question.options,
-        points: question.points,
-        activityKind: 'SINGLE_CHOICE',
-        // Optional skill mapping; populated when question definitions carry it.
-        skillCodes: [],
+      questions: results.map((result, index) => ({
+        id: result.question.id,
+        order: index,
+        prompt: result.question.prompt,
+        points: result.question.points,
+        kind: result.config?.kind ?? 'SINGLE_CHOICE',
+        ...(result.config
+          ? { config: result.config }
+          : { options: Array.isArray(result.question.options) ? result.question.options : [] }),
+        skillCodes: result.config?.skillCodes ?? [],
       })),
     } as unknown as Prisma.InputJsonValue;
     const answerSpecSnapshot = {
       schemaVersion: 1,
-      questions: lesson.questions.map((question) => ({
-        id: question.id,
-        activityKind: 'SINGLE_CHOICE',
-        correctIndex: question.correctIndex,
-        points: question.points,
+      questions: results.map((result) => ({
+        id: result.question.id,
+        points: result.question.points,
+        ...(result.spec
+          ? { ...result.spec }
+          : { kind: 'SINGLE_CHOICE', correctIndex: result.question.correctIndex }),
       })),
     } as unknown as Prisma.InputJsonValue;
 
-    const results = lesson.questions.map((question, index) => {
-      const choice = input.answers[index];
-      return {
-        question,
-        choice,
-        correct: choice >= 0 && choice === question.correctIndex,
-      };
-    });
-    const totalPoints = lesson.questions.reduce((sum, question) => sum + question.points, 0);
-    const earnedPoints = results.reduce(
-      (sum, result) => sum + (result.correct ? result.question.points : 0),
-      0,
-    );
+    const totalPoints = results.reduce((sum, result) => sum + result.question.points, 0);
+    const earnedPoints = results.reduce((sum, result) => sum + result.points, 0);
+    const resultStatus = quizRunStatus(results.map((result) => result.status));
     const completedAt = new Date();
+    const startedAt = input.startedAt ? new Date(input.startedAt) : completedAt;
 
     const run = await tx.attemptRun.create({
       data: {
@@ -424,39 +535,33 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
         idempotencyKey,
         definitionSnapshot,
         answerSpecSnapshot,
+        answerSnapshot: { answers: input.answers } as unknown as Prisma.InputJsonValue,
         score: earnedPoints,
         maxScore: totalPoints,
         scorePercent: totalPoints === 0 ? 100 : Math.round((earnedPoints / totalPoints) * 100),
-        resultStatus: ActivityResultStatus.GRADED,
+        resultStatus,
+        startedAt,
         completedAt,
       },
       select: { id: true },
     });
 
     await tx.attempt.createMany({
-      data: results.map((result, ordinal) => {
-        const answer: ActivityAnswer = {
-          kind: 'SINGLE_CHOICE',
-          choiceIndex: result.choice < 0 ? null : result.choice,
-        };
-        const points = result.correct ? result.question.points : 0;
-        return {
-          schoolId,
-          studentId,
-          lessonId,
-          questionId: result.question.id,
-          runId: run.id,
-          ordinal,
-          answer: answer as unknown as Prisma.InputJsonValue,
-          answerIndex: result.choice,
-          isCorrect: result.correct,
-          score: points,
-          pointsEarned: points,
-          pointsPossible: result.question.points,
-          resultStatus:
-            result.choice < 0 ? ActivityResultStatus.UNANSWERED : ActivityResultStatus.GRADED,
-        };
-      }),
+      data: results.map((result, ordinal) => ({
+        schoolId,
+        studentId,
+        lessonId,
+        questionId: result.question.id,
+        runId: run.id,
+        ordinal,
+        answer: result.answer as unknown as Prisma.InputJsonValue,
+        answerIndex: result.answerIndex,
+        isCorrect: result.correct,
+        score: result.points,
+        pointsEarned: result.points,
+        pointsPossible: result.question.points,
+        resultStatus: result.status,
+      })),
     });
 
     await markLessonComplete(tx, {
@@ -471,13 +576,14 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
     return {
       runId: run.id,
       mode,
-      totalQuestions: lesson.questions.length,
+      totalQuestions: results.length,
       correctAnswers: results.filter((result) => result.correct).length,
       totalPoints,
       earnedPoints,
       scorePercent: totalPoints === 0 ? 100 : Math.round((earnedPoints / totalPoints) * 100),
       results: results.map((result) => result.correct),
-      resultStatus: ActivityResultStatus.GRADED,
+      resultStatus,
+      startedAt,
       completedAt,
     };
   });
@@ -623,11 +729,29 @@ function assertVideoFieldsAllowed(
   }
 }
 
+/** Assignment-only fields never leak onto lessons, activities, videos or recordings. */
+function assertAssignmentFieldsAllowed(
+  lesson: Pick<Lesson, 'kind'>,
+  input: { instructions?: unknown; dueAt?: unknown; submissionType?: unknown },
+  isCreate: boolean,
+) {
+  if (lesson.kind === LessonKind.ASSIGNMENT) return;
+  if (input.instructions !== undefined || input.dueAt !== undefined) {
+    throw badRequest('حقول التسليم مسموحة للمهام فقط');
+  }
+  // createLessonSchema supplies the default BOTH for every new item; only an
+  // explicit update is a caller-provided attempt to attach submission settings.
+  if (!isCreate && input.submissionType !== undefined) {
+    throw badRequest('حقول التسليم مسموحة للمهام فقط');
+  }
+}
+
 export function createLesson(moduleId: string, input: CreateLessonInput) {
   return withSystem(async (tx) => {
     const module = await tx.module.findUnique({ where: { id: moduleId } });
     if (!module) throw notFound('الوحدة غير موجودة');
     assertVideoFieldsAllowed({ kind: input.kind, type: input.type }, input);
+    assertAssignmentFieldsAllowed({ kind: input.kind }, input, true);
     const lesson = await tx.lesson.create({
       data: {
         moduleId,
@@ -663,6 +787,7 @@ export async function createLiveLesson(
     if (!module) throw notFound('الوحدة غير موجودة');
     if (!input.live) throw badRequest('بيانات الجلسة المباشرة مطلوبة');
     assertVideoFieldsAllowed({ kind: input.kind, type: input.type }, input);
+    assertAssignmentFieldsAllowed({ kind: input.kind }, input, true);
 
     const session = await createSessionInTx(
       tx,
@@ -695,6 +820,7 @@ export function updateLesson(lessonId: string, input: UpdateLessonInput) {
     });
     if (!lesson) throw notFound('الدرس غير موجود');
     assertVideoFieldsAllowed(lesson, input);
+    assertAssignmentFieldsAllowed(lesson, input, false);
     const { content, instructions, ...rest } = input;
     const updated = await tx.lesson.update({
       where: { id: lessonId },
@@ -744,20 +870,37 @@ export function setLessonVideo(lessonId: string, videoKey: string) {
   });
 }
 
+/** Private answer specs and internal authorization joins never leave question CRUD. */
+function publicQuestion<T extends { answerSpec?: unknown; lesson?: unknown }>(
+  question: T,
+): Omit<T, 'answerSpec' | 'lesson'> {
+  const { answerSpec: _answerSpec, lesson: _lesson, ...safe } = question;
+  return safe;
+}
+
 export function createQuestion(lessonId: string, input: CreateQuestionInput) {
   return withSystem(async (tx) => {
     const lesson = await tx.lesson.findUnique({ where: { id: lessonId } });
     if (!lesson) throw notFound('الدرس غير موجود');
-    return tx.question.create({
+    const hasActivity = input.activityKind !== undefined;
+    if (hasActivity && lesson.kind !== LessonKind.QUIZ) {
+      throw badRequest('أنشطة الأسئلة متاحة لعناصر الاختبار فقط');
+    }
+    const question = await tx.question.create({
       data: {
         lessonId,
         prompt: input.prompt,
-        options: input.options,
-        correctIndex: input.correctIndex,
+        // Legacy choice columns stay valid for activity rows but hold no answer key.
+        options: hasActivity ? [] : (input.options ?? []),
+        correctIndex: hasActivity ? -1 : (input.correctIndex ?? -1),
+        activityKind: input.activityKind,
+        activityConfig: input.activityConfig as unknown as Prisma.InputJsonValue | undefined,
+        answerSpec: input.answerSpec as unknown as Prisma.InputJsonValue | undefined,
         points: input.points,
         order: input.order,
       },
     });
+    return publicQuestion(question);
   });
 }
 
@@ -765,10 +908,45 @@ export function updateQuestion(questionId: string, input: UpdateQuestionInput) {
   return withSystem(async (tx) => {
     const question = await tx.question.findUnique({
       where: { id: questionId },
-      select: { id: true },
+      select: {
+        id: true,
+        activityKind: true,
+        activityConfig: true,
+        answerSpec: true,
+        lesson: { select: { kind: true } },
+      },
     });
     if (!question) throw notFound('السؤال غير موجود');
-    return tx.question.update({ where: { id: questionId }, data: input });
+    const hasActivityPatch = input.activityKind !== undefined;
+    const existingActivity = Boolean(question.activityKind && question.activityConfig && question.answerSpec);
+    if (hasActivityPatch && question.lesson.kind !== LessonKind.QUIZ) {
+      throw badRequest('أنشطة الأسئلة متاحة لعناصر الاختبار فقط');
+    }
+    if (!hasActivityPatch && existingActivity && (input.options !== undefined || input.correctIndex !== undefined)) {
+      throw badRequest('سؤال النشاط لا يقبل الخيارات القديمة');
+    }
+    const updated = await tx.question.update({
+      where: { id: questionId },
+      data: hasActivityPatch
+        ? {
+            prompt: input.prompt,
+            options: [],
+            correctIndex: -1,
+            activityKind: input.activityKind,
+            activityConfig: input.activityConfig as unknown as Prisma.InputJsonValue | undefined,
+            answerSpec: input.answerSpec as unknown as Prisma.InputJsonValue | undefined,
+            points: input.points,
+            order: input.order,
+          }
+        : {
+            prompt: input.prompt,
+            options: input.options as unknown as Prisma.InputJsonValue | undefined,
+            correctIndex: input.correctIndex,
+            points: input.points,
+            order: input.order,
+          },
+    });
+    return publicQuestion(updated);
   });
 }
 
