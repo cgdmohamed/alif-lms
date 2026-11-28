@@ -130,8 +130,8 @@ export function assertCanManage(auth: AuthContext, session: LiveSession): void {
   }
 }
 
-/** Stable Postgres advisory-lock pair, scoped so schools and instructors cannot collide. */
-function scheduleLockPair(scope: 'school' | 'instructor', id: string): [number, number] {
+/** Stable Postgres advisory-lock pair, scoped so different objects cannot collide. */
+function scheduleLockPair(scope: 'school' | 'instructor' | 'session', id: string): [number, number] {
   const digest = createHash('sha256').update(`${scope}:${id}`).digest();
   return [digest.readInt32BE(0), digest.readInt32BE(4)];
 }
@@ -148,6 +148,20 @@ async function lockScheduleSlots(tx: Tx, schoolId: string, instructorId: string)
   for (const [first, second] of pairs) {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(${first}::int, ${second}::int)`;
   }
+}
+
+/**
+ * Serializes every mutation of one session. Must be taken before reading the
+ * row so merged updates and status transitions never use a stale snapshot.
+ * Transaction-scoped, so the lock is released on commit or rollback.
+ */
+async function lockSession(tx: Tx, id: string): Promise<void> {
+  const [first, second] = scheduleLockPair('session', id);
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(${first}::int, ${second}::int)`;
+}
+
+function sameSchoolIds(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((id) => b.includes(id));
 }
 
 /** Rejects overlapping scheduled/live meetings using each row's explicit duration. */
@@ -383,11 +397,23 @@ export async function updateSession(
   auth: AuthContext,
 ) {
   const updated = await withSystem(async (tx) => {
+    // Lock before reading: a concurrent patch must not merge into a stale row.
+    await lockSession(tx, id);
     const session = await tx.liveSession.findUnique({ where: { id } });
     if (!session) throw notFound('الجلسة غير موجودة');
     assertCanManage(auth, session);
     if (session.status === 'ENDED' || session.status === 'CANCELLED') {
       throw conflict('لا يمكن تعديل جلسة منتهية أو ملغية');
+    }
+
+    const storedVisibility = storedVisibleSchoolIds(session.visibleSchoolIds);
+    // Only an explicit change to sharing is owner-only. Preserving the owner's
+    // visibility while editing the time or duration is allowed for managers.
+    const sharingChanged =
+      input.visibleSchoolIds !== undefined &&
+      !sameSchoolIds(input.visibleSchoolIds, storedVisibility);
+    if (sharingChanged && auth.globalRole !== 'PLATFORM_OWNER') {
+      throw forbidden('مشاركة الجلسة مع مدارس أخرى مقتصرة على مدير المنصة');
     }
 
     const next = {
@@ -396,11 +422,8 @@ export async function updateSession(
       instructorId: input.instructorId ?? session.instructorId,
       deliverySource: input.deliverySource ?? session.deliverySource,
       deliveryException: input.deliveryException ?? session.deliveryException,
-      visibleSchoolIds: input.visibleSchoolIds ?? storedVisibleSchoolIds(session.visibleSchoolIds),
+      visibleSchoolIds: input.visibleSchoolIds ?? storedVisibility,
     };
-    if (next.visibleSchoolIds.length && auth.globalRole !== 'PLATFORM_OWNER') {
-      throw forbidden('مشاركة الجلسة مع مدارس أخرى مقتصرة على مدير المنصة');
-    }
 
     if (input.deliverySource !== undefined || input.deliveryException !== undefined) {
       const school = await tx.school.findUnique({ where: { id: session.schoolId } });
@@ -485,16 +508,21 @@ export async function cancelSession(
   auth: AuthContext,
 ) {
   const updated = await withSystem(async (tx) => {
+    // Shared with start/end: only one status transition can win per session.
+    await lockSession(tx, id);
     const session = await tx.liveSession.findUnique({ where: { id } });
     if (!session) throw notFound('الجلسة غير موجودة');
     assertCanManage(auth, session);
     if (session.status !== 'SCHEDULED') {
       throw conflict('يمكن إلغاء اللقاءات المجدولة فقط');
     }
-    const row = await tx.liveSession.update({
-      where: { id },
+    // Conditional transition also guards against writers that bypass the lock.
+    const claimed = await tx.liveSession.updateMany({
+      where: { id, status: 'SCHEDULED' },
       data: { status: 'CANCELLED' },
     });
+    if (claimed.count !== 1) throw conflict('تغيّرت حالة اللقاء أثناء الإلغاء');
+    const row = await tx.liveSession.findUniqueOrThrow({ where: { id } });
     await writeAudit(tx, {
       actorId: auth.userId,
       schoolId: session.schoolId,
@@ -765,6 +793,9 @@ export async function getPlaybackSource(
 
 export async function setSessionStatus(id: string, status: LiveSessionStatus, auth: AuthContext) {
   const updated = await withSystem(async (tx) => {
+    // Same session lock as cancellation and rescheduling, so a read-then-write
+    // transition cannot overwrite a committed CANCELLED/LIVE state.
+    await lockSession(tx, id);
     const session = await tx.liveSession.findUnique({ where: { id } });
     if (!session) throw notFound('الجلسة غير موجودة');
     assertCanManage(auth, session);
@@ -778,13 +809,16 @@ export async function setSessionStatus(id: string, status: LiveSessionStatus, au
       return session;
     }
 
-    const updated = await tx.liveSession.update({
-      where: { id },
+    const fromStatus: LiveSessionStatus[] = status === 'LIVE' ? ['SCHEDULED'] : ['SCHEDULED', 'LIVE'];
+    const claimed = await tx.liveSession.updateMany({
+      where: { id, status: { in: fromStatus } },
       data:
         status === 'LIVE'
           ? { status: 'LIVE', startedAt: new Date() }
           : { status: 'ENDED', endedAt: new Date() },
     });
+    if (claimed.count !== 1) throw conflict('تغيّرت حالة اللقاء أثناء تحديثها');
+    const row = await tx.liveSession.findUniqueOrThrow({ where: { id } });
 
     await writeAudit(tx, {
       actorId: auth.userId,
@@ -794,7 +828,7 @@ export async function setSessionStatus(id: string, status: LiveSessionStatus, au
       targetId: session.id,
     });
 
-    return updated;
+    return row;
   });
   if (status === 'LIVE') {
     await notifyLiveSessionStarting(updated).catch(() => undefined);

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   CourseStatus,
   GlobalRole,
@@ -32,8 +32,10 @@ const sessionIds: string[] = [];
 let ownerId: string;
 let instructorId: string;
 let schoolId: string;
+let sharedSchoolId: string;
 let courseId: string;
 let ownerToken: string;
+let schoolAdminToken: string;
 
 async function createUser(email: string, name: string, roles: GlobalRole[] = []): Promise<string> {
   const id = await withSystem(async (tx) => {
@@ -79,6 +81,35 @@ function sessionBody(scheduledAt: Date, durationMinutes?: number) {
   };
 }
 
+/** Matches scheduleLockPair('session', id) in live.service.ts, to stage interleavings. */
+function holdSessionLock(id: string) {
+  const digest = createHash('sha256').update(`session:${id}`).digest();
+  const first = digest.readInt32BE(0);
+  const second = digest.readInt32BE(4);
+  let markAcquired!: () => void;
+  let release!: () => void;
+  const acquired = new Promise<void>((resolve) => {
+    markAcquired = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const done = withSystem(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(${first}::int, ${second}::int)`;
+    markAcquired();
+    await gate;
+  });
+  return { acquired, release: () => release(), done };
+}
+
+function patchSession(token: string, id: string, body: Record<string, unknown>) {
+  return request(api)
+    .patch(`/api/v1/live/sessions/${id}`)
+    .set('Authorization', `Bearer ${token}`)
+    .send(body)
+    .then((response) => response);
+}
+
 function remember(response: request.Response): LiveSession {
   expect(response.status).toBe(201);
   const session = response.body as LiveSession;
@@ -112,6 +143,26 @@ beforeAll(async () => {
   schoolId = school.id;
   schoolIds.push(schoolId);
 
+  const shared = await withSystem((tx) =>
+    tx.school.create({
+      data: {
+        name: `PR6 Shared School ${unique}`,
+        code: `P6S${unique}`,
+        liveDeliveryMode: LiveDeliveryMode.PLATFORM_ONLY,
+      },
+      select: { id: true },
+    }),
+  );
+  sharedSchoolId = shared.id;
+  schoolIds.push(sharedSchoolId);
+
+  const schoolAdminId = await createUser(`pr6-admin-${unique}@test.local`, 'PR6 School Admin');
+  await withSystem((tx) =>
+    tx.schoolMembership.create({
+      data: { userId: schoolAdminId, schoolId, role: 'SCHOOL_ADMIN' },
+    }),
+  );
+
   const course = await withSystem((tx) =>
     tx.course.create({
       data: { title: `PR6 Course ${unique}`, status: CourseStatus.PUBLISHED },
@@ -122,6 +173,7 @@ beforeAll(async () => {
   courseIds.push(courseId);
 
   ownerToken = await login(`pr6-owner-${unique}@test.local`);
+  schoolAdminToken = await login(`pr6-admin-${unique}@test.local`);
 });
 
 afterAll(async () => {
@@ -306,5 +358,106 @@ describe('PR-6 scheduling and bulk scheduling', () => {
     const metadata = audit?.metadata as { batchId?: string; sessionIds?: string[] } | undefined;
     expect(metadata?.batchId).toMatch(/^[0-9a-f-]{36}$/);
     expect(metadata?.sessionIds).toEqual(ids);
+  });
+
+  it('preserves owner-configured sharing when a school admin reschedules', async () => {
+    const session = remember(
+      await postSession(ownerToken, {
+        ...sessionBody(utcAt(60, 9), 60),
+        visibleSchoolIds: [sharedSchoolId],
+      }),
+    );
+    expect(session.visibleSchoolIds).toEqual([sharedSchoolId]);
+
+    const timePatch = await patchSession(schoolAdminToken, session.id, {
+      scheduledAt: utcAt(60, 10).toISOString(),
+    });
+    expect(timePatch.status).toBe(200);
+    const durationPatch = await patchSession(schoolAdminToken, session.id, { durationMinutes: 90 });
+    expect(durationPatch.status).toBe(200);
+
+    const stored = await withSystem((tx) =>
+      tx.liveSession.findUniqueOrThrow({ where: { id: session.id } }),
+    );
+    expect(stored.visibleSchoolIds).toEqual([sharedSchoolId]);
+    expect(stored.durationMinutes).toBe(90);
+    expect(stored.scheduledAt.toISOString()).toBe(utcAt(60, 10).toISOString());
+
+    // Actually changing visibility is still reserved for the platform owner.
+    const sharingPatch = await patchSession(schoolAdminToken, session.id, { visibleSchoolIds: [] });
+    expect(sharingPatch.status).toBe(403);
+  });
+
+  it('serializes concurrent patches so neither field is lost', async () => {
+    const session = remember(await postSession(ownerToken, sessionBody(utcAt(65, 9), 60)));
+    const blocker = holdSessionLock(session.id);
+    await blocker.acquired;
+
+    try {
+      const durationPatch = patchSession(ownerToken, session.id, { durationMinutes: 90 });
+      const timePatch = patchSession(ownerToken, session.id, {
+        scheduledAt: utcAt(65, 10).toISOString(),
+      });
+      // Give both requests time to queue on the session lock before releasing it.
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      blocker.release();
+      await blocker.done;
+      const [durationResponse, timeResponse] = await Promise.all([durationPatch, timePatch]);
+      expect(durationResponse.status).toBe(200);
+      expect(timeResponse.status).toBe(200);
+    } finally {
+      blocker.release();
+      await blocker.done;
+    }
+
+    const stored = await withSystem((tx) =>
+      tx.liveSession.findUniqueOrThrow({ where: { id: session.id } }),
+    );
+    expect(stored.durationMinutes).toBe(90);
+    expect(stored.scheduledAt.toISOString()).toBe(utcAt(65, 10).toISOString());
+  });
+
+  it('never lets cancellation and start both succeed', async () => {
+    const session = remember(await postSession(ownerToken, sessionBody(utcAt(70, 9), 60)));
+    const blocker = holdSessionLock(session.id);
+    await blocker.acquired;
+
+    try {
+      const cancel = request(api)
+        .post(`/api/v1/live/sessions/${session.id}/cancel`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .send({})
+        .then((response) => response);
+      const start = request(api)
+        .post(`/api/v1/live/sessions/${session.id}/start`)
+        .set('Authorization', `Bearer ${ownerToken}`)
+        .then((response) => response);
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      blocker.release();
+      await blocker.done;
+      const [cancelResponse, startResponse] = await Promise.all([cancel, start]);
+      expect([cancelResponse.status, startResponse.status].sort()).toEqual([200, 409]);
+    } finally {
+      blocker.release();
+      await blocker.done;
+    }
+
+    const stored = await withSystem(async (tx) => {
+      const [row, audits] = await Promise.all([
+        tx.liveSession.findUniqueOrThrow({ where: { id: session.id } }),
+        tx.auditLog.findMany({
+          where: {
+            targetId: session.id,
+            action: { in: ['LIVE_SESSION_CANCELLED', 'LIVE_SESSION_STARTED'] },
+          },
+          select: { action: true },
+        }),
+      ]);
+      return { status: row.status, actions: audits.map((audit) => audit.action) };
+    });
+    expect(stored.actions).toHaveLength(1);
+    expect(stored.status).toBe(
+      stored.actions[0] === 'LIVE_SESSION_CANCELLED' ? 'CANCELLED' : 'LIVE',
+    );
   });
 });

@@ -652,7 +652,7 @@
 
 ### `PATCH /live/sessions/:id`
 
-تعديل موعد لقاء `SCHEDULED` أو `LIVE` قبل بدئه. يقبل واحداً أو أكثر من `scheduledAt` و`durationMinutes` و`instructorId` و`deliverySource` و`deliveryException` و`visibleSchoolIds`، ويعيد اللقاء المحدَّث. يُعاد التحقق من أهلية المحاضر ونوافذ متاحه وتعارض الفاصل كاملاً (باستثناء اللقاء نفسه) داخل قفل الجدولة، ويُسجَّل `LIVE_SESSION_UPDATED` مع `from`/`to`، ثم يُرسَل `LIVE_UPDATED`. اللقاءات `ENDED` و`CANCELLED` غير قابلة للتعديل (`409`).
+تعديل موعد لقاء `SCHEDULED` أو `LIVE` قبل بدئه. يقبل واحداً أو أكثر من `scheduledAt` و`durationMinutes` و`instructorId` و`deliverySource` و`deliveryException` و`visibleSchoolIds`، ويعيد اللقاء المحدَّث. يُعاد التحقق من أهلية المحاضر ونوافذ متاحه وتعارض الفاصل كاملاً (باستثناء اللقاء نفسه) داخل قفل الجدولة، ويُسجَّل `LIVE_SESSION_UPDATED` مع `from`/`to`، ثم يُرسَل `LIVE_UPDATED`. اللقاءات `ENDED` و`CANCELLED` غير قابلة للتعديل (`409`). الحقول غير المُرسَلة تُحافظ على قيمها المخزّنة، بما في ذلك `visibleSchoolIds` التي يضبطها مدير المنصة؛ لذلك يستطيع المحاضر المُسند أو أدمن المدرسة تعديل موعد لقاء مشترك دون رفض `403`، بينما يبقى تغيير `visibleSchoolIds` نفسه حكراً على مدير المنصة. يُؤخذ قفل على معرّف الجلسة قبل قراءة الصف، فتُسلسَل التعديلات المتزامنة ولا تُكتب قيم من نسخة قديمة؛ والقفل نفسه مع انتقالات الحالة المشروطة يمنع نجاح الإلغاء والبدء معاً.
 
 ### `POST /live/sessions/:id/cancel`
 
