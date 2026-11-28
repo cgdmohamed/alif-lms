@@ -27,6 +27,7 @@ let sourceClassId: string;
 let targetClassId: string;
 let courseId: string;
 let sourceCourseId: string;
+const extraCourseIds: string[] = [];
 
 const adminEmail = `pr3-admin-${unique}@test.local`;
 const teacherEmail = `pr3-teacher-${unique}@test.local`;
@@ -62,6 +63,60 @@ async function studentLogin(code: string) {
     .send({ code });
   expect(response.status).toBe(200);
   return response.body.accessToken as string;
+}
+
+async function createStudentMember(
+  label: string,
+  classGroupId: string | null = null,
+  status: MembershipStatus = MembershipStatus.ACTIVE,
+) {
+  const suffix = randomUUID().slice(0, 8);
+  const userId = await createUser(`${label} ${suffix}`, `${label.toLowerCase()}-${suffix}@test.local`);
+  const code = `ALF-${suffix.toUpperCase()}`;
+  const membership = await withSystem((tx) =>
+    tx.schoolMembership.create({
+      data: { userId, schoolId, role: MembershipRole.STUDENT, status, classGroupId, studentCode: code },
+      select: { id: true },
+    }),
+  );
+  return { userId, membershipId: membership.id, code };
+}
+
+async function createLicensedCourse(
+  label: string,
+  seats: number,
+  assignment?: { classGroupId?: string; studentId?: string },
+) {
+  const course = await withSystem(async (tx) => {
+    const created = await tx.course.create({
+      data: { title: `${label} ${unique}`, status: 'PUBLISHED' },
+      select: { id: true },
+    });
+    await tx.license.create({
+      data: {
+        schoolId,
+        courseId: created.id,
+        seats,
+        periodMonths: 1,
+        status: LicenseStatus.ACTIVE,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      },
+    });
+    if (assignment) {
+      await tx.assignment.create({
+        data: {
+          schoolId,
+          courseId: created.id,
+          target: assignment.studentId ? AssignmentTarget.STUDENT : AssignmentTarget.CLASS,
+          ...(assignment.classGroupId ? { classGroupId: assignment.classGroupId } : {}),
+          ...(assignment.studentId ? { studentId: assignment.studentId } : {}),
+        },
+      });
+    }
+    return created;
+  });
+  extraCourseIds.push(course.id);
+  return course.id;
 }
 
 beforeAll(async () => {
@@ -148,7 +203,7 @@ afterAll(async () => {
     await tx.refreshToken.deleteMany({ where: { userId: { in: createdUserIds } } });
     await tx.assignment.deleteMany({ where: { schoolId } });
     await tx.license.deleteMany({ where: { schoolId } });
-    await tx.course.deleteMany({ where: { id: { in: [courseId, sourceCourseId] } } });
+    await tx.course.deleteMany({ where: { id: { in: [courseId, sourceCourseId, ...extraCourseIds] } } });
     await tx.schoolMembership.deleteMany({ where: { schoolId } });
     await tx.classGroup.deleteMany({ where: { schoolId } });
     await tx.school.delete({ where: { id: schoolId } });
@@ -397,5 +452,120 @@ describe('PR-3 student, class, bulk and promotion administration', () => {
     expect(members.length).toBeGreaterThan(0);
     expect(members.every((member) => member.academicPeriod === '1448')).toBe(true);
     expect(members.every((member) => member.previousGrade === '1م')).toBe(true);
+  });
+
+  it('blocks reactivation when the released licensed seat was taken by another student', async () => {
+    const adminToken = await login(adminEmail);
+    const classGroup = await withSystem((tx) =>
+      tx.classGroup.create({ data: { schoolId, name: `Seat ${unique}`, grade: '1م' }, select: { id: true } }),
+    );
+    await createLicensedCourse('Reactivation', 1, { classGroupId: classGroup.id });
+    const first = await createStudentMember('ReactivationFirst', classGroup.id);
+    const second = await createStudentMember('ReactivationSecond', classGroup.id, MembershipStatus.INACTIVE);
+
+    const deactivated = await request(api)
+      .patch(`/api/v1/schools/${schoolId}/members/${first.membershipId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: MembershipStatus.INACTIVE });
+    expect(deactivated.status).toBe(200);
+
+    const activated = await request(api)
+      .patch(`/api/v1/schools/${schoolId}/members/${second.membershipId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: MembershipStatus.ACTIVE });
+    expect(activated.status).toBe(200);
+
+    const blocked = await request(api)
+      .patch(`/api/v1/schools/${schoolId}/members/${first.membershipId}/status`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ status: MembershipStatus.ACTIVE });
+    expect(blocked.status).toBe(409);
+
+    const membership = await withSystem((tx) =>
+      tx.schoolMembership.findUnique({ where: { id: first.membershipId }, select: { status: true } }),
+    );
+    expect(membership?.status).toBe(MembershipStatus.INACTIVE);
+  });
+
+  it('blocks role restoration when retained direct assignments exceed licensed seats', async () => {
+    const adminToken = await login(adminEmail);
+    const keeper = await createStudentMember('RoleKeeper');
+    const restorer = await createStudentMember('RoleRestorer');
+    const courseIdForRole = await createLicensedCourse('RoleRestore', 1);
+    await withSystem((tx) =>
+      tx.assignment.createMany({
+        data: [keeper.userId, restorer.userId].map((studentId) => ({
+          schoolId,
+          courseId: courseIdForRole,
+          target: AssignmentTarget.STUDENT,
+          studentId,
+        })),
+      }),
+    );
+
+    const toTeacher = await request(api)
+      .patch(`/api/v1/schools/${schoolId}/members/${restorer.membershipId}/role`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ role: MembershipRole.SCHOOL_TEACHER });
+    expect(toTeacher.status).toBe(200);
+
+    const toStudent = await request(api)
+      .patch(`/api/v1/schools/${schoolId}/members/${restorer.membershipId}/role`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ role: MembershipRole.STUDENT });
+    expect(toStudent.status).toBe(409);
+
+    const membership = await withSystem((tx) =>
+      tx.schoolMembership.findUnique({ where: { id: restorer.membershipId }, select: { role: true } }),
+    );
+    expect(membership?.role).toBe(MembershipRole.SCHOOL_TEACHER);
+  });
+
+  it('makes bulk dryRun match sequential execution for a shared licensed seat', async () => {
+    const adminToken = await login(adminEmail);
+    const classGroup = await withSystem((tx) =>
+      tx.classGroup.create({ data: { schoolId, name: `Bulk ${unique}`, grade: '2م' }, select: { id: true } }),
+    );
+    await createLicensedCourse('BulkSeat', 1, { classGroupId: classGroup.id });
+    const first = await createStudentMember('BulkFirst');
+    const second = await createStudentMember('BulkSecond');
+    const body = {
+      items: [first, second].map((member) => ({
+        action: 'SET_CLASS',
+        membershipId: member.membershipId,
+        classGroupId: classGroup.id,
+      })),
+    };
+
+    const preview = await request(api)
+      .post(`/api/v1/schools/${schoolId}/members/bulk`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send({ ...body, dryRun: true });
+    expect(preview.status).toBe(200);
+    expect(preview.body.results.map((row: { ok: boolean }) => row.ok)).toEqual([true, false]);
+
+    const unchanged = await withSystem((tx) =>
+      tx.schoolMembership.findMany({
+        where: { id: { in: [first.membershipId, second.membershipId] } },
+        select: { classGroupId: true },
+      }),
+    );
+    expect(unchanged.every((member) => member.classGroupId === null)).toBe(true);
+
+    const applied = await request(api)
+      .post(`/api/v1/schools/${schoolId}/members/bulk`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .send(body);
+    expect(applied.status).toBe(200);
+    expect(applied.body.results.map((row: { ok: boolean }) => row.ok)).toEqual([true, false]);
+
+    const final = await withSystem((tx) =>
+      tx.schoolMembership.findMany({
+        where: { id: { in: [first.membershipId, second.membershipId] } },
+        select: { id: true, classGroupId: true },
+      }),
+    );
+    expect(final.find((member) => member.id === first.membershipId)?.classGroupId).toBe(classGroup.id);
+    expect(final.find((member) => member.id === second.membershipId)?.classGroupId).toBeNull();
   });
 });

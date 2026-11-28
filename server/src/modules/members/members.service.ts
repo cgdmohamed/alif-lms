@@ -5,7 +5,10 @@ import { badRequest, conflict, HttpError, notFound } from '../../utils/http-erro
 import { hashPassword } from '../../utils/password.js';
 import { generateStudentCode } from '../../utils/student-code.js';
 import { writeAudit } from '../../utils/audit.js';
-import { assertClassSeatCapacity } from '../billing/license-access.service.js';
+import {
+  assertClassSeatCapacity,
+  assertStudentAssignmentsSeatCapacity,
+} from '../billing/license-access.service.js';
 import type {
   BulkMembersInput,
   CreateClassInput,
@@ -584,6 +587,15 @@ async function setStudentStatusInTx(
     throw badRequest('العضو على هذه الحالة بالفعل');
   }
 
+  if (status === MembershipStatus.ACTIVE) {
+    await assertStudentAssignmentsSeatCapacity(
+      tx,
+      schoolId,
+      membership.userId,
+      membership.classGroupId,
+    );
+  }
+
   const now = new Date();
   const revokedSessions =
     status === MembershipStatus.INACTIVE && !dryRun
@@ -639,8 +651,8 @@ async function changeRoleInTx(
     ? (membership.studentCode ?? (await uniqueStudentCode(tx)))
     : null;
   const classGroupId = becomingStudent ? membership.classGroupId : null;
-  if (becomingStudent && classGroupId) {
-    await assertClassSeatCapacity(tx, schoolId, classGroupId, [membership.userId]);
+  if (becomingStudent) {
+    await assertStudentAssignmentsSeatCapacity(tx, schoolId, membership.userId, classGroupId);
   }
 
   const revokedSessions = dryRun
@@ -816,43 +828,99 @@ async function applyBulkAction(
   };
 }
 
-/** Per-row results make partial failure explicit; `dryRun` performs validation only. */
+type AppliedBulkRow = { row: BulkRow; revokedSessionIds: string[] };
+
+async function applyBulkRows(
+  tx: Tx,
+  schoolId: string,
+  items: BulkMembersInput['items'],
+  actorId: string,
+  actorSessionId?: string,
+): Promise<AppliedBulkRow[]> {
+  const applied: AppliedBulkRow[] = [];
+  for (const [index, item] of items.entries()) {
+    const savepoint = `bulk_row_${index}`;
+    await tx.$executeRawUnsafe(`SAVEPOINT ${savepoint}`);
+    try {
+      const result = await applyBulkAction(tx, schoolId, item, actorId, false, actorSessionId);
+      await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepoint}`);
+      applied.push({
+        row: {
+          membershipId: item.membershipId,
+          action: item.action,
+          ok: true,
+          ...('status' in result ? { status: result.status } : {}),
+          ...('role' in result ? { role: result.role } : {}),
+          ...('classGroupId' in result ? { classGroupId: result.classGroupId } : {}),
+          sessionsEnded: result.sessionsEnded,
+        },
+        revokedSessionIds: result.revokedSessionIds,
+      });
+    } catch (error) {
+      await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${savepoint}`);
+      await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepoint}`);
+      applied.push({
+        row: {
+          membershipId: item.membershipId,
+          action: item.action,
+          ok: false,
+          error: error instanceof HttpError ? error.message : 'تعذر تنفيذ الإجراء',
+        },
+        revokedSessionIds: [],
+      });
+    }
+  }
+  return applied;
+}
+
+class DryRunRollback extends Error {
+  constructor(readonly applied: AppliedBulkRow[]) {
+    super('dry run rollback');
+  }
+}
+
+/**
+ * Per-row results make partial failure explicit. A dry run replays the whole
+ * batch inside one transaction and rolls it back, so capacity checks see the
+ * effect of earlier successful rows exactly as the real batch would.
+ */
 export async function bulkUpdateMembers(
   schoolId: string,
   input: BulkMembersInput,
   actorId: string,
   actorSessionId?: string,
 ) {
-  const rows: BulkRow[] = [];
-  const revokedSessionIds: string[] = [];
   const dryRun = input.dryRun === true;
+  let applied: AppliedBulkRow[];
 
-  for (const item of input.items) {
+  if (dryRun) {
     try {
-      const result = await withSystem((tx) =>
-        applyBulkAction(tx, schoolId, item, actorId, dryRun, actorSessionId),
-      );
-      revokedSessionIds.push(...result.revokedSessionIds);
-      rows.push({
-        membershipId: item.membershipId,
-        action: item.action,
-        ok: true,
-        ...('status' in result ? { status: result.status } : {}),
-        ...('role' in result ? { role: result.role } : {}),
-        ...('classGroupId' in result ? { classGroupId: result.classGroupId } : {}),
-        sessionsEnded: result.sessionsEnded,
+      await withSystem(async (tx) => {
+        throw new DryRunRollback(
+          await applyBulkRows(tx, schoolId, input.items, actorId, actorSessionId),
+        );
       });
+      throw new Error('dry run did not return a result');
     } catch (error) {
-      rows.push({
-        membershipId: item.membershipId,
-        action: item.action,
-        ok: false,
-        error: error instanceof HttpError ? error.message : 'تعذر تنفيذ الإجراء',
-      });
+      if (!(error instanceof DryRunRollback)) throw error;
+      applied = error.applied;
+    }
+  } else {
+    applied = [];
+    for (const item of input.items) {
+      const [result] = await withSystem((tx) =>
+        applyBulkRows(tx, schoolId, [item], actorId, actorSessionId),
+      );
+      applied.push(result);
     }
   }
 
-  for (const sessionId of revokedSessionIds) realtime.closeSession(sessionId);
+  const rows = applied.map((entry) => entry.row);
+  if (!dryRun) {
+    for (const entry of applied) {
+      for (const sessionId of entry.revokedSessionIds) realtime.closeSession(sessionId);
+    }
+  }
   return {
     dryRun,
     total: rows.length,

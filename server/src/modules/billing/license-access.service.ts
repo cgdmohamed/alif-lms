@@ -143,6 +143,35 @@ export async function assertClassSeatCapacity(
   }
 }
 
+/**
+ * Guards restoring an active student whose old assignments remain in place.
+ * Both class and direct assignments can consume licensed seats, and another
+ * student may have taken a seat while this student was inactive or a teacher.
+ */
+export async function assertStudentAssignmentsSeatCapacity(
+  tx: Tx,
+  schoolId: string,
+  userId: string,
+  classGroupId?: string | null,
+) {
+  const assignments = await tx.assignment.findMany({
+    where: {
+      schoolId,
+      OR: [
+        { target: AssignmentTarget.STUDENT, studentId: userId },
+        ...(classGroupId
+          ? [{ target: AssignmentTarget.CLASS, classGroupId }]
+          : []),
+      ],
+    },
+    select: { courseId: true },
+  });
+  const courseIds = [...new Set(assignments.map((assignment) => assignment.courseId))];
+  for (const courseId of courseIds) {
+    await assertSeatAvailable(tx, schoolId, courseId, [userId]);
+  }
+}
+
 export async function evaluateCourseAccess(
   tx: Tx,
   params: {
