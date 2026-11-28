@@ -49,4 +49,9 @@ describe('migration ordering convention', () => {
     expect(groups.get('20261128190000')).toEqual(['20261128190000_pr4_instructor_context']);
     expect(groups.get('20261128193000')).toEqual(['20261128193000_pr4_former_instructor_marker']);
   });
+
+  it('keeps the PR-5 course runs migration as a new unique timestamp', () => {
+    const groups = prefixesByDirectory();
+    expect(groups.get('20261128200000')).toEqual(['20261128200000_pr5_course_runs']);
+  });
 });

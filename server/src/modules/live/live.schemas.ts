@@ -6,6 +6,8 @@ export const createLiveSessionSchema = z.object({
   /** Only the platform owner may create a session for another school. */
   schoolId: z.string().uuid().optional(),
   courseId: z.string().uuid(),
+  /** Optional training-run attribution; validated against the school and course. */
+  courseRunId: z.string().uuid().optional(),
   instructorId: z.string().uuid(),
   scheduledAt: z.coerce.date(),
   /** Derived from the school's liveDeliveryMode when omitted. */
@@ -20,6 +22,7 @@ export const listLiveSessionsSchema = z.object({
   ...paginationQuery,
   schoolId: z.string().uuid().optional(),
   courseId: z.string().uuid().optional(),
+  courseRunId: z.string().uuid().optional(),
   status: z.nativeEnum(LiveSessionStatus).optional(),
 });
 

@@ -1,5 +1,11 @@
 import { AlertCircle, Ban, CalendarClock, CheckCircle2, Clock3, FileText, Hourglass, Play, Radio, XCircle } from 'lucide-react';
-import type { AccountLoginMethod, InvoiceStatus, LiveSessionStatus, Member } from '../api/types';
+import type {
+  AccountLoginMethod,
+  CourseRunStatus,
+  InvoiceStatus,
+  LiveSessionStatus,
+  Member,
+} from '../api/types';
 
 /** One semantic status registry: every status has one Arabic label, tone and (where useful) icon. */
 export type StatusTone = 'neutral' | 'success' | 'info' | 'warning' | 'danger';
@@ -79,6 +85,12 @@ const REGISTRY = {
     CLASS: { label: 'صف', tone: 'info' },
     STUDENT: { label: 'طالب', tone: 'neutral' },
   },
+  courseRun: {
+    DRAFT: { label: 'مسودة', tone: 'neutral', icon: FileText, description: 'مجموعة لم تُفعّل بعد' },
+    ACTIVE: { label: 'نشطة', tone: 'success', icon: CheckCircle2, description: 'مجموعة جارية' },
+    COMPLETED: { label: 'مكتملة', tone: 'info', icon: CheckCircle2, description: 'اكتملت المجموعة' },
+    CANCELLED: { label: 'ملغية', tone: 'danger', icon: Ban, description: 'أُلغيت المجموعة' },
+  },
 } as const satisfies Record<string, Record<string, StatusEntry>>;
 
 export const STATUS_REGISTRY = REGISTRY;
@@ -104,6 +116,13 @@ export const LIVE_STATUS_LABELS: Record<LiveSessionStatus, string> = {
   LIVE: statusInfo('LIVE', 'live').label,
   ENDED: statusInfo('ENDED', 'live').label,
   CANCELLED: statusInfo('CANCELLED', 'live').label,
+};
+
+export const COURSE_RUN_STATUS_LABELS: Record<CourseRunStatus, string> = {
+  DRAFT: statusInfo('DRAFT', 'courseRun').label,
+  ACTIVE: statusInfo('ACTIVE', 'courseRun').label,
+  COMPLETED: statusInfo('COMPLETED', 'courseRun').label,
+  CANCELLED: statusInfo('CANCELLED', 'courseRun').label,
 };
 
 export const MEMBER_STATUS_LABELS: Record<Member['status'], string> = {

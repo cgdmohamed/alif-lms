@@ -1,11 +1,22 @@
 import type {
+  AddRunInstructorsInput,
+  AddRunMembersInput,
+  CourseRunDetail,
+  CourseRunInstructorResult,
+  CourseRunListQuery,
+  CourseRunMemberResult,
+  CourseRunRemovalResult,
+  CourseRunSummary,
+  CreateCourseRunInput,
   CreateInstructorInput,
   CreateStaffInput,
   DeactivateStaffResult,
+  EligibleCourseRunInstructor,
+  EligibleInstructorQuery,
   Instructor360,
+  InstructorAssignment,
   InstructorDto,
   InstructorListQuery,
-  InstructorSession,
   NotificationDto,
   NotificationList,
   NotificationSince,
@@ -17,6 +28,7 @@ import type {
   StaffDto,
   StaffListQuery,
   UnreadCount,
+  UpdateCourseRunInput,
   UpdateInstructorContextInput,
   UpdateStaffInput,
 } from './types';
@@ -302,14 +314,95 @@ export const instructorApi = {
   assignments(
     userId: string,
     query: { page?: number; pageSize?: number; schoolId?: string } = {},
-  ): Promise<Paginated<InstructorSession>> {
+  ): Promise<Paginated<InstructorAssignment>> {
     const params = new URLSearchParams();
     if (query.page !== undefined) params.set('page', String(query.page));
     if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
     if (query.schoolId) params.set('schoolId', query.schoolId);
     const suffix = params.toString();
-    return api<Paginated<InstructorSession>>(
+    return api<Paginated<InstructorAssignment>>(
       `/instructors/${encodeURIComponent(userId)}/assignments${suffix ? `?${suffix}` : ''}`,
+    );
+  },
+};
+
+/** School-owned training groups with frozen student membership. */
+export const courseRunsApi = {
+  list(schoolId: string, query: CourseRunListQuery = {}): Promise<Paginated<CourseRunSummary>> {
+    const params = new URLSearchParams();
+    if (query.page !== undefined) params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+    if (query.q) params.set('q', query.q);
+    if (query.courseId) params.set('courseId', query.courseId);
+    if (query.status) params.set('status', query.status);
+    if (query.instructorId) params.set('instructorId', query.instructorId);
+    const suffix = params.toString();
+    return api<Paginated<CourseRunSummary>>(
+      `/schools/${schoolId}/course-runs${suffix ? `?${suffix}` : ''}`,
+    );
+  },
+  get(schoolId: string, runId: string): Promise<CourseRunDetail> {
+    return api<CourseRunDetail>(`/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}`);
+  },
+  eligibleInstructors(
+    schoolId: string,
+    query: EligibleInstructorQuery = {},
+  ): Promise<Paginated<EligibleCourseRunInstructor>> {
+    const params = new URLSearchParams();
+    if (query.page !== undefined) params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+    if (query.q) params.set('q', query.q);
+    const suffix = params.toString();
+    return api<Paginated<EligibleCourseRunInstructor>>(
+      `/schools/${schoolId}/course-runs/eligible-instructors${suffix ? `?${suffix}` : ''}`,
+    );
+  },
+  create(schoolId: string, input: CreateCourseRunInput): Promise<CourseRunDetail> {
+    return api<CourseRunDetail>(`/schools/${schoolId}/course-runs`, {
+      method: 'POST',
+      body: input,
+    });
+  },
+  update(schoolId: string, runId: string, input: UpdateCourseRunInput): Promise<CourseRunDetail> {
+    return api<CourseRunDetail>(`/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  addMembers(
+    schoolId: string,
+    runId: string,
+    input: AddRunMembersInput,
+  ): Promise<CourseRunMemberResult> {
+    return api<CourseRunMemberResult>(
+      `/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}/members`,
+      { method: 'POST', body: input },
+    );
+  },
+  removeMember(schoolId: string, runId: string, memberId: string): Promise<CourseRunRemovalResult> {
+    return api<CourseRunRemovalResult>(
+      `/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}/members/${encodeURIComponent(memberId)}`,
+      { method: 'DELETE' },
+    );
+  },
+  addInstructors(
+    schoolId: string,
+    runId: string,
+    input: AddRunInstructorsInput,
+  ): Promise<CourseRunInstructorResult> {
+    return api<CourseRunInstructorResult>(
+      `/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}/instructors`,
+      { method: 'POST', body: input },
+    );
+  },
+  removeInstructor(
+    schoolId: string,
+    runId: string,
+    userId: string,
+  ): Promise<CourseRunRemovalResult> {
+    return api<CourseRunRemovalResult>(
+      `/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}/instructors/${encodeURIComponent(userId)}`,
+      { method: 'DELETE' },
     );
   },
 };

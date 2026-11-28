@@ -190,6 +190,7 @@ export async function recordAttendanceInterval(
   input: {
     sessionId: string;
     schoolId: string;
+    courseRunId?: string | null;
     userId: string;
     identity: string;
     role: LiveParticipantRole;
@@ -205,7 +206,12 @@ export async function recordAttendanceInterval(
     if (open) {
       await tx.liveAttendanceInterval.update({
         where: { id: open.id },
-        data: { lastSeenAt: now, role: input.role, deviceId: input.deviceId },
+        data: {
+          courseRunId: input.courseRunId,
+          lastSeenAt: now,
+          role: input.role,
+          deviceId: input.deviceId,
+        },
       });
       return;
     }
@@ -213,6 +219,7 @@ export async function recordAttendanceInterval(
       data: {
         schoolId: input.schoolId,
         sessionId: input.sessionId,
+        courseRunId: input.courseRunId,
         userId: input.userId,
         identity: input.identity,
         role: input.role,
@@ -247,7 +254,7 @@ async function processParticipantEvent(
   await withSystem(async (tx) => {
     const session = await tx.liveSession.findFirst({
       where: sessionId ? { id: sessionId } : { roomName: roomName! },
-      select: { id: true, schoolId: true },
+      select: { id: true, schoolId: true, courseRunId: true },
     });
     if (!session) return;
     const role = roleFromText(attributes.participantRole);
@@ -258,6 +265,7 @@ async function processParticipantEvent(
         create: {
           sessionId: session.id,
           schoolId: session.schoolId,
+          courseRunId: session.courseRunId,
           userId,
           role,
           identity: participant.identity!,
@@ -266,6 +274,7 @@ async function processParticipantEvent(
           leftAt: null,
         },
         update: {
+          courseRunId: session.courseRunId,
           lastSeenAt: new Date(),
           leftAt: null,
           identity: participant.identity!,
@@ -276,6 +285,7 @@ async function processParticipantEvent(
       await recordAttendanceInterval(tx, 'joined', {
         sessionId: session.id,
         schoolId: session.schoolId,
+        courseRunId: session.courseRunId,
         userId,
         identity: participant.identity!,
         role,
@@ -284,11 +294,12 @@ async function processParticipantEvent(
     } else {
       await tx.liveAttendance.updateMany({
         where: { sessionId: session.id, userId, leftAt: null },
-        data: { leftAt: new Date() },
+        data: { courseRunId: session.courseRunId, leftAt: new Date() },
       });
       await recordAttendanceInterval(tx, 'left', {
         sessionId: session.id,
         schoolId: session.schoolId,
+        courseRunId: session.courseRunId,
         userId,
         identity: participant.identity!,
         role,

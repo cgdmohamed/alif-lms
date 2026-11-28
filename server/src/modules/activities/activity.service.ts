@@ -14,6 +14,7 @@ import {
 } from '@prisma/client';
 import { withDb, withSystem, type DbContext } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
+import { findAttemptCourseRunId } from '../course-runs/course-runs.service.js';
 import { activityContextKey, markLessonComplete } from '../library/library.service.js';
 import { toPublicLesson } from '../library/lesson-public.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
@@ -206,6 +207,13 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
     }
     await assertCourseContentAccess(tx, ctx, lesson.module.course.id);
 
+    // Live activity history follows the session's run; the client never picks it.
+    const courseRunId = await findAttemptCourseRunId(tx, {
+      schoolId,
+      courseId: lesson.module.course.id,
+      liveSessionId,
+    });
+
     const config = frozen?.config ?? activityConfigSchema.parse(lesson.activityConfig);
     const spec = frozen?.answerSpec ?? activityAnswerSpecSchema.parse(lesson.answerSpec);
     if (!frozen) assertConfigSpecMatch(config, spec);
@@ -281,6 +289,7 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
           mode,
           liveSessionId,
           liveLaunchId: launchId,
+          courseRunId,
           participantMode: config.participantMode,
           groupContext: frozen
             ? {
@@ -344,6 +353,7 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
       lessonId,
       runId: run.id,
       mode,
+      courseRunId,
     });
 
     return {

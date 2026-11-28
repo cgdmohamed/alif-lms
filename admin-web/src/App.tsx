@@ -204,9 +204,14 @@ export default function App() {
       openOwnSchool('members');
       return;
     }
-    if (action === 'create-student' || action === 'create-class' || action === 'import-students') {
+    if (
+      action === 'create-student' ||
+      action === 'create-class' ||
+      action === 'create-run' ||
+      action === 'import-students'
+    ) {
       setPendingAction(action);
-      openOwnSchool('members');
+      openOwnSchool(action === 'create-run' ? 'course-runs' : 'members');
       return;
     }
     const target: TabKey =

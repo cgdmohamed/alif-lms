@@ -4,6 +4,7 @@ import { assignmentsRouter } from './modules/assignments/assignments.routes.js';
 import { myAssignmentsRouter } from './modules/assignments/my-assignments.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
+import { courseRunsRouter } from './modules/course-runs/course-runs.routes.js';
 import { instructorRouter } from './modules/instructor/instructor.routes.js';
 import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
@@ -23,6 +24,11 @@ apiRouter.use('/profiles', profilesRouter);
 // intercept every /schools/* path from school admins and teachers.
 apiRouter.use('/schools', schoolProfilesRouter);
 apiRouter.use('/schools', schoolsRouter);
+// Course runs apply their own SCHOOL_MANAGE/school-admin guards. Mount them
+// before membersRouter, whose router-level school-param guard rejects platform
+// staff without a membership in the target school. schoolsRouter uses per-route
+// guards, so it does not intercept /course-runs paths mounted after it.
+apiRouter.use('/schools', courseRunsRouter);
 apiRouter.use('/library', libraryRouter);
 apiRouter.use('/activities', activitiesRouter);
 apiRouter.use('/billing', billingRouter);

@@ -59,6 +59,14 @@ enum CourseAccessRequestStatus {
   DISMISSED
 }
 
+/// Lifecycle of a school's course execution run; appended additively in PR-5.
+enum CourseRunStatus {
+  DRAFT
+  ACTIVE
+  COMPLETED
+  CANCELLED
+}
+
 enum LessonType {
   VIDEO
   TEXT
@@ -210,52 +218,61 @@ enum PushPlatform {
 // ---------------------------- Platform -------------------------------------
 
 model User {
-  id           String     @id @default(uuid()) @db.Uuid
-  email        String     @unique
-  name         String
-  passwordHash String
-  avatarUrl    String?
-  globalRole         GlobalRole @default(NONE)
-  /** Set when platform staff are deactivated; role links are cleared but history stays listable. */
-  staffDeactivatedAt DateTime?
-  /** Preserves instructor identity after staff deactivation clears role links. */
-  instructorDeactivatedAt DateTime?
-  /** Simple instructor context; no separate profile table or taxonomy engine. */
-  instructorSpecializations String[] @default([])
-  instructorAvailability    Json     @default("[]")
-  instructorBlackoutDates   String[] @default([])
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
+  id                        String     @id @default(uuid()) @db.Uuid
+  email                     String     @unique
+  name                      String
+  passwordHash              String
+  avatarUrl                 String?
+  globalRole                GlobalRole @default(NONE)
+  /**
+   * Set when platform staff are deactivated; role links are cleared but history stays listable.
+   */
+  staffDeactivatedAt        DateTime?
+  /**
+   * Preserves instructor identity after staff deactivation clears role links.
+   */
+  instructorDeactivatedAt   DateTime?
+  /**
+   * Simple instructor context; no separate profile table or taxonomy engine.
+   */
+  instructorSpecializations String[]   @default([])
+  instructorAvailability    Json       @default("[]")
+  instructorBlackoutDates   String[]   @default([])
+  createdAt                 DateTime   @default(now())
+  updatedAt                 DateTime   @updatedAt
 
-  globalRoles          UserRole[]
-  memberships          SchoolMembership[]
-  refreshTokens        RefreshToken[]
-  auditLogs            AuditLog[]             @relation("AuditActor")
-  taughtLiveSessions   LiveSession[]          @relation("LiveInstructor")
-  liveAttendance       LiveAttendance[]
+  globalRoles             UserRole[]
+  memberships             SchoolMembership[]
+  refreshTokens           RefreshToken[]
+  auditLogs               AuditLog[]               @relation("AuditActor")
+  taughtLiveSessions      LiveSession[]            @relation("LiveInstructor")
+  liveAttendance          LiveAttendance[]
   liveAttendanceIntervals LiveAttendanceInterval[]
-  liveActivityLaunches LiveActivityLaunch[]   @relation("LiveActivityLauncher")
-  liveQuestions        LiveQuestion[]         @relation("LiveQuestionAuthor")
-  liveHandRaises       LiveHandRaise[]        @relation("LiveHandRaiseUser")
-  moderationActions    LiveModerationAction[] @relation("LiveModerationActor")
-  moderationTargets    LiveModerationAction[] @relation("LiveModerationTarget")
-  attempts             Attempt[]
-  attemptRuns          AttemptRun[]           @relation("AttemptRunStudent")
-  gradedAttemptRuns    AttemptRun[]           @relation("AttemptRunGrader")
-  gradedAttempts       Attempt[]              @relation("AttemptGrader")
-  lessonCompletions    LessonCompletion[]
-  progress             Progress[]
-  recordedInstallments Installment[]          @relation("InstallmentRecorder")
-  createdOffers        SubscriptionOffer[]    @relation("OfferCreator")
-  requestedAccess      CourseAccessRequest[]  @relation("AccessRequestRequester")
-  resolvedAccess       CourseAccessRequest[]  @relation("AccessRequestResolver")
-  assignmentStudents   Assignment[]           @relation("AssignmentStudent")
-  assignmentCreators   Assignment[]           @relation("AssignmentCreator")
-  submissions          Submission[]           @relation("SubmissionStudent")
-  gradedSubmissions    Submission[]           @relation("SubmissionGrader")
-  notifications        Notification[]         @relation("UserNotifications")
-  pushSubscriptions    PushSubscription[]     @relation("UserPushSubscriptions")
-  authoredSchoolNotes  SchoolInternalNote[]
+  liveActivityLaunches    LiveActivityLaunch[]     @relation("LiveActivityLauncher")
+  liveQuestions           LiveQuestion[]           @relation("LiveQuestionAuthor")
+  liveHandRaises          LiveHandRaise[]          @relation("LiveHandRaiseUser")
+  moderationActions       LiveModerationAction[]   @relation("LiveModerationActor")
+  moderationTargets       LiveModerationAction[]   @relation("LiveModerationTarget")
+  attempts                Attempt[]
+  attemptRuns             AttemptRun[]             @relation("AttemptRunStudent")
+  gradedAttemptRuns       AttemptRun[]             @relation("AttemptRunGrader")
+  gradedAttempts          Attempt[]                @relation("AttemptGrader")
+  lessonCompletions       LessonCompletion[]
+  progress                Progress[]
+  recordedInstallments    Installment[]            @relation("InstallmentRecorder")
+  createdOffers           SubscriptionOffer[]      @relation("OfferCreator")
+  requestedAccess         CourseAccessRequest[]    @relation("AccessRequestRequester")
+  resolvedAccess          CourseAccessRequest[]    @relation("AccessRequestResolver")
+  assignmentStudents      Assignment[]             @relation("AssignmentStudent")
+  assignmentCreators      Assignment[]             @relation("AssignmentCreator")
+  submissions             Submission[]             @relation("SubmissionStudent")
+  gradedSubmissions       Submission[]             @relation("SubmissionGrader")
+  notifications           Notification[]           @relation("UserNotifications")
+  pushSubscriptions       PushSubscription[]       @relation("UserPushSubscriptions")
+  authoredSchoolNotes     SchoolInternalNote[]
+  ledCourseRuns           CourseRun[]              @relation("CourseRunLeadInstructor")
+  courseRunMemberships    CourseRunMember[]        @relation("CourseRunMemberStudent")
+  additionalCourseRuns    CourseRunInstructor[]    @relation("CourseRunAdditionalInstructor")
 
   @@index([globalRole, name])
 }
@@ -291,74 +308,81 @@ model RefreshToken {
 }
 
 model School {
-  id                      String           @id @default(uuid()) @db.Uuid
-  name                    String
-  code                    String           @unique
-  logoUrl                 String?
-  vatNumber               String?
-  address                 String?
-  contactName             String?
-  contactPhone            String?
-  contactEmail            String?
-  status                  SchoolStatus     @default(ACTIVE)
-  liveDeliveryMode        LiveDeliveryMode @default(BOTH)
-  /** Explicit primary admin; replacement happens in one audited transaction. */
-  primaryAdminMembershipId String?         @db.Uuid
-  createdAt               DateTime         @default(now())
-  updatedAt               DateTime         @updatedAt
+  id                       String           @id @default(uuid()) @db.Uuid
+  name                     String
+  code                     String           @unique
+  logoUrl                  String?
+  vatNumber                String?
+  address                  String?
+  contactName              String?
+  contactPhone             String?
+  contactEmail             String?
+  status                   SchoolStatus     @default(ACTIVE)
+  liveDeliveryMode         LiveDeliveryMode @default(BOTH)
+  /**
+   * Explicit primary admin; replacement happens in one audited transaction.
+   */
+  primaryAdminMembershipId String?          @db.Uuid
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
 
-  memberships       SchoolMembership[]
-  documents         SchoolDocument[]
-  internalNotes     SchoolInternalNote[]
-  primaryAdmin      SchoolMembership? @relation("SchoolPrimaryAdmin", fields: [primaryAdminMembershipId], references: [id], onDelete: SetNull)
-  classes           ClassGroup[]
-  offers            SubscriptionOffer[]
-  offerItems        OfferItem[]
-  invoices          Invoice[]
-  installments      Installment[]
-  licenses          License[]
-  assignments       Assignment[]
-  liveSessions      LiveSession[]
-  liveAttendance    LiveAttendance[]
+  memberships             SchoolMembership[]
+  documents               SchoolDocument[]
+  internalNotes           SchoolInternalNote[]
+  primaryAdmin            SchoolMembership?        @relation("SchoolPrimaryAdmin", fields: [primaryAdminMembershipId], references: [id], onDelete: SetNull)
+  classes                 ClassGroup[]
+  offers                  SubscriptionOffer[]
+  offerItems              OfferItem[]
+  invoices                Invoice[]
+  installments            Installment[]
+  licenses                License[]
+  assignments             Assignment[]
+  liveSessions            LiveSession[]
+  liveAttendance          LiveAttendance[]
   liveAttendanceIntervals LiveAttendanceInterval[]
-  liveActivityLaunches LiveActivityLaunch[]
-  liveQuestions     LiveQuestion[]
-  liveHandRaises    LiveHandRaise[]
-  moderationActions LiveModerationAction[]
-  attempts          Attempt[]
-  attemptRuns       AttemptRun[]
-  lessonCompletions LessonCompletion[]
-  progress          Progress[]
-  auditLogs         AuditLog[]
-  submissions       Submission[]
-  accessRequests    CourseAccessRequest[]
-  notifications     Notification[]
+  liveActivityLaunches    LiveActivityLaunch[]
+  liveQuestions           LiveQuestion[]
+  liveHandRaises          LiveHandRaise[]
+  moderationActions       LiveModerationAction[]
+  attempts                Attempt[]
+  attemptRuns             AttemptRun[]
+  lessonCompletions       LessonCompletion[]
+  progress                Progress[]
+  auditLogs               AuditLog[]
+  submissions             Submission[]
+  accessRequests          CourseAccessRequest[]
+  notifications           Notification[]
+  courseRuns              CourseRun[]
+  courseRunMembers        CourseRunMember[]
+  courseRunInstructors    CourseRunInstructor[]
 
   @@index([createdAt])
 }
 
 model SchoolMembership {
-  id           String           @id @default(uuid()) @db.Uuid
-  userId       String           @db.Uuid
-  schoolId     String           @db.Uuid
-  classGroupId String?          @db.Uuid
-  role         MembershipRole
+  id                   String           @id @default(uuid()) @db.Uuid
+  userId               String           @db.Uuid
+  schoolId             String           @db.Uuid
+  classGroupId         String?          @db.Uuid
+  role                 MembershipRole
   /**
    * Code-only login credential for students, shown to school staff in the admin UI.
    */
-  studentCode  String?          @unique @db.VarChar(16)
-  status       MembershipStatus @default(ACTIVE)
-  /** Latest transition snapshots; the full chain stays in AuditLog. */
-  statusReason          String?         @db.VarChar(500)
-  deactivatedAt         DateTime?
-  previousRole          MembershipRole?
-  roleChangedAt         DateTime?
-  previousClassGroupId  String?         @db.Uuid
-  previousGrade         String?         @db.VarChar(50)
-  academicPeriod        String?         @db.VarChar(50)
-  promotedAt            DateTime?
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @updatedAt
+  studentCode          String?          @unique @db.VarChar(16)
+  status               MembershipStatus @default(ACTIVE)
+  /**
+   * Latest transition snapshots; the full chain stays in AuditLog.
+   */
+  statusReason         String?          @db.VarChar(500)
+  deactivatedAt        DateTime?
+  previousRole         MembershipRole?
+  roleChangedAt        DateTime?
+  previousClassGroupId String?          @db.Uuid
+  previousGrade        String?          @db.VarChar(50)
+  academicPeriod       String?          @db.VarChar(50)
+  promotedAt           DateTime?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
 
   user       User        @relation(fields: [userId], references: [id], onDelete: Cascade)
   school     School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
@@ -371,7 +395,9 @@ model SchoolMembership {
   @@index([classGroupId])
 }
 
-/** Private school attachments; storage keys never leave the API. */
+/**
+ * Private school attachments; storage keys never leave the API.
+ */
 model SchoolDocument {
   id        String   @id @default(uuid()) @db.Uuid
   schoolId  String   @db.Uuid
@@ -386,7 +412,9 @@ model SchoolDocument {
   @@index([schoolId, createdAt])
 }
 
-/** Append-only staff notes; never exposed through student-facing profiles. */
+/**
+ * Append-only staff notes; never exposed through student-facing profiles.
+ */
 model SchoolInternalNote {
   id        String   @id @default(uuid()) @db.Uuid
   schoolId  String   @db.Uuid
@@ -401,16 +429,18 @@ model SchoolInternalNote {
 }
 
 model ClassGroup {
-  id        String   @id @default(uuid()) @db.Uuid
-  schoolId  String   @db.Uuid
-  name      String
-  grade     String?
-  /** Latest promotion snapshot; the full chain stays in AuditLog. Class id never changes. */
-  previousName    String?   @db.VarChar(120)
-  previousGrade   String?   @db.VarChar(50)
-  academicPeriod  String?   @db.VarChar(50)
-  promotedAt      DateTime?
-  createdAt DateTime @default(now())
+  id             String    @id @default(uuid()) @db.Uuid
+  schoolId       String    @db.Uuid
+  name           String
+  grade          String?
+  /**
+   * Latest promotion snapshot; the full chain stays in AuditLog. Class id never changes.
+   */
+  previousName   String?   @db.VarChar(120)
+  previousGrade  String?   @db.VarChar(50)
+  academicPeriod String?   @db.VarChar(50)
+  promotedAt     DateTime?
+  createdAt      DateTime  @default(now())
 
   school      School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
   memberships SchoolMembership[]
@@ -448,8 +478,81 @@ model Course {
   progress          Progress[]
   categories        CourseCategoryLink[]
   accessRequests    CourseAccessRequest[]
+  courseRuns        CourseRun[]
 
   @@index([status, createdAt])
+}
+
+/**
+ * A school's execution of a course. Content, licences and seat gates stay on
+ * Course/License/Assignment; this row only groups execution history.
+ */
+model CourseRun {
+  id               String          @id @default(uuid()) @db.Uuid
+  schoolId         String          @db.Uuid
+  courseId         String          @db.Uuid
+  name             String          @db.VarChar(120)
+  period           String?         @db.VarChar(50)
+  status           CourseRunStatus @default(DRAFT)
+  leadInstructorId String          @db.Uuid
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
+
+  school              School                   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course              Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  leadInstructor      User                     @relation("CourseRunLeadInstructor", fields: [leadInstructorId], references: [id], onDelete: Restrict)
+  members             CourseRunMember[]
+  instructors         CourseRunInstructor[]
+  liveSessions        LiveSession[]
+  attemptRuns         AttemptRun[]
+  completions         LessonCompletion[]
+  progress            Progress[]
+  attendance          LiveAttendance[]
+  attendanceIntervals LiveAttendanceInterval[]
+
+  @@index([schoolId, createdAt])
+  @@index([schoolId, courseId, status])
+  @@index([leadInstructorId])
+}
+
+/**
+ * Frozen training-group membership. `studentId` is the student snapshot;
+ * `sourceClassGroupId` is provenance only and deliberately has no relation, so
+ * later class movement or deletion never mutates run membership.
+ */
+model CourseRunMember {
+  id                 String   @id @default(uuid()) @db.Uuid
+  schoolId           String   @db.Uuid
+  courseRunId        String   @db.Uuid
+  studentId          String   @db.Uuid
+  sourceClassGroupId String?  @db.Uuid
+  joinedAt           DateTime @default(now())
+
+  school    School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  courseRun CourseRun @relation(fields: [courseRunId], references: [id], onDelete: Cascade)
+  student   User      @relation("CourseRunMemberStudent", fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@unique([courseRunId, studentId])
+  @@index([schoolId, studentId])
+  @@index([courseRunId, sourceClassGroupId])
+}
+
+/**
+ * Additional instructors are independent of frozen student membership.
+ */
+model CourseRunInstructor {
+  id          String   @id @default(uuid()) @db.Uuid
+  schoolId    String   @db.Uuid
+  courseRunId String   @db.Uuid
+  userId      String   @db.Uuid
+  createdAt   DateTime @default(now())
+
+  school    School    @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  courseRun CourseRun @relation(fields: [courseRunId], references: [id], onDelete: Cascade)
+  user      User      @relation("CourseRunAdditionalInstructor", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([courseRunId, userId])
+  @@index([schoolId, userId])
 }
 
 model CourseCategory {
@@ -526,22 +629,24 @@ model Lesson {
   submissionType   SubmissionType @default(BOTH)
   maxPoints        Int?
   timeLimitMinutes Int?
-  /** Shared activity kind. The public config and private answer spec are stored together. */
+  /**
+   * Shared activity kind. The public config and private answer spec are stored together.
+   */
   activityKind     String?
   activityConfig   Json?
   answerSpec       Json?
   liveSessionId    String?        @db.Uuid
   createdAt        DateTime       @default(now())
 
-  module            Module             @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  liveSession       LiveSession?       @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)
-  questions         Question[]
-  attempts          Attempt[]
-  attemptRuns       AttemptRun[]
-  lessonCompletions LessonCompletion[]
+  module               Module               @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  liveSession          LiveSession?         @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)
+  questions            Question[]
+  attempts             Attempt[]
+  attemptRuns          AttemptRun[]
+  lessonCompletions    LessonCompletion[]
   liveActivityLaunches LiveActivityLaunch[]
-  submissions       Submission[]
-  attachments       LessonAttachment[]
+  submissions          Submission[]
+  attachments          LessonAttachment[]
 
   @@index([moduleId, order])
   @@index([liveSessionId])
@@ -565,18 +670,20 @@ model LessonAttachment {
 }
 
 model Question {
-  id           String   @id @default(uuid()) @db.Uuid
-  lessonId     String   @db.Uuid
-  prompt       String
-  options      Json
-  correctIndex Int
-  /** Optional reusable activity definition for heterogeneous QUIZ items. */
+  id             String   @id @default(uuid()) @db.Uuid
+  lessonId       String   @db.Uuid
+  prompt         String
+  options        Json
+  correctIndex   Int
+  /**
+   * Optional reusable activity definition for heterogeneous QUIZ items.
+   */
   activityKind   String?
   activityConfig Json?
   answerSpec     Json?
-  points       Int      @default(1)
-  order        Int      @default(0)
-  createdAt    DateTime @default(now())
+  points         Int      @default(1)
+  order          Int      @default(0)
+  createdAt      DateTime @default(now())
 
   lesson   Lesson    @relation(fields: [lessonId], references: [id], onDelete: Cascade)
   attempts Attempt[]
@@ -746,6 +853,7 @@ model AttemptRun {
   lessonId           String?              @db.Uuid
   liveSessionId      String?              @db.Uuid
   liveLaunchId       String?              @db.Uuid
+  courseRunId        String?              @db.Uuid
   mode               ExecutionMode
   participantMode    ParticipantMode      @default(INDIVIDUAL)
   /**
@@ -770,13 +878,14 @@ model AttemptRun {
   startedAt          DateTime             @default(now())
   completedAt        DateTime?
 
-  school      School             @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student     User               @relation("AttemptRunStudent", fields: [studentId], references: [id], onDelete: Cascade)
-  course      Course             @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  lesson      Lesson?            @relation(fields: [lessonId], references: [id], onDelete: SetNull)
-  liveSession LiveSession?       @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)
+  school      School              @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student     User                @relation("AttemptRunStudent", fields: [studentId], references: [id], onDelete: Cascade)
+  course      Course              @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson      Lesson?             @relation(fields: [lessonId], references: [id], onDelete: SetNull)
+  liveSession LiveSession?        @relation(fields: [liveSessionId], references: [id], onDelete: SetNull)
   liveLaunch  LiveActivityLaunch? @relation(fields: [liveLaunchId], references: [id], onDelete: SetNull)
-  grader      User?              @relation("AttemptRunGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+  courseRun   CourseRun?          @relation(fields: [courseRunId], references: [id], onDelete: SetNull)
+  grader      User?               @relation("AttemptRunGrader", fields: [gradedById], references: [id], onDelete: SetNull)
   attempts    Attempt[]
   completions LessonCompletion[]
 
@@ -786,6 +895,7 @@ model AttemptRun {
   @@index([lessonId, mode, startedAt])
   @@index([liveSessionId, startedAt])
   @@index([liveLaunchId, startedAt])
+  @@index([courseRunId, startedAt])
 }
 
 model Attempt {
@@ -832,17 +942,20 @@ model LessonCompletion {
   courseId    String         @db.Uuid
   lessonId    String         @db.Uuid
   sourceRunId String?        @db.Uuid
+  courseRunId String?        @db.Uuid
   mode        ExecutionMode?
   completedAt DateTime       @default(now())
 
-  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  course  Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
-  lesson  Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  run     AttemptRun? @relation(fields: [sourceRunId], references: [id], onDelete: SetNull)
+  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student   User        @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course    Course      @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  lesson    Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  run       AttemptRun? @relation(fields: [sourceRunId], references: [id], onDelete: SetNull)
+  courseRun CourseRun?  @relation(fields: [courseRunId], references: [id], onDelete: SetNull)
 
   @@unique([schoolId, studentId, lessonId])
   @@index([schoolId, studentId, courseId])
+  @@index([courseRunId, lessonId])
 }
 
 model Progress {
@@ -850,17 +963,20 @@ model Progress {
   schoolId         String   @db.Uuid
   studentId        String   @db.Uuid
   courseId         String   @db.Uuid
+  courseRunId      String?  @db.Uuid
   completedLessons Int      @default(0)
   totalLessons     Int      @default(0)
   pct              Int      @default(0)
   updatedAt        DateTime @updatedAt
 
-  school  School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
-  course  Course @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  school    School     @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student   User       @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  course    Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  courseRun CourseRun? @relation(fields: [courseRunId], references: [id], onDelete: SetNull)
 
   @@unique([schoolId, studentId, courseId])
   @@index([schoolId, courseId])
+  @@index([courseRunId])
 }
 
 // -------------------------- Live sessions -----------------------------------
@@ -869,6 +985,7 @@ model LiveSession {
   id                String             @id @default(uuid()) @db.Uuid
   schoolId          String             @db.Uuid
   courseId          String             @db.Uuid
+  courseRunId       String?            @db.Uuid
   instructorId      String             @db.Uuid
   deliverySource    LiveDeliverySource
   deliveryException Boolean            @default(false)
@@ -881,20 +998,22 @@ model LiveSession {
   visibleSchoolIds  Json               @default("[]")
   createdAt         DateTime           @default(now())
 
-  school            School                 @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  course            Course                 @relation(fields: [courseId], references: [id], onDelete: Restrict)
-  instructor        User                   @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
-  lessons           Lesson[]
-  attemptRuns       AttemptRun[]
-  attendance        LiveAttendance[]
+  school              School                   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  course              Course                   @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  courseRun           CourseRun?               @relation(fields: [courseRunId], references: [id], onDelete: SetNull)
+  instructor          User                     @relation("LiveInstructor", fields: [instructorId], references: [id], onDelete: Restrict)
+  lessons             Lesson[]
+  attemptRuns         AttemptRun[]
+  attendance          LiveAttendance[]
   attendanceIntervals LiveAttendanceInterval[]
-  activityLaunches  LiveActivityLaunch[]
-  questions         LiveQuestion[]
-  handRaises        LiveHandRaise[]
-  moderationActions LiveModerationAction[]
+  activityLaunches    LiveActivityLaunch[]
+  questions           LiveQuestion[]
+  handRaises          LiveHandRaise[]
+  moderationActions   LiveModerationAction[]
 
   @@index([schoolId, scheduledAt])
   @@index([status, scheduledAt])
+  @@index([courseRunId, scheduledAt])
 }
 
 /**
@@ -905,26 +1024,29 @@ model LiveSession {
  * authoritative actor for attendance and moderation.
  */
 model LiveAttendance {
-  id         String              @id @default(uuid()) @db.Uuid
-  schoolId   String              @db.Uuid
-  sessionId  String              @db.Uuid
-  userId     String              @db.Uuid
-  role       LiveParticipantRole @default(LEARNER)
-  identity   String?
-  deviceId   String?
-  joinedAt   DateTime            @default(now())
-  lastSeenAt DateTime            @default(now())
-  leftAt     DateTime?
-  removedAt  DateTime?
+  id          String              @id @default(uuid()) @db.Uuid
+  schoolId    String              @db.Uuid
+  sessionId   String              @db.Uuid
+  courseRunId String?             @db.Uuid
+  userId      String              @db.Uuid
+  role        LiveParticipantRole @default(LEARNER)
+  identity    String?
+  deviceId    String?
+  joinedAt    DateTime            @default(now())
+  lastSeenAt  DateTime            @default(now())
+  leftAt      DateTime?
+  removedAt   DateTime?
 
-  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  courseRun CourseRun?  @relation(fields: [courseRunId], references: [id], onDelete: SetNull)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([sessionId, userId])
   @@index([schoolId, userId, joinedAt])
   @@index([sessionId, leftAt])
   @@index([sessionId, identity])
+  @@index([courseRunId, userId])
 }
 
 /**
@@ -932,24 +1054,27 @@ model LiveAttendance {
  * participant; these rows record each real LiveKit join/left pair from webhooks.
  */
 model LiveAttendanceInterval {
-  id         String              @id @default(uuid()) @db.Uuid
-  schoolId   String              @db.Uuid
-  sessionId  String              @db.Uuid
-  userId     String              @db.Uuid
-  role       LiveParticipantRole @default(LEARNER)
-  identity   String
-  deviceId   String?
-  joinedAt   DateTime            @default(now())
-  lastSeenAt DateTime            @default(now())
-  leftAt     DateTime?
+  id          String              @id @default(uuid()) @db.Uuid
+  schoolId    String              @db.Uuid
+  sessionId   String              @db.Uuid
+  courseRunId String?             @db.Uuid
+  userId      String              @db.Uuid
+  role        LiveParticipantRole @default(LEARNER)
+  identity    String
+  deviceId    String?
+  joinedAt    DateTime            @default(now())
+  lastSeenAt  DateTime            @default(now())
+  leftAt      DateTime?
 
-  school  School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  session LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  user    User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  school    School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session   LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  courseRun CourseRun?  @relation(fields: [courseRunId], references: [id], onDelete: SetNull)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([schoolId, userId, joinedAt])
   @@index([sessionId, userId, joinedAt])
   @@index([sessionId, identity, leftAt])
+  @@index([courseRunId, joinedAt])
 }
 
 /**
@@ -957,25 +1082,27 @@ model LiveAttendanceInterval {
  * here at launch so later lesson edits cannot change a live result.
  */
 model LiveActivityLaunch {
-  id             String          @id @default(uuid()) @db.Uuid
-  schoolId       String          @db.Uuid
-  sessionId      String          @db.Uuid
-  lessonId       String          @db.Uuid
-  launchedById   String          @db.Uuid
-  config         Json
-  answerSpec     Json
+  id              String          @id @default(uuid()) @db.Uuid
+  schoolId        String          @db.Uuid
+  sessionId       String          @db.Uuid
+  lessonId        String          @db.Uuid
+  launchedById    String          @db.Uuid
+  config          Json
+  answerSpec      Json
   participantMode ParticipantMode
-  groupContext   Json?
-  /** Scoring context frozen at launch; later lesson edits cannot change results. */
-  maxScore       Int             @default(0)
-  attemptLimit   Int             @default(1)
-  launchedAt     DateTime        @default(now())
-  closedAt       DateTime?
+  groupContext    Json?
+  /**
+   * Scoring context frozen at launch; later lesson edits cannot change results.
+   */
+  maxScore        Int             @default(0)
+  attemptLimit    Int             @default(1)
+  launchedAt      DateTime        @default(now())
+  closedAt        DateTime?
 
-  school     School      @relation(fields: [schoolId], references: [id], onDelete: Cascade)
-  session    LiveSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  lesson     Lesson      @relation(fields: [lessonId], references: [id], onDelete: Cascade)
-  launchedBy User        @relation("LiveActivityLauncher", fields: [launchedById], references: [id], onDelete: Cascade)
+  school     School       @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  session    LiveSession  @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  lesson     Lesson       @relation(fields: [lessonId], references: [id], onDelete: Cascade)
+  launchedBy User         @relation("LiveActivityLauncher", fields: [launchedById], references: [id], onDelete: Cascade)
   runs       AttemptRun[]
 
   @@index([schoolId, sessionId, launchedAt])
@@ -1107,19 +1234,19 @@ model Notification {
  * delivery log; the user inbox remains the Notification table.
  */
 model NotificationOutbox {
-  id         String               @id @default(uuid()) @db.Uuid
-  dedupeKey  String               @unique
-  userIds    Json
-  type       NotificationType
-  category   NotificationCategory
-  title      String
-  body       String
-  payload    Json
-  schoolId   String?              @db.Uuid
-  expiresAt  DateTime?
-  createdAt  DateTime             @default(now())
-  attempts   Int                  @default(0)
-  lastError  String?
+  id        String               @id @default(uuid()) @db.Uuid
+  dedupeKey String               @unique
+  userIds   Json
+  type      NotificationType
+  category  NotificationCategory
+  title     String
+  body      String
+  payload   Json
+  schoolId  String?              @db.Uuid
+  expiresAt DateTime?
+  createdAt DateTime             @default(now())
+  attempts  Int                  @default(0)
+  lastError String?
 
   @@index([createdAt])
 }
