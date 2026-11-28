@@ -1,16 +1,21 @@
 import { randomBytes } from 'node:crypto';
-import { MembershipRole, Prisma } from '@prisma/client';
+import { MembershipRole, MembershipStatus, Prisma } from '@prisma/client';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
-import { badRequest, conflict, notFound } from '../../utils/http-error.js';
+import { badRequest, conflict, HttpError, notFound } from '../../utils/http-error.js';
 import { hashPassword } from '../../utils/password.js';
 import { generateStudentCode } from '../../utils/student-code.js';
 import { writeAudit } from '../../utils/audit.js';
 import { assertClassSeatCapacity } from '../billing/license-access.service.js';
 import type {
+  BulkMembersInput,
   CreateClassInput,
   CreateMemberInput,
   ImportStudentsInput,
   ListMembersRole,
+  PromoteClassInput,
+  PromoteStudentsInput,
+  SetMemberRoleInput,
+  SetMemberStatusInput,
   UpdateClassInput,
   UpdateMemberInput,
 } from './members.schemas.js';
@@ -522,4 +527,481 @@ export async function importStudents(
   }
 
   return { created: created.length, failed: errors.length, errors, codes };
+}
+
+// ------------------------ Student administration ----------------------------
+
+type ChangeableMembership = {
+  id: string;
+  userId: string;
+  role: MembershipRole;
+  status: MembershipStatus;
+  classGroupId: string | null;
+  studentCode: string | null;
+};
+
+async function findChangeableMembership(
+  tx: Tx,
+  schoolId: string,
+  membershipId: string,
+): Promise<ChangeableMembership> {
+  const membership = await tx.schoolMembership.findFirst({
+    where: { id: membershipId, schoolId },
+    select: {
+      id: true,
+      userId: true,
+      role: true,
+      status: true,
+      classGroupId: true,
+      studentCode: true,
+    },
+  });
+  if (
+    !membership ||
+    (membership.role !== MembershipRole.STUDENT &&
+      membership.role !== MembershipRole.SCHOOL_TEACHER)
+  ) {
+    throw notFound('الطالب أو المعلم غير موجود في هذه المدرسة');
+  }
+  return membership;
+}
+
+async function setStudentStatusInTx(
+  tx: Tx,
+  schoolId: string,
+  membershipId: string,
+  status: MembershipStatus,
+  reason: string | undefined,
+  actorId: string,
+  dryRun: boolean,
+  actorSessionId?: string,
+) {
+  const membership = await findChangeableMembership(tx, schoolId, membershipId);
+  if (membership.role !== MembershipRole.STUDENT) {
+    throw badRequest('تغيير الحالة متاح للطلاب فقط');
+  }
+  if (membership.status === status) {
+    throw badRequest('العضو على هذه الحالة بالفعل');
+  }
+
+  const now = new Date();
+  const revokedSessions =
+    status === MembershipStatus.INACTIVE && !dryRun
+      ? await revokeUserSessions(tx, membership.userId, actorSessionId)
+      : [];
+  if (!dryRun) {
+    await tx.schoolMembership.update({
+      where: { id: membership.id },
+      data: {
+        status,
+        deactivatedAt: status === MembershipStatus.INACTIVE ? now : null,
+        statusReason: status === MembershipStatus.INACTIVE ? (reason ?? null) : null,
+      },
+    });
+    await writeAudit(tx, {
+      actorId,
+      action: 'STUDENT_STATUS_CHANGED',
+      targetType: 'SchoolMembership',
+      targetId: membership.id,
+      schoolId,
+      metadata: {
+        from: membership.status,
+        to: status,
+        ...(reason ? { reason } : {}),
+        sessionsEnded: revokedSessions.length,
+      },
+    });
+  }
+
+  return {
+    membershipId: membership.id,
+    status,
+    sessionsEnded: revokedSessions.length,
+    revokedSessionIds: revokedSessions,
+  };
+}
+
+async function changeRoleInTx(
+  tx: Tx,
+  schoolId: string,
+  membership: ChangeableMembership,
+  role: Extract<MembershipRole, 'STUDENT' | 'SCHOOL_TEACHER'>,
+  actorId: string,
+  dryRun: boolean,
+  actorSessionId?: string,
+) {
+  if (membership.role === role) {
+    throw badRequest('العضو على هذا الدور بالفعل');
+  }
+
+  const becomingStudent = role === MembershipRole.STUDENT;
+  const studentCode = becomingStudent
+    ? (membership.studentCode ?? (await uniqueStudentCode(tx)))
+    : null;
+  const classGroupId = becomingStudent ? membership.classGroupId : null;
+  if (becomingStudent && classGroupId) {
+    await assertClassSeatCapacity(tx, schoolId, classGroupId, [membership.userId]);
+  }
+
+  const revokedSessions = dryRun
+    ? []
+    : await revokeUserSessions(tx, membership.userId, actorSessionId);
+  if (!dryRun) {
+    await tx.schoolMembership.update({
+      where: { id: membership.id },
+      data: {
+        role,
+        studentCode,
+        classGroupId,
+        previousRole: membership.role,
+        roleChangedAt: new Date(),
+      },
+    });
+    await writeAudit(tx, {
+      actorId,
+      action: 'MEMBER_ROLE_CHANGED',
+      targetType: 'SchoolMembership',
+      targetId: membership.id,
+      schoolId,
+      metadata: { from: membership.role, to: role, sessionsEnded: revokedSessions.length },
+    });
+  }
+
+  return {
+    membershipId: membership.id,
+    role,
+    studentCode: becomingStudent ? studentCode : null,
+    sessionsEnded: revokedSessions.length,
+    revokedSessionIds: revokedSessions,
+  };
+}
+
+export async function setStudentStatus(
+  schoolId: string,
+  membershipId: string,
+  input: SetMemberStatusInput,
+  actorId: string,
+  actorSessionId?: string,
+) {
+  const result = await withSystem((tx) =>
+    setStudentStatusInTx(
+      tx,
+      schoolId,
+      membershipId,
+      input.status,
+      input.reason,
+      actorId,
+      false,
+      actorSessionId,
+    ),
+  );
+  for (const sessionId of result.revokedSessionIds) realtime.closeSession(sessionId);
+  return {
+    membershipId: result.membershipId,
+    status: result.status,
+    sessionsEnded: result.sessionsEnded,
+  };
+}
+
+export async function setStudentRole(
+  schoolId: string,
+  membershipId: string,
+  input: SetMemberRoleInput,
+  actorId: string,
+  actorSessionId?: string,
+) {
+  const result = await withSystem(async (tx) => {
+    const membership = await findChangeableMembership(tx, schoolId, membershipId);
+    return changeRoleInTx(tx, schoolId, membership, input.role, actorId, false, actorSessionId);
+  });
+  for (const sessionId of result.revokedSessionIds) realtime.closeSession(sessionId);
+  return {
+    membershipId: result.membershipId,
+    role: result.role,
+    studentCode: result.studentCode,
+    sessionsEnded: result.sessionsEnded,
+  };
+}
+
+// ------------------------ Bulk operations and promotion ----------------------
+
+type BulkAction = BulkMembersInput['items'][number];
+type BulkRow = {
+  membershipId: string;
+  action: BulkAction['action'];
+  ok: boolean;
+  error?: string;
+  status?: MembershipStatus;
+  role?: MembershipRole;
+  classGroupId?: string | null;
+  sessionsEnded?: number;
+};
+
+async function applyBulkAction(
+  tx: Tx,
+  schoolId: string,
+  item: BulkAction,
+  actorId: string,
+  dryRun: boolean,
+  actorSessionId?: string,
+) {
+  if (item.action === 'DEACTIVATE' || item.action === 'ACTIVATE') {
+    return setStudentStatusInTx(
+      tx,
+      schoolId,
+      item.membershipId,
+      item.action === 'DEACTIVATE'
+        ? MembershipStatus.INACTIVE
+        : MembershipStatus.ACTIVE,
+      item.action === 'DEACTIVATE' ? item.reason : undefined,
+      actorId,
+      dryRun,
+      actorSessionId,
+    );
+  }
+
+  const membership = await findChangeableMembership(tx, schoolId, item.membershipId);
+  if (item.action === 'SET_ROLE') {
+    return changeRoleInTx(tx, schoolId, membership, item.role, actorId, dryRun, actorSessionId);
+  }
+
+  if (membership.role !== MembershipRole.STUDENT || membership.status !== MembershipStatus.ACTIVE) {
+    throw badRequest('نقل الصف متاح للطلاب النشطين فقط');
+  }
+  if (membership.classGroupId === item.classGroupId) {
+    throw badRequest('الطالب في هذا الصف بالفعل');
+  }
+
+  let previousGrade: string | null = null;
+  if (membership.classGroupId) {
+    const currentClass = await tx.classGroup.findFirst({
+      where: { id: membership.classGroupId, schoolId },
+      select: { grade: true },
+    });
+    previousGrade = currentClass?.grade ?? null;
+  }
+  if (item.classGroupId) {
+    const target = await tx.classGroup.findFirst({
+      where: { id: item.classGroupId, schoolId },
+      select: { id: true },
+    });
+    if (!target) throw badRequest('الصف غير موجود في هذه المدرسة');
+    await assertClassSeatCapacity(tx, schoolId, item.classGroupId, [membership.userId]);
+  }
+
+  if (!dryRun) {
+    await tx.schoolMembership.update({
+      where: { id: membership.id },
+      data: {
+        classGroupId: item.classGroupId,
+        previousClassGroupId: membership.classGroupId,
+        previousGrade,
+      },
+    });
+    await writeAudit(tx, {
+      actorId,
+      action: 'MEMBER_CLASS_MOVED',
+      targetType: 'SchoolMembership',
+      targetId: membership.id,
+      schoolId,
+      metadata: { from: membership.classGroupId, to: item.classGroupId },
+    });
+  }
+
+  return {
+    membershipId: membership.id,
+    classGroupId: item.classGroupId,
+    sessionsEnded: 0,
+    revokedSessionIds: [] as string[],
+  };
+}
+
+/** Per-row results make partial failure explicit; `dryRun` performs validation only. */
+export async function bulkUpdateMembers(
+  schoolId: string,
+  input: BulkMembersInput,
+  actorId: string,
+  actorSessionId?: string,
+) {
+  const rows: BulkRow[] = [];
+  const revokedSessionIds: string[] = [];
+  const dryRun = input.dryRun === true;
+
+  for (const item of input.items) {
+    try {
+      const result = await withSystem((tx) =>
+        applyBulkAction(tx, schoolId, item, actorId, dryRun, actorSessionId),
+      );
+      revokedSessionIds.push(...result.revokedSessionIds);
+      rows.push({
+        membershipId: item.membershipId,
+        action: item.action,
+        ok: true,
+        ...('status' in result ? { status: result.status } : {}),
+        ...('role' in result ? { role: result.role } : {}),
+        ...('classGroupId' in result ? { classGroupId: result.classGroupId } : {}),
+        sessionsEnded: result.sessionsEnded,
+      });
+    } catch (error) {
+      rows.push({
+        membershipId: item.membershipId,
+        action: item.action,
+        ok: false,
+        error: error instanceof HttpError ? error.message : 'تعذر تنفيذ الإجراء',
+      });
+    }
+  }
+
+  for (const sessionId of revokedSessionIds) realtime.closeSession(sessionId);
+  return {
+    dryRun,
+    total: rows.length,
+    succeeded: rows.filter((row) => row.ok).length,
+    failed: rows.filter((row) => !row.ok).length,
+    results: rows,
+  };
+}
+
+export async function promoteStudents(
+  schoolId: string,
+  input: PromoteStudentsInput,
+  actorId: string,
+) {
+  return withSystem(async (tx) => {
+    const target = await tx.classGroup.findFirst({
+      where: { id: input.targetClassGroupId, schoolId },
+      select: { id: true, grade: true },
+    });
+    if (!target) throw badRequest('الصف غير موجود في هذه المدرسة');
+
+    const ids = [...new Set(input.membershipIds)];
+    const memberships = await tx.schoolMembership.findMany({
+      where: { id: { in: ids }, schoolId, role: MembershipRole.STUDENT },
+      select: { id: true, userId: true, classGroupId: true, status: true },
+    });
+    if (memberships.length !== ids.length) {
+      throw notFound('أحد الطلاب غير موجود في هذه المدرسة');
+    }
+    if (memberships.some((item) => item.status !== MembershipStatus.ACTIVE)) {
+      throw badRequest('لا يمكن ترقية طالب غير نشط');
+    }
+
+    await assertClassSeatCapacity(
+      tx,
+      schoolId,
+      target.id,
+      memberships.map((item) => item.userId),
+    );
+
+    const sourceIds = [
+      ...new Set(memberships.map((item) => item.classGroupId).filter((id): id is string => !!id)),
+    ];
+    const sources = sourceIds.length
+      ? await tx.classGroup.findMany({
+          where: { id: { in: sourceIds }, schoolId },
+          select: { id: true, grade: true },
+        })
+      : [];
+    const gradeById = new Map(sources.map((item) => [item.id, item.grade]));
+    const now = new Date();
+
+    for (const membership of memberships) {
+      await tx.schoolMembership.update({
+        where: { id: membership.id },
+        data: {
+          classGroupId: target.id,
+          previousClassGroupId: membership.classGroupId,
+          previousGrade: membership.classGroupId
+            ? (gradeById.get(membership.classGroupId) ?? null)
+            : null,
+          academicPeriod: input.period,
+          promotedAt: now,
+        },
+      });
+    }
+
+    await writeAudit(tx, {
+      actorId,
+      action: 'STUDENTS_PROMOTED',
+      targetType: 'ClassGroup',
+      targetId: target.id,
+      schoolId,
+      metadata: {
+        membershipIds: ids,
+        fromClassGroupIds: sourceIds,
+        toGrade: target.grade,
+        period: input.period,
+        ...(input.reason ? { reason: input.reason } : {}),
+      },
+    });
+
+    return { promoted: memberships.length, targetClassGroupId: target.id, period: input.period };
+  });
+}
+
+export async function promoteClass(
+  schoolId: string,
+  classId: string,
+  input: PromoteClassInput,
+  actorId: string,
+) {
+  return withSystem(async (tx) => {
+    const existing = await tx.classGroup.findFirst({
+      where: { id: classId, schoolId },
+      select: { id: true, name: true, grade: true },
+    });
+    if (!existing) throw notFound('الصف غير موجود في هذه المدرسة');
+    if (input.name !== undefined && input.name !== existing.name) {
+      await assertClassNameAvailable(tx, schoolId, input.name, classId);
+    }
+
+    const data = {
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.grade !== undefined ? { grade: input.grade || null } : {}),
+      previousName: existing.name,
+      previousGrade: existing.grade,
+      academicPeriod: input.period,
+      promotedAt: new Date(),
+    };
+    const students = await tx.schoolMembership.findMany({
+      where: {
+        schoolId,
+        classGroupId: classId,
+        role: MembershipRole.STUDENT,
+        status: MembershipStatus.ACTIVE,
+      },
+      select: { id: true },
+    });
+
+    const updated = await tx.classGroup.update({ where: { id: classId }, data, ...classCounts });
+    if (students.length > 0) {
+      await tx.schoolMembership.updateMany({
+        where: { id: { in: students.map((item) => item.id) } },
+        data: {
+          previousGrade: existing.grade,
+          academicPeriod: input.period,
+          promotedAt: data.promotedAt,
+        },
+      });
+    }
+
+    await writeAudit(tx, {
+      actorId,
+      action: 'CLASS_PROMOTED',
+      targetType: 'ClassGroup',
+      targetId: classId,
+      schoolId,
+      metadata: {
+        fromName: existing.name,
+        toName: updated.name,
+        fromGrade: existing.grade,
+        toGrade: updated.grade,
+        period: input.period,
+        students: students.length,
+        ...(input.reason ? { reason: input.reason } : {}),
+      },
+    });
+
+    return classWithCounts(updated);
+  });
 }

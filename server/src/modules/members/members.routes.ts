@@ -9,23 +9,33 @@ import {
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import {
+  bulkMembersSchema,
   createClassSchema,
   createMemberSchema,
   importStudentsSchema,
   listClassesQuerySchema,
   listMembersQuerySchema,
+  promoteClassSchema,
+  promoteStudentsSchema,
+  setMemberRoleSchema,
+  setMemberStatusSchema,
   updateClassSchema,
   updateMemberSchema,
   type ListMembersRole,
 } from './members.schemas.js';
 import {
+  bulkUpdateMembers,
   createClass,
   createMember,
   deleteClass,
   importStudents,
   listClasses,
   listMembers,
+  promoteClass,
+  promoteStudents,
   regenerateStudentCode,
+  setStudentRole,
+  setStudentStatus,
   updateClass,
   updateMember,
 } from './members.service.js';
@@ -66,6 +76,18 @@ membersRouter.patch(
     if (!req.auth) return;
     res.json(
       await updateClass(req.params.schoolId, req.params.classId, req.body, req.auth.userId),
+    );
+  }),
+);
+
+membersRouter.post(
+  '/:schoolId/classes/:classId/promote',
+  requireSchoolAdminOrPlatform,
+  validate(promoteClassSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await promoteClass(req.params.schoolId, req.params.classId, req.body, req.auth.userId),
     );
   }),
 );
@@ -125,6 +147,71 @@ membersRouter.patch(
         req.auth.userId,
         req.auth.sessionId,
       ),
+    );
+  }),
+);
+
+membersRouter.patch(
+  '/:schoolId/members/:membershipId/status',
+  requireSchoolAdminOrPlatform,
+  validate(setMemberStatusSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await setStudentStatus(
+        req.params.schoolId,
+        req.params.membershipId,
+        req.body,
+        req.auth.userId,
+        req.auth.sessionId,
+      ),
+    );
+  }),
+);
+
+membersRouter.patch(
+  '/:schoolId/members/:membershipId/role',
+  requireSchoolAdminOrPlatform,
+  validate(setMemberRoleSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await setStudentRole(
+        req.params.schoolId,
+        req.params.membershipId,
+        req.body,
+        req.auth.userId,
+        req.auth.sessionId,
+      ),
+    );
+  }),
+);
+
+membersRouter.post(
+  '/:schoolId/members/bulk',
+  requireSchoolAdminOrPlatform,
+  validate(bulkMembersSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await bulkUpdateMembers(
+        req.params.schoolId,
+        req.body,
+        req.auth.userId,
+        req.auth.sessionId,
+      ),
+    );
+  }),
+);
+
+membersRouter.post(
+  '/:schoolId/members/promote',
+  requireSchoolAdminOrPlatform,
+  validate(promoteStudentsSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await promoteStudents(req.params.schoolId, req.body, req.auth.userId),
     );
   }),
 );

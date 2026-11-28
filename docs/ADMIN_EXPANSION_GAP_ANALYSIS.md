@@ -95,11 +95,11 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R35 | Student administration | PARTIAL | Members routes/import/codes/360; no deactivate | Student deactivation and role changes; access revoked while history remains; audit | PR-3 |
+| R35 | Student administration | COMPLETE | `PATCH .../members/:membershipId/status` and `/role`; deactivation revokes sessions and blocks `student-login`, role change is limited to `STUDENT` ↔ `SCHOOL_TEACHER` with student-code lifecycle and seat re-check; `STUDENT_STATUS_CHANGED`/`MEMBER_ROLE_CHANGED`; `tests/pr3-students-classes.test.ts` | Student deactivation and role changes; access revoked while history remains; audit | PR-3 |
 | R36 | Class administration | COMPLETE | Class CRUD/search/pagination/audit (`members.routes.ts:37-79`) | Keep existing behaviour and delete guards | — |
-| R37 | Bulk operations | PARTIAL | CSV creation only; `className` ignored (`members.service.ts:466,482-489`) | CSV class column honoured; bulk update/move/deactivate with per-row results and preflight; no partial silent failure | PR-0/PR-3 |
-| R38 | Student promotion | MISSING | No academic period or promotion logic | Promote selected students between classes/grades in one audited operation; historical membership preserved; seat re-check | PR-3 |
-| R39 | Class promotion | MISSING | No class promotion | Promote a class to a new grade/name for a period; students keep history; run membership unaffected | PR-3 |
+| R37 | Bulk operations | COMPLETE | CSV class column resolved and seat-checked in PR-0; `POST .../members/bulk` with `dryRun`, one transaction per row and explicit `results`; `tests/pr3-students-classes.test.ts` | CSV class column honoured; bulk update/move/deactivate with per-row results and preflight; no partial silent failure | PR-0/PR-3 |
+| R38 | Student promotion | COMPLETE | `POST .../members/promote` is atomic, re-checks target-class seats, rejects inactive/unknown students, snapshots `academicPeriod`/`promotedAt` and audits `STUDENTS_PROMOTED`; `tests/pr3-students-classes.test.ts` | Promote selected students between classes/grades in one audited operation; historical membership preserved; seat re-check | PR-3 |
+| R39 | Class promotion | COMPLETE | `POST .../classes/:classId/promote` keeps class `id`, snapshots previous name/grade on class and active students, audits `CLASS_PROMOTED`, leaves assignments attached; `tests/pr3-students-classes.test.ts` | Promote a class to a new grade/name for a period; students keep history; run membership unaffected | PR-3 |
 
 ### M8 — Targeted announcements and notifications
 
@@ -152,7 +152,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R69 | Additive migrations and history preservation | COMPLETE / monitored | Most migrations additive; historical exceptions documented | All new migrations additive; no row deletion or destructive FK rewrites; snapshots preserved | All PRs |
 | R70 | Arabic RTL and fixed branding | COMPLETE | `index.html:2,7`, status registry, Latin numerals, fixed brand tokens | Every new screen uses shared status labels, RTL layout, Latin numerals; no theme/white-label config | All PRs |
 | R71 | No internal IDs or technical configuration exposed | PARTIAL | Keys/tokens stripped from DTOs; bare UUIDs in some UI text | New DTOs expose only navigation-safe IDs; no keys, tokens, VAPID private key, or config values; technical details stay behind diagnostic disclosure | All PRs |
-| R72 | Regression tests and docs | PARTIAL | 274 server tests pass after PR-2; no frontend test runner; docs updated for PR-0/PR-1/PR-2 | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
+| R72 | Regression tests and docs | PARTIAL | 280 server tests pass after PR-3; no frontend test runner; docs updated for PR-0/PR-1/PR-2/PR-3 | Every PR adds server regression tests for its requirements and updates `docs/API.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md` where behaviour changes | All PRs |
 
 ---
 
@@ -178,7 +178,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-0 | `app_current_school_role()` helper; RLS on 3 catalog/ledger tables; `LiveSession` dev gate is config-only (no schema) | No schema data changes; no `Lesson` or billing columns |
 | PR-1 | `20261128160000_pr1_staff_roles`: `UserRole` join table (unique `(userId, role)`, RLS mirroring `user_read`/`user_write`, backfill from non-`NONE` scalar roles), nullable `User.staffDeactivatedAt`, and three appended `GlobalRole` values | No permission tables; static matrix in `server/src/utils/permissions.ts`; scalar `User.globalRole` retained as compatibility primary role |
 | PR-2 | School contact columns; document + internal-note storage using existing media/JSON where possible | Attachments reuse media upload; no white-label fields |
-| PR-3 | Inactive/promotion fields on membership/class; `Installment.dueAt` is PR-9 | Reuse `MembershipStatus` and `ClassGroup.grade` |
+| PR-3 | `20261128180000_pr3_students_classes`: transition snapshots on `SchoolMembership` and `ClassGroup` (`statusReason`, `deactivatedAt`, `previousRole`, `roleChangedAt`, `previousClassGroupId`, `previousGrade`, `academicPeriod`, `promotedAt`); `Installment.dueAt` is PR-9 | Additive columns only; reuse `MembershipStatus` and `ClassGroup.grade`; full chain stays in `AuditLog` |
 | PR-4 | Instructor specializations/availability on existing instructor context; no new profile table | 360 computed from existing records |
 | PR-5 | `CourseRun`, `CourseRunMember` (frozen snapshot); nullable `courseRunId` on `LiveSession`, `AttemptRun`, `LessonCompletion`, `Progress`, `LiveAttendance` | `CourseRunGroup` explicitly rejected |
 | PR-6 | `LiveSession.durationMinutes` (default 60) | Replaces hard-coded slot |
@@ -197,7 +197,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | **PR-0 — Security prerequisites** | 0 | — | R03, R19 (dev part), R37 (CSV part), R45, R60–R68, R72 docs/tests | All 10 named security items fixed; regression tests green; docs updated; **review record in §6; PR-1 follows it** |
 | PR-1 — Staff roles and permission matrix | 1 | PR-0 | R01–R04; static matrix; multi-role | **Implemented on `pr-1-staff-roles`:** role changes immediate and audited, non-owner denied; see §7 |
 | PR-2 — School lifecycle and details | 1 | PR-1 | R11–R15 | Lifecycle, contact, documents, notes, admin replacement |
-| PR-3 — Students/classes/bulk/promotion | 1 | PR-0, PR-2 | R35, R37–R39 | CSV class, bulk ops, promotions, history |
+| PR-3 — Students/classes/bulk/promotion | 1 | PR-0, PR-2 | R35, R37–R39 | **Implemented on `pr-3-students-classes-bulk-promotion`, pending review:** CSV class (PR-0) plus status/role changes, per-row bulk with dry-run, atomic student promotion and in-place class promotion; snapshots, audits and `tests/pr3-students-classes.test.ts` |
 | PR-4 — Instructor management, 360, specializations, availability, assignments | 1 | PR-1 | R05–R09 | Instructor directory + 360 + assignment history |
 | PR-5 — Course runs and training groups | 2 | PR-1, PR-3, PR-4 | R16–R18 | Frozen membership from classes/individuals/multiple classes |
 | PR-6 — Scheduling and bulk scheduling | 2 | PR-5 | R19–R20 | Duration-based conflicts, atomic bulk, availability checks |
