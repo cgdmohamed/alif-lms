@@ -10,22 +10,57 @@ import {
 import { Text } from '../components/ui/Typography';
 import { api } from '../api/client';
 import type { Course, Paginated } from '../api/types';
-import { GeometricCluster } from '../components/art/GeometricShapes';
-import { QuickLinks, type QuickLinkKey } from '../components/QuickLinks';
+import { Arch, Capsule, Sphere } from '../components/art/GeometricShapes';
 import { Icon } from '../components/Icon';
-import { AppButton, Badge, EmptyState, ErrorBanner } from '../components/ui';
-import { DetailSkeleton } from '../components/ui/Skeleton';
-import { colors, elevation, fontSize, minTouch, radius, space, styles } from '../theme';
+import { AppButton, ErrorBanner } from '../components/ui';
+import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
+import type { MobileTabKey } from '../components/TabBar';
 
 const PAGE_SIZE = 10;
 
-export function CoursesScreen({
-  onSelect,
-  onQuickNavigate,
-}: {
+function LoadingRows() {
+  return (
+    <View
+      style={localStyles.loading}
+      accessible
+      accessibilityLabel="جارٍ التحميل"
+      accessibilityLiveRegion="polite"
+    >
+      <View style={[styles.skeleton, localStyles.loadingTitle]} />
+      {[0, 1, 2, 3].map((row) => (
+        <View key={row} style={[styles.skeleton, { height: 12, width: row % 2 ? '84%' : '96%' }]} />
+      ))}
+    </View>
+  );
+}
+
+function EmptyCourses({ onRefresh }: { onRefresh: () => void }) {
+  return (
+    <View style={localStyles.empty}>
+      <View style={localStyles.emptyArt} pointerEvents="none" accessible={false}>
+        <Arch size={116} opacity={0.9} />
+        <Sphere size={44} style={localStyles.emptySphere} />
+      </View>
+      <Text style={localStyles.emptyTitle}>لا توجد دورات متاحة لك بعد</Text>
+      <Text style={localStyles.emptyBody}>ستظهر هنا الدورات المسندة إليك.</Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="تحديث القائمة"
+        onPress={onRefresh}
+        style={localStyles.textAction}
+        hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
+      >
+        <Text style={localStyles.textActionLabel}>تحديث القائمة</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+export function CoursesScreen(props: {
   onSelect: (courseId: string) => void;
-  onQuickNavigate?: (key: QuickLinkKey) => void;
+  onQuickNavigate?: (key: MobileTabKey) => void;
 }) {
+  const { onSelect } = props;
   const [courses, setCourses] = useState<Course[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -64,7 +99,7 @@ export function CoursesScreen({
 
   useEffect(() => {
     void load('initial');
-    // Load the first page once; subsequent pages are fetched by the button below.
+    // Load the first page once; subsequent pages are fetched by the action below.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -73,76 +108,70 @@ export function CoursesScreen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={localStyles.content}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
       keyboardShouldPersistTaps="handled"
     >
-      {onQuickNavigate ? <QuickLinks onNavigate={onQuickNavigate} /> : null}
-
-      <View style={localStyles.heading}>
-        <Text style={styles.sectionTitle} accessibilityRole="header">الدورات</Text>
-        {!initial && !error ? <Text style={styles.tiny}>عدد الدورات: {total}</Text> : null}
-      </View>
+      {initial ? <LoadingRows /> : null}
 
       <ErrorBanner error={error} fallback="تعذر تحميل الدورات" onRetry={() => void load('initial')} />
 
-      {initial ? <DetailSkeleton rows={3} /> : null}
-
-      {!initial && courses.length === 0 && !error ? (
-        <EmptyState
-          icon="course"
-          title="لا توجد دورات متاحة"
-          reason="لا توجد دورات مسندة إليك حالياً. تواصل مع مدير المدرسة إذا كنت تتوقع ظهور دورات."
-          actionLabel="تحديث القائمة"
-          onAction={() => void load('refresh')}
-        />
+      {!initial && courses.length > 0 ? (
+        <View style={localStyles.summary}>
+          <View style={localStyles.summaryCopy}>
+            <Text style={localStyles.summaryLabel}>دوراتك المتاحة</Text>
+            <Text style={localStyles.summaryValue}>
+              {total} {total === 1 ? 'دورة' : 'دورات'}
+            </Text>
+          </View>
+          <Capsule size={76} opacity={0.9} />
+        </View>
       ) : null}
 
-      {courses.map((course) => {
+      {courses.map((course, index) => {
         const modules = course._count?.modules ?? 0;
         return (
           <Pressable
             key={course.id}
             accessibilityRole="button"
             accessibilityLabel={`${course.title}، ${modules} وحدات`}
-            accessibilityHint="افتح تفاصيل الدورة"
+            accessibilityHint="افتح الدورة"
             onPress={() => onSelect(course.id)}
-            style={({ pressed }) => [
-              localStyles.card,
-              pressed && localStyles.pressed,
-            ]}
+            style={({ pressed }) => [localStyles.courseRow, pressed && localStyles.coursePressed]}
             hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
           >
-            <View style={localStyles.cover}>
-              {course.coverUrl ? (
-                <Image
-                  source={{ uri: course.coverUrl }}
-                  style={localStyles.coverImage}
-                />
-              ) : (
-                <GeometricCluster size={56} />
-              )}
-            </View>
-            <View style={localStyles.body}>
-              <Text style={localStyles.title} numberOfLines={2}>{course.title}</Text>
-              {course.description ? (
-                <Text style={styles.muted} numberOfLines={2}>{course.description}</Text>
-              ) : null}
-              <View style={localStyles.meta}>
-                <Badge label={`${modules} وحدات`} />
-                <Icon name="forward" size={18} color={colors.muted} />
+            {course.coverUrl ? (
+              <Image source={{ uri: course.coverUrl }} style={localStyles.cover} />
+            ) : (
+              <View style={localStyles.index}>
+                <Text style={localStyles.indexText}>{String(index + 1).padStart(2, '0')}</Text>
               </View>
+            )}
+            <View style={localStyles.courseCopy}>
+              <Text style={localStyles.courseTitle} numberOfLines={2}>{course.title}</Text>
+              {course.description ? (
+                <Text style={localStyles.courseDescription} numberOfLines={1}>
+                  {course.description}
+                </Text>
+              ) : null}
+              <Text style={localStyles.courseMeta}>{modules} وحدات</Text>
             </View>
+            <Icon name="forward" size={18} color={colors.muted} />
           </Pressable>
         );
       })}
 
+      {!initial && courses.length === 0 && !error ? (
+        <EmptyCourses onRefresh={() => void load('refresh')} />
+      ) : null}
+
       {hasMore ? (
         <AppButton
           label={loadingMore ? 'جارٍ التحميل...' : 'تحميل المزيد'}
-          variant="secondary"
+          variant="quiet"
           busy={loadingMore}
           onPress={() => void load('more')}
+          style={localStyles.more}
         />
       ) : null}
     </ScrollView>
@@ -150,39 +179,125 @@ export function CoursesScreen({
 }
 
 const localStyles = StyleSheet.create({
-  heading: { gap: space.xs },
-  card: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: space.md,
-    minHeight: minTouch + 40,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.neutral,
-    padding: space.lg,
-    marginBottom: space.md,
-    ...elevation.soft,
+  content: {
+    paddingHorizontal: space.lg,
+    paddingTop: space.md,
+    paddingBottom: space.xl,
+    gap: space.sm,
   },
-  pressed: { transform: [{ scale: 0.98 }] },
-  cover: {
-    width: 56,
-    height: 56,
-    borderRadius: radius.md,
-    overflow: 'hidden',
+  loading: { gap: space.md, paddingVertical: space.lg },
+  loadingTitle: { height: 20, width: '60%' },
+  summary: {
+    minHeight: 132,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    borderRadius: radius.hero,
     backgroundColor: colors.selected,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.lg,
+    overflow: 'hidden',
+    marginBottom: space.sm,
+  },
+  summaryCopy: { gap: space.xs },
+  summaryLabel: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.primary,
+    textAlign: 'right',
+  },
+  summaryValue: {
+    fontFamily: font.black,
+    fontSize: fontSize.title,
+    lineHeight: lineHeight.title,
+    fontWeight: '900',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  courseRow: {
+    minHeight: minTouch + 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    paddingVertical: space.md,
+    paddingHorizontal: space.xs,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.neutral,
+    borderRadius: radius.sm,
+  },
+  coursePressed: { backgroundColor: colors.activeSurface },
+  cover: { width: 52, height: 52, borderRadius: radius.sm, resizeMode: 'cover' },
+  index: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.sm,
+    backgroundColor: colors.soft,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  coverImage: { width: '100%', height: '100%', resizeMode: 'cover' },
-  body: { flex: 1, gap: space.sm },
-  title: {
-    fontFamily: styles.title.fontFamily,
-    fontSize: fontSize.card,
-    lineHeight: 25,
+  indexText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.primary,
+    textAlign: 'center',
+    writingDirection: 'ltr',
+  },
+  courseCopy: { flex: 1, gap: space.xs },
+  courseTitle: {
+    fontFamily: font.bold,
+    fontSize: fontSize.bodyLarge,
+    lineHeight: lineHeight.bodyLarge,
     fontWeight: '700',
     color: colors.deep,
     textAlign: 'right',
   },
-  meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.xs },
+  courseDescription: {
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.muted,
+    textAlign: 'right',
+  },
+  courseMeta: {
+    fontFamily: font.medium,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    color: colors.primary,
+    textAlign: 'right',
+  },
+  empty: {
+    alignItems: 'center',
+    gap: space.sm,
+    paddingVertical: space.xxl,
+  },
+  emptyArt: { position: 'relative', marginBottom: space.md },
+  emptySphere: { position: 'absolute', top: -4, left: -16 },
+  emptyTitle: {
+    fontFamily: font.bold,
+    fontSize: fontSize.bodyLarge,
+    lineHeight: lineHeight.bodyLarge,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'center',
+  },
+  emptyBody: {
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.muted,
+    textAlign: 'center',
+  },
+  textAction: { minHeight: minTouch, justifyContent: 'center', paddingHorizontal: space.md },
+  textActionLabel: {
+    fontFamily: font.bold,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.primary,
+    textDecorationLine: 'underline',
+    textAlign: 'center',
+  },
+  more: { marginTop: space.md },
 });
