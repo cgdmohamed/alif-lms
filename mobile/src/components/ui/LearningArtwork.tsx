@@ -9,18 +9,19 @@ import type { ComponentProps } from 'react';
 
 export function AnimatedCounter({ value, style }: { value: number; style?: ComponentProps<typeof Text>['style'] }) {
   const reduced = useReducedMotion();
-  const animated = useRef(new Animated.Value(value)).current;
-  const [shown, setShown] = useState(value);
+  const target = Number.isFinite(value) ? value : 0;
+  const animated = useRef(new Animated.Value(target)).current;
+  const [shown, setShown] = useState(target);
   useEffect(() => {
     const id = animated.addListener(({ value: next }) => setShown(Math.round(next)));
     return () => animated.removeListener(id);
   }, [animated]);
   useEffect(() => {
-    if (reduced) { animated.setValue(value); setShown(value); return; }
-    const run = Animated.timing(animated, { toValue: value, duration: motion.expressive, easing: Easing.out(Easing.cubic), useNativeDriver: false });
+    if (reduced) { animated.setValue(target); setShown(target); return; }
+    const run = Animated.timing(animated, { toValue: target, duration: motion.expressive, easing: Easing.out(Easing.cubic), useNativeDriver: false });
     run.start();
     return () => run.stop();
-  }, [animated, reduced, value]);
+  }, [animated, reduced, target]);
   return <Text style={style}>{Number.isFinite(value) ? Math.round(reduced ? value : shown) : '—'}</Text>;
 }
 
