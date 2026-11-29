@@ -3,10 +3,13 @@ import { fileURLToPath } from 'node:url';
 import { render } from 'bidi-shaper';
 import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
+import { GlobalRole } from '@prisma/client';
 import { withSystem } from '../../db.js';
 import type { AuthContext } from '../../types/auth.js';
 import { forbidden, notFound } from '../../utils/http-error.js';
 import { formatSar } from '../../utils/money.js';
+import { hasPlatformPermission } from '../../utils/permissions.js';
+import { effectiveGlobalRoles } from '../../utils/roles.js';
 
 const fontDir = fileURLToPath(new URL('../../../assets/fonts/', import.meta.url));
 const regularFont = readFileSync(`${fontDir}NotoNaskhArabic-Regular.ttf`);
@@ -30,10 +33,17 @@ async function loadInvoice(id: string) {
   );
 }
 
-export async function buildInvoicePdf(id: string, auth: AuthContext): Promise<Buffer> {
+export async function buildInvoicePdf(
+  id: string,
+  auth: AuthContext,
+  schoolId?: string,
+): Promise<Buffer> {
   const invoice = await loadInvoice(id);
   if (!invoice) throw notFound('الفاتورة غير موجودة');
-  if (auth.globalRole !== 'PLATFORM_OWNER' && auth.schoolId !== invoice.schoolId) {
+  const isOwner = effectiveGlobalRoles(auth).includes(GlobalRole.PLATFORM_OWNER);
+  const scopedFinance =
+    hasPlatformPermission(auth, 'FINANCE_MANAGE') && Boolean(schoolId) && schoolId === invoice.schoolId;
+  if (!isOwner && auth.schoolId !== invoice.schoolId && !scopedFinance) {
     throw forbidden('لا توجد صلاحية على هذه الفاتورة');
   }
 
@@ -67,6 +77,11 @@ export async function buildInvoicePdf(id: string, auth: AuthContext): Promise<Bu
   if (invoice.school.vatNumber) text(`الرقم الضريبي: ${invoice.school.vatNumber}`, 48, 148);
   if (invoice.school.address) text(invoice.school.address, 48, 168);
   text(`تاريخ الإصدار: ${(invoice.issuedAt ?? invoice.createdAt).toISOString().slice(0, 10)}`, 48, 188);
+  if (invoice.status === 'VOID') {
+    doc.fillColor('#c92a2a').font('Noto-Bold').fontSize(11);
+    text(`فاتورة ملغية${invoice.voidReason ? ` — ${invoice.voidReason}` : ''}`, 48, 208);
+    doc.fillColor('#212529').font('Noto').fontSize(10);
+  }
 
   // Line items table
   let y = 228;
@@ -103,6 +118,9 @@ export async function buildInvoicePdf(id: string, auth: AuthContext): Promise<Bu
     y += bold ? 26 : 20;
   };
   totalRow('المجموع الفرعي', invoice.subtotalHalalas);
+  if (invoice.discountHalalas > 0) {
+    totalRow(`الخصم${invoice.discountReason ? ` (${invoice.discountReason})` : ''}`, -invoice.discountHalalas);
+  }
   totalRow(`ضريبة القيمة المضافة (${invoice.vatBasisPoints / 100}%)`, invoice.vatAmountHalalas);
   totalRow('الإجمالي', invoice.totalHalalas, true);
   totalRow('المدفوع', invoice.paidAmountHalalas);

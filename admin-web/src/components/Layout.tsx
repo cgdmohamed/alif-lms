@@ -126,13 +126,17 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const { globalRole, schoolRole } = resolveContext(me, session);
   const staffTabs: TabKey[] = canViewStaff(me, session) ? ['staff', 'instructors'] : [];
   const schoolManageTab: TabKey[] = hasPlatformPermission(me, 'SCHOOL_MANAGE') ? ['schools'] : [];
+  const financeTab: TabKey[] = hasPlatformPermission(me, 'FINANCE_MANAGE') ? ['billing'] : [];
   if (globalRole === 'PLATFORM_OWNER') {
     return ['overview', 'schools', 'library', 'billing', 'live', ...staffTabs];
   }
   // Operations can inspect and manage schools through SCHOOL_MANAGE; the rest
   // of the platform tabs remain owner-only.
   if (globalRole === 'PLATFORM_OPERATIONS') {
-    return ['overview', ...schoolManageTab, ...staffTabs];
+    return ['overview', ...schoolManageTab, ...financeTab, ...staffTabs];
+  }
+  if (hasPlatformPermission(me, 'FINANCE_MANAGE')) {
+    return ['overview', ...financeTab, ...staffTabs];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
     return ['overview', 'library', 'billing', 'live', ...staffTabs];
@@ -160,6 +164,9 @@ export function navActions(me: Me | null, session: Session | null): NavAction[] 
   const { globalRole, schoolRole } = resolveContext(me, session);
   if (globalRole === 'PLATFORM_OWNER') {
     return ['create-school', 'create-course', 'create-invoice', 'create-live'];
+  }
+  if (hasPlatformPermission(me, 'FINANCE_MANAGE')) {
+    return ['create-invoice'];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
     return [

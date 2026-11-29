@@ -1,9 +1,25 @@
-import type { ContractStatus } from '@prisma/client';
-import { Router } from 'express';
-import { dbContext, requireAuth, requirePlatformOwner } from '../../middleware/auth.js';
+import { unlink } from 'node:fs/promises';
+import { GlobalRole, InvoiceStatus, type ContractStatus } from '@prisma/client';
+import { Router, type Request, type RequestHandler } from 'express';
+import {
+  dbContext,
+  requireActiveSchoolForWrite,
+  requireAuth,
+  requirePlatformOwner,
+  requirePlatformPermission,
+} from '../../middleware/auth.js';
+import { withSystem } from '../../db.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
-import { unauthorized } from '../../utils/http-error.js';
+import { badRequest, conflict, notFound, unauthorized } from '../../utils/http-error.js';
+import { hasPlatformPermission } from '../../utils/permissions.js';
+import { effectiveGlobalRoles } from '../../utils/roles.js';
+import {
+  ATTACHMENT_KEY_PATTERN,
+  schoolDocumentUpload,
+} from '../library/lesson-attachment-upload.js';
+import { mediaDirPath } from '../library/video-upload.js';
+import { createSchoolDocument, requireSchoolForDocument } from '../schools/schools.service.js';
 import { buildInvoicePdf, invoiceFilename } from './invoice-pdf.service.js';
 import {
   contractFilterSchema,
@@ -13,8 +29,11 @@ import {
   issueInvoiceSchema,
   recordInstallmentSchema,
   renewContractSchema,
+  rejectInstallmentSchema,
   schoolFilterSchema,
   seatFilterSchema,
+  statementQuerySchema,
+  voidInvoiceSchema,
 } from './billing.schemas.js';
 import {
   changeContractStatus,
@@ -25,22 +44,111 @@ import {
   renewContract,
 } from './contract.service.js';
 import {
+  approveInstallment,
   checkCourseAccess,
   createOffer,
   getInvoice,
+  getSchoolStatement,
   issueInvoice,
   listInvoices,
   listLicenses,
+  publishDraftInvoice,
   recordInstallment,
+  rejectInstallment,
+  statementToCsv,
+  voidInvoice,
 } from './billing.service.js';
 
 export const billingRouter = Router();
 
 billingRouter.use(requireAuth);
 
+const financeWriteGuard = [requireAuth, requirePlatformPermission('FINANCE_MANAGE')] as const;
+
+/** Finance staff must name the tenant explicitly; owner/school users keep prior scopes. */
+const requireFinanceReadScope: RequestHandler = (req, _res, next) => {
+  if (!req.auth) {
+    next(unauthorized());
+    return;
+  }
+  const isOwner = effectiveGlobalRoles(req.auth).includes(GlobalRole.PLATFORM_OWNER);
+  if (
+    !isOwner &&
+    hasPlatformPermission(req.auth, 'FINANCE_MANAGE') &&
+    !req.query.schoolId &&
+    !req.params.schoolId
+  ) {
+    next(badRequest('حدد المدرسة لعرض البيانات المالية'));
+    return;
+  }
+  next();
+};
+
+/** Billing reads need an explicit platform scope for the static finance role. */
+function billingDbContext(req: Request) {
+  const context = dbContext(req);
+  if (req.auth && hasPlatformPermission(req.auth, 'FINANCE_MANAGE')) {
+    return { ...context, isPlatform: true };
+  }
+  return context;
+}
+
+function querySchoolId(req: { query: Record<string, unknown> }): string | undefined {
+  return typeof req.query.schoolId === 'string' ? req.query.schoolId : undefined;
+}
+
+/** Evidence belongs to the invoice's tenant, never to a client-supplied school id. */
+const resolveEvidenceInvoice: RequestHandler = async (req, _res, next) => {
+  if (!req.auth) {
+    next(unauthorized());
+    return;
+  }
+  try {
+    const invoice = await withSystem((tx) =>
+      tx.invoice.findUnique({
+        where: { id: req.params.id },
+        select: { schoolId: true, status: true },
+      }),
+    );
+    if (!invoice) {
+      next(notFound('الفاتورة غير موجودة'));
+      return;
+    }
+    if (
+      invoice.status === InvoiceStatus.DRAFT ||
+      invoice.status === InvoiceStatus.PAID ||
+      invoice.status === InvoiceStatus.VOID
+    ) {
+      next(conflict('لا يمكن إضافة مرفق لهذه الفاتورة'));
+      return;
+    }
+    req.params.schoolId = invoice.schoolId;
+    next();
+  } catch {
+    next(unauthorized('تعذر التحقق من الفاتورة'));
+  }
+};
+
+/** Minimal tenant picker for finance staff, who intentionally lack SCHOOL_MANAGE. */
+billingRouter.get(
+  '/school-options',
+  requireAuth,
+  requirePlatformPermission('FINANCE_MANAGE'),
+  asyncHandler(async (_req, res) => {
+    res.json(
+      await withSystem((tx) =>
+        tx.school.findMany({
+          select: { id: true, name: true },
+          orderBy: { name: 'asc' },
+        }),
+      ),
+    );
+  }),
+);
+
 billingRouter.post(
   '/offers',
-  requirePlatformOwner,
+  ...financeWriteGuard,
   validate(createOfferSchema),
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
@@ -50,16 +158,25 @@ billingRouter.post(
 
 billingRouter.post(
   '/invoices',
-  requirePlatformOwner,
+  ...financeWriteGuard,
   validate(issueInvoiceSchema),
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
-    res.status(201).json(await issueInvoice(req.body.offerId, req.auth.userId));
+    res
+      .status(201)
+      .json(
+        await issueInvoice(
+          req.body.offerId,
+          req.auth.userId,
+          req.body.status as InvoiceStatus,
+        ),
+      );
   }),
 );
 
 billingRouter.get(
   '/invoices',
+  requireFinanceReadScope,
   validate(schoolFilterSchema, 'query'),
   asyncHandler(async (req, res) => {
     const { schoolId, page, pageSize } = req.query as unknown as {
@@ -67,22 +184,26 @@ billingRouter.get(
       page: number;
       pageSize: number;
     };
-    res.json(await listInvoices(dbContext(req), schoolId, { page, pageSize }));
+    res.json(await listInvoices(billingDbContext(req), schoolId, { page, pageSize }));
   }),
 );
 
 billingRouter.get(
   '/invoices/:id',
+  requireFinanceReadScope,
   asyncHandler(async (req, res) => {
-    res.json(await getInvoice(req.params.id, dbContext(req)));
+    res.json(
+      await getInvoice(req.params.id, billingDbContext(req), querySchoolId(req)),
+    );
   }),
 );
 
 billingRouter.get(
   '/invoices/:id/pdf',
+  requireFinanceReadScope,
   asyncHandler(async (req, res) => {
     if (!req.auth) throw unauthorized();
-    const pdf = await buildInvoicePdf(req.params.id, req.auth);
+    const pdf = await buildInvoicePdf(req.params.id, req.auth, querySchoolId(req));
     res.setHeader('Content-Type', 'application/pdf');
     res.setHeader('Content-Disposition', `attachment; filename="${invoiceFilename(req.params.id)}"`);
     res.send(pdf);
@@ -90,12 +211,123 @@ billingRouter.get(
 );
 
 billingRouter.post(
+  '/invoices/:id/publish',
+  ...financeWriteGuard,
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await publishDraftInvoice(req.params.id, req.auth.userId));
+  }),
+);
+
+billingRouter.post(
+  '/invoices/:id/void',
+  ...financeWriteGuard,
+  validate(voidInvoiceSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await voidInvoice(req.params.id, req.body.reason, req.auth.userId));
+  }),
+);
+
+/** Reuses the school-document upload path but scopes it to the invoice tenant. */
+billingRouter.post(
+  '/invoices/:id/evidence',
+  ...financeWriteGuard,
+  resolveEvidenceInvoice,
+  requireActiveSchoolForWrite,
+  asyncHandler(async (req, _res, next) => {
+    await requireSchoolForDocument(req.params.schoolId);
+    next();
+  }),
+  schoolDocumentUpload.single('file'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) throw unauthorized();
+    if (!req.file) throw badRequest('اختر ملفاً أولاً');
+    if (!ATTACHMENT_KEY_PATTERN.test(req.file.filename)) {
+      await unlink(req.file.path).catch(() => undefined);
+      throw badRequest('نوع الملف غير مدعوم كمرفق دفع');
+    }
+    try {
+      res.status(201).json(
+        await createSchoolDocument(
+          req.params.schoolId,
+          {
+            key: req.file.filename,
+            name: req.file.originalname,
+            mimeType: req.file.mimetype,
+            sizeBytes: req.file.size,
+          },
+          req.auth.userId,
+        ),
+      );
+    } catch (error) {
+      await unlink(req.file.path).catch(() => undefined);
+      throw error;
+    }
+  }),
+);
+
+billingRouter.post(
   '/invoices/:id/installments',
-  requirePlatformOwner,
+  ...financeWriteGuard,
   validate(recordInstallmentSchema),
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
     res.json(await recordInstallment(req.params.id, req.body, req.auth.userId));
+  }),
+);
+
+billingRouter.post(
+  '/installments/:id/approve',
+  ...financeWriteGuard,
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await approveInstallment(req.params.id, req.auth.userId));
+  }),
+);
+
+billingRouter.post(
+  '/installments/:id/reject',
+  ...financeWriteGuard,
+  validate(rejectInstallmentSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await rejectInstallment(req.params.id, req.auth.userId, req.body.reason));
+  }),
+);
+
+billingRouter.get(
+  '/statements',
+  requireFinanceReadScope,
+  validate(statementQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    res.json(
+      await getSchoolStatement(
+        billingDbContext(req),
+        querySchoolId(req),
+        req.query as unknown as Parameters<typeof getSchoolStatement>[2],
+      ),
+    );
+  }),
+);
+
+billingRouter.get(
+  '/statements/export.csv',
+  requireFinanceReadScope,
+  validate(statementQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    const statement = await getSchoolStatement(
+      billingDbContext(req),
+      querySchoolId(req),
+      req.query as unknown as Parameters<typeof getSchoolStatement>[2],
+    );
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="statement-${statement.schoolId}.csv"`,
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.send(statementToCsv(statement));
   }),
 );
 
@@ -111,6 +343,7 @@ billingRouter.post(
 
 billingRouter.get(
   '/contracts',
+  requireFinanceReadScope,
   validate(contractFilterSchema, 'query'),
   asyncHandler(async (req, res) => {
     const { schoolId, status, page, pageSize } = req.query as unknown as {
@@ -119,14 +352,17 @@ billingRouter.get(
       page: number;
       pageSize: number;
     };
-    res.json(await listContracts(dbContext(req), { schoolId, status }, { page, pageSize }));
+    res.json(
+      await listContracts(billingDbContext(req), { schoolId, status }, { page, pageSize }),
+    );
   }),
 );
 
 billingRouter.get(
   '/contracts/:id',
+  requireFinanceReadScope,
   asyncHandler(async (req, res) => {
-    res.json(await getContract(req.params.id, dbContext(req)));
+    res.json(await getContract(req.params.id, billingDbContext(req), querySchoolId(req)));
   }),
 );
 
@@ -152,6 +388,7 @@ billingRouter.post(
 
 billingRouter.get(
   '/seats',
+  requireFinanceReadScope,
   validate(seatFilterSchema, 'query'),
   asyncHandler(async (req, res) => {
     const { schoolId, courseId, page, pageSize } = req.query as unknown as {
@@ -160,12 +397,15 @@ billingRouter.get(
       page: number;
       pageSize: number;
     };
-    res.json(await listSeatUsage(dbContext(req), { schoolId, courseId }, { page, pageSize }));
+    res.json(
+      await listSeatUsage(billingDbContext(req), { schoolId, courseId }, { page, pageSize }),
+    );
   }),
 );
 
 billingRouter.get(
   '/licenses',
+  requireFinanceReadScope,
   validate(schoolFilterSchema, 'query'),
   asyncHandler(async (req, res) => {
     const { schoolId, page, pageSize } = req.query as unknown as {
@@ -173,13 +413,13 @@ billingRouter.get(
       page: number;
       pageSize: number;
     };
-    res.json(await listLicenses(dbContext(req), schoolId, { page, pageSize }));
+    res.json(await listLicenses(billingDbContext(req), schoolId, { page, pageSize }));
   }),
 );
 
 billingRouter.get(
   '/access/:courseId',
   asyncHandler(async (req, res) => {
-    res.json(await checkCourseAccess(dbContext(req), req.params.courseId));
+    res.json(await checkCourseAccess(billingDbContext(req), req.params.courseId));
   }),
 );

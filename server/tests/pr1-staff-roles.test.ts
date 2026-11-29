@@ -85,7 +85,7 @@ describe('PR-1 platform staff roles', () => {
     expect(permissionsForRoles([GlobalRole.PLATFORM_OWNER])).toContain('STAFF_CREATE');
     expect(permissionsForRoles([GlobalRole.PLATFORM_OPERATIONS])).toContain('STAFF_READ');
     expect(permissionsForRoles([GlobalRole.PLATFORM_CONTENT_MANAGER])).toEqual([]);
-    expect(permissionsForRoles([GlobalRole.PLATFORM_FINANCE])).toEqual([]);
+    expect(permissionsForRoles([GlobalRole.PLATFORM_FINANCE])).toEqual(['FINANCE_MANAGE']);
     expect(permissionsForRoles([GlobalRole.PLATFORM_INSTRUCTOR])).toEqual([]);
     expect(permissionsForRoles([GlobalRole.NONE])).toEqual([]);
   });
@@ -188,7 +188,7 @@ describe('PR-1 platform staff roles', () => {
       .set('Authorization', `Bearer ${freshToken}`);
     expect(freshMe.status).toBe(200);
     expect(freshMe.body.globalRoles).toEqual([GlobalRole.PLATFORM_FINANCE]);
-    expect(freshMe.body.permissions).toEqual([]);
+    expect(freshMe.body.permissions).toEqual(['FINANCE_MANAGE']);
     const denied = await request(api)
       .get('/api/v1/staff')
       .set('Authorization', `Bearer ${freshToken}`);

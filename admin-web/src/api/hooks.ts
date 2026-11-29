@@ -12,11 +12,18 @@ export function useSchoolOptions() {
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
-    if (me?.globalRole === 'PLATFORM_OWNER') {
+    // Finance staff need a tenant picker for scoped reads but do not have SCHOOL_MANAGE.
+    const isScopedFinance =
+      me?.globalRole !== 'PLATFORM_OWNER' &&
+      Boolean(me?.permissions?.includes('FINANCE_MANAGE'));
+    if (me?.globalRole === 'PLATFORM_OWNER' || isScopedFinance) {
       setLoading(true);
-      api<Paginated<School>>('/schools?pageSize=100')
-        .then((result) => {
-          setSchools(result.items.map((row) => ({ id: row.id, name: row.name })));
+      const request = isScopedFinance
+        ? api<Option[]>('/billing/school-options')
+        : api<Paginated<School>>('/schools?pageSize=100').then((result) => result.items);
+      request
+        .then((rows) => {
+          setSchools(rows.map((row) => ({ id: row.id, name: row.name })));
           setError(null);
         })
         .catch((err: unknown) => setError(err instanceof Error ? err.message : 'تعذر تحميل المدارس'))
