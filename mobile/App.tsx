@@ -397,6 +397,8 @@ function Navigator() {
         )}
         {route.key === 'lesson' && (
           <LessonScreen
+            key={`${route.courseId}:${route.lessonId}`}
+            onNavigateLesson={lessonId => setStack(current => [...current.slice(0, -1), { key: 'lesson', courseId: route.courseId, lessonId }])}
             courseId={route.courseId}
             lessonId={route.lessonId}
             onTitleChange={setCourseTitle}

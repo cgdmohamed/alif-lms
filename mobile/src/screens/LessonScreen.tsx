@@ -34,6 +34,7 @@ import type {
   RtcToken,
   Submission,
 } from '../api/types';
+import { isCompleteAnswer } from '../components/activities/answerCompleteness';
 import { ActivityPlayer } from '../components/ActivityPlayer';
 import { GeometricCluster } from '../components/art/GeometricShapes';
 import { LessonContent } from '../components/LessonContent';
@@ -156,11 +157,13 @@ export function LessonScreen({
   lessonId,
   onTitleChange,
   onJoinLive,
+  onNavigateLesson,
 }: {
   courseId: string;
   lessonId: string;
   onTitleChange?: (title: string) => void;
   onJoinLive?: (session: LiveSession, token: RtcToken) => void;
+  onNavigateLesson?: (lessonId: string) => void;
 }) {
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
@@ -328,7 +331,7 @@ export function LessonScreen({
 
   const submitQuiz = async (force = false) => {
     if (!lesson) return;
-    const answered = lesson.questions.filter((question) => answers[question.id] != null).length;
+    const answered = lesson.questions.filter((question) => isCompleteAnswer(answers[question.id], question.activityKind ? question.activityConfig as ActivityConfig : null, question.options.length)).length;
     if (!force && answered < lesson.questions.length) {
       setPendingQuiz(lesson);
       return;
@@ -449,7 +452,7 @@ export function LessonScreen({
     ? liveSessions.find((item) => item.id === lesson.liveSessionId)
     : undefined;
   const recordingSource = lesson?.liveSessionId ? playback[lesson.liveSessionId] : undefined;
-  const answered = lesson?.questions.filter((question) => answers[question.id] != null).length ?? 0;
+  const answered = lesson?.questions.filter((question) => isCompleteAnswer(answers[question.id], question.activityKind ? question.activityConfig as ActivityConfig : null, question.options.length)).length ?? 0;
   const hasSubmission = Boolean(submissionText.trim()) || Boolean(submissionFile);
   const isEmptyLesson =
     lesson?.kind === 'LESSON' &&
@@ -786,6 +789,12 @@ export function LessonScreen({
         ) : (
           <NoContent />
         )}
+        {lesson?.kind === 'LESSON' && !lesson.activityKind && onNavigateLesson && lessonPosition > 0 ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
+            {lessonPosition > 1 ? <AppButton label="السابق" variant="secondary" onPress={() => onNavigateLesson(orderedLessons[lessonPosition - 2].id)} /> : null}
+            {lessonPosition < orderedLessons.length ? <AppButton label="التالي" onPress={() => onNavigateLesson(orderedLessons[lessonPosition].id)} /> : null}
+          </View>
+        ) : null}
         <View style={localStyles.footer} />
       </ScrollView>
 

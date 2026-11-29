@@ -377,8 +377,10 @@ export type StudentProfile = {
     submissions: number;
     attendedSessions: number;
   };
+  completionHistory?: Array<{ day: string; count: number }>;
   courses: Array<{
     courseId: string;
+    completedLessonIds?: string[];
     title: string;
     courseStatus: CourseStatus;
     assignment: { target: 'CLASS' | 'STUDENT'; className: string | null; dueAt: string | null } | null;

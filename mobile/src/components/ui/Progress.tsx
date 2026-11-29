@@ -3,13 +3,12 @@ import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { Svg, Circle } from 'react-native-svg';
 import { Text } from './Typography';
 import { colors, motion, radius, space } from '../../theme';
+import { useReducedMotion } from './motion';
 
 export function normalizeProgress(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.max(0, Math.min(100, value)) : null;
 }
-
-import { useReducedMotion } from './motion';
 
 function useAnimatedProgress(value: number) {
   const reduced = useReducedMotion();
@@ -39,13 +38,15 @@ function RingValue({ value, label, dark }: { value: number; label: string; dark:
     <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
       accessibilityValue={{ min: 0, max: 100, now: Math.round(value), text: `${Math.round(value)}%` }}
       style={styles.ring}>
+      <View style={styles.dial}>
       <Svg width={100} height={100} viewBox="0 0 100 100" accessible={false}>
         <Circle cx={50} cy={50} r={42} stroke={dark ? colors.lavender : colors.selected} strokeOpacity={dark ? 0.35 : 1} strokeWidth={8} fill="none" />
         {displayed > 0 ? <Circle cx={50} cy={50} r={42} stroke={ink} strokeWidth={8} fill="none"
           strokeDasharray={[circumference, circumference]} strokeDashoffset={circumference * (1 - displayed / 100)}
           strokeLinecap="round" transform="rotate(-90 50 50)" /> : null}
       </Svg>
-      <Text style={[styles.ringValue, { color: dark ? colors.surface : colors.deep }]}>{Math.round(value)}%</Text>
+      <View pointerEvents="none" style={styles.dialCenter}><Text maxFontSizeMultiplier={1.3} style={[styles.ringValue, { color: dark ? colors.surface : colors.deep }]}>{Math.round(value)}%</Text></View>
+      </View>
       <Text style={{ color: dark ? colors.neutral : colors.muted, textAlign: 'center' }}>{label}</Text>
     </View>
   );
@@ -72,7 +73,9 @@ export function ProgressBar({ value, label = 'نسبة التقدّم' }: { valu
 
 const styles = StyleSheet.create({
   ring: { alignItems: 'center', gap: space.xs },
-  ringValue: { fontSize: 24, fontWeight: '700', textAlign: 'center' },
+  dial: { width: 100, height: 100, position: 'relative' },
+  dialCenter: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
+  ringValue: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
   track: { height: 8, borderRadius: radius.pill, backgroundColor: colors.selected, overflow: 'hidden' },
   fill: { height: 8, borderRadius: radius.pill, backgroundColor: colors.primary },
 });
