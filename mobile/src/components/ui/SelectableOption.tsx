@@ -19,7 +19,7 @@ export function SelectableOption({
   label: string;
   selected: boolean;
   onPress: () => void;
-  role?: 'radio' | 'button' | 'tab';
+  role?: 'radio' | 'checkbox' | 'button' | 'tab';
   hint?: string;
   icon?: IconName;
   detail?: string;
@@ -31,7 +31,7 @@ export function SelectableOption({
       accessibilityRole={role}
       accessibilityLabel={label}
       accessibilityHint={hint}
-      accessibilityState={{ checked: role === 'radio' ? selected : undefined, selected, disabled }}
+      accessibilityState={{ checked: role === 'radio' || role === 'checkbox' ? selected : undefined, selected, disabled }}
       aria-selected={role === 'tab' ? selected : undefined}
       disabled={disabled}
       onPress={onPress}
@@ -49,7 +49,9 @@ export function SelectableOption({
         <Text style={[localStyles.label, selected && localStyles.labelSelected]}>{label}</Text>
         {detail ? <Text style={localStyles.detail}>{detail}</Text> : null}
       </View>
-      {role === 'radio' ? (
+      {role === 'checkbox' ? (
+        <View style={[localStyles.checkbox, selected && localStyles.checkboxSelected]}>{selected ? <Icon name="check" size={16} color={colors.surface} /> : null}</View>
+      ) : role === 'radio' ? (
         <Icon
           name={selected ? 'check' : 'circle'}
           size={20}
@@ -74,6 +76,8 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     gap: space.md,
   },
+  checkbox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
+  checkboxSelected: { borderColor: colors.primary, backgroundColor: colors.primary },
   selected: { borderColor: colors.primary, backgroundColor: colors.selected },
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.5 },
