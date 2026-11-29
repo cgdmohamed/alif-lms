@@ -12,10 +12,11 @@ import type {
   StudentProfile,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { GeometricCluster, Ring } from '../components/art/GeometricShapes';
+import { GeometricCluster } from '../components/art/GeometricShapes';
 import { Icon } from '../components/Icon';
 import type { IconName } from '../components/icons';
 import { AppButton, Badge, Banner, ErrorBanner } from '../components/ui';
+import { ProgressRing } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { VideoPlayer } from '../video/VideoPlayer';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
@@ -79,25 +80,6 @@ function SectionHeading({ icon, title }: { icon: IconName; title: string }): Rea
       <Text style={localStyles.sectionHeadingText} accessibilityRole="header">
         {title}
       </Text>
-    </View>
-  );
-}
-
-function ProgressRing({ progress }: { progress: NonNullable<CourseProgress> }): ReactElement {
-  const pct = Math.max(0, Math.min(100, Math.round(progress.pct)));
-  return (
-    <View
-      style={localStyles.progressRing}
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel="نسبة تقدّمك في الدورة"
-      accessibilityValue={{ min: 0, max: 100, now: pct, text: `${pct}%` }}
-    >
-      <Ring size={88} opacity={0.95} />
-      <View style={localStyles.progressRingCopy} pointerEvents="none">
-        <Text style={localStyles.progressValue}>{pct}%</Text>
-        <Text style={localStyles.progressCaption}>تقدّمك</Text>
-      </View>
     </View>
   );
 }
@@ -287,7 +269,7 @@ export function CourseDetailScreen({
                 ) : null}
               </View>
             </View>
-            {progress ? <ProgressRing progress={progress} /> : null}
+            {progress ? <ProgressRing value={progress.pct} label="تقدّمك في الدورة" /> : null}
           </View>
 
           {!allowed ? (
@@ -500,6 +482,7 @@ const localStyles = StyleSheet.create({
   hero: {
     position: 'relative',
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.md,
     borderRadius: radius.hero,
@@ -508,7 +491,7 @@ const localStyles = StyleSheet.create({
     minHeight: 148,
     overflow: 'hidden',
   },
-  heroCopy: { flex: 1, gap: space.xs },
+  heroCopy: { flex: 1, minWidth: 100, gap: space.xs },
   eyebrow: {
     fontFamily: font.medium,
     fontSize: fontSize.tiny,
@@ -540,34 +523,6 @@ const localStyles = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingVertical: space.xs,
     overflow: 'hidden',
-  },
-  progressRing: {
-    width: 88,
-    height: 88,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  progressRingCopy: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 0,
-  },
-  progressValue: {
-    fontFamily: font.black,
-    fontSize: fontSize.bodyLarge,
-    lineHeight: lineHeight.bodyLarge,
-    fontWeight: '900',
-    color: colors.primary,
-    textAlign: 'center',
-    writingDirection: 'ltr',
-  },
-  progressCaption: {
-    fontFamily: font.medium,
-    fontSize: fontSize.tiny,
-    lineHeight: lineHeight.tiny,
-    color: colors.muted,
-    textAlign: 'center',
   },
   section: {
     borderTopWidth: 1,
