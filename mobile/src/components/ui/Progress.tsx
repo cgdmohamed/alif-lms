@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
-import Svg, { Circle } from 'react-native-svg';
+import { Svg, Circle } from 'react-native-svg';
 import { Text } from './Typography';
 import { colors, motion, radius, space } from '../../theme';
 
@@ -21,7 +21,7 @@ export function useReducedMotion() {
     void AccessibilityInfo.isReduceMotionEnabled().then(value => {
       if (active && !changed) setReduced(value);
     }).catch(() => undefined);
-    return () => { active = false; subscription.remove(); };
+    return () => { active = false; subscription?.remove(); };
   }, []);
   return reduced;
 }
@@ -57,8 +57,8 @@ function RingValue({ value, label, dark }: { value: number; label: string; dark:
       <Svg width={100} height={100} viewBox="0 0 100 100" accessible={false}>
         <Circle cx={50} cy={50} r={42} stroke={dark ? colors.lavender : colors.selected} strokeOpacity={dark ? 0.35 : 1} strokeWidth={8} fill="none" />
         {displayed > 0 ? <Circle cx={50} cy={50} r={42} stroke={ink} strokeWidth={8} fill="none"
-          strokeDasharray={circumference} strokeDashoffset={circumference * (1 - displayed / 100)}
-          strokeLinecap="round" rotation={-90} origin="50,50" /> : null}
+          strokeDasharray={[circumference, circumference]} strokeDashoffset={circumference * (1 - displayed / 100)}
+          strokeLinecap="round" transform="rotate(-90 50 50)" /> : null}
       </Svg>
       <Text style={[styles.ringValue, { color: dark ? colors.surface : colors.deep }]}>{Math.round(value)}%</Text>
       <Text style={{ color: dark ? colors.neutral : colors.muted, textAlign: 'center' }}>{label}</Text>
