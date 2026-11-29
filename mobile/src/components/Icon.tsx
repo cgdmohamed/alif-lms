@@ -51,6 +51,7 @@ import {
 } from 'lucide-react-native';
 import { colors } from '../theme';
 import type { IconName } from './icons';
+import { svgAccessibility } from './svgAccessibility';
 
 /**
  * One semantic icon vocabulary for the mobile app. Screens never reference raw
@@ -129,7 +130,7 @@ export function Icon({
       size={size}
       color={color}
       strokeWidth={1.8}
-      {...(accessibilityLabel ? { accessible: true, accessibilityLabel } : { accessible: false, 'aria-hidden': true })}
+      {...svgAccessibility(accessibilityLabel)}
     />
   );
 }
