@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View, type NativeSyntheticEvent, type NativeScrollEvent } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
@@ -29,8 +29,10 @@ type StatusAction = { session: LiveSession; action: 'start' | 'end' };
 
 export function LiveScreen({
   onJoin,
+  onScroll,
 }: {
   onJoin: (session: LiveSession, token: RtcToken) => void;
+  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }) {
   const { me } = useAuth();
   const [sessions, setSessions] = useState<LiveSession[]>([]);
@@ -128,6 +130,8 @@ export function LiveScreen({
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.container}
+      onScroll={onScroll}
+      scrollEventThrottle={16}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
       keyboardShouldPersistTaps="handled"
     >
