@@ -1,7 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
 import { ProgressRing, ProgressBar } from './Progress';
-import { Icon } from '../Icon';
+import { AchievementArtwork } from './LearningArtwork';
 import { colors, radius, space, fontSize } from '../../theme';
 
 export function LearningPosition({ current, total }: { current: number; total: number }) {
@@ -17,11 +17,12 @@ export function ResultSummary({ percent, earned, possible, correct, total }: {
 }) {
   return <View style={styles.result} accessibilityLiveRegion="polite">
     <View style={styles.copy}>
-      <View style={styles.heading}><Icon name="trophy" color={colors.lavender} size={24} />
+      <View style={styles.heading}>
         <Text style={styles.title}>نتيجة المحاولة</Text></View>
       <Text style={styles.detail}>{correct} من {total} إجابات صحيحة</Text>
       <Text style={styles.detail}>{earned} من {possible} نقطة</Text>
     </View>
+    <AchievementArtwork celebrate={possible > 0 && earned >= possible} />
     <ProgressRing value={percent} label="الدرجة" dark />
   </View>;
 }

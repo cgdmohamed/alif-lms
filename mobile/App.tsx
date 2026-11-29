@@ -54,6 +54,8 @@ import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { QuizzesScreen } from './src/screens/QuizzesScreen';
 import { LiveRoomScreen } from './src/screens/LiveRoomScreen';
 import { LiveScreen } from './src/screens/LiveScreen';
+import { DesignLab } from './src/screens/DesignLab';
+import { AppButton } from './src/components/ui/AppButton';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ScheduleScreen } from './src/screens/ScheduleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
@@ -438,6 +440,7 @@ function Navigator() {
 
 export default function App() {
   const [fontsReady, setFontsReady] = useState(false);
+  const [labOpen, setLabOpen] = useState(false);
 
   useEffect(() => {
     // V2 keyboard affordance: web only, and only for keyboard-visible focus.
@@ -481,7 +484,8 @@ export default function App() {
     <ErrorBoundary>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <AuthProvider>
-          <Navigator />
+          {__DEV__ && labOpen ? <DesignLab onClose={() => setLabOpen(false)} /> : <Navigator />}
+          {__DEV__ && !labOpen ? <View style={{ position: 'absolute', bottom: 110, left: 8 }}><AppButton label="Dev Lab" variant="quiet" onPress={() => setLabOpen(true)} /></View> : null}
         </AuthProvider>
       </SafeAreaProvider>
     </ErrorBoundary>
