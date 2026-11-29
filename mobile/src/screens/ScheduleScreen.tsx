@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { dateKey, dayLabel, MONTHS, WEEKDAYS, weekDays } from '../api/schedule';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
+import { Icon } from '../components/Icon';
 import {
   CollapsibleSection,
   ConfirmDialog,
@@ -14,7 +16,16 @@ import {
   SelectableOption,
 } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { styles } from '../theme';
+import {
+  colors,
+  elevation,
+  font,
+  fontSize,
+  lineHeight,
+  radius,
+  space,
+  styles,
+} from '../theme';
 
 type StatusAction = { session: LiveSession; action: 'start' | 'end' };
 
@@ -138,23 +149,57 @@ export function ScheduleScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.muted}>اختر يوماً لعرض لقاءاته. القادمة والسابقة متاحتان أدناه عند الحاجة.</Text>
+      <View style={localStyles.intro}>
+        <View style={localStyles.introIcon}>
+          <Icon name="schedule" size={24} color={colors.primary} />
+        </View>
+        <View style={localStyles.introCopy}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">
+            جدول اللقاءات
+          </Text>
+          <Text style={styles.tiny}>اختر يوماً لعرض لقاءاته. القادمة والسابقة متاحتان أدناه عند الحاجة.</Text>
+        </View>
+      </View>
 
       <ErrorBanner error={error} fallback="تعذر تحميل جدول اللقاءات" onRetry={() => void load()} />
 
       {initial ? <DetailSkeleton rows={3} /> : null}
 
-      <View style={styles.card}>
-        <View style={styles.row}>
-          <IconButton icon="back" label="الأسبوع السابق" onPress={() => shiftWeek(-1)} />
-          <Text style={styles.sectionTitle}>
-            {MONTHS[anchor.getMonth()]} {anchor.getFullYear()}
-          </Text>
-          <IconButton icon="refresh" label="العودة إلى اليوم" onPress={goToday} />
-          <IconButton icon="forward" label="الأسبوع التالي" onPress={() => shiftWeek(1)} />
+      <View style={localStyles.weekCard}>
+        <View style={localStyles.weekHeader}>
+          <IconButton
+            icon="back"
+            label="الأسبوع السابق"
+            onPress={() => shiftWeek(-1)}
+            style={localStyles.weekButton}
+          />
+          <View style={localStyles.month}>
+            <Text style={localStyles.monthTitle}>
+              {MONTHS[anchor.getMonth()]} {anchor.getFullYear()}
+            </Text>
+            <Text style={styles.tiny}>اسحب الأيام لعرض الأسبوع</Text>
+          </View>
+          <View style={localStyles.weekActions}>
+            <IconButton
+              icon="refresh"
+              label="العودة إلى اليوم"
+              onPress={goToday}
+              style={localStyles.weekButton}
+            />
+            <IconButton
+              icon="forward"
+              label="الأسبوع التالي"
+              onPress={() => shiftWeek(1)}
+              style={localStyles.weekButton}
+            />
+          </View>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View style={{ flexDirection: 'row', gap: 8, paddingVertical: 8 }}>
+          <View
+            accessibilityRole="tablist"
+            accessibilityLabel="أيام الأسبوع"
+            style={localStyles.dayStrip}
+          >
             {days.map((day) => {
               const key = dateKey(day);
               return (
@@ -164,7 +209,9 @@ export function ScheduleScreen({
                   detail={`${counts.get(key) ?? 0} لقاء`}
                   selected={key === selectedDay}
                   onPress={() => setSelectedDay(key)}
-                  style={{ width: 92, marginBottom: 0 }}
+                  role="tab"
+                  hint={`${counts.get(key) ?? 0} لقاء في هذا اليوم`}
+                  style={localStyles.dayOption}
                 />
               );
             })}
@@ -173,8 +220,10 @@ export function ScheduleScreen({
       </View>
 
       {!initial ? (
-        <View style={{ gap: 8 }}>
-          <Text style={styles.sectionTitle}>لقاءات {dayLabel(selectedDay)}</Text>
+        <View style={localStyles.section}>
+          <Text style={localStyles.sectionTitle} accessibilityRole="header">
+            لقاءات {dayLabel(selectedDay)} ({selectedSessions.length})
+          </Text>
           {selectedSessions.length === 0 ? (
             <EmptyState
               icon="schedule"
@@ -223,3 +272,48 @@ export function ScheduleScreen({
     </ScrollView>
   );
 }
+
+const localStyles = StyleSheet.create({
+  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  introIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  introCopy: { flex: 1, gap: space.xs },
+  weekCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.md,
+    gap: space.sm,
+    ...elevation.soft,
+  },
+  weekHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  month: { flex: 1, alignItems: 'center', gap: space.xs },
+  monthTitle: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'center',
+  },
+  weekActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  weekButton: { backgroundColor: colors.soft, borderColor: colors.soft },
+  dayStrip: { flexDirection: 'row', gap: space.sm, paddingVertical: space.xs },
+  dayOption: { width: 104, marginBottom: 0 },
+  section: { gap: space.sm },
+  sectionTitle: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+});

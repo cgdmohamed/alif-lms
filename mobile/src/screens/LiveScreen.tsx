@@ -1,12 +1,28 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, Text } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
-import { AppButton, ConfirmDialog, EmptyState, ErrorBanner } from '../components/ui';
+import { Icon } from '../components/Icon';
+import {
+  AppButton,
+  CollapsibleSection,
+  ConfirmDialog,
+  EmptyState,
+  ErrorBanner,
+} from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { styles } from '../theme';
+import {
+  colors,
+  font,
+  fontSize,
+  lineHeight,
+  radius,
+  space,
+  styles,
+} from '../theme';
 
 const PAGE_SIZE = 10;
 
@@ -87,6 +103,27 @@ export function LiveScreen({
   };
 
   const initial = loading && sessions.length === 0;
+  const now = Date.now();
+  const current = sessions.filter(
+    (session) => session.status === 'LIVE' || new Date(session.scheduledAt).getTime() >= now,
+  );
+  const past = sessions.filter(
+    (session) => session.status !== 'LIVE' && new Date(session.scheduledAt).getTime() < now,
+  );
+
+  const renderCard = (session: LiveSession) => (
+    <SessionCard
+      key={session.id}
+      session={session}
+      canManage={
+        me?.id === session.instructorId ||
+        me?.schoolRole === 'SCHOOL_ADMIN' ||
+        me?.globalRole === 'PLATFORM_OWNER'
+      }
+      onChangeStatus={(item, action) => setConfirming({ session: item, action })}
+      onJoin={(item) => void join(item)}
+    />
+  );
 
   return (
     <ScrollView
@@ -95,7 +132,17 @@ export function LiveScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.muted}>اللقاءات المتاحة لك حسب مدرستك وتراخيصها.</Text>
+      <View style={localStyles.intro}>
+        <View style={localStyles.introIcon}>
+          <Icon name="live" size={24} color={colors.primary} />
+        </View>
+        <View style={localStyles.introCopy}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">
+            اللقاءات المباشرة
+          </Text>
+          <Text style={styles.tiny}>اللقاءات المتاحة لك حسب مدرستك وتراخيصها.</Text>
+        </View>
+      </View>
 
       <ErrorBanner error={error} fallback="تعذر تحميل اللقاءات" onRetry={() => void load('initial')} />
 
@@ -111,19 +158,29 @@ export function LiveScreen({
         />
       ) : null}
 
-      {sessions.map((session) => (
-        <SessionCard
-          key={session.id}
-          session={session}
-          canManage={
-            me?.id === session.instructorId ||
-            me?.schoolRole === 'SCHOOL_ADMIN' ||
-            me?.globalRole === 'PLATFORM_OWNER'
-          }
-          onChangeStatus={(item, action) => setConfirming({ session: item, action })}
-          onJoin={(item) => void join(item)}
-        />
-      ))}
+      {current.length > 0 ? (
+        <View style={localStyles.section}>
+          <Text style={localStyles.sectionTitle} accessibilityRole="header">
+            القادمة والمباشرة ({current.length})
+          </Text>
+          {current.map(renderCard)}
+        </View>
+      ) : null}
+
+      {past.length > 0 || initial ? (
+        <CollapsibleSection
+          key={current.length === 0 ? 'past-open' : 'past-closed'}
+          title="اللقاءات السابقة"
+          count={past.length}
+          defaultExpanded={current.length === 0}
+        >
+          {past.length === 0 ? (
+            <EmptyState icon="clock" title="لا توجد لقاءات سابقة" reason="ستظهر اللقاءات المنتهية هنا بعد انعقادها." />
+          ) : (
+            past.map(renderCard)
+          )}
+        </CollapsibleSection>
+      ) : null}
 
       {hasMore ? (
         <AppButton
@@ -152,3 +209,25 @@ export function LiveScreen({
     </ScrollView>
   );
 }
+
+const localStyles = StyleSheet.create({
+  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  introIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  introCopy: { flex: 1, gap: space.xs },
+  section: { gap: space.sm },
+  sectionTitle: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+});

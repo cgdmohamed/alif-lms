@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
-  Text,
+  StyleSheet,
   View,
 } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { api } from '../api/client';
 import type { Course, Paginated } from '../api/types';
+import { GeometricCluster } from '../components/art/GeometricShapes';
 import { QuickLinks, type QuickLinkKey } from '../components/QuickLinks';
+import { Icon } from '../components/Icon';
 import { AppButton, Badge, EmptyState, ErrorBanner } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { styles } from '../theme';
+import { colors, elevation, fontSize, minTouch, radius, space, styles } from '../theme';
 
 const PAGE_SIZE = 10;
 
@@ -24,6 +28,7 @@ export function CoursesScreen({
 }) {
   const [courses, setCourses] = useState<Course[]>([]);
   const [page, setPage] = useState(1);
+  const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -43,6 +48,7 @@ export function CoursesScreen({
         );
         setCourses((current) => (mode === 'more' ? [...current, ...result.items] : result.items));
         setPage(result.page);
+        setTotal(result.total);
         setHasMore(result.page < result.totalPages);
         setError(null);
       } catch (err) {
@@ -73,6 +79,11 @@ export function CoursesScreen({
     >
       {onQuickNavigate ? <QuickLinks onNavigate={onQuickNavigate} /> : null}
 
+      <View style={localStyles.heading}>
+        <Text style={styles.sectionTitle} accessibilityRole="header">الدورات</Text>
+        {!initial && !error ? <Text style={styles.tiny}>عدد الدورات: {total}</Text> : null}
+      </View>
+
       <ErrorBanner error={error} fallback="تعذر تحميل الدورات" onRetry={() => void load('initial')} />
 
       {initial ? <DetailSkeleton rows={3} /> : null}
@@ -87,23 +98,44 @@ export function CoursesScreen({
         />
       ) : null}
 
-      {courses.map((course) => (
-        <Pressable
-          key={course.id}
-          accessibilityRole="button"
-          accessibilityLabel={course.title}
-          accessibilityHint="افتح تفاصيل الدورة"
-          onPress={() => onSelect(course.id)}
-          style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
-          hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
-        >
-          <View style={styles.row}>
-            <Text style={[styles.sectionTitle, { flex: 1 }]}>{course.title}</Text>
-            <Badge label={`${course._count?.modules ?? 0} وحدات`} />
-          </View>
-          {course.description ? <Text style={styles.muted}>{course.description}</Text> : null}
-        </Pressable>
-      ))}
+      {courses.map((course) => {
+        const modules = course._count?.modules ?? 0;
+        return (
+          <Pressable
+            key={course.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${course.title}، ${modules} وحدات`}
+            accessibilityHint="افتح تفاصيل الدورة"
+            onPress={() => onSelect(course.id)}
+            style={({ pressed }) => [
+              localStyles.card,
+              pressed && localStyles.pressed,
+            ]}
+            hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
+          >
+            <View style={localStyles.cover}>
+              {course.coverUrl ? (
+                <Image
+                  source={{ uri: course.coverUrl }}
+                  style={localStyles.coverImage}
+                />
+              ) : (
+                <GeometricCluster size={56} />
+              )}
+            </View>
+            <View style={localStyles.body}>
+              <Text style={localStyles.title} numberOfLines={2}>{course.title}</Text>
+              {course.description ? (
+                <Text style={styles.muted} numberOfLines={2}>{course.description}</Text>
+              ) : null}
+              <View style={localStyles.meta}>
+                <Badge label={`${modules} وحدات`} />
+                <Icon name="forward" size={18} color={colors.muted} />
+              </View>
+            </View>
+          </Pressable>
+        );
+      })}
 
       {hasMore ? (
         <AppButton
@@ -116,3 +148,41 @@ export function CoursesScreen({
     </ScrollView>
   );
 }
+
+const localStyles = StyleSheet.create({
+  heading: { gap: space.xs },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.md,
+    minHeight: minTouch + 40,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.lg,
+    marginBottom: space.md,
+    ...elevation.soft,
+  },
+  pressed: { transform: [{ scale: 0.98 }] },
+  cover: {
+    width: 56,
+    height: 56,
+    borderRadius: radius.md,
+    overflow: 'hidden',
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  coverImage: { width: '100%', height: '100%', resizeMode: 'cover' },
+  body: { flex: 1, gap: space.sm },
+  title: {
+    fontFamily: styles.title.fontFamily,
+    fontSize: fontSize.card,
+    lineHeight: 25,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  meta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: space.xs },
+});

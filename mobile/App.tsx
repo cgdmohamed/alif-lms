@@ -5,11 +5,16 @@ import {
   I18nManager,
   Platform,
   StatusBar,
-  Text,
+  StyleSheet,
   View,
   type TextInstance,
 } from 'react-native';
-import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from './src/components/ui/Typography';
+import {
+  initialWindowMetrics,
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
 import {
   api,
   getLiveSessionToken,
@@ -24,6 +29,7 @@ import type {
   Session,
 } from './src/api/types';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
+import { AmbientBackground } from './src/components/AmbientBackground';
 import { ErrorBoundary, IconButton } from './src/components/ui';
 import { TabBar, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
 import { forwardLiveActivityEvent } from './src/live/liveActivityEvents';
@@ -46,7 +52,9 @@ import { LiveScreen } from './src/screens/LiveScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ScheduleScreen } from './src/screens/ScheduleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
-import { styles } from './src/theme';
+import { colors, fontSize, radius, space, styles } from './src/theme';
+import { loadAlifFonts } from './src/theme/fonts';
+import { rtlViewProps } from './src/webRtl';
 
 // The whole app is Arabic RTL. A restart is required on first launch.
 I18nManager.allowRTL(true);
@@ -81,11 +89,19 @@ function isStudentSession(me: Me | null, session: Session | null): boolean {
   );
 }
 
-function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey[] {
+/** Every tab-like route the role may open, including header-only destinations. */
+function visibleMobileRoutes(me: Me | null, session: Session | null): MobileTabKey[] {
   if (isStudentSession(me, session)) {
     return ['courses', 'quizzes', 'assignments', 'schedule', 'live', 'notifications', 'profile'];
   }
   return ['courses', 'schedule', 'live', 'notifications', 'profile'];
+}
+
+/** Bottom pill excludes schedule and notifications; they live in the header now. */
+function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey[] {
+  return visibleMobileRoutes(me, session).filter(
+    (key) => key !== 'schedule' && key !== 'notifications',
+  );
 }
 
 function Navigator() {
@@ -129,9 +145,9 @@ function Navigator() {
 
   const navigateToTarget = useCallback(
     (target: NotificationTarget) => {
-      const tabs = visibleMobileTabs(me, session);
+      const routes = visibleMobileRoutes(me, session);
       if (target.kind === 'tab') {
-        const key: MobileTabKey = tabs.includes(target.tab) ? target.tab : 'notifications';
+        const key: MobileTabKey = routes.includes(target.tab) ? target.tab : 'notifications';
         switchTab(key);
         return;
       }
@@ -224,8 +240,8 @@ function Navigator() {
 
   useEffect(() => {
     if (!ready || !session || isStackRoute(route)) return;
-    const tabs = visibleMobileTabs(me, session);
-    if (!tabs.includes(route.key as MobileTabKey)) setStack([{ key: tabs[0] }]);
+    const routes = visibleMobileRoutes(me, session);
+    if (!routes.includes(route.key as MobileTabKey)) setStack([{ key: visibleMobileTabs(me, session)[0] }]);
   }, [ready, session, me, route.key]);
 
   useEffect(() => {
@@ -265,9 +281,10 @@ function Navigator() {
   const tabs = visibleMobileTabs(me, session);
   const student = isStudentSession(me, session);
   const inRoom = route.key === 'room';
-  const activeTab: MobileTabKey = tabs.includes(route.key as MobileTabKey)
+  // Header-only routes have no bottom destination, so the pill shows no active tab.
+  const activeTab: MobileTabKey | null = tabs.includes(route.key as MobileTabKey)
     ? (route.key as MobileTabKey)
-    : tabs[0];
+    : null;
 
   const back = () => setStack((current) => (current.length > 1 ? current.slice(0, -1) : current));
   const leaveRoom = () => {
@@ -284,29 +301,64 @@ function Navigator() {
   const stacked = isStackRoute(route);
 
   return (
-    <View style={styles.screen}>
-      <StatusBar barStyle="light-content" />
+    <View style={[styles.screen, { backgroundColor: colors.surface }]}>
+      <AmbientBackground />
+      <StatusBar barStyle={inRoom ? 'light-content' : 'dark-content'} />
       {!inRoom ? (
-        <View style={[styles.header, { paddingTop: insets.top }]}>
+        <View {...rtlViewProps} style={[styles.header, { paddingTop: insets.top }]}>
           {stacked ? (
             <IconButton
               icon="back"
               label="رجوع"
               hint="العودة إلى الشاشة السابقة"
-              light
               onPress={back}
-              style={{ backgroundColor: 'rgba(255,255,255,0.14)', borderColor: 'rgba(255,255,255,0.4)' }}
+              style={{ backgroundColor: colors.selected, borderColor: colors.selected }}
             />
           ) : (
             <Text style={styles.tiny}>منصة ألف</Text>
           )}
-          <Text ref={headerRef} style={styles.headerTitle} accessible accessibilityRole="header">
+          <Text
+            ref={headerRef}
+            style={styles.headerTitle}
+            accessible
+            accessibilityRole="header"
+            numberOfLines={1}
+          >
             {headerTitle}
           </Text>
+          <View style={localStyles.headerActions}>
+            <IconButton
+              icon="schedule"
+              label="الجدول"
+              hint="افتح جدول اللقاءات"
+              onPress={() => switchTab('schedule')}
+              style={localStyles.action}
+            />
+            <View style={localStyles.actionWrap}>
+              <IconButton
+                icon="notifications"
+                label={unread > 0 ? `الإشعارات، ${unread} إشعارات غير مقروءة` : 'الإشعارات'}
+                hint="افتح الإشعارات"
+                onPress={() => switchTab('notifications')}
+                style={localStyles.action}
+              />
+              {unread > 0 ? (
+                <View style={localStyles.badge} accessible accessibilityLabel={`${unread} إشعارات غير مقروءة`}>
+                  <Text style={localStyles.badgeText}>{unread > 99 ? '99+' : String(unread)}</Text>
+                </View>
+              ) : null}
+            </View>
+          </View>
         </View>
       ) : null}
 
-      <View style={{ flex: 1 }}>
+      <View
+        style={{
+          flex: 1,
+          // Reserve space so the floating pill never covers content or sticky actions.
+          paddingBottom: inRoom || stacked ? 0 : 96 + insets.bottom,
+        }}
+      >
         {route.key === 'courses' && (
           <CoursesScreen
             onSelect={(courseId) => pushRoute({ key: 'course', courseId })}
@@ -359,7 +411,6 @@ function Navigator() {
           tabs={tabs}
           active={activeTab}
           onChange={switchTab}
-          unreadCounts={{ notifications: unread }}
           bottomInset={insets.bottom}
         />
       ) : null}
@@ -368,9 +419,49 @@ function Navigator() {
 }
 
 export default function App() {
+  const [fontsReady, setFontsReady] = useState(false);
+
+  useEffect(() => {
+    // V2 keyboard affordance: web only, and only for keyboard-visible focus.
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const id = 'alif-web-focus-visible';
+    if (document.getElementById(id)) return;
+    const style = document.createElement('style');
+    style.id = id;
+    style.textContent = `
+      button:focus-visible,
+      input:focus-visible,
+      textarea:focus-visible,
+      select:focus-visible,
+      a[href]:focus-visible,
+      [role='button']:focus-visible,
+      [role='tab']:focus-visible,
+      [role='checkbox']:focus-visible,
+      [role='radio']:focus-visible,
+      [role='switch']:focus-visible {
+        outline: 3px solid ${colors.lavender};
+        outline-offset: 3px;
+      }
+    `;
+    document.head.appendChild(style);
+  }, []);
+
+  useEffect(() => {
+    // Real Tajarib faces load before branded UI; failure falls back safely.
+    void loadAlifFonts().finally(() => setFontsReady(true));
+  }, []);
+
+  if (!fontsReady) {
+    return (
+      <View style={[styles.screen, styles.centered, { backgroundColor: colors.surface }]}>
+        <Text style={styles.muted}>جارٍ تحميل التطبيق...</Text>
+      </View>
+    );
+  }
+
   return (
     <ErrorBoundary>
-      <SafeAreaProvider>
+      <SafeAreaProvider initialMetrics={initialWindowMetrics}>
         <AuthProvider>
           <Navigator />
         </AuthProvider>
@@ -378,3 +469,22 @@ export default function App() {
     </ErrorBoundary>
   );
 }
+
+const localStyles = StyleSheet.create({
+  headerActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  actionWrap: { position: 'relative' },
+  action: { backgroundColor: colors.selected, borderColor: colors.selected },
+  badge: {
+    position: 'absolute',
+    top: 2,
+    left: 2,
+    minWidth: 18,
+    minHeight: 18,
+    borderRadius: radius.pill,
+    backgroundColor: colors.danger,
+    paddingHorizontal: space.xs,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  badgeText: { color: '#FFFFFF', fontSize: fontSize.tiny, fontWeight: '700' },
+});

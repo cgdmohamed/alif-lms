@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from './Typography';
 import { Icon } from '../Icon';
 import { colors, fontSize, radius, space } from '../../theme';
 import { statusInfo, type StatusTone } from '../../theme/status';

@@ -72,7 +72,7 @@ async function ensurePermission(): Promise<boolean> {
         name: 'الإشعارات',
         importance: Notifications.AndroidImportance.DEFAULT,
         vibrationPattern: [0, 250, 250, 250],
-        lightColor: '#0f5132',
+        lightColor: '#4338F2',
       });
     } catch {
       // Older Android versions have no channels; continue with permission check.

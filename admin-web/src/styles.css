@@ -1,9 +1,19 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-@import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
+
+/*
+ * Tajarib web faces, converted from the owner-supplied OTFs in
+ * `mobile/assets/fonts/` after the owner confirmed web embedding/conversion.
+ * No substitute font is fetched.
+ */
+@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Light.woff2') format('woff2'); font-weight: 300; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Medium.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Black.woff2') format('woff2'); font-weight: 900; font-style: normal; font-display: swap; }
 
 @theme inline {
   --radius-sm: calc(var(--radius) - 4px);
@@ -47,76 +57,84 @@
   --color-status-info: var(--status-info);
   --color-status-warning: var(--status-warning);
   --color-status-danger: var(--status-danger);
-  --font-sans: 'Geist Variable', Tahoma, 'Segoe UI', Arial, sans-serif;
+  --font-sans: 'Tajarib', 'Noto Sans Arabic', Tahoma, 'Segoe UI', Arial, sans-serif;
   --font-heading: var(--font-sans);
 }
 
 @layer base {
   :root {
-    --background: oklch(0.985 0.004 155);
-    --foreground: oklch(0.21 0.015 155);
-    --card: oklch(1 0 0);
-    --card-foreground: oklch(0.21 0.015 155);
-    --popover: oklch(1 0 0);
-    --popover-foreground: oklch(0.21 0.015 155);
-    --primary: oklch(0.45 0.11 155);
-    --primary-foreground: oklch(0.99 0 0);
-    --secondary: oklch(0.94 0.025 155);
-    --secondary-foreground: oklch(0.35 0.08 155);
-    --muted: oklch(0.96 0.005 155);
-    --muted-foreground: oklch(0.55 0.01 155);
-    --accent: oklch(0.93 0.03 155);
-    --accent-foreground: oklch(0.35 0.08 155);
-    --destructive: oklch(0.58 0.22 27);
-    --destructive-foreground: oklch(0.99 0 0);
-    --border: oklch(0.91 0.008 155);
-    --input: oklch(0.91 0.008 155);
-    --ring: oklch(0.55 0.11 155);
-    --chart-1: oklch(0.65 0.12 155);
-    --chart-2: oklch(0.7 0.1 200);
-    --chart-3: oklch(0.6 0.1 260);
-    --chart-4: oklch(0.72 0.12 80);
-    --chart-5: oklch(0.6 0.15 25);
-    --status-neutral: oklch(0.48 0.01 155);
-    --status-success: oklch(0.48 0.11 155);
-    --status-info: oklch(0.5 0.11 235);
-    --status-warning: oklch(0.6 0.13 75);
-    --status-danger: oklch(0.55 0.2 25);
+    /* Approved Alif Design System V2 palette; no legacy green toning. */
+    --background: #F8FAFC;
+    --foreground: #05045E;
+    --card: #FFFFFF;
+    --card-foreground: #05045E;
+    --popover: #FFFFFF;
+    --popover-foreground: #05045E;
+    --primary: #4338F2;
+    --primary-foreground: #FFFFFF;
+    --secondary: #F5F4FF;
+    --secondary-foreground: #05045E;
+    --muted: #F1F5F9;
+    --muted-foreground: #64748B;
+    --accent: #E6E5FE;
+    --accent-foreground: #05045E;
+    --destructive: #DC2626;
+    --destructive-foreground: #FFFFFF;
+    --border: #E2E8F0;
+    --input: #E2E8F0;
+    --ring: #4338F2;
+    --chart-1: #05045E;
+    --chart-2: #4338F2;
+    --chart-3: #807FF9;
+    --chart-4: #3FA9F5;
+    --chart-5: #E2E8F0;
+    /* Darker steps are the readable foregrounds paired with semantic tints. */
+    --status-neutral: #64748B;
+    --status-success: #15803D;
+    --status-info: #17649E;
+    --status-warning: #B45309;
+    --status-danger: #DC2626;
     --radius: 0.75rem;
-    --sidebar: oklch(1 0 0);
-    --sidebar-foreground: oklch(0.21 0.015 155);
-    --sidebar-primary: oklch(0.45 0.11 155);
-    --sidebar-primary-foreground: oklch(0.99 0 0);
-    --sidebar-accent: oklch(0.94 0.025 155);
-    --sidebar-accent-foreground: oklch(0.35 0.08 155);
-    --sidebar-border: oklch(0.91 0.008 155);
-    --sidebar-ring: oklch(0.55 0.11 155);
+    --sidebar: #FFFFFF;
+    --sidebar-foreground: #05045E;
+    --sidebar-primary: #4338F2;
+    --sidebar-primary-foreground: #FFFFFF;
+    --sidebar-accent: #F5F4FF;
+    --sidebar-accent-foreground: #05045E;
+    --sidebar-border: #E2E8F0;
+    --sidebar-ring: #4338F2;
   }
 
   .dark {
-    --background: oklch(0.16 0.015 155);
-    --foreground: oklch(0.96 0.005 155);
-    --card: oklch(0.2 0.015 155);
-    --card-foreground: oklch(0.96 0.005 155);
-    --popover: oklch(0.2 0.015 155);
-    --popover-foreground: oklch(0.96 0.005 155);
-    --primary: oklch(0.7 0.12 155);
-    --primary-foreground: oklch(0.16 0.02 155);
-    --secondary: oklch(0.27 0.02 155);
-    --secondary-foreground: oklch(0.96 0.005 155);
-    --muted: oklch(0.27 0.02 155);
-    --muted-foreground: oklch(0.7 0.01 155);
-    --accent: oklch(0.27 0.02 155);
-    --accent-foreground: oklch(0.96 0.005 155);
-    --destructive: oklch(0.7 0.18 25);
-    --border: oklch(1 0 0 / 12%);
-    --input: oklch(1 0 0 / 16%);
-    --ring: oklch(0.6 0.11 155);
-    --status-neutral: oklch(0.75 0.01 155);
-    --status-success: oklch(0.75 0.12 155);
-    --status-info: oklch(0.75 0.1 230);
-    --status-warning: oklch(0.82 0.12 80);
-    --status-danger: oklch(0.75 0.16 25);
+    /* Studio surfaces from the approved gradient set; lavender ink for AA. */
+    --background: #090829;
+    --foreground: #F8FAFC;
+    --card: #14123D;
+    --card-foreground: #F8FAFC;
+    --popover: #14123D;
+    --popover-foreground: #F8FAFC;
+    --primary: #807FF9;
+    --primary-foreground: #05045E;
+    --secondary: #242052;
+    --secondary-foreground: #F8FAFC;
+    --muted: #242052;
+    --muted-foreground: #C7C6FF;
+    --accent: #242052;
+    --accent-foreground: #F8FAFC;
+    --destructive: #F87171;
+    --border: #FFFFFF1F;
+    --input: #FFFFFF29;
+    --ring: #807FF9;
+    --chart-1: #F8FAFC;
+    --chart-2: #807FF9;
+    --chart-3: #A5A4FB;
+    --chart-4: #3FA9F5;
+    --chart-5: #C7C6FF;
+    --status-neutral: #E2E8F0;
+    --status-success: #6EE7B7;
+    --status-info: #7DD3FC;
+    --status-warning: #FCD34D;
+    --status-danger: #FCA5A5;
   }
 
   * {
@@ -125,6 +143,8 @@
 
   html {
     @apply font-sans;
+    /* Tajarib ships real weights; never synthesize missing ones. */
+    font-synthesis: none;
   }
 
   body {

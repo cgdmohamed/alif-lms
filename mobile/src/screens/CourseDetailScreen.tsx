@@ -6,11 +6,11 @@ import {
   Platform,
   Pressable,
   RefreshControl,
-  Text,
-  TextInput,
+  StyleSheet,
   View,
   type TextInputInstance,
 } from 'react-native';
+import { Text, TextInput } from '../components/ui/Typography';
 import { emptyAnswer, type ActivityAnswer, type ActivityConfig } from '@alif/activities';
 import * as DocumentPicker from 'expo-document-picker';
 import type { DocumentPickerAsset } from 'expo-document-picker';
@@ -29,6 +29,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { ActivityPlayer } from '../components/ActivityPlayer';
+import { SignatureArt, SoftCube } from '../components/art/GeometricShapes';
 import { LessonContent } from '../components/LessonContent';
 import { Icon } from '../components/Icon';
 import type { IconName } from '../components/icons';
@@ -43,7 +44,7 @@ import {
   SelectableOption,
 } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { colors, minTouch, radius, space, styles } from '../theme';
+import { colors, elevation, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
 
 type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
@@ -113,6 +114,68 @@ function lessonKindLabel(lesson: CourseLesson): string {
   if (lesson.type === 'LIVE_RECORDING') return 'تسجيل لقاء';
   if (lesson.type === 'LIVE') return 'لقاء مباشر';
   return 'درس';
+}
+
+function SectionHeading({ icon, title }: { icon: IconName; title: string }): ReactElement {
+  return (
+    <View style={localStyles.sectionHeading}>
+      <View style={localStyles.sectionIcon}>
+        <Icon name={icon} size={18} color={colors.primary} />
+      </View>
+      <Text style={localStyles.sectionHeadingText} accessibilityRole="header">
+        {title}
+      </Text>
+    </View>
+  );
+}
+
+function CourseOverview({ detail }: { detail: CourseDetail }): ReactElement {
+  const lessonCount = detail.modules.reduce((total, module) => total + module.lessons.length, 0);
+  return (
+    <View style={localStyles.overview}>
+      <View style={localStyles.overviewCopy}>
+        <Text style={localStyles.eyebrow}>نظرة عامة</Text>
+        {detail.description ? (
+          <Text style={styles.text} numberOfLines={4}>
+            {detail.description}
+          </Text>
+        ) : null}
+        <View style={localStyles.overviewMeta}>
+          <Text style={localStyles.metaChip}>{detail.modules.length} وحدات</Text>
+          <Text style={localStyles.metaChip}>{lessonCount} عناصر تعليمية</Text>
+        </View>
+      </View>
+      <SignatureArt width={96} style={localStyles.overviewArt} />
+    </View>
+  );
+}
+
+function ModuleSection({
+  order,
+  title,
+  lessonCount,
+  children,
+}: {
+  order: number;
+  title: string;
+  lessonCount: number;
+  children: ReactElement[];
+}): ReactElement {
+  return (
+    <View style={localStyles.moduleCard}>
+      <View style={localStyles.moduleHeader}>
+        <View style={localStyles.moduleIndex}>
+          <Text style={localStyles.moduleIndexText}>{order + 1}</Text>
+        </View>
+        <View style={localStyles.moduleHeaderCopy}>
+          <Text style={localStyles.moduleTitle}>{title}</Text>
+          <Text style={styles.tiny}>{lessonCount} عناصر تعليمية</Text>
+        </View>
+        <SoftCube size={28} opacity={0.7} />
+      </View>
+      <View style={localStyles.moduleLessons}>{children}</View>
+    </View>
+  );
 }
 
 export function CourseDetailScreen({
@@ -439,7 +502,7 @@ export function CourseDetailScreen({
 
       {detail ? (
         <>
-          {detail.description ? <Text style={styles.text}>{detail.description}</Text> : null}
+          <CourseOverview detail={detail} />
           {!allowed ? (
             <Banner
               tone="warning"
@@ -448,24 +511,35 @@ export function CourseDetailScreen({
           ) : null}
 
           {upcomingSessions.length > 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.sectionTitle}>اللقاءات القادمة والجارية</Text>
-              {upcomingSessions.map((session) => (
-                <View key={session.id} style={styles.listItem}>
-                  <View style={styles.row}>
-                    <Text style={[styles.sectionTitle, { flex: 1 }]}>
-                      {session.course?.title ?? 'لقاء مباشر'}
-                    </Text>
+            <View style={localStyles.panel}>
+              <SectionHeading icon="live" title="اللقاءات القادمة والجارية" />
+              {upcomingSessions.map((session, index) => (
+                <View
+                  key={session.id}
+                  style={[localStyles.sessionRow, index > 0 && localStyles.rowDivider]}
+                >
+                  <View style={localStyles.sessionTop}>
+                    <View style={localStyles.sessionTitleWrap}>
+                      <Text style={localStyles.sessionTitle} numberOfLines={2}>
+                        {session.course?.title ?? 'لقاء مباشر'}
+                      </Text>
+                      <Text style={styles.muted}>{formatDate(session.scheduledAt)}</Text>
+                    </View>
                     <Badge status={session.status} icon />
                   </View>
-                  <Text style={styles.muted}>{formatDate(session.scheduledAt)}</Text>
-                  <Text style={styles.tiny}>
-                    {session.status === 'LIVE' ? 'اللقاء جارٍ الآن' : <CountdownText scheduledAt={session.scheduledAt} />}
-                  </Text>
-                  <Text style={styles.tiny}>
-                    المدرس: {session.instructor?.name ?? '—'} · المدرسة:{' '}
-                    {session.school?.name ?? '—'}
-                  </Text>
+                  <View style={localStyles.metaLine}>
+                    <Icon name="clock" size={14} color={colors.muted} />
+                    <Text style={styles.tiny}>
+                      {session.status === 'LIVE' ? 'اللقاء جارٍ الآن' : <CountdownText scheduledAt={session.scheduledAt} />}
+                    </Text>
+                  </View>
+                  <View style={localStyles.metaLine}>
+                    <Icon name="profile" size={14} color={colors.muted} />
+                    <Text style={styles.tiny}>
+                      المدرس: {session.instructor?.name ?? '—'} · المدرسة:{' '}
+                      {session.school?.name ?? '—'}
+                    </Text>
+                  </View>
                   {session.instructor?.specializations.length ? (
                     <Text style={styles.tiny}>
                       تخصص المدرس: {session.instructor.specializations.join('، ')}
@@ -484,27 +558,32 @@ export function CourseDetailScreen({
           ) : null}
 
           {recordedSessions.length > 0 ? (
-            <View style={styles.card}>
-              <Text style={styles.sectionTitle}>سجل تسجيلات اللقاءات</Text>
-              {recordedSessions.map((session) => {
+            <View style={localStyles.panel}>
+              <SectionHeading icon="video" title="سجل تسجيلات اللقاءات" />
+              {recordedSessions.map((session, index) => {
                 const source = playback[session.id];
                 const recordingTitle = session.course?.title ?? 'تسجيل اللقاء';
                 return (
-                  <View key={session.id} style={styles.listItem}>
-                    <View style={styles.row}>
-                      <Text style={[styles.text, { flex: 1 }]}>
-                        تسجيل اللقاء · {formatDate(session.scheduledAt)}
-                      </Text>
+                  <View
+                    key={session.id}
+                    style={[localStyles.sessionRow, index > 0 && localStyles.rowDivider]}
+                  >
+                    <View style={localStyles.sessionTop}>
+                      <View style={localStyles.sessionTitleWrap}>
+                        <Text style={localStyles.sessionTitle} numberOfLines={2}>
+                          تسجيل اللقاء · {formatDate(session.scheduledAt)}
+                        </Text>
+                        <Text style={styles.tiny}>
+                          {recordingTitle} · المدرس: {session.instructor?.name ?? '—'}
+                        </Text>
+                      </View>
                       <Badge status="AVAILABLE" label="متاح" icon />
                     </View>
-                    <Text style={styles.tiny}>
-                      {recordingTitle} · المدرس: {session.instructor?.name ?? '—'}
-                    </Text>
                     <Text style={styles.tiny}>
                       تخصص: {session.school?.name ?? '—'} · المصدر:{' '}
                       {deliverySourceLabel(session)}
                     </Text>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, flexWrap: 'wrap' }}>
+                    <View style={localStyles.sessionActions}>
                       <AppButton
                         label={source?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
                         variant="secondary"
@@ -567,14 +646,16 @@ export function CourseDetailScreen({
           onPress={() => void openItem(lesson)}
           style={({ pressed }) => [
             localStyles.lessonHeader,
-            isOpen && styles.optionSelected,
+            isOpen && localStyles.lessonHeaderOpen,
             pressed && { opacity: 0.8 },
           ]}
           hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
         >
-          <Icon name={lessonIcon(lesson)} size={20} color={colors.primary} />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text style={styles.optionText}>{lesson.title}</Text>
+          <View style={localStyles.lessonIconWrap}>
+            <Icon name={lessonIcon(lesson)} size={20} color={colors.primary} />
+          </View>
+          <View style={localStyles.lessonHeaderCopy}>
+            <Text style={localStyles.lessonTitle}>{lesson.title}</Text>
             <Text style={styles.tiny}>
               {lessonKindLabel(lesson)}
               {lesson.kind === 'LESSON' && lesson.durationSeconds
@@ -586,11 +667,12 @@ export function CourseDetailScreen({
         </Pressable>
 
         {isOpen ? (
-          <View style={{ gap: space.sm + 2, paddingHorizontal: space.xs }}>
+          <View style={localStyles.lessonBody}>
             {lesson.kind === 'LESSON' ? (
               <>
                 {lesson.type === 'LIVE' ? (
-                  <View style={styles.card}>
+                  <View style={localStyles.workPanel}>
+                    <SectionHeading icon="live" title="لقاء مباشر" />
                     <Text style={styles.tiny}>
                       {linkedSession
                         ? `موعد اللقاء: ${formatDate(linkedSession.scheduledAt)}`
@@ -612,7 +694,8 @@ export function CourseDetailScreen({
                     ) : null}
                   </View>
                 ) : lesson.type === 'LIVE_RECORDING' ? (
-                  <View style={styles.card}>
+                  <View style={localStyles.workPanel}>
+                    <SectionHeading icon="video" title="تسجيل اللقاء" />
                     <Text style={styles.tiny}>
                       {linkedSession
                         ? `تاريخ اللقاء: ${formatDate(linkedSession.scheduledAt)}`
@@ -646,8 +729,8 @@ export function CourseDetailScreen({
                   </>
                 )}
                 {lesson.type !== 'LIVE_RECORDING' && lesson.attachments.length > 0 ? (
-                  <View style={styles.card}>
-                    <Text style={styles.sectionTitle}>مرفقات الدرس</Text>
+                  <View style={localStyles.workPanel}>
+                    <SectionHeading icon="attach" title="مرفقات الدرس" />
                     {lesson.attachments.map((attachment) => (
                       <Pressable
                         key={attachment.id}
@@ -655,12 +738,15 @@ export function CourseDetailScreen({
                         accessibilityLabel={`تنزيل ${attachment.fileName}`}
                         accessibilityHint={formatAttachmentSize(attachment.sizeBytes)}
                         onPress={() => void downloadLessonAttachment(attachment)}
-                        style={({ pressed }) => [styles.option, pressed && { opacity: 0.8 }]}
+                        style={({ pressed }) => [localStyles.attachmentRow, pressed && localStyles.pressed]}
                       >
                         <View style={styles.row}>
-                          <View style={{ flex: 1, gap: 2 }}>
-                            <Text style={styles.optionText}>
-                              <Icon name="attach" size={16} color={colors.primary} /> {attachment.fileName}
+                          <View style={localStyles.attachmentIconWrap}>
+                            <Icon name="document" size={20} color={colors.primary} />
+                          </View>
+                          <View style={localStyles.attachmentCopy}>
+                            <Text style={localStyles.attachmentName} numberOfLines={1}>
+                              {attachment.fileName}
                             </Text>
                             <Text style={styles.tiny}>
                               {downloading === attachment.id
@@ -681,14 +767,15 @@ export function CourseDetailScreen({
               <ActivityPlayer lesson={lesson} />
             ) : null}
             {!lesson.activityKind && lesson.kind === 'QUIZ' ? (
-              <View style={styles.card}>
+              <View style={localStyles.workPanel}>
+                <SectionHeading icon="quiz" title="اختبار الدرس" />
                 <LessonContent html={lesson.content} />
                 {lesson.questions.length === 0 ? (
                   <EmptyState icon="quiz" title="لا توجد أسئلة" reason="لم يضف المعلم أسئلة إلى هذا الاختبار بعد." />
                 ) : null}
                 {lesson.questions.map((question, index) => (
-                  <View key={question.id} style={{ marginBottom: space.sm }}>
-                    <Text style={styles.text}>
+                  <View key={question.id} style={localStyles.questionBlock}>
+                    <Text style={localStyles.questionPrompt}>
                       {index + 1}. {question.prompt}
                     </Text>
                     {question.activityKind && question.activityConfig ? (
@@ -722,7 +809,7 @@ export function CourseDetailScreen({
                 {lesson.questions.length > 0 ? (
                   <>
                     <Text
-                      style={styles.muted}
+                      style={localStyles.answerStatus}
                       accessibilityLiveRegion="polite"
                     >
                       تمت الإجابة عن {answered} من {lesson.questions.length}
@@ -748,10 +835,14 @@ export function CourseDetailScreen({
             ) : null}
 
             {lesson.kind === 'ASSIGNMENT' ? (
-              <View style={styles.card}>
+              <View style={localStyles.workPanel}>
+                <SectionHeading icon="assignment" title="التكليف" />
                 <LessonContent html={lesson.instructions ?? lesson.content} />
                 {lesson.dueAt ? (
-                  <Text style={styles.tiny}>موعد التسليم: {formatDate(lesson.dueAt)}</Text>
+                  <View style={localStyles.metaLine}>
+                    <Icon name="clock" size={14} color={colors.muted} />
+                    <Text style={styles.tiny}>موعد التسليم: {formatDate(lesson.dueAt)}</Text>
+                  </View>
                 ) : null}
                 {submission ? (
                   <Banner
@@ -773,7 +864,7 @@ export function CourseDetailScreen({
                 {lesson.submissionType !== 'FILE' ? (
                   <TextInput
                     ref={inputRef}
-                    style={[styles.input, { minHeight: 110, height: 110 }]}
+                    style={[styles.input, localStyles.assignmentInput]}
                     multiline
                     placeholder="اكتب إجابتك هنا"
                     placeholderTextColor={colors.muted}
@@ -864,14 +955,15 @@ export function CourseDetailScreen({
         }
         ListHeaderComponent={header}
         renderItem={({ item: module }) => (
-          <View style={styles.card}>
-            <Text style={styles.sectionTitle}>
-              {module.order + 1}. {module.title}
-            </Text>
+          <ModuleSection
+            order={module.order}
+            title={module.title}
+            lessonCount={module.lessons.length}
+          >
             {module.lessons.map(renderLesson)}
-          </View>
+          </ModuleSection>
         )}
-        ListFooterComponent={<View style={{ height: space.lg }} />}
+        ListFooterComponent={<View style={localStyles.footer} />}
       />
 
       <ConfirmDialog
@@ -909,29 +1001,262 @@ export function CourseDetailScreen({
   );
 }
 
-const localStyles = {
+const localStyles = StyleSheet.create({
+  sectionHeading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+  },
+  sectionIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionHeadingText: {
+    flex: 1,
+    fontFamily: styles.title.fontFamily,
+    fontSize: fontSize.bodyLarge,
+    lineHeight: lineHeight.bodyLarge,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  overview: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.lg,
+    ...elevation.soft,
+  },
+  overviewCopy: {
+    flex: 1,
+    gap: space.sm,
+  },
+  eyebrow: {
+    fontFamily: styles.badgeText.fontFamily,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    fontWeight: '500',
+    color: colors.primary,
+    textAlign: 'right',
+  },
+  overviewMeta: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-start',
+    gap: space.xs,
+    marginTop: space.xs,
+  },
+  metaChip: {
+    fontFamily: styles.badgeText.fontFamily,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    color: colors.primary,
+    backgroundColor: colors.selected,
+    borderRadius: radius.pill,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+    overflow: 'hidden',
+  },
+  overviewArt: { marginTop: 4 },
+  moduleCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.lg,
+    gap: space.md,
+    ...elevation.soft,
+  },
+  moduleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    paddingBottom: space.sm,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.neutral,
+  },
+  moduleIndex: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.pill,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  moduleIndexText: {
+    fontFamily: styles.title.fontFamily,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '700',
+    color: colors.primary,
+  },
+  moduleHeaderCopy: { flex: 1, gap: 2 },
+  moduleTitle: {
+    fontFamily: styles.title.fontFamily,
+    fontSize: fontSize.bodyLarge,
+    lineHeight: lineHeight.bodyLarge,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  moduleLessons: { gap: space.md },
+  panel: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.lg,
+    gap: space.sm,
+    ...elevation.soft,
+  },
+  sessionRow: { gap: space.sm },
+  rowDivider: {
+    borderTopWidth: 1,
+    borderTopColor: colors.neutral,
+    marginTop: space.xs,
+    paddingTop: space.md,
+  },
+  sessionTop: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  sessionTitleWrap: { flex: 1, gap: space.xs },
+  sessionTitle: {
+    fontFamily: styles.title.fontFamily,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  metaLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  sessionActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: space.sm,
+    marginTop: space.xs,
+  },
+  workPanel: {
+    backgroundColor: colors.soft,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.md,
+    gap: space.sm,
+  },
   lessonHeader: {
     minHeight: minTouch,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.neutral,
     backgroundColor: colors.surface,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space.sm,
   },
+  lessonHeaderOpen: {
+    borderColor: colors.primary,
+    backgroundColor: colors.selected,
+    ...elevation.soft,
+  },
+  lessonIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: radius.sm,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  lessonHeaderCopy: { flex: 1, gap: 2 },
+  lessonTitle: {
+    fontFamily: styles.title.fontFamily,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  lessonBody: { gap: space.md, paddingHorizontal: space.xs },
+  attachmentRow: {
+    minHeight: minTouch,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.sm,
+  },
+  attachmentIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.sm,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  attachmentCopy: { flex: 1, gap: 2 },
+  attachmentName: {
+    fontFamily: styles.title.fontFamily,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  pressed: { opacity: 0.8 },
+  questionBlock: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.md,
+  },
+  questionPrompt: {
+    fontFamily: styles.text.fontFamily,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    color: colors.text,
+    textAlign: 'right',
+  },
+  answerStatus: {
+    fontFamily: styles.badgeText.fontFamily,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.primary,
+    textAlign: 'right',
+  },
+  assignmentInput: { minHeight: 110, height: 110, backgroundColor: colors.surface },
   fileChip: {
     minHeight: minTouch,
-    flexDirection: 'row' as const,
-    alignItems: 'center' as const,
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: space.sm,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.neutral,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
     paddingHorizontal: space.sm,
     paddingVertical: space.xs,
   },
-};
+  footer: { height: space.xl },
+});

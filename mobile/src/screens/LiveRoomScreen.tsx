@@ -4,11 +4,11 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  Text,
   useWindowDimensions,
   View,
   type TextStyle,
 } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LIVE_ACTIVITY_EVENT, type LiveActivitySummary } from '@alif/activities';
 import { api, formatDate, getLiveSessionToken } from '../api/client';
@@ -27,7 +27,7 @@ import { AppButton, IconButton } from '../components/ui';
 import { subscribeLiveActivity } from '../live/liveActivityEvents';
 import { RtcVideoView } from '../rtc/RtcVideoView';
 import { useLiveKitRoom, type RtcQuality, type RtcStatus } from '../rtc/useLiveKitRoom';
-import { colors, fontSize, radius, space } from '../theme';
+import { colors, font, fontSize, lineHeight, minTouch, radius, space } from '../theme';
 import { VideoPlayer } from '../video/VideoPlayer';
 
 type Credentials = {
@@ -118,8 +118,21 @@ const localStyles = StyleSheet.create({
   },
   topContent: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   titleBlock: { flex: 1, gap: 2 },
-  title: { color: '#fff', fontSize: fontSize.body, fontWeight: '700', textAlign: 'right' },
-  meta: { color: 'rgba(255,255,255,0.75)', fontSize: fontSize.tiny, textAlign: 'right' },
+  title: {
+    fontFamily: font.bold,
+    color: '#fff',
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    fontWeight: '700',
+    textAlign: 'right',
+  },
+  meta: {
+    fontFamily: font.regular,
+    color: 'rgba(255,255,255,0.75)',
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    textAlign: 'right',
+  },
   livePill: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -130,13 +143,30 @@ const localStyles = StyleSheet.create({
     paddingVertical: space.xs,
   },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#fff' },
-  liveText: { color: '#fff', fontSize: fontSize.tiny, fontWeight: '700' },
+  liveText: {
+    fontFamily: font.bold,
+    color: '#fff',
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    fontWeight: '700',
+  },
   quality: { flexDirection: 'row', alignItems: 'center', gap: 3 },
-  qualityText: { color: '#fff', fontSize: fontSize.tiny },
-  elapsed: { color: '#fff', fontSize: fontSize.tiny, fontVariant: ['tabular-nums'] },
+  qualityText: {
+    fontFamily: font.medium,
+    color: '#fff',
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+  },
+  elapsed: {
+    fontFamily: font.medium,
+    color: '#fff',
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    fontVariant: ['tabular-nums'],
+  },
   topAction: {
-    minWidth: 40,
-    minHeight: 40,
+    minWidth: minTouch,
+    minHeight: minTouch,
     borderRadius: radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
@@ -151,8 +181,20 @@ const localStyles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.1)',
   },
-  waitingText: { color: 'rgba(255,255,255,0.85)', fontSize: fontSize.body, textAlign: 'center' },
-  waitingSubText: { color: 'rgba(255,255,255,0.65)', fontSize: fontSize.tiny, textAlign: 'center' },
+  waitingText: {
+    fontFamily: font.medium,
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    textAlign: 'center',
+  },
+  waitingSubText: {
+    fontFamily: font.regular,
+    color: 'rgba(255,255,255,0.65)',
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    textAlign: 'center',
+  },
   endedActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm },
   watchButton: {
     borderRadius: radius.sm,
@@ -161,7 +203,13 @@ const localStyles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
   },
-  watchText: { color: '#fff', fontSize: fontSize.tiny, fontWeight: '600' },
+  watchText: {
+    fontFamily: font.bold,
+    color: '#fff',
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    fontWeight: '700',
+  },
   pip: {
     position: 'absolute',
     bottom: 96,
@@ -195,7 +243,13 @@ const localStyles = StyleSheet.create({
     paddingHorizontal: space.sm,
     paddingBottom: space.md,
   },
-  control: { alignItems: 'center', justifyContent: 'center', gap: 3, minWidth: 46, minHeight: 52 },
+  control: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    minWidth: minTouch,
+    minHeight: 56,
+  },
   controlIcon: {
     width: 42,
     height: 42,
@@ -206,7 +260,13 @@ const localStyles = StyleSheet.create({
   },
   controlIconOn: { backgroundColor: '#fff' },
   controlIconDanger: { backgroundColor: colors.danger },
-  controlLabel: { color: 'rgba(255,255,255,0.85)', fontSize: 11, textAlign: 'center' },
+  controlLabel: {
+    fontFamily: font.medium,
+    color: 'rgba(255,255,255,0.85)',
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    textAlign: 'center',
+  },
   sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
   sheet: {
     position: 'absolute',
@@ -229,11 +289,30 @@ const localStyles = StyleSheet.create({
     marginVertical: space.sm,
   },
   sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm },
-  sheetTitle: { color: colors.text, fontSize: fontSize.section, fontWeight: '700', textAlign: 'right' },
+  sheetTitle: {
+    fontFamily: font.bold,
+    color: colors.text,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    textAlign: 'right',
+  },
   sheetBody: { maxHeight: 420 },
   infoRow: { paddingVertical: space.sm, borderBottomWidth: 1, borderColor: colors.border, gap: 2 },
-  infoLabel: { color: colors.muted, fontSize: fontSize.tiny, textAlign: 'right' },
-  infoValue: { color: colors.text, fontSize: fontSize.body, textAlign: 'right' },
+  infoLabel: {
+    fontFamily: font.regular,
+    color: colors.muted,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    textAlign: 'right',
+  },
+  infoValue: {
+    fontFamily: font.regular,
+    color: colors.text,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    textAlign: 'right',
+  },
   participantCard: {
     backgroundColor: colors.primaryLight,
     borderRadius: radius.md,
@@ -241,7 +320,13 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     gap: space.xs,
   },
-  participantCount: { color: colors.primary, fontSize: 34, fontWeight: '700' },
+  participantCount: {
+    fontFamily: font.black,
+    color: colors.primary,
+    fontSize: 34,
+    lineHeight: 42,
+    fontWeight: '900',
+  },
 });
 
 function Control({
@@ -580,7 +665,12 @@ export function LiveRoomScreen({
           </View>
         )}
 
-        <Pressable style={localStyles.stageTap} onPress={() => chromeHidden && setChromeHidden(false)} />
+        <Pressable
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          style={localStyles.stageTap}
+          onPress={() => chromeHidden && setChromeHidden(false)}
+        />
 
         {showLocalPip && rtc.localVideoTrack ? (
           <View style={[localStyles.pip, pipStyle]}>
@@ -705,7 +795,7 @@ export function LiveRoomScreen({
         <View style={[localStyles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
           <View style={localStyles.sheetHandle} />
           <View style={localStyles.sheetHeader}>
-            <Text style={localStyles.sheetTitle}>
+            <Text accessibilityRole="header" style={localStyles.sheetTitle}>
               {sheet === 'questions'
                 ? 'الأسئلة والمشاركة'
                 : sheet === 'participants'

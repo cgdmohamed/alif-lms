@@ -82,7 +82,7 @@ function drawGrid(
       context.strokeStyle = '#94a3b8';
       context.strokeRect(left, top, cell - 4, cell - 4);
       if (value) {
-        context.fillStyle = '#0f5132';
+        context.fillStyle = '#4338F2';
         context.fillText(value.toUpperCase(), left + (cell - 4) / 2, top + cell / 2);
       }
     });
@@ -122,13 +122,13 @@ export function ActivityBroadcaster({
       context.textBaseline = 'top';
       context.fillStyle = '#ffffff';
       context.fillRect(0, 0, width, height);
-      context.fillStyle = '#0f5132';
+      context.fillStyle = '#4338F2';
       context.fillRect(0, 0, 18, height);
 
       context.fillStyle = '#1f2937';
       context.font = 'bold 64px sans-serif';
       context.fillText(title, width - 100, 70, width - 200);
-      context.fillStyle = '#1f7a53';
+      context.fillStyle = '#15803D';
       context.font = '48px sans-serif';
       context.fillText(KIND_TITLES[config.kind], width - 100, 160, width - 200);
 

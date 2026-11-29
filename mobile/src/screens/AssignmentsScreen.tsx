@@ -1,10 +1,26 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { api, formatDate } from '../api/client';
 import type { MyAssignment, MyCourseAssignment } from '../api/types';
-import { Badge, EmptyState, ErrorBanner } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { Badge, EmptyState, ErrorBanner, LearningListCard } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { styles } from '../theme';
+import { colors, fontSize, font, radius, space, styles } from '../theme';
+
+function dueLabel(dueAt?: string | null): string {
+  return dueAt ? `الموعد النهائي: ${formatDate(dueAt)}` : 'لا يوجد موعد نهائي';
+}
+
+function overdue(dueAt?: string | null): boolean {
+  return Boolean(dueAt && new Date(dueAt) < new Date());
+}
+
+function submissionLabel(status: MyCourseAssignment['submissionStatus']): string {
+  if (status === 'GRADED') return 'تم تقييم تسليمك';
+  if (status === 'RETURNED') return 'أُعيد للمراجعة';
+  return 'تم استلام تسليمك';
+}
 
 export function AssignmentsScreen({
   onOpenAssignment,
@@ -50,6 +66,20 @@ export function AssignmentsScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
+      <View style={localStyles.intro}>
+        <View style={localStyles.introIcon}>
+          <Icon name="assignment" size={24} color={colors.primary} />
+        </View>
+        <View style={localStyles.introCopy}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">
+            تكليفاتي
+          </Text>
+          {!initial && !error ? (
+            <Text style={styles.tiny}>عدد التكليفات: {items.length + assigned.length}</Text>
+          ) : null}
+        </View>
+      </View>
+
       <ErrorBanner error={error} fallback="تعذر تحميل التكليفات" onRetry={() => void load()} />
 
       {initial ? <DetailSkeleton rows={3} /> : null}
@@ -65,67 +95,89 @@ export function AssignmentsScreen({
       ) : null}
 
       {items.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>تكليفات الدورات</Text>
+        <View style={localStyles.section}>
+          <Text style={localStyles.sectionTitle} accessibilityRole="header">
+            تكليفات الدورات
+          </Text>
           {items.map((item) => (
-            <Pressable
+            <LearningListCard
               key={item.id}
-              accessibilityRole="button"
-              accessibilityLabel={item.title}
+              icon="assignment"
+              title={item.title}
+              lines={[`${item.courseTitle} · ${item.moduleTitle}`, dueLabel(item.dueAt)]}
+              badges={
+                <>
+                  {item.maxPoints ? <Badge tone="neutral" label={`${item.maxPoints} نقطة`} /> : null}
+                  {item.submissionStatus ? (
+                    <Badge
+                      status={item.submissionStatus}
+                      label={submissionLabel(item.submissionStatus)}
+                      icon
+                    />
+                  ) : null}
+                  {!item.submissionStatus && overdue(item.dueAt) ? (
+                    <Badge status="EXPIRED" label="انتهى الموعد" icon />
+                  ) : null}
+                </>
+              }
+              actionLabel="افتح التكليف"
               accessibilityHint="افتح التكليف لتسليمه"
               onPress={() => onOpenAssignment(item.courseId, item.id)}
-              style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
-            >
-              <Text style={styles.sectionTitle}>{item.title}</Text>
-              <Text style={styles.tiny}>
-                {item.courseTitle} · {item.moduleTitle}
-                {item.maxPoints ? ` · ${item.maxPoints} نقطة` : ''}
-              </Text>
-              <Text style={styles.muted}>
-                {item.dueAt ? `الموعد النهائي: ${formatDate(item.dueAt)}` : 'لا يوجد موعد نهائي'}
-              </Text>
-              {item.submissionStatus ? (
-                <Badge
-                  label={item.submissionStatus === 'GRADED' ? 'تم تقييم تسليمك' : 'تم استلام تسليمك'}
-                  status={item.submissionStatus}
-                />
-              ) : null}
-            </Pressable>
+            />
           ))}
         </View>
       ) : null}
 
       {assigned.length > 0 ? (
-        <View style={styles.card}>
-          <Text style={styles.sectionTitle}>تكليفات المدرسة</Text>
-          {assigned.map((assignment) => {
-            const overdue = Boolean(assignment.dueAt && new Date(assignment.dueAt) < new Date());
-            return (
-              <Pressable
-                key={assignment.id}
-                accessibilityRole="button"
-                accessibilityLabel={assignment.course.title}
-                accessibilityHint="افتح الدورة المرتبطة بالتكليف"
-                onPress={() => onOpenAssignment(assignment.courseId)}
-                style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
-              >
-                <Text style={styles.sectionTitle}>{assignment.course.title}</Text>
-                <Text style={styles.tiny}>
-                  {assignment.target === 'CLASS'
-                    ? `تكليف صفّي${assignment.classGroup ? ` · ${assignment.classGroup.name}` : ''}`
-                    : 'تكليف مباشر'}
-                </Text>
-                <Text style={styles.muted}>
-                  {assignment.dueAt
-                    ? `الموعد النهائي: ${formatDate(assignment.dueAt)}`
-                    : 'لا يوجد موعد نهائي'}
-                </Text>
-                {overdue ? <Badge status="EXPIRED" label="انتهى الموعد النهائي" icon /> : null}
-              </Pressable>
-            );
-          })}
+        <View style={localStyles.section}>
+          <Text style={localStyles.sectionTitle} accessibilityRole="header">
+            تكليفات المدرسة
+          </Text>
+          {assigned.map((assignment) => (
+            <LearningListCard
+              key={assignment.id}
+              icon="assignment"
+              title={assignment.course.title}
+              lines={[
+                assignment.target === 'CLASS'
+                  ? `تكليف صفّي${assignment.classGroup ? ` · ${assignment.classGroup.name}` : ''}`
+                  : 'تكليف مباشر',
+                dueLabel(assignment.dueAt),
+              ]}
+              badges={
+                overdue(assignment.dueAt) ? (
+                  <Badge status="EXPIRED" label="انتهى الموعد النهائي" icon />
+                ) : null
+              }
+              actionLabel="افتح الدورة"
+              accessibilityHint="افتح الدورة المرتبطة بالتكليف"
+              onPress={() => onOpenAssignment(assignment.courseId)}
+            />
+          ))}
         </View>
       ) : null}
     </ScrollView>
   );
 }
+
+const localStyles = StyleSheet.create({
+  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  introIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  introCopy: { flex: 1, gap: space.xs },
+  section: { gap: space.sm },
+  sectionTitle: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: 25,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+});

@@ -1,6 +1,7 @@
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { memo, useCallback, useEffect, useState, type ReactElement } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { AppButton, Banner } from '../components/ui';
 import { styles } from '../theme';
 

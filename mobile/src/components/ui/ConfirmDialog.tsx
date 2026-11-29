@@ -6,10 +6,10 @@ import {
   Platform,
   Pressable,
   StyleSheet,
-  Text,
   View,
   type ViewInstance,
 } from 'react-native';
+import { Text } from './Typography';
 import { Icon } from '../Icon';
 import { colors, fontSize, radius, space } from '../../theme';
 import { AppButton } from './AppButton';

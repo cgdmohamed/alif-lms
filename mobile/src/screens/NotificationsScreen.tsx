@@ -4,10 +4,10 @@ import {
   RefreshControl,
   ScrollView,
   StyleSheet,
-  Text,
   View,
   type ScrollViewInstance,
 } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import {
   deleteNotification,
   formatDate,
@@ -24,10 +24,21 @@ import {
   ConfirmDialog,
   EmptyState,
   ErrorBanner,
+  SegmentedControl,
 } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { colors, fontSize, minTouch, radius, space, styles } from '../theme';
+import {
+  colors,
+  elevation,
+  font,
+  fontSize,
+  lineHeight,
+  minTouch,
+  radius,
+  space,
+  styles,
+} from '../theme';
 
 const PAGE_SIZE = 20;
 const UNDO_SECONDS = 5;
@@ -40,45 +51,153 @@ type PendingDelete = {
 };
 
 const localStyles = StyleSheet.create({
-  unreadItem: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
-  openArea: { gap: space.sm - 2, minHeight: minTouch },
-  actions: { flexDirection: 'row', gap: space.sm, marginTop: space.xs },
-  filterRow: { flexDirection: 'row', gap: space.sm },
-  pill: {
+  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  introIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  introCopy: { flex: 1, gap: space.xs },
+  summaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.md,
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.md,
+    ...elevation.soft,
+  },
+  summaryCopy: { flex: 1, gap: space.xs },
+  summaryLabel: {
+    fontFamily: font.medium,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    fontWeight: '500',
+    color: colors.muted,
+    textAlign: 'right',
+  },
+  summaryValue: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  summaryButton: { paddingHorizontal: space.md },
+  summaryButtonText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '500',
+  },
+  newPill: {
     position: 'absolute',
-    top: space.sm,
+    top: space.md,
     alignSelf: 'center',
+    zIndex: 2,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.xs,
     minHeight: minTouch,
-    paddingHorizontal: space.md + 2,
+    paddingHorizontal: space.lg,
     borderRadius: radius.pill,
     backgroundColor: colors.primary,
-    shadowColor: '#000',
-    shadowOpacity: 0.18,
-    shadowRadius: 6,
-    elevation: 3,
+    ...elevation.floating,
   },
-  pillText: { color: '#fff', fontSize: fontSize.tiny, fontWeight: 'bold' },
+  newPillText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '500',
+    color: '#ffffff',
+  },
+  itemCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    padding: space.md,
+    marginBottom: space.md,
+    gap: space.sm,
+    ...elevation.soft,
+  },
+  unreadCard: { borderColor: colors.primary, backgroundColor: colors.soft },
+  itemPress: { minHeight: minTouch },
+  itemHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
+  itemIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.sm,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  itemCopy: { flex: 1, gap: space.xs },
+  itemTitleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  itemTitle: {
+    flex: 1,
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
+  itemBody: {
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.text,
+    textAlign: 'right',
+  },
+  itemMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  itemActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  itemActionButton: { flexGrow: 1, flexBasis: 120, paddingHorizontal: space.sm },
+  itemActionText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '500',
+  },
   snackbar: {
     position: 'absolute',
     bottom: space.md,
     left: space.md,
     right: space.md,
     minHeight: minTouch,
-    backgroundColor: colors.text,
-    borderRadius: radius.sm,
+    backgroundColor: colors.deep,
+    borderRadius: radius.md,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: space.sm,
+    ...elevation.floating,
   },
-  snackbarText: { color: '#fff', fontSize: fontSize.tiny + 1, flex: 1, textAlign: 'right' },
-  snackbarAction: { color: '#a7f3d0', fontSize: fontSize.tiny, fontWeight: 'bold' },
+  snackbarText: {
+    flex: 1,
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: '#ffffff',
+    textAlign: 'right',
+  },
+  snackbarAction: {
+    fontFamily: font.bold,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '700',
+    color: '#ffffff',
+  },
 });
 
 /** Inbox: cursor pagination, unread styling and per-item actions. */
@@ -288,10 +407,10 @@ export function NotificationsScreen({
             scrollRef.current?.scrollTo({ y: 0, animated: true });
             setNewCount(0);
           }}
-          style={localStyles.pill}
+          style={localStyles.newPill}
         >
-          <Icon name="notifications" size={16} color="#ffffff" />
-          <Text style={localStyles.pillText}>إشعارات جديدة ({newCount})</Text>
+          <Icon name="notifications" size={18} color="#ffffff" />
+          <Text style={localStyles.newPillText}>إشعارات جديدة ({newCount})</Text>
         </Pressable>
       ) : null}
 
@@ -306,34 +425,48 @@ export function NotificationsScreen({
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={styles.muted}>
-          {unreadCount > 0 ? `لديك ${unreadCount} إشعار غير مقروء` : 'كل إشعاراتك مقروءة'}
-        </Text>
-
-        <View style={localStyles.filterRow}>
-          <AppButton
-            label="الكل"
-            variant={!unreadOnly ? 'primary' : 'secondary'}
-            onPress={() => setUnreadOnly(false)}
-            disabled={busyId === 'all'}
-          />
-          <AppButton
-            label="غير المقروءة"
-            variant={unreadOnly ? 'primary' : 'secondary'}
-            onPress={() => setUnreadOnly(true)}
-            disabled={busyId === 'all'}
-          />
+        <View style={localStyles.intro}>
+          <View style={localStyles.introIcon}>
+            <Icon name="notifications" size={24} color={colors.primary} />
+          </View>
+          <View style={localStyles.introCopy}>
+            <Text style={styles.sectionTitle} accessibilityRole="header">
+              الإشعارات
+            </Text>
+            <Text style={styles.tiny}>تنبيهات الدورات واللقاءات والتكليفات.</Text>
+          </View>
         </View>
 
-        {showMarkAll ? (
-          <AppButton
-            label={busyId === 'all' ? 'جارٍ التحديث...' : 'تحديد الكل كمقروء'}
-            variant="secondary"
-            icon="check"
-            busy={busyId === 'all'}
-            onPress={() => void markAll()}
-          />
-        ) : null}
+        <View style={localStyles.summaryCard}>
+          <View style={localStyles.summaryCopy}>
+            <Text style={localStyles.summaryLabel}>حالة صندوق الوارد</Text>
+            <Text style={localStyles.summaryValue}>
+              {unreadCount > 0 ? `${unreadCount} إشعار غير مقروء` : 'كل إشعاراتك مقروءة'}
+            </Text>
+          </View>
+          {showMarkAll ? (
+            <AppButton
+              label={busyId === 'all' ? 'جارٍ التحديث...' : 'تحديد الكل كمقروء'}
+              variant="secondary"
+              icon="check"
+              busy={busyId === 'all'}
+              onPress={() => void markAll()}
+              style={localStyles.summaryButton}
+              textStyle={localStyles.summaryButtonText}
+            />
+          ) : null}
+        </View>
+
+        <SegmentedControl
+          accessibilityLabel="تصفية الإشعارات"
+          value={unreadOnly ? 'unread' : 'all'}
+          onChange={(value) => setUnreadOnly(value === 'unread')}
+          options={[
+            { value: 'all', label: 'الكل' },
+            { value: 'unread', label: 'غير المقروءة' },
+          ]}
+          disabled={busyId === 'all'}
+        />
 
         {pushRecovery ? (
           <Banner tone="warning" message={pushRecovery.message} actionLabel={pushRecovery.actionLabel} onAction={pushRecovery.onAction} />
@@ -366,32 +499,43 @@ export function NotificationsScreen({
         {items.map((item) => {
           const unread = !item.readAt;
           return (
-            <View key={item.id} style={[styles.listItem, unread && localStyles.unreadItem]}>
+            <View key={item.id} style={[localStyles.itemCard, unread && localStyles.unreadCard]}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`فتح الإشعار: ${item.title}`}
                 accessibilityHint={item.body}
                 onPress={() => open(item)}
-                style={localStyles.openArea}
+                style={localStyles.itemPress}
                 hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
               >
-                <View style={styles.row}>
-                  <Text style={[styles.sectionTitle, { flex: 1 }]}>{item.title}</Text>
-                  {unread ? <View style={localStyles.unreadDot} /> : null}
-                </View>
-                <Text style={styles.text}>{item.body}</Text>
-                <View style={styles.row}>
-                  <Text style={styles.tiny}>{formatDate(item.createdAt)}</Text>
-                  {unread ? <Badge label="جديدة" tone="primary" /> : null}
+                <View style={localStyles.itemHead}>
+                  <View style={localStyles.itemIcon}>
+                    <Icon name="notifications" size={20} color={colors.primary} />
+                  </View>
+                  <View style={localStyles.itemCopy}>
+                    <View style={localStyles.itemTitleRow}>
+                      <Text style={localStyles.itemTitle} numberOfLines={2}>
+                        {item.title}
+                      </Text>
+                      {unread ? <View style={localStyles.unreadDot} /> : null}
+                    </View>
+                    <Text style={localStyles.itemBody}>{item.body}</Text>
+                    <View style={localStyles.itemMeta}>
+                      <Text style={styles.tiny}>{formatDate(item.createdAt)}</Text>
+                      {unread ? <Badge label="جديدة" tone="primary" /> : null}
+                    </View>
+                  </View>
                 </View>
               </Pressable>
-              <View style={localStyles.actions}>
+              <View style={localStyles.itemActions}>
                 {unread ? (
                   <AppButton
                     label="تحديد كمقروء"
                     variant="secondary"
                     busy={busyId === item.id}
                     onPress={() => void markRead(item)}
+                    style={localStyles.itemActionButton}
+                    textStyle={localStyles.itemActionText}
                   />
                 ) : null}
                 <AppButton
@@ -400,6 +544,8 @@ export function NotificationsScreen({
                   icon="trash"
                   disabled={busyId !== null}
                   onPress={() => requestDelete(item)}
+                  style={localStyles.itemActionButton}
+                  textStyle={localStyles.itemActionText}
                 />
               </View>
             </View>

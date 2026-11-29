@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './ui/Typography';
 import { ApiError, api } from '../api/client';
 import type { LiveHand, LiveQuestion, LiveSummary } from '../api/types';
 import { colors, styles } from '../theme';
