@@ -11,8 +11,10 @@ import {
 } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api } from '../api/client';
-import type { Course, Paginated } from '../api/types';
+import type { Course, Paginated, StudentProfile } from '../api/types';
 import { Arch, Capsule, Sphere } from '../components/art/GeometricShapes';
+import { useAuth } from '../auth/AuthProvider';
+import { ProgressBar, ProgressRing } from '../components/ui/Progress';
 import { Icon } from '../components/Icon';
 import { AppButton, ErrorBanner } from '../components/ui';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
@@ -64,6 +66,21 @@ export function CoursesScreen(props: {
   onQuickNavigate?: (key: MobileTabKey) => void;
 }) {
   const { onSelect } = props;
+  const { me, session } = useAuth();
+  const isStudent = Boolean(session?.user.schoolRole === 'STUDENT' || me?.memberships.some(m => m.role === 'STUDENT'));
+  const [profile, setProfile] = useState<StudentProfile | null>(null);
+  const [profileFailed, setProfileFailed] = useState(false);
+  const [profileRefresh, setProfileRefresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setProfile(null);
+    setProfileFailed(false);
+    if (isStudent) void api<StudentProfile>('/profiles/me').then(value => {
+      if (active) setProfile(value);
+    }).catch(() => { if (active) setProfileFailed(true); });
+    return () => { active = false; };
+  }, [isStudent, session?.accessToken, profileRefresh]);
+  const refresh = () => { setProfileRefresh(v => v + 1); void load('refresh'); };
   const [courses, setCourses] = useState<Course[]>([]);
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -114,14 +131,25 @@ export function CoursesScreen(props: {
       contentContainerStyle={localStyles.content}
       onScroll={props.onScroll}
       scrollEventThrottle={16}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       keyboardShouldPersistTaps="handled"
     >
       {initial ? <LoadingRows /> : null}
 
       <ErrorBanner error={error} fallback="تعذر تحميل الدورات" onRetry={() => void load('initial')} />
 
-      {!initial && courses.length > 0 ? (
+      {isStudent && profileFailed ? <Text style={styles.muted}>تعذر تحميل التقدّم. اسحب للتحديث.</Text> : null}
+      {isStudent && profile ? (
+        <View style={localStyles.learningHero}>
+          <View style={localStyles.learningCopy}>
+            <Text style={localStyles.learningTitle}>رحلتك التعليمية</Text>
+            <Text style={localStyles.learningText}>{profile.summary.accessibleCourses} دورات متاحة</Text>
+            <Text style={localStyles.learningText}>{profile.summary.attendedSessions} لقاءات حضرتها</Text>
+          </View>
+          {profile.courses.some(c => c.progress !== null) ? <ProgressRing value={profile.summary.averageProgress} dark label="متوسط التقدّم" /> : <Text style={localStyles.learningText}>لا توجد بيانات تقدّم بعد</Text>}
+        </View>
+      ) : null}
+      {!initial && courses.length > 0 && !(isStudent && profile) ? (
         <View style={localStyles.summary}>
           <View style={localStyles.summaryCopy}>
             <Text style={localStyles.summaryLabel}>دوراتك المتاحة</Text>
@@ -135,11 +163,12 @@ export function CoursesScreen(props: {
 
       {courses.map((course, index) => {
         const modules = course._count?.modules ?? 0;
+        const progress = isStudent ? profile?.courses.find(c => c.courseId === course.id)?.progress : null;
         return (
           <Pressable
             key={course.id}
             accessibilityRole="button"
-            accessibilityLabel={`${course.title}، ${modules} وحدات`}
+            accessibilityLabel={`${course.title}، ${modules} وحدات${progress ? `، التقدم ${progress.pct}%` : ''}`}
             accessibilityHint="افتح الدورة"
             onPress={() => onSelect(course.id)}
             style={({ pressed }) => [localStyles.courseRow, pressed && localStyles.coursePressed]}
@@ -160,6 +189,10 @@ export function CoursesScreen(props: {
                 </Text>
               ) : null}
               <Text style={localStyles.courseMeta}>{modules} وحدات</Text>
+              {progress ? <>
+                <Text style={localStyles.courseMeta}>{progress.completedLessons} / {progress.totalLessons} مكتمل · {Math.round(progress.pct)}%</Text>
+                <ProgressBar value={progress.pct} />
+              </> : isStudent && profile ? <Text style={styles.tiny}>لا توجد بيانات تقدّم</Text> : null}
             </View>
             <Icon name="forward" size={18} color={colors.muted} />
           </Pressable>
@@ -205,6 +238,10 @@ const localStyles = StyleSheet.create({
     overflow: 'hidden',
     marginBottom: space.sm,
   },
+  learningHero: { backgroundColor: colors.deep, borderRadius: radius.hero, padding: space.lg, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
+  learningCopy: { flex: 1, minWidth: 120, gap: space.sm },
+  learningTitle: { color: colors.surface, fontSize: fontSize.section, fontWeight: '700', textAlign: 'right' },
+  learningText: { color: colors.neutral, fontSize: fontSize.label, textAlign: 'right' },
   summaryCopy: { gap: space.xs },
   summaryLabel: {
     fontFamily: font.medium,
