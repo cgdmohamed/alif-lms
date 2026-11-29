@@ -14,6 +14,7 @@ import {
 } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { Sphere } from '../components/art/GeometricShapes';
+import { CompletionHistory } from '../components/ui/CompletionHistory';
 import { AnimatedCounter } from '../components/ui/LearningArtwork';
 import { ProgressBar, ProgressRing } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
@@ -333,6 +334,7 @@ export function ProfileScreen() {
                     <InfoRow label="تاريخ الانضمام" value={formatDate(profile.identity.joinedAt)} />
                   </View>
 
+                  {profile.completionHistory ? <CompletionHistory days={profile.completionHistory} /> : null}
                   <View style={localStyles.statGrid}>
                     <Stat label="دورات مُسندة" value={profile.summary.assignedCourses} />
                     <Stat label="متاحة" value={profile.summary.accessibleCourses} />
