@@ -102,6 +102,7 @@ export function CourseDetailScreen({
   );
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [allowed, setAllowed] = useState(true);
+  const [completedIds, setCompletedIds] = useState<string[] | null>(null);
   const [progress, setProgress] = useState<CourseProgress>(null);
   const [error, setError] = useState<unknown>(null);
   const [mediaError, setMediaError] = useState<unknown>(null);
@@ -128,13 +129,17 @@ export function CourseDetailScreen({
         if (isStudent) {
           try {
             const profile = await api<StudentProfile>('/profiles/me');
-            setProgress(profile.courses.find((item) => item.courseId === courseId)?.progress ?? null);
+            const record = profile.courses.find(item => item.courseId === courseId);
+            setProgress(record?.progress ?? null);
+            setCompletedIds(record?.completedLessonIds ?? null);
           } catch {
             // Course content stays readable even if the profile is unavailable.
             setProgress(null);
+            setCompletedIds(null);
           }
         } else {
           setProgress(null);
+            setCompletedIds(null);
         }
         setError(null);
       } catch (err) {
@@ -412,7 +417,7 @@ export function CourseDetailScreen({
                     <Pressable
                       key={lesson.id}
                       accessibilityRole="button"
-                      accessibilityLabel={lesson.title}
+                      accessibilityLabel={`${lesson.title}${completedIds?.includes(lesson.id) ? '، مكتمل' : ''}`}
                       accessibilityHint={`${lessonKindLabel(lesson)} — افتح الدرس`}
                       onPress={() => onOpenLesson(courseId, lesson.id)}
                       style={({ pressed }) => [
@@ -422,7 +427,7 @@ export function CourseDetailScreen({
                       hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
                     >
                       <View style={localStyles.journeyMarker}>
-                        <Text style={localStyles.journeyOrdinal}>{lessonIndex + 1}</Text>
+                        {completedIds?.includes(lesson.id) ? <Icon name="check" size={18} color={colors.success} /> : <Text style={localStyles.journeyOrdinal}>{lessonIndex + 1}</Text>}
                         {lessonIndex < module.lessons.length - 1 ? <View style={localStyles.journeyConnector} /> : null}
                       </View>
                       <View style={localStyles.lessonIcon}>
@@ -433,7 +438,7 @@ export function CourseDetailScreen({
                           {lesson.title}
                         </Text>
                         <Text style={styles.tiny}>
-                          {lessonKindLabel(lesson)}
+                          {lessonKindLabel(lesson)}{completedIds?.includes(lesson.id) ? ' · مكتمل' : ''}
                           {lesson.kind === 'LESSON' && lesson.durationSeconds
                             ? ` · ${lesson.durationSeconds} ثانية`
                             : ''}
