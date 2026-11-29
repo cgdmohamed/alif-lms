@@ -11,6 +11,7 @@ import {
   type TextInstance,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
+  useWindowDimensions,
 } from 'react-native';
 import { Text } from './src/components/ui/Typography';
 import {
@@ -113,6 +114,9 @@ function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey
 function Navigator() {
   const { session, me, ready } = useAuth();
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  // Keep the full scaled display line plus the original vertical breathing room.
+  const expandedTitleHeight = Math.ceil(lineHeight.display * Math.max(1, fontScale)) + space.md;
   // A real stack: every entry keeps its own back target. Switching tabs resets
   // the stack so a deep link can never leave a stale previous screen behind.
   const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
@@ -350,7 +354,7 @@ function Navigator() {
             ) : null}
           </View>
           {expanded ? (
-            <Animated.View style={{ height: scrollY.interpolate({ inputRange: [0, 88], outputRange: [54, 0], extrapolate: 'clamp' }), opacity: collapse, overflow: 'hidden' }}>
+            <Animated.View style={{ height: scrollY.interpolate({ inputRange: [0, 88], outputRange: [expandedTitleHeight, 0], extrapolate: 'clamp' }), opacity: collapse, overflow: 'hidden' }}>
               <Text style={localStyles.largeTitle} accessible={false} importantForAccessibility="no">{headerTitle}</Text>
             </Animated.View>
           ) : null}
