@@ -56,7 +56,7 @@ Scope is the Expo mobile application and its Expo Web target. Server and admin-w
 | Word search | Up to 50 distinct coordinate paths, captured as `{ start: { row, col }, end: { row, col } }`. Server rejects ID-only submissions. Older installed clients must update to submit this activity type. |
 | Matching and ordering | Existing pair and ordered-ID shapes, with selectable matching and keyboard-accessible explicit ordering/removal. |
 | Fill blanks and open answer | Existing ID → text and text values, using persistent visible labels. |
-| Assignment | Text, file or either, according to existing lesson configuration. Preserves multipart save, resubmission confirmation, and server validation. |
+| Assignment | Text, file or either, according to existing lesson configuration. Preserves multipart save and server validation. A text-only replacement clears the old attachment reference and states the consequence in the confirmation. |
 | Ordinary completion | `POST /api/v1/library/lessons/:id/complete` records an authorized student completion and returns any newly earned awards. Repeating it does not add a second record. |
 | Course, quiz and profile reads | Additive fields `learningProgress`, `latestResult`, `achievements` and `completionHistoryAsOf`, respectively. |
 
@@ -67,7 +67,8 @@ The achievement criteria are the first recorded completion, the tenth distinct c
 - Shared activities package build. Server, mobile and admin-web TypeScript checks. Admin-web production build. Expo Web production export.
 - Prisma schema validation and deployment of all 42 migrations to a fresh PostgreSQL instance. The backend used the restricted application role. An upgrade from the prior schema verified that existing per-lesson rows backfill awards at their original dates.
 - Full backend run passed **383 tests in 45 files**, including activity grading, profile completion races and tenant checks, quiz and assignment contracts, LiveKit-facing endpoints and recording tests.
-- Original PR head `b204bcb` passed GitHub Actions run [46291474841](https://github.com/cgdmohamed/alif-lms/actions/runs/46291474841). The latest published Codex review on the starting PR reported no findings on `4f89c34`, and GitHub returned no inline review threads.
+- After fixing attachment metadata on text-only replacement, the focused profile and assignment-submission suite passed **14 tests**, including the new regression.
+- Original PR head `b204bcb` passed GitHub Actions run [46291474841](https://github.com/cgdmohamed/alif-lms/actions/runs/46291474841). The latest published Codex review on the starting PR reported no findings on `4f89c34`, and GitHub returned no inline review threads. The follow-up implementation at `f6ce48b` passed [GitHub Actions run 46294147584](https://github.com/cgdmohamed/alif-lms/actions/runs/46294147584) and its [Codex review](https://github.com/cgdmohamed/alif-lms/pull/26#issuecomment-7260334504) reported zero findings.
 
 - Authenticated Chromium smoke against the production Expo Web export and a real local API/PostgreSQL fixture. Verified lower-case full access-code entry including an `ALF` body prefix, course resume and back stack, saved completion, crossword letter paste and intersection updates, keyboard word-search endpoint selection, server grading for both puzzles, persisted awards, history range and bar controls, notification sheet and mark-read, schedule and live list entry, assignment entry, and latest quiz results.
 - Browser layout checks at 320, 360, 390, 430, 768 and 1024 pixels. The active history day remained in the visible scroll area after resizing and the document did not overflow horizontally. Chromium ran with reduced motion. No uncaught page errors were observed in the smoke.

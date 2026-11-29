@@ -864,7 +864,9 @@ export function LessonScreen({
         visible={Boolean(pendingResubmit)}
         title="تحديث التسليم؟"
         message="سيحل هذا التسليم محل تسليمك الحالي."
-        consequence="لا يمكنك استعادة التسليم السابق بعد التحديث."
+        consequence={submission?.fileName && !submissionFile
+          ? 'سيُحذف المرفق الحالي عند إرسال النص وحده.'
+          : 'لا يمكنك استعادة التسليم السابق بعد التحديث.'}
         confirmLabel="تحديث التسليم"
         busy={submitting}
         onConfirm={() => {

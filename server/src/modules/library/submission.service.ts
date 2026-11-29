@@ -140,8 +140,8 @@ export async function createSubmission(
       },
       update: {
         text,
-        fileKey: file?.key,
-        fileName: file?.name,
+        fileKey: file?.key ?? null,
+        fileName: file?.name ?? null,
         status: SubmissionStatus.SUBMITTED,
         points: null,
         feedback: null,

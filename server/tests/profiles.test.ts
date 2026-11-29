@@ -11,6 +11,7 @@ import {
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
+import { createSubmission } from '../src/modules/library/submission.service.js';
 import { prisma, withSystem } from '../src/db.js';
 import { loginUser } from './auth-helpers.js';
 import { generateStudentCode } from '../src/utils/student-code.js';
@@ -481,5 +482,22 @@ describe('profile endpoints', () => {
     expect(course.body.learningProgress.progress).toMatchObject({ pct: 100, completedLessons: 2, totalLessons: 2 });
     const separateProfile = await request(app).get('/api/v1/profiles/me').set('Authorization', `Bearer ${outsider}`);
     expect(separateProfile.body.achievements).toEqual([]);
+  });
+
+  it('clears old file metadata when a text-only hand-in replaces an attachment', async () => {
+    const lesson = await withSystem(tx => tx.lesson.create({
+      data: { moduleId, title: 'تكليف', order: 2, kind: 'ASSIGNMENT', submissionType: 'BOTH' },
+    }));
+    const context = { schoolId, userId: studentId, schoolRole: MembershipRole.STUDENT };
+    await createSubmission(lesson.id, {}, { key: 'test-file.txt', name: 'test-file.txt' }, context);
+    const saved = await createSubmission(lesson.id, { text: 'إجابة بديلة' }, undefined, context);
+
+    expect(saved.previousFileKey).toBe('test-file.txt');
+    expect(saved.submission.fileName).toBeNull();
+    const row = await withSystem(tx => tx.submission.findUniqueOrThrow({
+      where: { id: saved.submission.id },
+      select: { fileKey: true, text: true },
+    }));
+    expect(row).toEqual({ fileKey: null, text: 'إجابة بديلة' });
   });
 });
