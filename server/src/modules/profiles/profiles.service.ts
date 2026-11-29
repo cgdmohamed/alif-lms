@@ -82,7 +82,7 @@ export async function getStudentProfile(
       orderBy: { title: 'asc' },
     });
 
-    const [progressRows, attempts, submissions, liveSessions] = await Promise.all([
+    const [progressRows, attempts, submissions, liveSessions, completions] = await Promise.all([
       tx.progress.findMany({
         where: { schoolId, studentId, courseId: { in: courseIds } },
         select: { courseId: true, pct: true, completedLessons: true, totalLessons: true, updatedAt: true },
@@ -144,7 +144,22 @@ export async function getStudentProfile(
         orderBy: { scheduledAt: 'desc' },
         take: 20,
       }),
+      tx.lessonCompletion.findMany({
+        where: { schoolId, studentId, courseId: { in: courseIds } },
+        select: { courseId: true, lessonId: true, completedAt: true },
+        orderBy: { completedAt: 'asc' },
+      }),
     ]);
+
+    const completionsByCourse = new Map<string, typeof completions>();
+    const dailyCompletions = new Map<string, number>();
+    for (const completion of completions) {
+      const items = completionsByCourse.get(completion.courseId) ?? [];
+      items.push(completion);
+      completionsByCourse.set(completion.courseId, items);
+      const day = completion.completedAt.toISOString().slice(0, 10);
+      dailyCompletions.set(day, (dailyCompletions.get(day) ?? 0) + 1);
+    }
 
     const progressByCourse = new Map(progressRows.map((row) => [row.courseId, row]));
 
@@ -192,6 +207,7 @@ export async function getStudentProfile(
           : null,
         access: { allowed: access.allowed, reason: access.reason ?? null, assigned: access.assigned },
         progress: progressByCourse.get(course.id) ?? null,
+        completedLessonIds: (completionsByCourse.get(course.id) ?? []).map(item => item.lessonId),
         quiz: {
           attempts: quiz.count,
           correct: quiz.correct,
@@ -278,6 +294,7 @@ export async function getStudentProfile(
         submissions: submissions.length,
         attendedSessions: liveViews.filter((item) => item.hasAttendance).length,
       },
+      completionHistory: [...dailyCompletions].map(([day, count]) => ({ day, count })),
       courses: courseViews,
       submissions: submissionViews,
       liveSessions: liveViews,
