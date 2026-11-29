@@ -2,6 +2,7 @@ import cors from 'cors';
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
+import { prisma } from './db.js';
 import { env } from './env.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { httpLogger } from './middleware/logger.js';
@@ -36,8 +37,15 @@ export function createApp() {
     }),
   );
 
-  app.get('/health', (_req, res) => {
-    res.json({ status: 'ok', timestamp: new Date().toISOString() });
+  // Liveness plus a real database readiness probe. Errors are never echoed.
+  app.get('/health', async (_req, res) => {
+    const timestamp = new Date().toISOString();
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({ status: 'ok', db: 'ok', timestamp });
+    } catch {
+      res.status(503).json({ status: 'degraded', db: 'unavailable', timestamp });
+    }
   });
 
   // This process serves only the API. Point browsers at the web/mobile apps.

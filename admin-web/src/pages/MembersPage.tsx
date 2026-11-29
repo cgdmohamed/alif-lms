@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Pencil, Plus, Search, Trash2, Upload, Users } from 'lucide-react';
-import { api } from '../api/client';
+import { Download, Pencil, Plus, Search, Trash2, Upload, Users } from 'lucide-react';
+import { api, apiDownload } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import { useAuth } from '../auth/AuthProvider';
 import type {
@@ -126,6 +126,26 @@ export function MembersPage({
   }, [schoolId, classPage, classPageSize, classSearch, memberPage, memberPageSize, effectiveMemberRole, classFilter]);
 
   useEffect(load, [load]);
+
+  /** Exports reuse the same filters as the two lists and never include login codes. */
+  const downloadCsv = async (kind: 'classes' | 'members') => {
+    if (!schoolId) return;
+    const params = new URLSearchParams();
+    if (kind === 'classes' && classSearch) params.set('q', classSearch);
+    if (kind === 'members') {
+      if (effectiveMemberRole) params.set('role', effectiveMemberRole);
+      if (classFilter) params.set('classGroupId', classFilter.id);
+    }
+    const suffix = params.toString();
+    try {
+      await apiDownload(
+        `/exports/schools/${encodeURIComponent(schoolId)}/${kind}.csv${suffix ? `?${suffix}` : ''}`,
+        `school-${kind}.csv`,
+      );
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
 
   useEffect(() => {
     if (!initialModal) return;
@@ -573,12 +593,20 @@ export function MembersPage({
           <Card
             title="الصفوف"
             subtitle={`${classResult.total} صف${classSearch ? ' · نتائج البحث' : ''}`}
-            actions={canManage ? (
-              <Button type="button" onClick={() => openClassForm()}>
-                <Plus className="size-4" aria-hidden />
-                صف جديد
-              </Button>
-            ) : null}
+            actions={
+              <div className="row">
+                <Button type="button" variant="outline" onClick={() => void downloadCsv('classes')}>
+                  <Download className="size-4" aria-hidden />
+                  تصدير CSV
+                </Button>
+                {canManage ? (
+                  <Button type="button" onClick={() => openClassForm()}>
+                    <Plus className="size-4" aria-hidden />
+                    صف جديد
+                  </Button>
+                ) : null}
+              </div>
+            }
           >
             <form className="filter-bar mb-3" onSubmit={(event) => void searchClasses(event)}>
               <Field label="بحث الصفوف">
@@ -691,24 +719,32 @@ export function MembersPage({
           <Card
             title={effectiveMemberRole === 'STUDENT' ? 'الطلاب' : 'الأعضاء'}
             subtitle={`${memberResult.total} ${effectiveMemberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
-            actions={canManage ? (
+            actions={
               <div className="row">
-                <Button type="button" onClick={() => setModal('member')}>
-                  <Plus className="size-4" aria-hidden />
-                  عضو جديد
+                <Button type="button" variant="outline" onClick={() => void downloadCsv('members')}>
+                  <Download className="size-4" aria-hidden />
+                  تصدير CSV
                 </Button>
-                <Button type="button" variant="outline" onClick={() => setModal('import')}>
-                  <Upload className="size-4" aria-hidden />
-                  استيراد CSV
-                </Button>
-                <Button type="button" variant="outline" onClick={openBulk}>
-                  عمليات جماعية{selectedMemberIds.length > 0 ? ` (${selectedMemberIds.length})` : ''}
-                </Button>
-                <Button type="button" variant="outline" onClick={openPromotion}>
-                  ترقية طلاب
-                </Button>
+                {canManage ? (
+                  <>
+                    <Button type="button" onClick={() => setModal('member')}>
+                      <Plus className="size-4" aria-hidden />
+                      عضو جديد
+                    </Button>
+                    <Button type="button" variant="outline" onClick={() => setModal('import')}>
+                      <Upload className="size-4" aria-hidden />
+                      استيراد CSV
+                    </Button>
+                    <Button type="button" variant="outline" onClick={openBulk}>
+                      عمليات جماعية{selectedMemberIds.length > 0 ? ` (${selectedMemberIds.length})` : ''}
+                    </Button>
+                    <Button type="button" variant="outline" onClick={openPromotion}>
+                      ترقية طلاب
+                    </Button>
+                  </>
+                ) : null}
               </div>
-            ) : null}
+            }
           >
             {classFilter && (
               <div className="mb-3 flex flex-wrap items-center gap-2 rounded-lg border border-primary/20 bg-primary/5 px-3 py-2 text-sm">

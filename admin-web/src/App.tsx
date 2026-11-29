@@ -12,6 +12,7 @@ import {
 } from './components/Layout';
 import type { SearchIntent } from './components/GlobalSearch';
 import { AccountPage } from './pages/AccountPage';
+import { AuditLogsPage } from './pages/AuditLogsPage';
 import { AnnouncementMessagePage } from './pages/AnnouncementMessagePage';
 import { AnnouncementsPage } from './pages/AnnouncementsPage';
 import { BillingPage } from './pages/BillingPage';
@@ -435,6 +436,7 @@ export default function App() {
           )}
           {current === 'staff' && <StaffPage />}
           {current === 'instructors' && <InstructorsPage onProfile={openInstructor} />}
+          {current === 'audit' && <AuditLogsPage />}
         </>
       )}
     </Layout>

@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import { activitiesRouter } from './modules/activities/activity.routes.js';
+import { adminExportsRouter } from './modules/admin-exports/admin-exports.routes.js';
 import { announcementsRouter } from './modules/announcements/announcement.routes.js';
+import { auditRouter } from './modules/audit/audit.routes.js';
 import { assignmentsRouter } from './modules/assignments/assignments.routes.js';
 import { myAssignmentsRouter } from './modules/assignments/my-assignments.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -12,6 +14,7 @@ import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
 import { recordingControlRouter } from './modules/live/recording-control.routes.js';
 import { membersRouter } from './modules/members/members.routes.js';
+import { monitoringRouter } from './modules/monitoring/monitoring.routes.js';
 import { notificationsRouter } from './modules/notifications/notification.routes.js';
 import { profilesRouter, schoolProfilesRouter } from './modules/profiles/profiles.routes.js';
 import { searchRouter } from './modules/search/search.routes.js';
@@ -44,5 +47,10 @@ apiRouter.use('/notifications', notificationsRouter);
 apiRouter.use('/announcements', announcementsRouter);
 apiRouter.use('/staff', staffRouter);
 apiRouter.use('/instructors', instructorRouter);
+apiRouter.use('/audit', auditRouter);
+apiRouter.use('/monitoring', monitoringRouter);
+// Exports own their paths (/exports/schools/:id/…) and apply the same guards as
+// the list endpoints they reuse; mounting them last avoids /schools interception.
+apiRouter.use('/exports', adminExportsRouter);
 // Mounted after liveRouter so the unauthenticated LiveKit webhook keeps matching first.
 apiRouter.use('/live', recordingControlRouter);

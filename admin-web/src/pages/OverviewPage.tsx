@@ -1,7 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { LibraryBig, Radio, ReceiptText, School as SchoolIcon, type LucideIcon } from 'lucide-react';
-import { api } from '../api/client';
-import type { Course, Invoice, LiveSession, Paginated, School } from '../api/types';
+import { api, monitoringApi } from '../api/client';
+import type {
+  Course,
+  Invoice,
+  LiveSession,
+  MonitoringStatus,
+  Paginated,
+  School,
+} from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Badge, Button, Card } from '../components/ui';
 import { ROLE_LABELS, type TabKey } from '../components/Layout';
@@ -31,6 +38,8 @@ export function OverviewPage({
 }) {
   const { me } = useAuth();
   const [stats, setStats] = useState<Stats>(initialStats);
+  const [monitoring, setMonitoring] = useState<MonitoringStatus | null>(null);
+  const [monitoringError, setMonitoringError] = useState(false);
 
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
   const managedSchool = isOwner
@@ -83,6 +92,30 @@ export function OverviewPage({
       void loadMetric(key);
     });
   }, [loadMetric]);
+
+  useEffect(() => {
+    if (!isOwner) return;
+    let active = true;
+    const load = () => {
+      monitoringApi
+        .status()
+        .then((data) => {
+          if (active) {
+            setMonitoring(data);
+            setMonitoringError(false);
+          }
+        })
+        .catch(() => {
+          if (active) setMonitoringError(true);
+        });
+    };
+    load();
+    const timer = window.setInterval(load, 60_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [isOwner]);
 
   const tiles: Array<{
     key: MetricKey;
@@ -160,6 +193,52 @@ export function OverviewPage({
           );
         })}
       </div>
+
+      {isOwner && (
+        <Card
+          title="الحالة التشغيلية"
+          subtitle={
+            monitoring
+              ? `آخر تحديث: ${new Date(monitoring.timestamp).toLocaleTimeString('ar')} · فحص الجدولة كل ${Math.round(monitoring.scheduler.intervalMs / 1000)} ثانية`
+              : undefined
+          }
+        >
+          {monitoringError ? (
+            <p role="alert" className="text-sm text-destructive">
+              تعذر قراءة حالة الخدمة.
+            </p>
+          ) : !monitoring ? (
+            <p className="text-sm text-muted-foreground">جارٍ التحميل...</p>
+          ) : (
+            <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-muted-foreground">إعلانات مجدولة</span>
+                <strong>{monitoring.scheduler.announcements.SCHEDULED}</strong>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-muted-foreground">قيد الإرسال</span>
+                <strong>{monitoring.scheduler.announcements.SENDING}</strong>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-muted-foreground">إرسال متأخر</span>
+                <strong>{monitoring.scheduler.staleSending}</strong>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-muted-foreground">قائمة إعادة المحاولة</span>
+                <strong>{monitoring.scheduler.outboxPending}</strong>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-muted-foreground">تراخيص منتهية</span>
+                <strong>{monitoring.recovery.expiredLicenses}</strong>
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-muted-foreground">عقود منتهية</span>
+                <strong>{monitoring.recovery.expiredContracts}</strong>
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
 
       <Card title="حسابك">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">

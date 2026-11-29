@@ -116,9 +116,9 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R46 | Audit-log interface | MISSING | 33 `writeAudit` sites; only 2 embedded read views | Search/paginate by date, actor, action, target, school; owner sees all, school admin own school; metadata redacted | PR-11 |
-| R47 | Operational monitoring | PARTIAL | `/health` status only (`app.ts:39-41`), pino logs | DB readiness check; no secrets; scheduler/recovery status visible | PR-11 |
-| R48 | Administrative exports | MISSING | No export endpoint | CSV export for staff/students/classes/schools with same filters and permissions; Arabic headers, Latin numerals; audit export | PR-11 |
+| R46 | Audit-log interface | COMPLETE | `GET /audit` reads all 33+ `writeAudit` sites with date/actor/action/target/school filters and pagination; owner sees all, school admin is scoped server-side; `metadata` passes a scalar allowlist | Search/paginate by date, actor, action, target, school; owner sees all, school admin own school; metadata redacted | PR-11 |
+| R47 | Operational monitoring | COMPLETE | `/health` runs `SELECT 1` and returns 503/degraded on failure without echoing errors; owner-only `GET /monitoring` exposes counts and config interval from existing rows | DB readiness check; no secrets; scheduler/recovery status visible | PR-11 |
+| R48 | Administrative exports | COMPLETE | Four `/exports/*.csv` routes reuse `listStaff`/`listSchools`/`listMembers`/`listClasses` with the same guards and filters; shared `utils/csv.ts`; each export writes `ADMIN_EXPORTED` | CSV export for staff/students/classes/schools with same filters and permissions; Arabic headers, Latin numerals; audit export | PR-11 |
 
 ### M10 — Reporting, analytics, and educational outcomes (FINAL PHASE)
 
@@ -205,7 +205,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-8 — Contracts, renewals, seats | 3 | PR-2 | R24–R27, R67 | **Implemented on `pr-8-contracts-renewals`, review fixes applied and awaiting re-review on PR #9:** audited contract lifecycle, immutable renewal chain through the existing invoice engine, `/billing/seats` view, and scheduler-persisted contract expiry with retryable, API-visible notices; `tests/pr8-contracts.test.ts` |
 | PR-9 — Finance, evidence, discounts, statements, exports | 3 | PR-8 | R28–R34 | **Implemented on `pr-9-finance`:** two additive migrations, draft/publish/void lifecycle, VAT-correct discounts copied to invoices, tenant-derived evidence with finance approval/licence gate, due/overdue notices, tenant-scoped statements and UTF-8 BOM CSV export; `tests/pr9-finance.test.ts` |
 | PR-10 — Targeted announcements | 4 | PR-1, PR-3, PR-5 | R40–R44 | **Implemented on `pr-10-announcements`:** canonical announcement with immediate/scheduled fanout, idempotent scheduler claim/retry, audienced preview and tenant isolation, history/edit/cancel constraints, receipt-backed delivery/read stats; `tests/pr10-announcements.test.ts` |
-| PR-11 — Audit interface, monitoring, admin exports | 4 | PR-1…PR-10 stable | R46–R48 | Filtered audit, health checks, admin exports |
+| PR-11 — Audit interface, monitoring, admin exports | 4 | PR-1…PR-10 stable | R46–R48 | **Implemented on `pr-11-admin-ops`, open for review:** filtered tenant-scoped audit with redacted metadata, DB readiness and owner-only diagnostics, four reusable audited CSV exports; `tests/pr11-admin-ops.test.ts` |
 | PR-12 — Reporting dashboards | 5 (FINAL) | PR-11 reviewed + explicit go-ahead | R49–R59 | Ten reports + dashboards, RTL, exports, no Phase 5 before approval |
 
 **Critical path:** PR-0 → PR-1 → (PR-2/PR-4 parallel) → PR-3 → PR-5 → PR-6 → PR-7 → PR-8 → PR-9 → PR-10 → PR-11 → PR-12.
@@ -491,3 +491,31 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `npm run lint` (`server/`) | Could not run: ESLint is not installed/configured in this workspace. Pre-existing setup gap, unchanged by PR-10. |
 
 `npx prisma generate` again hit the known Windows `EPERM` rename on `query_engine-windows.dll.node`; the generated TypeScript client already contains the new enum/model/field and both typechecks passed. The failed first deployment to `alif_platform_test` under `alif_app` was marked rolled back after confirming no PR-10 objects existed, then redeployed with the `alif` owner URL.
+
+## 15. PR-11 implementation notes (audit, monitoring, admin exports)
+
+**Status:** Implemented on branch `pr-11-admin-ops` (GitHub PR #12, open for review); R46–R48 are COMPLETE in §2. There is no schema delta: no migration, table, column or static permission was introduced. Every new view reads existing immutable `AuditLog`, `Announcement`, `NotificationOutbox`, `License` and `Contract` records.
+
+| Item | Implemented evidence |
+|---|---|
+| R46 audit interface | `GET /audit` paginates `AuditLog` newest-first with ISO `from`/`to`, `actorId`, case-insensitive partial `action`, `targetType`, `targetId` and `schoolId` filters. The owner sees all tenants and may filter by `schoolId`; a school admin is forced to its own tenant and receives `403` for a foreign one. A small route guard admits only the owner and school admins — no new static permission. `publicMetadata` exposes a fixed allowlist of non-sensitive scalars (strings capped at 200 chars) and drops secrets and nested values. |
+| R47 monitoring | `/health` runs a real `SELECT 1` readiness probe: 200/`ok` on success, 503/`degraded` on failure, with no error or connection detail echoed. Owner-only `GET /monitoring` reports the configured `NOTIFICATION_SCAN_MS`, announcement status counts, stale `SENDING` count, outbox size/retries and expired license/contract counts — counts only, never payloads or secrets. The owner's Overview card refreshes it every 60 seconds. |
+| R48 exports | Four `/exports/*.csv` routes reuse `listStaff`, `listSchools`, `listMembers` and `listClasses` with the same guards and query filters, walking every page in 100-row batches. A single `server/src/utils/csv.ts` emits UTF-8 BOM + CRLF, quoted cells and a formula-injection guard; it also replaces billing's local serializer. Headers are Arabic with Latin numerals, and `studentCode` is never included. Each export writes one `ADMIN_EXPORTED` audit row with only `{ kind, rows }`. |
+| Admin UI | New Arabic RTL `AuditLogsPage` with filters and actor/target details; an `audit` tab for the owner and school admins; an owner-only monitoring card on Overview; CSV download buttons on Staff, Schools and Members/Classes pages via `apiDownload`, passing the currently visible filters. Review fix: submitting the audit filters requests page 1 explicitly and a monotonic request id discards superseded responses, so a late old-page reply cannot overwrite the filtered result. |
+| Verification | `tests/pr11-admin-ops.test.ts` covers all three requirements in 14 tests. |
+
+### 15.1 Commands and actual results
+
+| Command | Result |
+|---|---|
+| `npx tsc --noEmit` (`server/`) | Passed. |
+| `npx tsc --noEmit` (`admin-web/`) | Passed. |
+| `npx vitest run tests/pr11-admin-ops.test.ts` | Passed: 14/14 tests (audit filters, tenant isolation, metadata redaction, health 200/503, owner-only monitoring, all four exports with permissions/filters/audit rows and no login codes). |
+| Targeted related suite (`billing`, `pr9-finance`, `authorization`, `tenant-isolation`, `pr10-announcements`, `members`) | Passed: 6 files. |
+| `npx vitest run` (full server suite, isolated DB on port 5433) | 44 files: 43 passed, 1 failed; 370 tests passed and 2 skipped. The only failure remains `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — the same pre-existing environment gap. |
+| `npm run build` (`admin-web/`) | Passed. |
+| `npx prisma migrate status` with explicit 5433 owner URLs (`DATABASE_URL`, not `--url`) | Both `alif_platform` and `alif_platform_test`: 41 migrations found, schema up to date. |
+| `git diff --check` | Clean (only Git's LF→CRLF working-copy notices for touched files). |
+| `npm run lint` (`server/`) | Still unavailable in this workspace — pre-existing setup gap. |
+
+No schema change means no `prisma generate` or `migrate deploy` was needed for this PR; the generated client is unchanged.
