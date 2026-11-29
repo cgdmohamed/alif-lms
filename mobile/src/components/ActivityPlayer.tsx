@@ -15,6 +15,7 @@ import { Icon } from './Icon';
 import type { IconName } from './icons';
 import { colors, elevation, fontSize, font, lineHeight, minTouch, radius, space } from '../theme';
 import { AppButton } from './ui/AppButton';
+import { ResultSummary } from './ui/LearningFeedback';
 import { Banner } from './ui/Banner';
 import { SelectableOption } from './ui/SelectableOption';
 
@@ -318,7 +319,7 @@ export function ActivityPlayer({
       ? `تم التسجيل — في انتظار التصحيح (${result.maxScore} نقطة)`
       : result.resultStatus === 'POLL'
         ? 'تم تسجيل رأيك'
-        : `النتيجة: ${result.correctItems} من ${result.totalItems} صحيح (${result.scorePercent ?? 0}٪)`
+        : result.resultStatus === 'GRADED' ? 'تم تصحيح المحاولة' : 'لا توجد درجة نهائية لهذه المحاولة'
     : null;
 
   return (
@@ -348,7 +349,9 @@ export function ActivityPlayer({
         {fields}
       </ScrollView>
       {error ? <Banner tone="error" message={error} /> : null}
-      {statusMessage && !question ? <Banner tone="success" message={statusMessage} /> : null}
+      {result && !question && result.resultStatus === 'GRADED' && result.scorePercent != null ? (
+        <ResultSummary percent={result.scorePercent} earned={result.score} possible={result.maxScore} correct={result.correctItems} total={result.totalItems} />
+      ) : statusMessage && !question ? <Banner tone="info" message={statusMessage} /> : null}
       {question ? null : (
         <AppButton label="إرسال" icon="send" busy={busy} onPress={() => void submit()} />
       )}
