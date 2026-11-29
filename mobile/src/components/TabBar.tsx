@@ -13,7 +13,7 @@ import {
 import { Text } from './ui/Typography';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
-import { colors, elevation, fontSize, minTouch, motion, radius } from '../theme';
+import { colors, elevation, minTouch, motion, radius } from '../theme';
 import { rtlViewProps } from '../webRtl';
 
 export const MOBILE_TAB_TITLES = {
@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
     borderWidth: 0,
     ...elevation.floating,
   },
-  scroll: { flex: 1 },
+  scroll: { flex: 1, overflow: 'hidden' },
   scrollContent: { alignItems: 'center' },
   track: {
     height: PILL_HEIGHT,
@@ -194,7 +194,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     backgroundColor: colors.selected,
   },
-  indicatorRTL: { end: 3 },
+  indicatorRTL: { start: 3 },
   tab: {
     minHeight: minTouch,
     height: PILL_HEIGHT - 16,
