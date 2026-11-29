@@ -7,7 +7,7 @@ import {
   NotificationType,
   type Announcement,
 } from '@prisma/client';
-import { withSystem } from '../../db.js';
+import { withDb, withSystem } from '../../db.js';
 import { logger } from '../../middleware/logger.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
@@ -23,6 +23,7 @@ import type {
 
 type AnnouncementScope = { isOwner: boolean; schoolId?: string };
 type AnnouncementFilter = Pick<AnnouncementListQuery, 'schoolId' | 'status'>;
+type AnnouncementMessage = { id: string; title: string; body: string; sentAt: string | null };
 type AudienceRecord = {
   audience: AnnouncementAudience;
   schoolId?: string | null;
@@ -407,6 +408,25 @@ export async function getAnnouncement(auth: AuthContext | undefined, id: string)
   return getDto(await findForScope(id, scope));
 }
 
+/** Recipient-only full message: the notification receipt is the access grant. */
+export async function getAnnouncementMessage(
+  auth: AuthContext,
+  id: string,
+): Promise<AnnouncementMessage> {
+  const receipt = await withDb({ userId: auth.userId }, (tx) =>
+    tx.notification.findFirst({ where: { announcementId: id }, select: { id: true } }),
+  );
+  if (!receipt) throw notFound('الإعلان غير موجود');
+  const row = await withSystem((tx) =>
+    tx.announcement.findUnique({
+      where: { id },
+      select: { id: true, title: true, body: true, sentAt: true },
+    }),
+  );
+  if (!row) throw notFound('الإعلان غير موجود');
+  return { ...row, sentAt: row.sentAt?.toISOString() ?? null };
+}
+
 export async function updateAnnouncement(
   auth: AuthContext,
   id: string,
@@ -427,21 +447,24 @@ export async function updateAnnouncement(
   await assertReferences(input);
 
   const updated = await withSystem(async (tx) => {
-    const row = await tx.announcement.update({
-      where: { id },
+    // Omitted audience fields must be cleared, not left at their previous values.
+    const claimed = await tx.announcement.updateMany({
+      where: { id, status: AnnouncementStatus.SCHEDULED },
       data: {
-        schoolId: input.schoolId,
+        schoolId: input.schoolId ?? null,
         title: input.title,
         body: input.body,
         audience: input.audience,
-        platformRole: input.platformRole,
-        schoolRole: input.schoolRole,
-        classGroupId: input.classGroupId,
-        courseRunId: input.courseRunId,
+        platformRole: input.platformRole ?? null,
+        schoolRole: input.schoolRole ?? null,
+        classGroupId: input.classGroupId ?? null,
+        courseRunId: input.courseRunId ?? null,
         audienceLabel: audienceLabel(input),
         scheduledAt: input.scheduledAt,
       },
     });
+    if (claimed.count !== 1) throw conflict('تم إرسال الإعلان أو إلغاؤه أثناء التعديل');
+    const row = await tx.announcement.findUniqueOrThrow({ where: { id } });
     await writeAudit(tx, {
       actorId: auth.userId,
       action: 'ANNOUNCEMENT_UPDATED',
@@ -490,7 +513,10 @@ export async function deleteAnnouncement(auth: AuthContext, id: string): Promise
     throw conflict('لا يمكن حذف إعلان تم إرساله أو هو قيد الإرسال');
   }
   await withSystem(async (tx) => {
-    await tx.announcement.delete({ where: { id } });
+    const claimed = await tx.announcement.deleteMany({
+      where: { id, status: { in: [AnnouncementStatus.SCHEDULED, AnnouncementStatus.CANCELLED] } },
+    });
+    if (claimed.count !== 1) throw conflict('تم إرسال الإعلان أثناء الحذف');
     await writeAudit(tx, {
       actorId: auth.userId,
       action: 'ANNOUNCEMENT_DELETED',
@@ -502,4 +528,4 @@ export async function deleteAnnouncement(auth: AuthContext, id: string): Promise
   });
 }
 
-export type { AnnouncementDto, AnnouncementStats };
+export type { AnnouncementDto, AnnouncementMessage, AnnouncementStats };

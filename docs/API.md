@@ -1069,6 +1069,7 @@ Web Push يحتاج `VAPID_PUBLIC_KEY` و`VAPID_PRIVATE_KEY` معاً، وإلا
 | `POST` | `/announcements` | إنشاء وإرسال فوري إن لم يُعطَ `scheduledAt`، أو جدولته إن كان تاريخاً مستقبلياً |
 | `GET` | `/announcements?schoolId=<uuid>&status=SENT&page=1&pageSize=10` | سجل مُرقّم؛ أدمن المدرسة مقيد بمدرسته حتى لو أرسل `schoolId` آخر |
 | `GET` | `/announcements/:id` | تفاصيل الإعلان مع `{ "delivered", "read", "unread", "readRate" }` |
+| `GET` | `/announcements/:id/message` | النص الكامل `{ "id", "title", "body", "sentAt" }` لمن يملك إيصال إشعار بهذا الإعلان؛ متاح لكل الأدوار بلا صلاحية إدارة، ويُرفض بـ `404` لمن لا إيصال لديه |
 | `PATCH` | `/announcements/:id` | تعديل كامل للإعلان `SCHEDULED` فقط، مع موعد مستقبلي إلزامي |
 | `POST` | `/announcements/:id/cancel` | إلغاء `SCHEDULED` فقط؛ يمنع المجدول لاحقاً من إرساله |
 | `DELETE` | `/announcements/:id` | حذف `SCHEDULED` أو `CANCELLED` فقط؛ يُرفض حذف إعلان أُرسل أو قيد الإرسال |
@@ -1086,7 +1087,7 @@ Web Push يحتاج `VAPID_PUBLIC_KEY` و`VAPID_PRIVATE_KEY` معاً، وإلا
 }
 ```
 
-القيم المقبولة لـ `audience`: `PLATFORM_ALL` و`PLATFORM_ROLE` و`SCHOOL_ALL` و`SCHOOL_ROLE` و`CLASS_GROUP` و`COURSE_RUN`. يلزم `platformRole` للحالة الثانية، و`schoolId` لجمهور المدرسة، و`classGroupId`/`courseRunId` للصف/المجموعة التدريبية. تُحفظ لقطة المحتوى والجمهور في صف `Announcement`، بينما تبقى الإيصالات صفوف `Notification` تحمل `announcementId`؛ لا يوجد جدول تسليم منفصل، ولا يمكن تعديل إعلان أُرسل.
+القيم المقبولة لـ `audience`: `PLATFORM_ALL` و`PLATFORM_ROLE` و`SCHOOL_ALL` و`SCHOOL_ROLE` و`CLASS_GROUP` و`COURSE_RUN`. يلزم `platformRole` للحالة الثانية، و`schoolId` لجمهور المدرسة، و`classGroupId`/`courseRunId` للصف/المجموعة التدريبية. تُحفظ لقطة المحتوى والجمهور في صف `Announcement`، بينما تبقى الإيصالات صفوف `Notification` تحمل `announcementId`؛ لا يوجد جدول تسليم منفصل، ولا يمكن تعديل إعلان أُرسل. تُكتب حقول الجمهور غير المُرسَلة في `PATCH` صراحةً كـ `null`، فلا يرث البث العام مدرسةً أو صفاً سابقاً؛ والتعديل والحذف مشروطان بالحالة وقت الكتابة، وإن سرق المجدول الصف بعد فحص الصلاحية قبل التنفيذ يُعاد `409`. تحمل إشعارات الإعلان `announcementId` في مسارها، وتفتح اللوحة النص الكامل عبر `GET /:id/message` بشرط إيصال باسم المستخدم، دون حاجة إلى صلاحية إدارة.
 
 ---
 

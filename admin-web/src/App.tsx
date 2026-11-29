@@ -12,6 +12,7 @@ import {
 } from './components/Layout';
 import type { SearchIntent } from './components/GlobalSearch';
 import { AccountPage } from './pages/AccountPage';
+import { AnnouncementMessagePage } from './pages/AnnouncementMessagePage';
 import { AnnouncementsPage } from './pages/AnnouncementsPage';
 import { BillingPage } from './pages/BillingPage';
 import { CourseDetailsPage } from './pages/CourseDetailsPage';
@@ -30,6 +31,7 @@ import { Student360Page } from './pages/Student360Page';
 /** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
   | { kind: 'account'; origin: TabKey }
+  | { kind: 'announcement'; announcementId: string; origin: TabKey }
   | { kind: 'live'; sessionId: string; origin: TabKey }
   | { kind: 'student'; schoolId: string; membershipId: string; origin: TabKey }
   | { kind: 'instructor'; instructorId: string; instructorName: string; origin: TabKey }
@@ -283,6 +285,18 @@ export default function App() {
     setPendingInvoiceId(null);
     const target: TabKey = allowed.includes(route.tab) ? route.tab : 'overview';
 
+    // Announcement receipts work for every role, so open the message before
+    // applying tab permissions or school-scoped route hints.
+    if (route.announcementId) {
+      setProfiles([
+        {
+          kind: 'announcement',
+          announcementId: route.announcementId,
+          origin: current,
+        },
+      ]);
+      return;
+    }
     if (route.openProfile) {
       setProfiles([{ kind: 'account', origin: current }]);
       return;
@@ -348,6 +362,12 @@ export default function App() {
         />
       ) : profile?.kind === 'account' ? (
         <AccountPage
+          backLabel={backLabel(profiles.length - 1)}
+          onBack={popProfile}
+        />
+      ) : profile?.kind === 'announcement' ? (
+        <AnnouncementMessagePage
+          announcementId={profile.announcementId}
           backLabel={backLabel(profiles.length - 1)}
           onBack={popProfile}
         />

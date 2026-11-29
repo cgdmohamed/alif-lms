@@ -191,6 +191,14 @@ export type AnnouncementDto = {
   stats: AnnouncementStats;
 };
 
+/** Full message returned to a recipient whose notification receipt grants access. */
+export type AnnouncementMessage = {
+  id: string;
+  title: string;
+  body: string;
+  sentAt: string | null;
+};
+
 /** Server-side pagination envelope shared by all list endpoints. */
 export type Paginated<T> = {
   items: T[];

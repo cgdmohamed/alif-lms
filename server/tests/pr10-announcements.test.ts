@@ -63,7 +63,7 @@ async function receiptsFor(id: string) {
   return withSystem((tx) =>
     tx.notification.findMany({
       where: { announcementId: id },
-      select: { id: true, userId: true, dedupeKey: true },
+      select: { id: true, userId: true, dedupeKey: true, schoolId: true },
     }),
   );
 }
@@ -75,6 +75,10 @@ async function forceDue(id: string) {
       data: { scheduledAt: new Date(Date.now() - 1000) },
     }),
   );
+}
+
+async function setStatus(id: string, status: 'SENDING' | 'SENT') {
+  await withSystem((tx) => tx.announcement.update({ where: { id }, data: { status } }));
 }
 
 beforeAll(async () => {
@@ -385,5 +389,101 @@ describe('PR-10 targeted announcements', () => {
       .set(auth(ownerToken))
       .expect(200);
     expect(ownerHistory.body.items.length).toBeGreaterThan(0);
+  });
+
+  it('clears stale audience fields when a scheduled announcement becomes platform-wide', async () => {
+    const created = await postAnnouncement(
+      ownerToken,
+      schoolPayload({ scheduledAt: new Date(Date.now() + 120_000).toISOString() }),
+    ).expect(201);
+
+    const updated = await request(app)
+      .patch(`/api/v1/announcements/${created.body.id}`)
+      .set(auth(ownerToken))
+      .send({
+        title: `بث عام ${unique}`,
+        body: 'إعلان عام لكل المنصة',
+        audience: 'PLATFORM_ALL',
+        scheduledAt: new Date(Date.now() + 180_000).toISOString(),
+      })
+      .expect(200);
+    expect(updated.body.audience).toBe('PLATFORM_ALL');
+    expect(updated.body.schoolId).toBeNull();
+    expect(updated.body.classGroupId).toBeNull();
+    expect(updated.body.courseRunId).toBeNull();
+
+    await request(app)
+      .get(`/api/v1/announcements/${created.body.id}`)
+      .set(auth(adminAToken))
+      .expect(403);
+    await request(app)
+      .post(`/api/v1/announcements/${created.body.id}/cancel`)
+      .set(auth(adminAToken))
+      .expect(403);
+
+    await forceDue(created.body.id);
+    await scanNotificationWindows();
+    const rows = await receiptsFor(created.body.id);
+    const fixtureIds = new Set([ownerId, adminAId, adminBId, teacherId, studentId]);
+    const fixtureReceipts = rows.filter((row) => fixtureIds.has(row.userId));
+    expect(fixtureReceipts.length).toBeGreaterThan(0);
+    expect(fixtureReceipts.every((row) => row.schoolId === null)).toBe(true);
+  });
+
+  it('guards scheduled-only writes with a conditional status predicate', async () => {
+    const created = await postAnnouncement(
+      adminAToken,
+      schoolPayload({ scheduledAt: new Date(Date.now() + 120_000).toISOString() }),
+    ).expect(201);
+    await setStatus(created.body.id, 'SENDING');
+
+    await request(app)
+      .patch(`/api/v1/announcements/${created.body.id}`)
+      .set(auth(adminAToken))
+      .send(
+        schoolPayload({
+          title: `تعديل متأخر ${unique}`,
+          scheduledAt: new Date(Date.now() + 180_000).toISOString(),
+        }),
+      )
+      .expect(409);
+    await request(app)
+      .delete(`/api/v1/announcements/${created.body.id}`)
+      .set(auth(adminAToken))
+      .expect(409);
+
+    const still = await request(app)
+      .get(`/api/v1/announcements/${created.body.id}`)
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(still.body.status).toBe('SENDING');
+  });
+
+  it('serves the full message only to recipients with a notification receipt', async () => {
+    const fullBody = `سطر أول\nسطر ثانٍ\nسطر ثالث ${unique}`;
+    const created = await postAnnouncement(
+      adminAToken,
+      schoolPayload({ title: `رسالة كاملة ${unique}`, body: fullBody }),
+    ).expect(201);
+
+    const message = await request(app)
+      .get(`/api/v1/announcements/${created.body.id}/message`)
+      .set(auth(studentToken))
+      .expect(200);
+    expect(message.body.title).toBe(`رسالة كاملة ${unique}`);
+    expect(message.body.body).toBe(fullBody);
+    expect(message.body.sentAt).not.toBeNull();
+
+    await request(app)
+      .get(`/api/v1/announcements/${created.body.id}/message`)
+      .expect(401);
+    await request(app)
+      .get(`/api/v1/announcements/${created.body.id}/message`)
+      .set(auth(adminBToken))
+      .expect(404);
+    await request(app)
+      .get(`/api/v1/announcements/${created.body.id}/message`)
+      .set(auth(ownerToken))
+      .expect(404);
   });
 });

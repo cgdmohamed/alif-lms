@@ -461,16 +461,18 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 
 ## 14. PR-10 implementation notes (targeted announcements)
 
-**Status:** Implemented on branch `pr-10-announcements`; R40–R44 are COMPLETE in §2. The schema delta is one additive migration, `20261129002000_pr10_announcements`: `AnnouncementAudience`/`AnnouncementStatus`, the canonical `Announcement` table, a nullable `Notification.announcementId` with an index and `SET NULL` FK, and tenant RLS. No `Notification.scheduledAt`, delivery-log table, permission table or RBAC engine was added.
+**Status:** Implemented on branch `pr-10-announcements`; R40–R44 are COMPLETE in §2. The schema delta is one additive migration, `20261129002000_pr10_announcements`: `AnnouncementAudience`/`AnnouncementStatus`, the canonical `Announcement` table, a nullable `Notification.announcementId` with an index and `SET NULL` FK, and tenant RLS. No `Notification.scheduledAt`, delivery-log table, permission table or RBAC engine was added. The PR #11 review fixes described below are included in this branch.
 
 | Item | Implemented evidence |
 |---|---|
 | R40 immediate announcements | `POST /announcements` creates one `Announcement` snapshot and calls the existing `notifyUsers` fanout with `MESSAGE_NEW`; the response is re-read after delivery so `status: SENT` and receipt stats are immediately visible. |
 | R41 scheduling | `scanNotificationWindows()` claims due `SCHEDULED` rows and stale `SENDING` rows with a conditional `updateManyAndReturn`, then reuses `deliverAnnouncement`. The stable `dedupeKey` `announcement:<uuid>` prevents duplicate receipts across retries; cancel is only allowed while `SCHEDULED`. |
 | R42 targeting and preview | One `resolveRecipients` function powers both `POST /announcements/preview` and delivery, so the previewed count matches recipients. Platform audiences are owner-only; school/class/run audiences are rejected for another tenant before any write. |
-| R43 history | `GET /announcements` and `GET /announcements/:id` expose author, audience, schedule, status and stats. `PATCH` requires a future `scheduledAt` and only works before send; `POST /:id/cancel` is `SCHEDULED`-only; `DELETE` allows only `SCHEDULED`/`CANCELLED`. Every state change is audited. |
-| R44 receipts and stats | Each recipient gets one `Notification` with `announcementId`, `readAt` and the deep-link route `tab: announcements`. Delivery/read stats come from `Notification.groupBy`; no second delivery ledger exists. |
-| Admin UI | Arabic RTL `AnnouncementsPage` adds an audience composer, recipient preview, schedule picker, school/status filters and history actions. The announcements tab is visible to owner and school admin; notification deep links accept the new tab. |
+| R43 history | `GET /announcements` and `GET /announcements/:id` expose author, audience, schedule, status and stats. `PATCH` requires a future `scheduledAt` and only works before send; `POST /:id/cancel` is `SCHEDULED`-only; `DELETE` allows only `SCHEDULED`/`CANCELLED`. Every state change is audited. Review fix: omitted audience fields are written as `null`, and `PATCH`/`DELETE` use a conditional write predicate that returns `409` if the scheduler claimed the row first. |
+| R44 receipts and stats | Each recipient gets one `Notification` with `announcementId`, `readAt` and the deep-link route `tab: announcements` plus `announcementId`. Delivery/read stats come from `Notification.groupBy`; no second delivery ledger exists. Review fix: `GET /announcements/:id/message` returns the full title/body to any authenticated user holding that announcement's `Notification` receipt. |
+| Admin UI | Arabic RTL `AnnouncementsPage` adds an audience composer, recipient preview, schedule picker, school/status filters and history actions. The announcements tab is visible to owner and school admin; notification deep links accept the new tab. Review fix: `AnnouncementMessagePage` opens from announcement clicks for every role, bypassing management-tab permissions. |
+
+**Review fixes (PR #11):** (1) P1 — a school-to-platform replacement writes omitted audience fields as `null`, so `findForScope` no longer lets the old school's admin cancel/delete an owner broadcast and receipts are no longer tagged with that school. (2) P2 — `updateAnnouncement` and `deleteAnnouncement` assert the allowed status inside the write (`updateMany`/`deleteMany`) and throw `conflict()` when no row matches, closing the check-then-write race with the scheduler. (3) P2 — announcement deep links keep `announcementId`, and a recipient-authorized `GET /:id/message` plus a full-message page replace the two-line-clamped notification body and the management-only tab. Three regression tests were added.
 
 ### 14.1 Commands and actual results
 
@@ -480,9 +482,9 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `npx prisma migrate deploy` with explicit isolated 5433 owner URLs | 41 migrations found; `20261129002000_pr10_announcements` applied to both `alif_platform` and `alif_platform_test`. |
 | `npm run typecheck` (`server/`) | Passed. |
 | `npm run typecheck` (`admin-web/`) | Passed. |
-| `npx vitest run tests/pr10-announcements.test.ts` | Passed: 7/7 tests (immediate send, scheduled idempotency, cancellation, audience isolation, class/run targeting, history scopes and receipt/read stats). |
-| Targeted related suite (`pr10-announcements`, `notifications`, `pr0-security`, `pr8-contracts`, `pr9-finance`, `migration-order`) | Passed: 6 files, 60 tests. |
-| `npm test` (full server suite, isolated DB on port 5433) | 43 files: 42 passed, 1 failed; 353 tests passed and 2 skipped. The only failure is `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — a pre-existing environment gap, unrelated to PR-10. |
+| `npx vitest run tests/pr10-announcements.test.ts` | Passed: 10/10 tests (immediate send, scheduled idempotency, cancellation, audience isolation, class/run targeting, history scopes, receipt/read stats, null-cleared audience, conditional scheduled-only writes and receipt-authorized message access). |
+| Targeted related suite (`pr10-announcements`, `notifications`, `pr0-security`, `pr8-contracts`, `pr9-finance`, `migration-order`) | Passed: 6 files, 63 tests. |
+| `npm test` (full server suite, isolated DB on port 5433) | 43 files: 42 passed, 1 failed; 356 tests passed and 2 skipped. The only failure is `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — a pre-existing environment gap, unrelated to PR-10. |
 | `npm run build` (`admin-web/`) | Passed; Vite emitted only the pre-existing chunk-size warning. |
 | `npx prisma migrate status` with explicit 5433 owner URLs | Both `alif_platform` and `alif_platform_test`: 41 migrations found, schema up to date. |
 | `git diff --check` | Clean (only Git's LF→CRLF working-copy notices for touched files). |

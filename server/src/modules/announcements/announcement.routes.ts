@@ -19,6 +19,7 @@ import {
   createAnnouncement,
   deleteAnnouncement,
   getAnnouncement,
+  getAnnouncementMessage,
   listAnnouncements,
   previewAnnouncement,
   updateAnnouncement,
@@ -38,6 +39,18 @@ const requireAnnouncementActor: RequestHandler = (req, _res, next) => {
     next(error);
   }
 };
+
+// Recipient view runs before the owner/admin management gate: any authenticated
+// user with a notification receipt may read the full message.
+announcementsRouter.get(
+  '/:id/message',
+  requireAuth,
+  validate(announcementIdSchema, 'params'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await getAnnouncementMessage(req.auth, req.params.id));
+  }),
+);
 
 announcementsRouter.use(requireAuth, requireAnnouncementActor);
 

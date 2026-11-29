@@ -4,6 +4,7 @@ import type {
   AnnouncementAudienceInput,
   AnnouncementDto,
   AnnouncementInput,
+  AnnouncementMessage,
   AnnouncementPreview,
   CourseRunDetail,
   CourseRunInstructorResult,
@@ -277,6 +278,9 @@ export const announcementsApi = {
   },
   get(id: string): Promise<AnnouncementDto> {
     return api<AnnouncementDto>(`/announcements/${encodeURIComponent(id)}`);
+  },
+  message(id: string): Promise<AnnouncementMessage> {
+    return api<AnnouncementMessage>(`/announcements/${encodeURIComponent(id)}/message`);
   },
   update(id: string, input: AnnouncementInput): Promise<AnnouncementDto> {
     return api<AnnouncementDto>(`/announcements/${encodeURIComponent(id)}`, {
