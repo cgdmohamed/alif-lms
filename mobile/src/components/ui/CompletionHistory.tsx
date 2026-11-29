@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type ElementRef } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View, type ViewProps } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ltrLayoutStyle, ltrViewProps } from '../../webRtl';
 import { Text } from './Typography';
 import { SegmentedControl } from './SegmentedControl';
 import { colors, radius, space, fontSize } from '../../theme';
@@ -7,7 +8,6 @@ import { colors, radius, space, fontSize } from '../../theme';
 type Day = { day: string; count: number };
 const DAY_MS = 86_400_000;
 const COLUMN_WIDTH = 52;
-const webDirection = Platform.OS === 'web' ? ({ dir: 'ltr' } as unknown as ViewProps) : {};
 const RANGES = [
   { value: '14', label: '١٤ يومًا' },
   { value: '30', label: '٣٠ يومًا' },
@@ -46,7 +46,7 @@ export function CompletionHistory({ days, asOf }: { days: Day[]; asOf?: string }
       <Text style={styles.detail}>{data[0].day} — {data[data.length - 1].day} (UTC)</Text>
       <Text style={styles.detail}>{total ? `إجمالي الإكمال في الفترة: ${total}` : 'لم يُسجل إكمال في هذه الفترة.'}</Text>
       <Text style={styles.title} accessibilityLiveRegion="polite">{active.day} · {active.count} مكتمل</Text>
-      <View {...webDirection} style={styles.axis}>
+      <View {...ltrViewProps} style={ltrLayoutStyle}>
         <ScrollView ref={chart} horizontal showsHorizontalScrollIndicator
           onLayout={event => {
             viewportWidth.current = event.nativeEvent.layout.width;
@@ -71,8 +71,7 @@ const styles = StyleSheet.create({
   panel: { backgroundColor: colors.surface, padding: space.lg, gap: space.sm, borderRadius: radius.lg },
   title: { color: colors.deep, fontWeight: '700', fontSize: fontSize.bodyLarge, textAlign: 'right' },
   detail: { color: colors.muted, fontSize: fontSize.tiny, textAlign: 'right' },
-  axis: { direction: 'ltr' },
-  chart: { direction: 'ltr', flexDirection: 'row', alignItems: 'flex-end', gap: space.xs, paddingVertical: space.sm },
+  chart: { flexDirection: 'row', alignItems: 'flex-end', gap: space.xs, paddingVertical: space.sm },
   column: { width: COLUMN_WIDTH - space.xs, minHeight: 118, alignItems: 'center', justifyContent: 'flex-end', padding: space.xs, gap: space.xs, borderRadius: radius.sm },
   activeColumn: { backgroundColor: colors.soft },
   bar: { width: 24, borderRadius: radius.xs },

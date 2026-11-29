@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Platform, StyleSheet, View, type TextInputInstance, type ViewProps } from 'react-native';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { ltrLayoutStyle, ltrViewProps } from '../../webRtl';
 import { Text, TextInput } from '../ui/Typography';
 import { colors, font, fontSize, lineHeight, minTouch, space } from '../../theme';
 
@@ -67,9 +68,8 @@ export function AccessCodeInput({
   const fieldStyle = [localStyles.field, invalid && localStyles.fieldInvalid, disabled && localStyles.fieldDisabled];
   const complete = groups[0].length === GROUP_LENGTH && groups[1].length === GROUP_LENGTH;
 
-  const webDirection = Platform.OS === 'web' ? ({ dir: 'ltr' } as unknown as ViewProps) : {};
   return (
-    <View {...webDirection} style={localStyles.row}
+    <View {...ltrViewProps} style={[localStyles.row, ltrLayoutStyle]}
       accessibilityRole="group" accessibilityLabel="رمز الدخول بصيغة ALF-XXXX-XXXX">
       <View style={localStyles.prefix} accessible={false}>
         <Text style={localStyles.prefixText}>ALF</Text>
@@ -128,7 +128,6 @@ const localStyles = StyleSheet.create({
   row: {
     width: '100%',
     flexDirection: 'row',
-    direction: 'ltr',
     alignItems: 'center',
     justifyContent: 'flex-start',
     gap: space.sm,

@@ -11,6 +11,7 @@ import {
   Svg,
 } from 'react-native-svg';
 import { colors } from '../../theme';
+import { decorativeSvgProps } from '../svgAccessibility';
 
 /**
  * Approved abstract geometric vocabulary. These are decorative only: never
@@ -39,8 +40,7 @@ export function Sphere({ size = 64, opacity = 1, style }: ShapeProps) {
       viewBox="0 0 64 64"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Defs>
         <RadialGradient id={id} cx="32%" cy="26%" r="78%">
@@ -62,8 +62,7 @@ export function SoftCube({ size = 64, opacity = 1, style }: ShapeProps) {
       viewBox="0 0 64 64"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Defs>
         <LinearGradient id={id} x1="0" y1="0" x2="1" y2="1">
@@ -84,8 +83,7 @@ export function Ring({ size = 64, opacity = 1, style }: ShapeProps) {
       viewBox="0 0 64 64"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Circle cx="32" cy="32" r="23" fill="none" stroke={colors.lavender} strokeWidth={9} opacity={opacity} />
     </Svg>
@@ -100,8 +98,7 @@ export function Arch({ size = 64, opacity = 1, style }: ShapeProps) {
       viewBox="0 0 64 64"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Path
         d="M12 54 V32 a20 20 0 0 1 40 0 V54 H46 V32 a10 10 0 0 0 -20 0 V54 Z"
@@ -121,8 +118,7 @@ export function Capsule({ size = 64, opacity = 1, style }: ShapeProps) {
       viewBox="0 0 64 64"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Defs>
         <LinearGradient id={id} x1="0" y1="0" x2="1" y2="0">
@@ -143,8 +139,7 @@ export function Triangle({ size = 64, opacity = 1, style }: ShapeProps) {
       viewBox="0 0 64 64"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Path d="M32 8 L58 54 H6 Z" fill={colors.primary} opacity={opacity} />
     </Svg>
@@ -168,8 +163,7 @@ export function SignatureArt({ width = 180, style }: { width?: number; style?: S
       viewBox="0 0 340 155"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Defs>
         <LinearGradient id={cubeId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -239,8 +233,7 @@ export function GeometricCluster({ size = 96, style }: ShapeProps) {
       viewBox="0 0 96 96"
       style={[baseStyle.shape, style]}
       pointerEvents="none"
-      accessible={false}
-      aria-hidden
+      {...decorativeSvgProps}
     >
       <Defs>
         <RadialGradient id={sphereId} cx="30%" cy="25%" r="80%">

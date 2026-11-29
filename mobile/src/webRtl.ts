@@ -1,4 +1,4 @@
-import { Platform, type ViewProps } from 'react-native';
+import { Platform, type ViewProps, type ViewStyle } from 'react-native';
 
 /**
  * React Native Web ignores I18nManager.forceRTL and needs an explicit `dir`
@@ -7,3 +7,9 @@ import { Platform, type ViewProps } from 'react-native';
  */
 export const rtlViewProps: ViewProps =
   Platform.OS === 'web' ? ({ dir: 'rtl' } as unknown as ViewProps) : {};
+
+/** Keep codes, puzzle coordinates and time axes LTR inside the RTL app shell. */
+export const ltrViewProps: ViewProps =
+  Platform.OS === 'web' ? ({ dir: 'ltr' } as unknown as ViewProps) : {};
+export const ltrLayoutStyle: ViewStyle | undefined =
+  Platform.OS === 'web' ? undefined : { direction: 'ltr' };

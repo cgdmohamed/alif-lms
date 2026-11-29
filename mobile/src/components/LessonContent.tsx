@@ -17,7 +17,7 @@ export function LessonContent({ html }: { html?: string | null }) {
       systemFonts={[font.light, font.regular, font.medium, font.bold, font.black]}
       source={{ html }}
       baseStyle={{
-        direction: 'rtl',
+        writingDirection: 'rtl',
         textAlign: 'right',
         color: colors.text,
         fontFamily: font.regular,

@@ -1,21 +1,21 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, StyleSheet, View, type TextInputInstance, type ViewProps } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 import {
   gridEntry, gridKey, gridSelectionCells, gridSelectionKey,
   type ActivityConfig, type GridPosition, type GridSelection,
 } from '@alif/activities';
+import { ltrLayoutStyle, ltrViewProps } from '../../webRtl';
 import { Text, TextInput } from '../ui/Typography';
 import { colors, radius, space } from '../../theme';
 import { SelectableOption } from '../ui/SelectableOption';
 import { LabeledInput } from './ActivityControls';
 
-const webDirection = Platform.OS === 'web' ? ({ dir: 'ltr' } as unknown as ViewProps) : {};
 
 function Grid({ grid, renderCell }: {
   grid: string[][];
   renderCell: (cell: string, position: GridPosition) => ReactNode;
 }) {
-  return <View {...webDirection} style={styles.scroller}>
+  return <View {...ltrViewProps} style={ltrLayoutStyle}>
     <ScrollView horizontal keyboardShouldPersistTaps="handled">
       <View style={styles.grid}>
       {grid.map((row, r) => (
@@ -171,8 +171,7 @@ export function WordSearchGrid({ config, paths, onChange }: {
 }
 
 const styles = StyleSheet.create({
-  scroller: { direction: 'ltr' },
-  grid: { direction: 'ltr', padding: space.sm, gap: 3, backgroundColor: colors.soft, borderRadius: radius.md },
+  grid: { padding: space.sm, gap: 3, backgroundColor: colors.soft, borderRadius: radius.md },
   row: { flexDirection: 'row', gap: 3 },
   slot: { width: 48, height: 48 },
   cell: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.neutral, borderRadius: 4 },
