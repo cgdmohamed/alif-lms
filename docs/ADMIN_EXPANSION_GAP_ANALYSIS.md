@@ -105,11 +105,11 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R40 | Immediate announcements | MISSING | `MESSAGE_NEW` type exists but unused | Composer sends immediately via existing `notifyUsers`/`notifySchoolRoles`; one canonical `Announcement` record | PR-10 |
-| R41 | Scheduled announcements | MISSING | Scheduler handles other windows only | `scheduledAt` honoured by existing scheduler; idempotent `dedupeKey`; cancellation before send; no duplicate delivery | PR-10 |
-| R42 | Audience targeting and preview | MISSING | No targeting model | Target by platform/school/role/class/run; preview count and sample before send; tenant isolation enforced | PR-10 |
-| R43 | Announcement history | MISSING | No admin history | Owner/admin list with author, audience, schedule, status, edit/delete constraints; delivered snapshots immutable | PR-10 |
-| R44 | Delivery and read tracking | PARTIAL | Notification `readAt`, WS, web/Expo push exist | Per-recipient notification receipt carries `announcementId`; read receipts and delivery stats from existing rows; no delivery-log table | PR-10 |
+| R40 | Immediate announcements | COMPLETE | `POST /announcements` creates one `Announcement` and calls existing `notifyUsers` with `MESSAGE_NEW`; `tests/pr10-announcements.test.ts` | Composer sends immediately via existing `notifyUsers`/`notifySchoolRoles`; one canonical `Announcement` record | PR-10 |
+| R41 | Scheduled announcements | COMPLETE | `scanNotificationWindows()` claims `Announcement.scheduledAt` with a conditional status update and retries stale `SENDING`; cancellation is `SCHEDULED`-only; repeat scans produce no duplicate receipts | `scheduledAt` honoured by existing scheduler; idempotent `dedupeKey`; cancellation before send; no duplicate delivery | PR-10 |
+| R42 | Audience targeting and preview | COMPLETE | Shared `resolveRecipients` powers `POST /announcements/preview` and delivery; owner/school-admin guards scope platform/school/class/run audiences | Target by platform/school/role/class/run; preview count and sample before send; tenant isolation enforced | PR-10 |
+| R43 | Announcement history | COMPLETE | `GET /announcements` and `GET /announcements/:id` with author/audience/schedule/status/stats; `PATCH`, cancel and delete reject sent content | Owner/admin list with author, audience, schedule, status, edit/delete constraints; delivered snapshots immutable | PR-10 |
+| R44 | Delivery and read tracking | COMPLETE | `Notification.announcementId` receipts with `dedupeKey`, `readAt`, and `groupBy` stats; no delivery-log table | Per-recipient notification receipt carries `announcementId`; read receipts and delivery stats from existing rows; no delivery-log table | PR-10 |
 | R45 | Notification deep links | NEEDS FIX | `sessionId` in payload (`types.ts:62`) dropped by `deepLink.ts:4-12` and `App.tsx:263-299` | Session route hint opens live session detail; unknown hints fall back safely | **PR-0** |
 
 ### M9 — Administrative audit logs and operational monitoring
@@ -185,7 +185,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-7 | `20261128220000_pr7_execution_results`: `AssessmentPhase` enum (`PRE`/`POST`) and nullable `Lesson.assessmentPhase` | Reuse `AttemptRun` snapshots; no report tables, no permission changes, no snapshot rewrites |
 | PR-8 | `20261128230000_pr8_contracts`: `ContractStatus`, `Contract` (school + approved offer + unique number + one renewal per contract + optional `SchoolDocument` attachment), nullable `License.contractId`, `CONTRACT_RENEWED`/`CONTRACT_EXPIRED` notification types; `FORCE RLS` with tenant read and platform-only write | Reuse offer/invoice/installment/licence engine; attachment is an existing uploaded school document; no seat table, permission table, or second billing lifecycle |
 | PR-9 | `20261129000000_pr9_finance`: `SubscriptionOffer.discountHalalas` (default 0), `discountBasisPoints`, `discountReason`; `Invoice.discountHalalas` (default 0), `discountBasisPoints`, `voidedAt`, `voidedById`, `voidReason`; enum `PaymentApprovalStatus` (`NONE`/`PENDING`/`APPROVED`/`REJECTED`), `Installment.dueAt`, `evidenceDocumentId`, `approvalStatus` (default `NONE`), `approvedById`, `approvedAt`, `rejectionReason` plus `(schoolId, dueAt)`/`(schoolId, approvalStatus)` indexes. `20261129001000_pr9_invoice_discount_reason`: `Invoice.discountReason` | All columns additive/nullable or defaulted; no history rewrite, table creation, permission table or ledger engine |
-| PR-10 | `Announcement` + `Notification.scheduledAt` only if the scheduler cannot reuse existing fields | No delivery-log table; receipt = `Notification` |
+| PR-10 | `20261129002000_pr10_announcements`: `AnnouncementAudience`/`AnnouncementStatus`, `Announcement` (author snapshot, school, title/body, audience fields, schedule/send/cancel timestamps), nullable `Notification.announcementId` with index and `SET NULL` FK; tenant RLS | No `Notification.scheduledAt` (scheduler reuses `Announcement.scheduledAt`); no delivery-log table; receipt = `Notification`; no permission/table engine added |
 | PR-11/12 | No schema changes planned | Reports read existing immutable records |
 
 ---
@@ -204,7 +204,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-7 — Attendance, assessments, results | 2 | PR-5, PR-6 | R21–R23 | **Implemented on `pr-7-attendance-results`, pending review:** run-level attendance view and audited correction, `Lesson.assessmentPhase` PRE/POST with latest-run snapshot pairing, flat historical results with run/group/school/course/period filters; `tests/pr7-execution-results.test.ts` |
 | PR-8 — Contracts, renewals, seats | 3 | PR-2 | R24–R27, R67 | **Implemented on `pr-8-contracts-renewals`, review fixes applied and awaiting re-review on PR #9:** audited contract lifecycle, immutable renewal chain through the existing invoice engine, `/billing/seats` view, and scheduler-persisted contract expiry with retryable, API-visible notices; `tests/pr8-contracts.test.ts` |
 | PR-9 — Finance, evidence, discounts, statements, exports | 3 | PR-8 | R28–R34 | **Implemented on `pr-9-finance`:** two additive migrations, draft/publish/void lifecycle, VAT-correct discounts copied to invoices, tenant-derived evidence with finance approval/licence gate, due/overdue notices, tenant-scoped statements and UTF-8 BOM CSV export; `tests/pr9-finance.test.ts` |
-| PR-10 — Targeted announcements | 4 | PR-1, PR-3, PR-5 | R40–R44 | Audience preview, scheduling, history, read receipts |
+| PR-10 — Targeted announcements | 4 | PR-1, PR-3, PR-5 | R40–R44 | **Implemented on `pr-10-announcements`:** canonical announcement with immediate/scheduled fanout, idempotent scheduler claim/retry, audienced preview and tenant isolation, history/edit/cancel constraints, receipt-backed delivery/read stats; `tests/pr10-announcements.test.ts` |
 | PR-11 — Audit interface, monitoring, admin exports | 4 | PR-1…PR-10 stable | R46–R48 | Filtered audit, health checks, admin exports |
 | PR-12 — Reporting dashboards | 5 (FINAL) | PR-11 reviewed + explicit go-ahead | R49–R59 | Ten reports + dashboards, RTL, exports, no Phase 5 before approval |
 
@@ -458,3 +458,34 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `npm run lint` (`server/`) | Could not run: ESLint is not installed/configured in this workspace. Pre-existing setup gap, unchanged by PR-9. |
 
 `npx prisma generate` hit the known Windows `EPERM` rename on `query_engine-windows.dll.node`; the generated TypeScript client contents were updated and both typechecks passed.
+
+## 14. PR-10 implementation notes (targeted announcements)
+
+**Status:** Implemented on branch `pr-10-announcements`; R40–R44 are COMPLETE in §2. The schema delta is one additive migration, `20261129002000_pr10_announcements`: `AnnouncementAudience`/`AnnouncementStatus`, the canonical `Announcement` table, a nullable `Notification.announcementId` with an index and `SET NULL` FK, and tenant RLS. No `Notification.scheduledAt`, delivery-log table, permission table or RBAC engine was added.
+
+| Item | Implemented evidence |
+|---|---|
+| R40 immediate announcements | `POST /announcements` creates one `Announcement` snapshot and calls the existing `notifyUsers` fanout with `MESSAGE_NEW`; the response is re-read after delivery so `status: SENT` and receipt stats are immediately visible. |
+| R41 scheduling | `scanNotificationWindows()` claims due `SCHEDULED` rows and stale `SENDING` rows with a conditional `updateManyAndReturn`, then reuses `deliverAnnouncement`. The stable `dedupeKey` `announcement:<uuid>` prevents duplicate receipts across retries; cancel is only allowed while `SCHEDULED`. |
+| R42 targeting and preview | One `resolveRecipients` function powers both `POST /announcements/preview` and delivery, so the previewed count matches recipients. Platform audiences are owner-only; school/class/run audiences are rejected for another tenant before any write. |
+| R43 history | `GET /announcements` and `GET /announcements/:id` expose author, audience, schedule, status and stats. `PATCH` requires a future `scheduledAt` and only works before send; `POST /:id/cancel` is `SCHEDULED`-only; `DELETE` allows only `SCHEDULED`/`CANCELLED`. Every state change is audited. |
+| R44 receipts and stats | Each recipient gets one `Notification` with `announcementId`, `readAt` and the deep-link route `tab: announcements`. Delivery/read stats come from `Notification.groupBy`; no second delivery ledger exists. |
+| Admin UI | Arabic RTL `AnnouncementsPage` adds an audience composer, recipient preview, schedule picker, school/status filters and history actions. The announcements tab is visible to owner and school admin; notification deep links accept the new tab. |
+
+### 14.1 Commands and actual results
+
+| Command | Result |
+|---|---|
+| `npx prisma format` / `npx prisma validate` (`server/`) | Passed. |
+| `npx prisma migrate deploy` with explicit isolated 5433 owner URLs | 41 migrations found; `20261129002000_pr10_announcements` applied to both `alif_platform` and `alif_platform_test`. |
+| `npm run typecheck` (`server/`) | Passed. |
+| `npm run typecheck` (`admin-web/`) | Passed. |
+| `npx vitest run tests/pr10-announcements.test.ts` | Passed: 7/7 tests (immediate send, scheduled idempotency, cancellation, audience isolation, class/run targeting, history scopes and receipt/read stats). |
+| Targeted related suite (`pr10-announcements`, `notifications`, `pr0-security`, `pr8-contracts`, `pr9-finance`, `migration-order`) | Passed: 6 files, 60 tests. |
+| `npm test` (full server suite, isolated DB on port 5433) | 43 files: 42 passed, 1 failed; 353 tests passed and 2 skipped. The only failure is `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — a pre-existing environment gap, unrelated to PR-10. |
+| `npm run build` (`admin-web/`) | Passed; Vite emitted only the pre-existing chunk-size warning. |
+| `npx prisma migrate status` with explicit 5433 owner URLs | Both `alif_platform` and `alif_platform_test`: 41 migrations found, schema up to date. |
+| `git diff --check` | Clean (only Git's LF→CRLF working-copy notices for touched files). |
+| `npm run lint` (`server/`) | Could not run: ESLint is not installed/configured in this workspace. Pre-existing setup gap, unchanged by PR-10. |
+
+`npx prisma generate` again hit the known Windows `EPERM` rename on `query_engine-windows.dll.node`; the generated TypeScript client already contains the new enum/model/field and both typechecks passed. The failed first deployment to `alif_platform_test` under `alif_app` was marked rolled back after confirming no PR-10 objects existed, then redeployed with the `alif` owner URL.

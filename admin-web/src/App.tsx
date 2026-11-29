@@ -12,6 +12,7 @@ import {
 } from './components/Layout';
 import type { SearchIntent } from './components/GlobalSearch';
 import { AccountPage } from './pages/AccountPage';
+import { AnnouncementsPage } from './pages/AnnouncementsPage';
 import { BillingPage } from './pages/BillingPage';
 import { CourseDetailsPage } from './pages/CourseDetailsPage';
 import { Instructor360Page } from './pages/Instructor360Page';
@@ -404,6 +405,7 @@ export default function App() {
               onInvoiceConsumed={clearInvoice}
             />
           )}
+          {current === 'announcements' && <AnnouncementsPage />}
           {current === 'live' && (
             <LivePage
               initialAction={pendingAction}

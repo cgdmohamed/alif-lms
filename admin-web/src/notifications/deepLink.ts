@@ -12,7 +12,7 @@ export type NotificationDeepLink = {
   openProfile?: boolean;
 };
 
-const TABS: TabKey[] = ['overview', 'schools', 'library', 'billing', 'live'];
+const TABS: TabKey[] = ['overview', 'schools', 'library', 'billing', 'live', 'announcements'];
 const SCHOOL_TABS = new Set(['overview', 'staff', 'members', 'licenses', 'billing', 'live']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -1,6 +1,10 @@
 import type {
   AddRunInstructorsInput,
   AddRunMembersInput,
+  AnnouncementAudienceInput,
+  AnnouncementDto,
+  AnnouncementInput,
+  AnnouncementPreview,
   CourseRunDetail,
   CourseRunInstructorResult,
   CourseRunListQuery,
@@ -251,6 +255,42 @@ export const notificationsApi = {
       method: 'DELETE',
       body: { token },
     });
+  },
+};
+
+/** Targeted announcements (owner/school admin only; enforced server-side). */
+export const announcementsApi = {
+  preview(input: AnnouncementAudienceInput): Promise<AnnouncementPreview> {
+    return api<AnnouncementPreview>('/announcements/preview', { method: 'POST', body: input });
+  },
+  create(input: AnnouncementInput): Promise<AnnouncementDto> {
+    return api<AnnouncementDto>('/announcements', { method: 'POST', body: input });
+  },
+  list(params: { schoolId?: string; status?: string; page?: number; pageSize?: number } = {}): Promise<Paginated<AnnouncementDto>> {
+    const query = new URLSearchParams();
+    if (params.schoolId) query.set('schoolId', params.schoolId);
+    if (params.status) query.set('status', params.status);
+    if (params.page) query.set('page', String(params.page));
+    if (params.pageSize) query.set('pageSize', String(params.pageSize));
+    const suffix = query.toString();
+    return api<Paginated<AnnouncementDto>>(`/announcements${suffix ? `?${suffix}` : ''}`);
+  },
+  get(id: string): Promise<AnnouncementDto> {
+    return api<AnnouncementDto>(`/announcements/${encodeURIComponent(id)}`);
+  },
+  update(id: string, input: AnnouncementInput): Promise<AnnouncementDto> {
+    return api<AnnouncementDto>(`/announcements/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: input,
+    });
+  },
+  cancel(id: string): Promise<AnnouncementDto> {
+    return api<AnnouncementDto>(`/announcements/${encodeURIComponent(id)}/cancel`, {
+      method: 'POST',
+    });
+  },
+  remove(id: string): Promise<void> {
+    return api<void>(`/announcements/${encodeURIComponent(id)}`, { method: 'DELETE' });
   },
 };
 

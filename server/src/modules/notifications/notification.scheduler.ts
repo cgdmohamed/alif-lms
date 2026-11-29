@@ -19,12 +19,15 @@ import {
 } from './notification.events.js';
 import { expireDueContracts } from '../billing/contract.service.js';
 import { cleanupExpiredRecordings } from '../live/recording-retention.service.js';
+import { deliverAnnouncement } from '../announcements/announcement.service.js';
 import { cleanupExpiredNotifications, notifyUsers } from './notification.service.js';
 
 const MINUTE = 60 * 1000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 const OUTBOX_BATCH = 20;
+const ANNOUNCEMENT_BATCH = 20;
+const ANNOUNCEMENT_RETRY_MS = 5 * MINUTE;
 
 let timer: NodeJS.Timeout | null = null;
 let running = false;
@@ -85,6 +88,47 @@ async function processNotificationOutbox() {
 }
 
 /**
+ * Claims due announcements with a conditional status update, then reuses the
+ * normal notification fanout. A `SENDING` row left behind by a crash is retried
+ * after a short grace period; stable dedupe keys make that retry idempotent.
+ */
+async function processAnnouncements() {
+  const now = new Date();
+  const retryBefore = new Date(now.getTime() - ANNOUNCEMENT_RETRY_MS);
+  const candidates = await withSystem((tx) =>
+    tx.announcement.findMany({
+      where: {
+        OR: [
+          { status: 'SCHEDULED', scheduledAt: { lte: now } },
+          { status: 'SENDING', updatedAt: { lt: retryBefore } },
+        ],
+      },
+      select: { id: true },
+      take: ANNOUNCEMENT_BATCH,
+    }),
+  );
+  if (candidates.length === 0) return;
+
+  const claimed = await withSystem((tx) =>
+    tx.announcement.updateManyAndReturn({
+      where: {
+        id: { in: candidates.map((row) => row.id) },
+        OR: [
+          { status: 'SCHEDULED', scheduledAt: { lte: now } },
+          { status: 'SENDING', updatedAt: { lt: retryBefore } },
+        ],
+      },
+      data: { status: 'SENDING' },
+    }),
+  );
+  for (const row of claimed) {
+    await deliverAnnouncement(row.id).catch((error) =>
+      logger.warn({ err: error, announcementId: row.id }, 'Announcement delivery failed'),
+    );
+  }
+}
+
+/**
  * In-process periodic scan for time-based notifications. Every notification has
  * a stable dedupeKey, so overlapping scans and process restarts never duplicate
  * rows. State changes enqueue outbox work in the same transaction; the next scan
@@ -96,6 +140,7 @@ export async function scanNotificationWindows() {
   const now = new Date();
   try {
     await processNotificationOutbox();
+    await processAnnouncements();
     const windows = await withSystem(async (tx) => {
       const [
         sessions,

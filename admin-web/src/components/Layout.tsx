@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   LibraryBig,
   LogOut,
+  Megaphone,
   Radio,
   ReceiptText,
   School,
@@ -23,7 +24,15 @@ import { GlobalSearch, type SearchIntent } from './GlobalSearch';
 import { NotificationBell } from './NotificationPanel';
 import { Badge, Button } from './ui';
 
-export type TabKey = 'overview' | 'schools' | 'library' | 'billing' | 'live' | 'staff' | 'instructors';
+export type TabKey =
+  | 'overview'
+  | 'schools'
+  | 'library'
+  | 'billing'
+  | 'live'
+  | 'announcements'
+  | 'staff'
+  | 'instructors';
 
 export type NavAction =
   | 'manage-school'
@@ -49,13 +58,14 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'library', label: 'مكتبة الدورات', icon: LibraryBig },
   { key: 'billing', label: 'الفوترة والتراخيص', icon: ReceiptText },
   { key: 'live', label: 'اللقاءات', icon: Radio },
+  { key: 'announcements', label: 'الإعلانات', icon: Megaphone },
   { key: 'staff', label: 'فريق المنصة', icon: ShieldCheck },
   { key: 'instructors', label: 'المحاضرون', icon: GraduationCap },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الرئيسية', keys: ['overview'] },
-  { label: 'الإدارة', keys: ['schools', 'billing', 'staff', 'instructors'] },
+  { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
 ];
 
@@ -128,7 +138,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const schoolManageTab: TabKey[] = hasPlatformPermission(me, 'SCHOOL_MANAGE') ? ['schools'] : [];
   const financeTab: TabKey[] = hasPlatformPermission(me, 'FINANCE_MANAGE') ? ['billing'] : [];
   if (globalRole === 'PLATFORM_OWNER') {
-    return ['overview', 'schools', 'library', 'billing', 'live', ...staffTabs];
+    return ['overview', 'schools', 'library', 'billing', 'live', 'announcements', ...staffTabs];
   }
   // Operations can inspect and manage schools through SCHOOL_MANAGE; the rest
   // of the platform tabs remain owner-only.
@@ -139,7 +149,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
     return ['overview', ...financeTab, ...staffTabs];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'library', 'billing', 'live', ...staffTabs];
+    return ['overview', 'library', 'billing', 'live', 'announcements', ...staffTabs];
   }
   if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
     return ['overview', 'library', 'live', ...staffTabs];
