@@ -67,15 +67,15 @@ export function LoginScreen() {
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={localStyles.hero} accessible={false} importantForAccessibility="no-hide-descendants">
-            <View style={localStyles.heroArt} pointerEvents="none">
+          <View style={localStyles.hero}>
+            <View style={localStyles.heroArt} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
               <Arch size={132} opacity={0.5} />
               <Sphere size={52} opacity={0.85} style={localStyles.sphere} />
             </View>
-            <View style={localStyles.brand}>
+            <View style={localStyles.brand} accessible={false} importantForAccessibility="no-hide-descendants">
               <Icon name="brand" size={26} color="#ffffff" />
             </View>
-            <Text style={localStyles.heroTitle}>منصة ألف</Text>
+            <Text style={localStyles.heroTitle} accessibilityRole="header">منصة ألف</Text>
             <Text style={localStyles.heroLine}>ادخل إلى مساحة تعلمك</Text>
           </View>
 
@@ -172,7 +172,7 @@ const localStyles = StyleSheet.create({
     fontFamily: font.regular,
     fontSize: fontSize.body,
     lineHeight: lineHeight.body,
-    color: colors.lavender,
+    color: colors.neutral,
     textAlign: 'right',
   },
   form: {
