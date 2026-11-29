@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
+import { Ring, Sphere } from '../art/GeometricShapes';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
 import { colors, fontSize, radius, space } from '../../theme';
@@ -20,9 +21,13 @@ export function EmptyState({
   onAction?: () => void;
 }) {
   return (
-    <View style={localStyles.card} accessible accessibilityLabel={`${title}. ${reason}`}>
-      <View style={localStyles.iconWrap}>
+    <View style={localStyles.card}>
+      <View style={localStyles.art} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
+        <Ring size={80} opacity={0.35} style={{ position: 'absolute', left: 0, top: 0 }} />
+        <Sphere size={30} style={{ position: 'absolute', right: 0, bottom: 0 }} />
+        <View style={localStyles.iconWrap}>
         <Icon name={icon} size={28} color={colors.primary} />
+        </View>
       </View>
       <Text style={localStyles.title}>{title}</Text>
       <Text style={localStyles.reason}>{reason}</Text>
@@ -36,11 +41,8 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     gap: space.sm,
     padding: space.lg + 4,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
   },
+  art: { width: 108, height: 88, justifyContent: 'center', alignItems: 'center' },
   iconWrap: {
     width: 48,
     height: 48,
@@ -49,6 +51,6 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { color: colors.text, fontSize: fontSize.section, fontWeight: 'bold', textAlign: 'center' },
+  title: { color: colors.text, fontSize: fontSize.bodyLarge, fontWeight: 'bold', textAlign: 'center' },
   reason: { color: colors.muted, fontSize: fontSize.tiny + 1, textAlign: 'center', lineHeight: 18 },
 });
