@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing } from 'react-native';
+import { AccessibilityInfo, Animated, Easing, Platform } from 'react-native';
 import { motion } from '../../theme';
 
 export function useReducedMotion() {
@@ -27,7 +27,7 @@ export function usePressFeedback(disabled = false) {
     scale.stopAnimation();
     if (reduced || disabled) { scale.setValue(1); return; }
     Animated.timing(scale, { toValue: pressed ? 0.96 : 1, duration: motion.fast,
-      easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+      easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
   };
   useEffect(() => {
     if (reduced || disabled) { scale.stopAnimation(); scale.setValue(1); }
