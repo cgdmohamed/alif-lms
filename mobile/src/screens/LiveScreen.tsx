@@ -5,7 +5,6 @@ import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
-import { Icon } from '../components/Icon';
 import {
   AppButton,
   CollapsibleSection,
