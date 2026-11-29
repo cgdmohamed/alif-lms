@@ -48,6 +48,8 @@ import {
   IconButton,
   SelectableOption,
 } from '../components/ui';
+import { LearningPosition, ResultSummary } from '../components/ui/LearningFeedback';
+import { ProgressBar } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { VideoPlayer } from '../video/VideoPlayer';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
@@ -186,6 +188,8 @@ export function LessonScreen({
   const lesson = detail?.modules
     .flatMap((module) => module.lessons)
     .find((item) => item.id === lessonId) ?? null;
+  const orderedLessons = detail?.modules.flatMap(module => module.lessons) ?? [];
+  const lessonPosition = orderedLessons.findIndex(item => item.id === lessonId) + 1;
   const moduleTitle = detail?.modules.find((module) =>
     module.lessons.some((item) => item.id === lessonId),
   )?.title;
@@ -510,6 +514,8 @@ export function LessonScreen({
               </View>
             </View>
 
+            <LearningPosition current={lessonPosition} total={orderedLessons.length} />
+
             {lesson.kind === 'LESSON' ? (
               <>
                 {lesson.type === 'LIVE' ? (
@@ -663,6 +669,7 @@ export function LessonScreen({
                 ))}
                 {lesson.questions.length > 0 ? (
                   <>
+                    <ProgressBar value={answered / lesson.questions.length * 100} label="الأسئلة التي تمت الإجابة عنها" />
                     <Text style={localStyles.answerStatus} accessibilityLiveRegion="polite">
                       تمت الإجابة عن {answered} من {lesson.questions.length}
                       {answered < lesson.questions.length ? ' — تبقى أسئلة دون إجابة' : ''}
@@ -676,12 +683,10 @@ export function LessonScreen({
                   </>
                 ) : null}
                 {result ? (
-                  <View accessible accessibilityLiveRegion="polite">
-                    <Banner
-                      tone="success"
-                      message={`نتيجتك: ${result.correctAnswers} من ${result.totalQuestions} (${result.scorePercent}٪) — ${result.earnedPoints} / ${result.totalPoints} نقطة`}
-                    />
-                  </View>
+                  result.resultStatus === 'GRADED' || result.resultStatus == null ? (
+                    <ResultSummary percent={result.scorePercent} earned={result.earnedPoints}
+                      possible={result.totalPoints} correct={result.correctAnswers} total={result.totalQuestions} />
+                  ) : <Banner tone="info" message={result.resultStatus === 'PENDING' ? 'تم الإرسال — في انتظار التصحيح' : result.resultStatus === 'POLL' ? 'تم تسجيل رأيك' : 'لا توجد درجة نهائية لهذه المحاولة'} />
                 ) : null}
               </ContentSection>
             ) : null}
@@ -700,12 +705,15 @@ export function LessonScreen({
                     tone={submission.status === 'GRADED' ? 'success' : 'info'}
                     message={
                       submission.status === 'GRADED'
-                        ? `درجتك: ${submission.points ?? 0}${lesson.maxPoints ? ` / ${lesson.maxPoints}` : ''}`
+                        ? `درجتك: ${submission.points ?? '—'}${lesson.maxPoints ? ` / ${lesson.maxPoints}` : ''}`
                         : submission.status === 'RETURNED'
                           ? 'أُعيد تكليفك إليك — يمكنك تحديث تسليمك.'
                           : 'تم استلام تسليمك وهو قيد المراجعة'
                     }
                   />
+                ) : null}
+                {submission?.status === 'GRADED' && submission.points != null && lesson.maxPoints != null && lesson.maxPoints > 0 ? (
+                  <ProgressBar value={submission.points / lesson.maxPoints * 100} label="درجة التكليف" />
                 ) : null}
                 {submission?.feedback ? (
                   <Text style={styles.text}>ملاحظة المعلم: {submission.feedback}</Text>
