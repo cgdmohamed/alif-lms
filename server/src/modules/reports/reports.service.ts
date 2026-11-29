@@ -11,6 +11,7 @@ import {
   Prisma,
 } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
+import { listEffectiveStudentIds } from '../billing/license-access.service.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
 import { toCsv } from '../../utils/csv.js';
@@ -262,14 +263,42 @@ export function resolveReportScope(
   throw forbidden('هذا التقرير غير مسموح لدورك');
 }
 
-function dateRange(query: ReportQuery, field: 'createdAt' | 'updatedAt' | 'scheduledAt' | 'completedAt' | 'expiresAt' | 'startedAt') {
-  if (!query.from && !query.to) return {};
-  return {
-    [field]: {
-      ...(query.from ? { gte: query.from } : {}),
-      ...(query.to ? { lte: query.to } : {}),
-    },
-  };
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+function asDate(value: string | Date): Date {
+  if (value instanceof Date) return value;
+  // Date-only inputs keep the UTC-midnight semantics of the previous coercion.
+  if (DATE_ONLY.test(value)) {
+    const at = new Date(`${value}T00:00:00.000Z`);
+    if (!Number.isNaN(at.valueOf())) return at;
+  }
+  return new Date(value);
+}
+
+/**
+ * A date-only `to` covers the whole selected day, so it becomes an exclusive
+ * next-day boundary. Explicit timestamps stay inclusive at the exact instant.
+ */
+function dateFilter(query: ReportQuery): Prisma.DateTimeFilter {
+  const filter: Prisma.DateTimeFilter = {};
+  if (query.from) filter.gte = asDate(query.from);
+  if (query.to) {
+    const end = asDate(query.to);
+    if (typeof query.to === 'string' && DATE_ONLY.test(query.to)) {
+      filter.lt = new Date(end.valueOf() + 86_400_000);
+    } else {
+      filter.lte = end;
+    }
+  }
+  return filter;
+}
+
+function dateRange(
+  query: ReportQuery,
+  field: 'createdAt' | 'updatedAt' | 'scheduledAt' | 'completedAt' | 'expiresAt' | 'startedAt',
+): Record<string, Prisma.DateTimeFilter> {
+  const filter = dateFilter(query);
+  return Object.keys(filter).length > 0 ? { [field]: filter } : {};
 }
 
 async function nameMap(
@@ -357,13 +386,9 @@ async function attemptWhere(
         : { id: { in: [] } },
     );
   }
-  if (query.from || query.to) {
-    conditions.push({
-      completedAt: {
-        ...(query.from ? { gte: query.from } : {}),
-        ...(query.to ? { lte: query.to } : {}),
-      },
-    });
+  const completedRange = dateFilter(query);
+  if (Object.keys(completedRange).length > 0) {
+    conditions.push({ completedAt: completedRange });
   }
   return { AND: conditions };
 }
@@ -931,6 +956,7 @@ async function instructorsReport(tx: Tx, schoolId: string | null, query: ReportQ
   }
   const runIds = [...runInstructors.keys()];
   if (runIds.length > 0) {
+    const completedRange = dateFilter(query);
     const [members, attempts] = await Promise.all([
       tx.courseRunMember.findMany({
         where: { courseRunId: { in: runIds } },
@@ -940,14 +966,7 @@ async function instructorsReport(tx: Tx, schoolId: string | null, query: ReportQ
         where: {
           courseRunId: { in: runIds },
           resultStatus: ActivityResultStatus.GRADED,
-          ...(query.from || query.to
-            ? {
-                completedAt: {
-                  ...(query.from ? { gte: query.from } : {}),
-                  ...(query.to ? { lte: query.to } : {}),
-                },
-              }
-            : {}),
+          ...(Object.keys(completedRange).length > 0 ? { completedAt: completedRange } : {}),
         },
         select: { courseRunId: true, scorePercent: true },
       }),
@@ -1124,7 +1143,9 @@ async function activitiesReport(tx: Tx, schoolId: string | null, query: ReportQu
     const meta = snapshotMeta(row.definitionSnapshot);
     const kind = meta.kind ?? 'ACTIVITY';
     const title = meta.title ?? 'نشاط محفوظ';
-    const key = `${kind}|${title}|${row.mode}`;
+    // Frozen snapshots may have no title; the lesson id keeps two activities
+    // with the same kind/mode from being merged into one row.
+    const key = `${row.lessonId ?? ''}|${kind}|${title}|${row.mode}`;
     const group = groups.get(key) ?? {
       kind,
       title,
@@ -1361,30 +1382,34 @@ async function licensingReport(tx: Tx, schoolId: string | null, query: ReportQue
     }),
     tx.license.count({ where }),
   ]);
-  const [schools, courses, assigned] = await Promise.all([
+  const [schools, courses] = await Promise.all([
     nameMap(tx, 'school', licenses.map((license) => license.schoolId)),
     nameMap(tx, 'course', licenses.map((license) => license.courseId)),
-    tx.courseRunMember.findMany({
-      where: {
-        ...(schoolId ? { schoolId } : {}),
-        courseRun: { courseId: { in: [...new Set(licenses.map((license) => license.courseId))] } },
-      },
-      select: { studentId: true, courseRun: { select: { courseId: true } } },
-    }),
   ]);
-  const assignedByCourse = new Map<string, Set<string>>();
-  for (const member of assigned) {
-    const set = assignedByCourse.get(member.courseRun.courseId) ?? new Set<string>();
-    set.add(member.studentId);
-    assignedByCourse.set(member.courseRun.courseId, set);
-  }
+  // Reuse the billing capacity calculation: active direct/class assignments,
+  // deduplicated per school and course. Frozen run members are not assignments.
+  const pairs = [
+    ...new Map(
+      licenses.map((license) => [
+        `${license.schoolId}|${license.courseId}`,
+        { schoolId: license.schoolId, courseId: license.courseId },
+      ]),
+    ).values(),
+  ];
+  const assignedCounts = await Promise.all(
+    pairs.map(async (pair) => {
+      const studentIds = await listEffectiveStudentIds(tx, pair.schoolId, pair.courseId);
+      return [`${pair.schoolId}|${pair.courseId}`, studentIds.length] as const;
+    }),
+  );
+  const assigned = new Map(assignedCounts);
 
   const rows: ReportRow[] = licenses.map((license) => ({
     schoolName: schools.get(license.schoolId) ?? '',
     courseTitle: courses.get(license.courseId) ?? '',
     status: licenseStatusLabel[license.status],
     seats: license.seats,
-    assignedSeats: assignedByCourse.get(license.courseId)?.size ?? 0,
+    assignedSeats: assigned.get(`${license.schoolId}|${license.courseId}`) ?? 0,
     activatedAt: date(license.activatedAt),
     expiresAt: date(license.expiresAt),
     contractNumber: license.contract?.number ?? '',

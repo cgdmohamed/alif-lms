@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {
   ActivityResultStatus,
+  AssignmentTarget,
   CourseRunStatus,
   CourseStatus,
   ExecutionMode,
@@ -36,6 +37,7 @@ const emails = {
   teacher: `report-teacher-${unique}@test.local`,
   studentA: `report-student-a-${unique}@test.local`,
   studentB: `report-student-b-${unique}@test.local`,
+  studentC: `report-student-c-${unique}@test.local`,
 };
 
 let ownerId: string;
@@ -48,6 +50,7 @@ let schoolA: string;
 let schoolB: string;
 let classA: string;
 let classB: string;
+let courseId: string;
 let ownerToken: string;
 let operationsToken: string;
 let financeToken: string;
@@ -61,6 +64,9 @@ const groupSecret = `group-secret-${unique}`;
 const recordingSecret = `recording-secret-${unique}`;
 const roomSecret = `room-secret-${unique}`;
 const answerSnapshotSecret = `answer-snapshot-secret-${unique}`;
+const activityConfigSecret = `activity-config-secret-${unique}`;
+const activityDateOnly = '2026-01-15';
+const activityCompletedAt = new Date('2026-01-15T12:00:00.000Z');
 
 async function auditRowsFor(actorId: string) {
   return withSystem((tx) =>
@@ -104,10 +110,11 @@ beforeAll(async () => {
       tx.user.create({ data: { email: emails.teacher, name: `Report Teacher ${unique}`, passwordHash: hash } }),
       tx.user.create({ data: { email: emails.studentA, name: `Report Student A ${unique}`, passwordHash: hash } }),
       tx.user.create({ data: { email: emails.studentB, name: `Report Student B ${unique}`, passwordHash: hash } }),
+      tx.user.create({ data: { email: emails.studentC, name: `Report Student C ${unique}`, passwordHash: hash } }),
     ]),
   );
   allUserIds.push(...users.map((user) => user.id));
-  const [owner, operations, finance, adminA, adminB, teacher, studentA, studentB] = users;
+  const [owner, operations, finance, adminA, adminB, teacher, studentA, studentB, studentC] = users;
   ownerId = owner.id;
   operationsId = operations.id;
   financeId = finance.id;
@@ -141,6 +148,7 @@ beforeAll(async () => {
         { userId: teacher.id, schoolId: schoolA, role: MembershipRole.SCHOOL_TEACHER },
         { userId: studentA.id, schoolId: schoolA, role: MembershipRole.STUDENT, classGroupId: classA },
         { userId: studentB.id, schoolId: schoolB, role: MembershipRole.STUDENT, classGroupId: classB },
+        { userId: studentC.id, schoolId: schoolA, role: MembershipRole.STUDENT },
       ],
     }),
   );
@@ -150,23 +158,36 @@ beforeAll(async () => {
       data: { title: `Report Course ${unique}`, status: CourseStatus.PUBLISHED },
     }),
   );
+  courseId = course.id;
   const module = await withSystem((tx) =>
     tx.module.create({ data: { courseId: course.id, title: `Report Module ${unique}` } }),
   );
-  const lesson = await withSystem((tx) =>
-    tx.lesson.create({
-      data: {
-        moduleId: module.id,
-        title: `Report Activity ${unique}`,
-        type: LessonType.VIDEO,
-        kind: LessonKind.ACTIVITY,
-        activityConfig: { title: `Public ${unique}` },
-        answerSpec: { correct: answerSecret },
-      },
-    }),
+  const [lesson, secondLesson] = await withSystem(async (tx) =>
+    Promise.all([
+      tx.lesson.create({
+        data: {
+          moduleId: module.id,
+          title: `Report Activity ${unique}`,
+          type: LessonType.VIDEO,
+          kind: LessonKind.ACTIVITY,
+          activityConfig: { title: `Public ${unique}` },
+          answerSpec: { correct: answerSecret },
+        },
+      }),
+      tx.lesson.create({
+        data: {
+          moduleId: module.id,
+          title: `Report Activity Two ${unique}`,
+          type: LessonType.VIDEO,
+          kind: LessonKind.ACTIVITY,
+          activityConfig: { title: `Public Two ${unique}` },
+          answerSpec: { correct: answerSecret },
+        },
+      }),
+    ]),
   );
 
-  const [runA, runB] = await withSystem(async (tx) =>
+  const [runA, runB, runC] = await withSystem(async (tx) =>
     Promise.all([
       tx.courseRun.create({
         data: {
@@ -187,6 +208,15 @@ beforeAll(async () => {
           leadInstructorId: teacher.id,
         },
       }),
+      tx.courseRun.create({
+        data: {
+          schoolId: schoolA,
+          courseId: course.id,
+          name: `Report Stale Run ${unique}`,
+          status: CourseRunStatus.ACTIVE,
+          leadInstructorId: teacher.id,
+        },
+      }),
     ]),
   );
 
@@ -195,6 +225,7 @@ beforeAll(async () => {
       data: [
         { schoolId: schoolA, courseRunId: runA.id, studentId: studentA.id, sourceClassGroupId: classA },
         { schoolId: schoolB, courseRunId: runB.id, studentId: studentB.id, sourceClassGroupId: classB },
+        { schoolId: schoolA, courseRunId: runC.id, studentId: studentC.id, sourceClassGroupId: null },
       ],
     }),
   );
@@ -270,10 +301,10 @@ beforeAll(async () => {
           contextKey: `context-a-${unique}`,
           idempotencyKey: `idem-a-${unique}`,
           definitionSnapshot: {
-            title: `Frozen ${unique}`,
+            schemaVersion: 1,
+            lessonId: lesson.id,
             kind: 'QUIZ',
-            questions: [{ id: 'q1' }, { id: 'q2' }],
-            secret: definitionSecret,
+            config: { secret: definitionSecret, options: ['a', 'b'] },
           },
           answerSpecSnapshot: { correct: answerSecret },
           answerSnapshot: { secret: answerSnapshotSecret },
@@ -282,7 +313,30 @@ beforeAll(async () => {
           maxScore: 100,
           scorePercent: 80,
           resultStatus: ActivityResultStatus.GRADED,
-          completedAt: new Date(),
+          completedAt: activityCompletedAt,
+        },
+        {
+          schoolId: schoolA,
+          studentId: studentA.id,
+          courseId: course.id,
+          lessonId: secondLesson.id,
+          liveSessionId: sessionA.id,
+          courseRunId: runA.id,
+          mode: ExecutionMode.QUIZ,
+          contextKey: `context-a2-${unique}`,
+          idempotencyKey: `idem-a2-${unique}`,
+          definitionSnapshot: {
+            schemaVersion: 1,
+            lessonId: secondLesson.id,
+            kind: 'QUIZ',
+            config: { secret: activityConfigSecret },
+          },
+          answerSpecSnapshot: { correct: `other-answer-a2-${unique}` },
+          score: 40,
+          maxScore: 100,
+          scorePercent: 40,
+          resultStatus: ActivityResultStatus.GRADED,
+          completedAt: activityCompletedAt,
         },
         {
           schoolId: schoolB,
@@ -294,11 +348,15 @@ beforeAll(async () => {
           mode: ExecutionMode.QUIZ,
           contextKey: `context-b-${unique}`,
           idempotencyKey: `idem-b-${unique}`,
-          definitionSnapshot: { title: `Other ${unique}`, kind: 'QUIZ', questions: [] },
+          definitionSnapshot: {
+            title: `Other ${unique}`,
+            kind: 'QUIZ',
+            questions: [{ id: 'q1' }, { id: 'q2' }, { id: 'q3' }],
+          },
           answerSpecSnapshot: { correct: `other-answer-${unique}` },
           scorePercent: 60,
           resultStatus: ActivityResultStatus.GRADED,
-          completedAt: new Date(),
+          completedAt: activityCompletedAt,
         },
       ],
     }),
@@ -374,6 +432,26 @@ beforeAll(async () => {
     }),
   );
 
+  // Seat usage comes from assignments, not from frozen run membership.
+  await withSystem((tx) =>
+    tx.assignment.createMany({
+      data: [
+        {
+          schoolId: schoolA,
+          courseId: course.id,
+          target: AssignmentTarget.STUDENT,
+          studentId: studentA.id,
+        },
+        {
+          schoolId: schoolB,
+          courseId: course.id,
+          target: AssignmentTarget.CLASS,
+          classGroupId: classB,
+        },
+      ],
+    }),
+  );
+
   [ownerToken, operationsToken, financeToken, adminAToken, , teacherToken] = await Promise.all([
     loginUser(app, emails.owner, password),
     loginUser(app, emails.operations, password),
@@ -388,6 +466,7 @@ afterAll(async () => {
   await withSystem(async (tx) => {
     await tx.auditLog.deleteMany({ where: { actorId: { in: allUserIds } } });
     await tx.attemptRun.deleteMany({ where: { schoolId: { in: [schoolA, schoolB] } } });
+    await tx.assignment.deleteMany({ where: { schoolId: { in: [schoolA, schoolB] } } });
     await tx.liveAttendance.deleteMany({ where: { schoolId: { in: [schoolA, schoolB] } } });
     await tx.liveSession.deleteMany({ where: { schoolId: { in: [schoolA, schoolB] } } });
     await tx.progress.deleteMany({ where: { schoolId: { in: [schoolA, schoolB] } } });
@@ -399,7 +478,11 @@ afterAll(async () => {
     await tx.schoolMembership.deleteMany({ where: { schoolId: { in: [schoolA, schoolB] } } });
     await tx.classGroup.deleteMany({ where: { schoolId: { in: [schoolA, schoolB] } } });
     await tx.school.deleteMany({ where: { id: { in: [schoolA, schoolB] } } });
-    await tx.lesson.deleteMany({ where: { title: `Report Activity ${unique}` } });
+    await tx.lesson.deleteMany({
+      where: {
+        title: { in: [`Report Activity ${unique}`, `Report Activity Two ${unique}`] },
+      },
+    });
     await tx.module.deleteMany({ where: { title: `Report Module ${unique}` } });
     await tx.course.deleteMany({ where: { title: `Report Course ${unique}` } });
     await tx.user.deleteMany({ where: { id: { in: allUserIds } } });
@@ -484,8 +567,8 @@ describe('R49–R59 — read-only reporting', () => {
     expect(classes.body.items).toHaveLength(1);
     expect(classes.body.items[0].className).toContain(`Report Class A ${unique}`);
     expect(classes.body.items[0].runLearners).toBe(1);
-    expect(classes.body.items[0].gradedAttempts).toBe(1);
-    expect(classes.body.items[0].averageScorePct).toBe(80);
+    expect(classes.body.items[0].gradedAttempts).toBe(2);
+    expect(classes.body.items[0].averageScorePct).toBe(60);
 
     const groups = await request(app)
       .get(`/api/v1/reports/groups?schoolId=${schoolA}&classGroupId=${classA}`)
@@ -502,14 +585,23 @@ describe('R49–R59 — read-only reporting', () => {
       .get(`/api/v1/reports/activities?schoolId=${schoolA}`)
       .set(auth(ownerToken))
       .expect(200);
-    expect(activities.body.items).toHaveLength(1);
-    expect(activities.body.items[0].activityTitle).toContain(`Frozen ${unique}`);
-    expect(activities.body.items[0].questionCount).toBe(2);
+    expect(activities.body.items).toHaveLength(2);
+    expect(activities.body.items.every((row: { activityTitle: string }) => row.activityTitle === 'نشاط محفوظ')).toBe(true);
     const activityJson = JSON.stringify(activities.body);
     expect(activityJson).not.toContain(answerSecret);
     expect(activityJson).not.toContain(definitionSecret);
+    expect(activityJson).not.toContain(activityConfigSecret);
     expect(activityJson).not.toContain(groupSecret);
     expect(activityJson).not.toContain(answerSnapshotSecret);
+
+    // Legacy snapshots with a top-level question list still expose its count.
+    const other = await request(app)
+      .get(`/api/v1/reports/activities?schoolId=${schoolB}`)
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(other.body.items).toHaveLength(1);
+    expect(other.body.items[0].activityTitle).toContain(`Other ${unique}`);
+    expect(other.body.items[0].questionCount).toBe(3);
 
     const sessions = await request(app)
       .get(`/api/v1/reports/sessions?schoolId=${schoolA}`)
@@ -520,6 +612,35 @@ describe('R49–R59 — read-only reporting', () => {
     const sessionJson = JSON.stringify(sessions.body);
     expect(sessionJson).not.toContain(recordingSecret);
     expect(sessionJson).not.toContain(roomSecret);
+  });
+
+  it('separates real activity snapshots by lesson and includes the full date-only end day', async () => {
+    const sameDay = await request(app)
+      .get(`/api/v1/reports/activities?schoolId=${schoolA}&from=${activityDateOnly}&to=${activityDateOnly}`)
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(sameDay.body.items).toHaveLength(2);
+    expect(
+      sameDay.body.items
+        .map((row: { averageScorePct: number }) => row.averageScorePct)
+        .sort((a: number, b: number) => a - b),
+    ).toEqual([40, 80]);
+
+    const exactMidnight = await request(app)
+      .get(
+        `/api/v1/reports/activities?schoolId=${schoolA}&from=${activityDateOnly}&to=${encodeURIComponent('2026-01-15T00:00:00.000Z')}`,
+      )
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(exactMidnight.body.items).toHaveLength(0);
+
+    const endOfDay = await request(app)
+      .get(
+        `/api/v1/reports/activities?schoolId=${schoolA}&to=${encodeURIComponent('2026-01-15T23:59:59.999Z')}`,
+      )
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(endOfDay.body.items).toHaveLength(2);
   });
 
   it('reports money in SAR and license seat counts without leaking secrets', async () => {
@@ -534,12 +655,31 @@ describe('R49–R59 — read-only reporting', () => {
     expect(financial.body.items[0].approvedInstallments).toBe(1);
 
     const licensing = await request(app)
-      .get(`/api/v1/reports/licensing?schoolId=${schoolA}`)
+      .get(`/api/v1/reports/licensing?schoolId=${schoolA}&courseId=${courseId}`)
       .set(auth(ownerToken))
       .expect(200);
     expect(licensing.body.items).toHaveLength(1);
     expect(licensing.body.items[0].seats).toBe(10);
+    expect(licensing.body.items[0].assignedSeats).toBe(1);
     expect(JSON.stringify(licensing.body)).not.toContain(`bank-a-${unique}`);
+  });
+
+  it('counts effective assigned seats per school and course, not frozen run members', async () => {
+    const all = await request(app)
+      .get(`/api/v1/reports/licensing?courseId=${courseId}&pageSize=100`)
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(all.body.items).toHaveLength(2);
+    for (const row of all.body.items) {
+      expect(row.assignedSeats).toBe(1);
+    }
+
+    const scoped = await request(app)
+      .get(`/api/v1/reports/licensing?schoolId=${schoolB}&courseId=${courseId}`)
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(scoped.body.items).toHaveLength(1);
+    expect(scoped.body.items[0].assignedSeats).toBe(1);
   });
 
   it('exports CSV with a BOM, Arabic headers, matching filters and an audit row', async () => {

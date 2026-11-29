@@ -130,10 +130,10 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | R52 | Course report | COMPLETE | `GET /reports/courses` summarises runs, learners, progress and graded results without reading answer payloads | Run/cohort completion and outcomes from `AttemptRun` snapshots | PR-12 |
 | R53 | Instructor report | COMPLETE | `GET /reports/instructors` uses session ownership plus lead/additional run assignments | Sessions, attendance, workload, results by instructor assignment | PR-12 |
 | R54 | Session report | COMPLETE | `GET /reports/sessions` exposes attendance, launches, scores and `hasRecording` only | Attendance, activities, recording status by session/run | PR-12 |
-| R55 | Activity report | COMPLETE | `GET /reports/activities` reads only title/kind/question count from `definitionSnapshot`; answer snapshots never leave the service | Activity/kind outcomes from immutable snapshots; answer specs hidden | PR-12 |
+| R55 | Activity report | COMPLETE | `GET /reports/activities` reads only title/kind/question count from `definitionSnapshot` and groups by frozen `lessonId` plus kind/mode; answer snapshots never leave the service | Activity/kind outcomes from immutable snapshots; answer specs hidden | PR-12 |
 | R56 | Group report | COMPLETE | `GET /reports/groups` uses `CourseRunMember` pairs and provenance-only `sourceClassGroupId` | Training-group outcomes using `CourseRunMember` frozen membership | PR-12 |
 | R57 | Financial report | COMPLETE | `GET /reports/financial` reads invoices, halala totals and approved instalments; no statements are rewritten | Invoices, payments, discounts, balances, statements from existing records | PR-12 |
-| R58 | Licensing report | COMPLETE | `GET /reports/licensing` reads licences, seat counts and contract/renewal metadata; no mutable-only status claims | Contract/seat/renewal/expiry history; no mutable-only status claims | PR-12 |
+| R58 | Licensing report | COMPLETE | `GET /reports/licensing` reads licences, seat counts and contract/renewal metadata; `assignedSeats` reuses `listEffectiveStudentIds` keyed by `(schoolId, courseId)`; no mutable-only status claims | Contract/seat/renewal/expiry history; accurate effective seats; no mutable-only status claims | PR-12 |
 | R59 | Reporting dashboards | COMPLETE | Arabic RTL «التقارير» tab with kind/school/date filters, metadata-driven table and CSV download; no new schema or permission | One clear question per dashboard; RTL and Latin numerals; no Phase 5 work before PR-11 approval | PR-12 |
 
 ### Cross-cutting security and engineering prerequisites
@@ -532,13 +532,15 @@ No schema change means no `prisma generate` or `migrate deploy` was needed for t
 | Safe snapshots | Activity DTOs read only title/kind/question count from frozen `definitionSnapshot`; answer specs, answer snapshots and `groupContext` never leave the service. `LiveSession.recordingKey` becomes `hasRecording` and room names are omitted. Class/group outcomes use frozen `CourseRunMember.studentId` with `sourceClassGroupId` as provenance only. |
 | CSV export | `GET /reports/:kind.csv` is registered before `/:kind`, reuses `getReport` with `MAX_PAGE_SIZE`, the same Arabic column labels and the shared `utils/csv.ts`, and writes one `ADMIN_EXPORTED` row with `{ kind, rows }` and `targetType: \"Report\"`. |
 
+| Review fixes | Activity rows are grouped by frozen `lessonId` plus kind and execution mode, so same-kind/same-mode lessons do not merge under the shared fallback title. A date-only `to` (including the independent `completedAt` filters) uses an exclusive next-day boundary, while explicit timestamps keep inclusive `lte` semantics. Licensing `assignedSeats` reuses `listEffectiveStudentIds` from billing keyed by `(schoolId, courseId)`: active direct/class assignments are counted once per tenant and stale frozen run members no longer inflate capacity. |
+
 ### 16.1 Commands and actual results
 
 | Command | Result |
 |---|---|
 | `npm run typecheck` (`server/` and `admin-web/`) | Passed. |
-| `npx vitest run tests/pr12-reporting.test.ts` | Passed: 7/7 tests (ten kinds and Arabic metadata, static-role and tenant scopes, date filters, frozen class provenance, hidden answer/storage fields, SAR money and licence seats, CSV BOM/headers/filters/audit). |
-| `npm test` (full server suite, isolated DB on port 5433) | 45 files: 44 passed, 1 failed; 377 tests passed and 2 skipped. The only failure remains `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — the same pre-existing environment gap. |
+| `npx vitest run tests/pr12-reporting.test.ts` | Passed: 9/9 tests (ten kinds and Arabic metadata, static-role and tenant scopes, date filters, frozen class provenance, hidden answer/storage fields, SAR money and licence seats, CSV BOM/headers/filters/audit, plus review regressions for lesson keys, date boundaries and effective per-school seats). |
+| `npm test` (full server suite, isolated DB on port 5433) | 45 files: 44 passed, 1 failed; 379 tests passed and 2 skipped. The only failure remains `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — the same pre-existing environment gap. |
 | `npm run build` (`admin-web/`) | Passed. |
 | `git diff --check` | Clean. |
 | `npx prisma migrate status` with explicit 5433 owner `DATABASE_URL` (not `--url`) | Both `alif_platform` and `alif_platform_test`: 41 migrations found, schema up to date. |

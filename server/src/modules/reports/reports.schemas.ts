@@ -21,6 +21,12 @@ export const reportParamsSchema = z
   .object({ kind: z.enum(REPORT_KINDS) })
   .strict();
 
+/** Keep the raw input shape so the service can tell a date-only `to` from a timestamp. */
+const dateInputSchema = z.union([
+  z.date(),
+  z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'Invalid date'),
+]);
+
 /**
  * One common filter set for every report. Each report applies only the filters
  * that are meaningful for its records; unknown query keys are rejected.
@@ -34,8 +40,8 @@ export const reportQuerySchema = z
     courseId: z.string().uuid().optional(),
     instructorId: z.string().uuid().optional(),
     studentId: z.string().uuid().optional(),
-    from: z.coerce.date().optional(),
-    to: z.coerce.date().optional(),
+    from: dateInputSchema.optional(),
+    to: dateInputSchema.optional(),
   })
   .strict();
 
