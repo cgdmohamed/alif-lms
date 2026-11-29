@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Image,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -58,6 +60,7 @@ function EmptyCourses({ onRefresh }: { onRefresh: () => void }) {
 
 export function CoursesScreen(props: {
   onSelect: (courseId: string) => void;
+  onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   onQuickNavigate?: (key: MobileTabKey) => void;
 }) {
   const { onSelect } = props;
@@ -109,6 +112,8 @@ export function CoursesScreen(props: {
     <ScrollView
       style={styles.screen}
       contentContainerStyle={localStyles.content}
+      onScroll={props.onScroll}
+      scrollEventThrottle={16}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
       keyboardShouldPersistTaps="handled"
     >

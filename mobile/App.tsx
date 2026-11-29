@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
+  Animated,
   findNodeHandle,
   I18nManager,
   Platform,
@@ -8,6 +9,9 @@ import {
   StyleSheet,
   View,
   type TextInstance,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
+  useWindowDimensions,
 } from 'react-native';
 import { Text } from './src/components/ui/Typography';
 import {
@@ -53,7 +57,7 @@ import { LiveScreen } from './src/screens/LiveScreen';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ScheduleScreen } from './src/screens/ScheduleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
-import { colors, fontSize, radius, space, styles } from './src/theme';
+import { colors, fontSize, lineHeight, radius, space, styles } from './src/theme';
 import { loadAlifFonts } from './src/theme/fonts';
 import { rtlViewProps } from './src/webRtl';
 
@@ -110,6 +114,9 @@ function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey
 function Navigator() {
   const { session, me, ready } = useAuth();
   const insets = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  // Keep the full scaled display line plus the original vertical breathing room.
+  const expandedTitleHeight = Math.ceil(lineHeight.display * Math.max(1, fontScale)) + space.md;
   // A real stack: every entry keeps its own back target. Switching tabs resets
   // the stack so a deep link can never leave a stale previous screen behind.
   const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
@@ -122,6 +129,11 @@ function Navigator() {
     data: Record<string, unknown>;
   } | null>(null);
   const headerRef = useRef<TextInstance>(null);
+  const scrollY = useRef(new Animated.Value(0)).current;
+  const onHeaderScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    scrollY.setValue(Math.max(0, event.nativeEvent.contentOffset.y));
+  }, [scrollY]);
+  useEffect(() => { scrollY.setValue(0); }, [route.key, scrollY]);
 
   const pushRoute = useCallback((next: Route) => {
     setStack((current) => [...current, next]);
@@ -305,56 +317,47 @@ function Navigator() {
     back();
   };
   const stacked = isStackRoute(route);
+  const expanded = route.key === 'courses' || route.key === 'live';
+  const collapse = scrollY.interpolate({ inputRange: [0, 88], outputRange: [1, 0], extrapolate: 'clamp' });
+  const compact = scrollY.interpolate({ inputRange: [0, 88], outputRange: [0, 1], extrapolate: 'clamp' });
 
   return (
     <View style={[styles.screen, { backgroundColor: colors.surface }]}>
       <AmbientBackground />
       <StatusBar barStyle={inRoom ? 'light-content' : 'dark-content'} />
       {!inRoom ? (
-        <View {...rtlViewProps} style={[styles.header, { paddingTop: insets.top }]}>
-          {stacked ? (
-            <IconButton
-              icon="back"
-              label="رجوع"
-              hint="العودة إلى الشاشة السابقة"
-              onPress={back}
-              style={localStyles.action}
-            />
-          ) : (
-            <Text style={styles.tiny}>منصة ألف</Text>
-          )}
-          <Text
-            ref={headerRef}
-            style={styles.headerTitle}
-            accessible
-            accessibilityRole="header"
-            numberOfLines={1}
-          >
-            {headerTitle}
-          </Text>
-          <View style={localStyles.headerActions}>
-            <IconButton
-              icon="schedule"
-              label="الجدول"
-              hint="افتح جدول اللقاءات"
-              onPress={() => switchTab('schedule')}
-              style={localStyles.action}
-            />
-            <View style={localStyles.actionWrap}>
-              <IconButton
-                icon="notifications"
-                label={unread > 0 ? `الإشعارات، ${unread} إشعارات غير مقروءة` : 'الإشعارات'}
-                hint="افتح الإشعارات"
-                onPress={() => switchTab('notifications')}
-                style={localStyles.action}
-              />
-              {unread > 0 ? (
-                <View style={localStyles.badge} accessible accessibilityLabel={`${unread} إشعارات غير مقروءة`}>
-                  <Text style={localStyles.badgeText}>{unread > 99 ? '99+' : String(unread)}</Text>
-                </View>
-              ) : null}
-            </View>
+        <View {...rtlViewProps} style={[localStyles.headerShell, { paddingTop: insets.top }]}>
+          <View style={localStyles.headerRow}>
+            {stacked ? (
+              <IconButton icon="back" label="رجوع" onPress={back} style={localStyles.action} tone="muted" />
+            ) : null}
+            <Animated.View style={[localStyles.titleSlot, expanded && { opacity: compact }]}>
+              <Text ref={headerRef} accessibilityRole="header" numberOfLines={2}
+                style={[localStyles.compactTitle, stacked && localStyles.focusTitle]}>
+                {headerTitle}
+              </Text>
+            </Animated.View>
+            {!stacked ? (
+              <View style={localStyles.headerActions}>
+                {route.key !== 'schedule' ? (
+                  <IconButton icon="schedule" label="الجدول" onPress={() => switchTab('schedule')} style={localStyles.action} />
+                ) : null}
+                {route.key !== 'notifications' ? (
+                  <View style={localStyles.actionWrap}>
+                    <IconButton icon="notifications"
+                      label={unread > 0 ? `الإشعارات، ${unread} إشعارات غير مقروءة` : 'الإشعارات'}
+                      onPress={() => switchTab('notifications')} style={localStyles.action} />
+                    {unread > 0 ? <View pointerEvents="none" style={localStyles.badge}><Text style={localStyles.badgeText}>{unread > 99 ? '99+' : String(unread)}</Text></View> : null}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
           </View>
+          {expanded ? (
+            <Animated.View style={{ height: scrollY.interpolate({ inputRange: [0, 88], outputRange: [expandedTitleHeight, 0], extrapolate: 'clamp' }), opacity: collapse, overflow: 'hidden' }}>
+              <Text style={localStyles.largeTitle} accessible={false} importantForAccessibility="no">{headerTitle}</Text>
+            </Animated.View>
+          ) : null}
         </View>
       ) : null}
 
@@ -362,11 +365,11 @@ function Navigator() {
         style={{
           flex: 1,
           // Reserve space so the floating pill never covers content or sticky actions.
-          paddingBottom: inRoom || stacked ? 0 : 88 + insets.bottom,
+          paddingBottom: inRoom ? 0 : stacked ? insets.bottom : 96 + insets.bottom,
         }}
       >
         {route.key === 'courses' && (
-          <CoursesScreen onSelect={(courseId) => pushRoute({ key: 'course', courseId })} />
+          <CoursesScreen onScroll={onHeaderScroll} onSelect={(courseId) => pushRoute({ key: 'course', courseId })} />
         )}
         {route.key === 'quizzes' && (
           <QuizzesScreen
@@ -399,7 +402,7 @@ function Navigator() {
           />
         )}
         {route.key === 'live' && (
-          <LiveScreen onJoin={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })} />
+          <LiveScreen onScroll={onHeaderScroll} onJoin={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })} />
         )}
         {route.key === 'schedule' && (
           <ScheduleScreen
@@ -486,9 +489,15 @@ export default function App() {
 }
 
 const localStyles = StyleSheet.create({
+  headerShell: { paddingHorizontal: space.lg, paddingBottom: space.xs },
+  headerRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  titleSlot: { flex: 1, minWidth: 0 },
+  compactTitle: { fontSize: fontSize.bodyLarge, lineHeight: lineHeight.bodyLarge, fontWeight: '700', color: colors.deep, textAlign: 'right' },
+  focusTitle: { textAlign: 'center' },
+  largeTitle: { fontSize: fontSize.display, lineHeight: lineHeight.display, fontWeight: '900', color: colors.deep, textAlign: 'right' },
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   actionWrap: { position: 'relative' },
-  action: { backgroundColor: 'transparent', borderWidth: 0 },
+  action: { backgroundColor: colors.surface, borderWidth: 0, borderRadius: radius.pill },
   badge: {
     position: 'absolute',
     top: 2,
@@ -496,10 +505,10 @@ const localStyles = StyleSheet.create({
     minWidth: 18,
     minHeight: 18,
     borderRadius: radius.pill,
-    backgroundColor: colors.danger,
+    backgroundColor: colors.coral,
     paddingHorizontal: space.xs,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  badgeText: { color: '#FFFFFF', fontSize: fontSize.tiny, fontWeight: '700' },
+  badgeText: { color: colors.deep, fontSize: fontSize.tiny, fontWeight: '700' },
 });

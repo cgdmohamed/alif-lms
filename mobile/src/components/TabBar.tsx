@@ -13,7 +13,7 @@ import {
 import { Text } from './ui/Typography';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
-import { colors, elevation, fontSize, minTouch, motion, radius } from '../theme';
+import { colors, elevation, minTouch, motion, radius } from '../theme';
 import { rtlViewProps } from '../webRtl';
 
 export const MOBILE_TAB_TITLES = {
@@ -58,7 +58,7 @@ export function TabBar({
   bottomInset?: number;
 }) {
   const { width } = useWindowDimensions();
-  const available = Math.max(MIN_TAB_WIDTH, width - SCREEN_INSET * 2 - 2);
+  const available = Math.max(MIN_TAB_WIDTH, Math.min(width - SCREEN_INSET * 2, 480) - 16);
   const tabWidth = Math.max(MIN_TAB_WIDTH, available / tabs.length);
   const contentWidth = tabWidth * tabs.length;
   const scrollable = contentWidth > available + 0.5;
@@ -102,7 +102,7 @@ export function TabBar({
             styles.indicator,
             styles.indicatorRTL,
             {
-              width: tabWidth - 8,
+              width: tabWidth - 6,
               transform: [{ translateX: Animated.multiply(indicator, -1) }],
             },
           ]}
@@ -128,7 +128,7 @@ export function TabBar({
           >
             <Icon
               name={TAB_ICONS[key]}
-              size={24}
+              size={22}
               color={isActive ? colors.primary : colors.muted}
             />
             <Text style={[styles.label, { color: isActive ? colors.primary : colors.muted }]}>
@@ -171,15 +171,15 @@ const styles = StyleSheet.create({
   },
   pill: {
     width: '100%',
+    maxWidth: 480,
     height: PILL_HEIGHT,
+    paddingHorizontal: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.neutral,
-    overflow: 'hidden',
+    borderWidth: 0,
     ...elevation.floating,
   },
-  scroll: { flex: 1 },
+  scroll: { flex: 1, overflow: 'hidden' },
   scrollContent: { alignItems: 'center' },
   track: {
     height: PILL_HEIGHT,
@@ -189,19 +189,20 @@ const styles = StyleSheet.create({
   },
   indicator: {
     position: 'absolute',
-    top: 6,
-    height: PILL_HEIGHT - 12,
+    top: 8,
+    height: PILL_HEIGHT - 16,
     borderRadius: radius.pill,
     backgroundColor: colors.selected,
   },
-  indicatorRTL: { right: 4 },
+  indicatorRTL: { start: 3 },
   tab: {
     minHeight: minTouch,
+    height: PILL_HEIGHT - 16,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
     zIndex: 1,
   },
   pressed: { transform: [{ scale: 0.96 }] },
-  label: { fontSize: fontSize.tiny, fontWeight: '500' },
+  label: { fontSize: 11, lineHeight: 16, fontWeight: '500', textAlign: 'center' },
 });
