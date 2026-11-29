@@ -12,11 +12,13 @@ export function useSchoolOptions() {
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(() => {
-    // Finance staff need a tenant picker for scoped reads but do not have SCHOOL_MANAGE.
+    // Scoped staff need a tenant picker: SCHOOL_MANAGE can list schools, while
+    // finance staff intentionally lack that permission and use the billing picker.
+    const isOwner = me?.globalRole === 'PLATFORM_OWNER';
+    const canListSchools = isOwner || Boolean(me?.permissions?.includes('SCHOOL_MANAGE'));
     const isScopedFinance =
-      me?.globalRole !== 'PLATFORM_OWNER' &&
-      Boolean(me?.permissions?.includes('FINANCE_MANAGE'));
-    if (me?.globalRole === 'PLATFORM_OWNER' || isScopedFinance) {
+      !isOwner && !canListSchools && Boolean(me?.permissions?.includes('FINANCE_MANAGE'));
+    if (canListSchools || isScopedFinance) {
       setLoading(true);
       const request = isScopedFinance
         ? api<Option[]>('/billing/school-options')

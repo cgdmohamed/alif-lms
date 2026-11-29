@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import {
+  BarChart3,
   BookPlus,
   Building2,
   FileUp,
@@ -33,7 +34,8 @@ export type TabKey =
   | 'announcements'
   | 'staff'
   | 'instructors'
-  | 'audit';
+  | 'audit'
+  | 'reports';
 
 export type NavAction =
   | 'manage-school'
@@ -63,11 +65,12 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'staff', label: 'فريق المنصة', icon: ShieldCheck },
   { key: 'instructors', label: 'المحاضرون', icon: GraduationCap },
   { key: 'audit', label: 'سجل التدقيق', icon: ShieldCheck },
+  { key: 'reports', label: 'التقارير', icon: BarChart3 },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الرئيسية', keys: ['overview'] },
-  { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors', 'audit'] },
+  { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors', 'audit', 'reports'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
 ];
 
@@ -134,6 +137,18 @@ export function hasPlatformPermission(me: Me | null, permission: PlatformPermiss
   return Boolean(me?.permissions?.includes(permission));
 }
 
+/** Reports reuse existing static roles; the server repeats every check. */
+export function canViewReports(me: Me | null, session: Session | null): boolean {
+  const { globalRole, schoolRole } = resolveContext(me, session);
+  return (
+    globalRole === 'PLATFORM_OWNER' ||
+    hasPlatformPermission(me, 'SCHOOL_MANAGE') ||
+    hasPlatformPermission(me, 'FINANCE_MANAGE') ||
+    schoolRole === 'SCHOOL_ADMIN' ||
+    schoolRole === 'SCHOOL_TEACHER'
+  );
+}
+
 export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const { globalRole, schoolRole } = resolveContext(me, session);
   const staffTabs: TabKey[] = canViewStaff(me, session) ? ['staff', 'instructors'] : [];
@@ -143,6 +158,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   // read the log, and the server scopes school admins to their own schoolId.
   const auditTab: TabKey[] =
     globalRole === 'PLATFORM_OWNER' || schoolRole === 'SCHOOL_ADMIN' ? ['audit'] : [];
+  const reportsTab: TabKey[] = canViewReports(me, session) ? ['reports'] : [];
   if (globalRole === 'PLATFORM_OWNER') {
     return [
       'overview',
@@ -153,21 +169,31 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
       'announcements',
       ...staffTabs,
       ...auditTab,
+      ...reportsTab,
     ];
   }
   // Operations can inspect and manage schools through SCHOOL_MANAGE; the rest
   // of the platform tabs remain owner-only.
   if (globalRole === 'PLATFORM_OPERATIONS') {
-    return ['overview', ...schoolManageTab, ...financeTab, ...staffTabs];
+    return ['overview', ...schoolManageTab, ...financeTab, ...staffTabs, ...reportsTab];
   }
   if (hasPlatformPermission(me, 'FINANCE_MANAGE')) {
-    return ['overview', ...financeTab, ...staffTabs];
+    return ['overview', ...financeTab, ...staffTabs, ...reportsTab];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
-    return ['overview', 'library', 'billing', 'live', 'announcements', ...staffTabs, ...auditTab];
+    return [
+      'overview',
+      'library',
+      'billing',
+      'live',
+      'announcements',
+      ...staffTabs,
+      ...auditTab,
+      ...reportsTab,
+    ];
   }
   if (schoolRole === 'SCHOOL_TEACHER' || globalRole === 'PLATFORM_INSTRUCTOR') {
-    return ['overview', 'library', 'live', ...staffTabs];
+    return ['overview', 'library', 'live', ...staffTabs, ...reportsTab];
   }
   return ['overview', ...staffTabs];
 }
