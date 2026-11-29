@@ -45,6 +45,7 @@ import { useNotificationTaps } from './src/notifications/useNotificationTaps';
 import { AssignmentsScreen } from './src/screens/AssignmentsScreen';
 import { CourseDetailScreen } from './src/screens/CourseDetailScreen';
 import { CoursesScreen } from './src/screens/CoursesScreen';
+import { LessonScreen } from './src/screens/LessonScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { QuizzesScreen } from './src/screens/QuizzesScreen';
 import { LiveRoomScreen } from './src/screens/LiveRoomScreen';
@@ -64,7 +65,8 @@ type Route =
   | { key: 'courses' }
   | { key: 'quizzes' }
   | { key: 'assignments' }
-  | { key: 'course'; courseId: string; lessonId?: string }
+  | { key: 'course'; courseId: string }
+  | { key: 'lesson'; courseId: string; lessonId: string }
   | { key: 'live' }
   | { key: 'schedule' }
   | { key: 'notifications' }
@@ -74,11 +76,12 @@ type Route =
 const TITLES: Record<Route['key'], string> = {
   ...MOBILE_TAB_TITLES,
   course: 'تفاصيل الدورة',
+  lesson: 'الدرس',
   room: 'غرفة اللقاء',
 };
 
 function isStackRoute(route: Route): boolean {
-  return route.key === 'course' || route.key === 'room';
+  return route.key === 'course' || route.key === 'lesson' || route.key === 'room';
 }
 
 /** Student login is code-only; staff links are kept ready for a staff session. */
@@ -152,14 +155,14 @@ function Navigator() {
         return;
       }
       if (target.kind === 'course') {
-        openLinkedRoute(
-          {
-            key: 'course',
-            courseId: target.courseId,
-            ...(target.lessonId ? { lessonId: target.lessonId } : {}),
-          },
-          'notifications',
-        );
+        if (target.lessonId) {
+          openLinkedRoute(
+            { key: 'lesson', courseId: target.courseId, lessonId: target.lessonId },
+            'notifications',
+          );
+        } else {
+          openLinkedRoute({ key: 'course', courseId: target.courseId }, 'notifications');
+        }
         return;
       }
       // Live hints carry only an id: load the session and token, then fall back
@@ -246,11 +249,15 @@ function Navigator() {
 
   useEffect(() => {
     setCourseTitle('');
-  }, [route.key, route.key === 'course' ? route.courseId : undefined]);
+  }, [
+    route.key,
+    route.key === 'course' ? route.courseId : undefined,
+    route.key === 'lesson' ? `${route.courseId}:${route.lessonId}` : undefined,
+  ]);
 
   const headerTitle =
-    route.key === 'course'
-      ? courseTitle || TITLES.course
+    route.key === 'course' || route.key === 'lesson'
+      ? courseTitle || TITLES[route.key]
       : route.key === 'room'
         ? route.session.course?.title ?? TITLES.room
         : TITLES[route.key];
@@ -279,7 +286,6 @@ function Navigator() {
   if (!session) return <LoginScreen />;
 
   const tabs = visibleMobileTabs(me, session);
-  const student = isStudentSession(me, session);
   const inRoom = route.key === 'room';
   // Header-only routes have no bottom destination, so the pill shows no active tab.
   const activeTab: MobileTabKey | null = tabs.includes(route.key as MobileTabKey)
@@ -360,25 +366,34 @@ function Navigator() {
         }}
       >
         {route.key === 'courses' && (
-          <CoursesScreen
-            onSelect={(courseId) => pushRoute({ key: 'course', courseId })}
-            onQuickNavigate={student ? switchTab : undefined}
-          />
+          <CoursesScreen onSelect={(courseId) => pushRoute({ key: 'course', courseId })} />
         )}
         {route.key === 'quizzes' && (
           <QuizzesScreen
-            onOpenQuiz={(courseId, lessonId) => pushRoute({ key: 'course', courseId, lessonId })}
+            onOpenQuiz={(courseId, lessonId) => pushRoute({ key: 'lesson', courseId, lessonId })}
           />
         )}
         {route.key === 'assignments' && (
           <AssignmentsScreen
-            onOpenAssignment={(courseId, lessonId) => pushRoute({ key: 'course', courseId, lessonId })}
+            onOpenAssignment={(courseId, lessonId) =>
+              lessonId
+                ? pushRoute({ key: 'lesson', courseId, lessonId })
+                : pushRoute({ key: 'course', courseId })
+            }
           />
         )}
         {route.key === 'course' && (
           <CourseDetailScreen
             courseId={route.courseId}
-            initialLessonId={route.lessonId}
+            onTitleChange={setCourseTitle}
+            onOpenLesson={(courseId, lessonId) => pushRoute({ key: 'lesson', courseId, lessonId })}
+            onJoinLive={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })}
+          />
+        )}
+        {route.key === 'lesson' && (
+          <LessonScreen
+            courseId={route.courseId}
+            lessonId={route.lessonId}
             onTitleChange={setCourseTitle}
             onJoinLive={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })}
           />
