@@ -201,6 +201,7 @@ export type Lesson = {
 };
 
 export type Submission = {
+  achievements?: Achievement[];
   id: string;
   lessonId: string;
   text?: string | null;
@@ -213,9 +214,16 @@ export type Submission = {
 };
 
 export type Module = { id: string; title: string; order: number; lessons: Lesson[] };
-export type CourseDetail = Course & { modules: Module[] };
+export type Achievement = { key: string; earnedAt: string; courseTitle: string | null };
+export type CourseLearningProgress = {
+  completedLessonIds: string[];
+  completableLiveLessonIds: string[];
+  progress: { pct: number; completedLessons: number; totalLessons: number; updatedAt: string | null } | null;
+};
+export type CourseDetail = Course & { modules: Module[]; learningProgress?: CourseLearningProgress };
 
 export type ActivityResult = {
+  achievements?: Achievement[];
   runId: string;
   mode: 'QUIZ' | 'PRACTICE' | 'LIVE';
   resultStatus: 'GRADED' | 'PENDING' | 'POLL' | 'UNANSWERED' | 'INVALID';
@@ -236,6 +244,7 @@ export type ActivityResult = {
 };
 
 export type QuizResult = {
+  achievements?: Achievement[];
   runId?: string;
   mode?: 'QUIZ' | 'PRACTICE' | 'LIVE';
   resultStatus?: 'GRADED' | 'PENDING' | 'POLL' | 'UNANSWERED' | 'INVALID';
@@ -286,6 +295,7 @@ export type MyQuiz = {
   moduleTitle: string;
   questionCount: number;
   activityKind?: string | null;
+  latestResult?: { resultStatus: ActivityResult['resultStatus']; scorePercent: number | null } | null;
 };
 
 export type LiveSession = {
@@ -377,6 +387,8 @@ export type StudentProfile = {
     submissions: number;
     attendedSessions: number;
   };
+  achievements?: Achievement[];
+  completionHistoryAsOf?: string;
   completionHistory?: Array<{ day: string; count: number }>;
   courses: Array<{
     courseId: string;

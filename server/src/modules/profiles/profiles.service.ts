@@ -82,7 +82,7 @@ export async function getStudentProfile(
       orderBy: { title: 'asc' },
     });
 
-    const [progressRows, attempts, submissions, liveSessions, completions] = await Promise.all([
+    const [progressRows, attempts, submissions, liveSessions, completions, achievements] = await Promise.all([
       tx.progress.findMany({
         where: { schoolId, studentId, courseId: { in: courseIds } },
         select: { courseId: true, pct: true, completedLessons: true, totalLessons: true, updatedAt: true },
@@ -145,9 +145,14 @@ export async function getStudentProfile(
         take: 20,
       }),
       tx.lessonCompletion.findMany({
-        where: { schoolId, studentId, courseId: { in: courseIds } },
+        where: { schoolId, studentId },
         select: { courseId: true, lessonId: true, completedAt: true },
         orderBy: { completedAt: 'asc' },
+      }),
+      tx.studentAchievement.findMany({
+        where: { schoolId, studentId },
+        select: { key: true, earnedAt: true, courseTitle: true },
+        orderBy: [{ earnedAt: 'desc' }, { key: 'asc' }],
       }),
     ]);
 
@@ -294,6 +299,8 @@ export async function getStudentProfile(
         submissions: submissions.length,
         attendedSessions: liveViews.filter((item) => item.hasAttendance).length,
       },
+      achievements,
+      completionHistoryAsOf: new Date().toISOString().slice(0, 10),
       completionHistory: [...dailyCompletions].map(([day, count]) => ({ day, count })),
       courses: courseViews,
       submissions: submissionViews,

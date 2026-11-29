@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import { Platform, StyleSheet, View, type TextInputInstance, type ViewProps } from 'react-native';
 import { Text, TextInput } from '../ui/Typography';
 import { colors, font, fontSize, lineHeight, minTouch, space } from '../../theme';
-import { rtlViewProps } from '../../webRtl';
 
 /**
  * Student access codes are always ALF-XXXX-XXXX. The two groups are separate
@@ -68,14 +67,34 @@ export function AccessCodeInput({
   const fieldStyle = [localStyles.field, invalid && localStyles.fieldInvalid, disabled && localStyles.fieldDisabled];
   const complete = groups[0].length === GROUP_LENGTH && groups[1].length === GROUP_LENGTH;
 
+  const webDirection = Platform.OS === 'web' ? ({ dir: 'ltr' } as unknown as ViewProps) : {};
   return (
-    <View
-      {...rtlViewProps}
-      style={localStyles.row}
-      accessible
-      accessibilityLabel="رمز الدخول بصيغة ALF-XXXX-XXXX"
-    >
-      {/* Rendered in reverse so the LTR code reads left-to-right inside RTL. */}
+    <View {...webDirection} style={localStyles.row}
+      accessibilityRole="group" accessibilityLabel="رمز الدخول بصيغة ALF-XXXX-XXXX">
+      <View style={localStyles.prefix} accessible={false}>
+        <Text style={localStyles.prefixText}>ALF</Text>
+      </View>
+      <Text style={localStyles.separator} accessible={false}>-</Text>
+      <TextInput
+        ref={firstRef}
+        style={[fieldStyle, localStyles.group]}
+        value={groups[0]}
+        placeholder="XXXX"
+        placeholderTextColor={colors.muted}
+        maxLength={16}
+        autoCapitalize="characters"
+        autoCorrect={false}
+        autoComplete="off"
+        keyboardType="ascii-capable"
+        editable={!disabled}
+        returnKeyType="next"
+        accessibilityLabel="المجموعة الأولى من رمز الدخول، أربعة أحرف"
+        accessibilityHint="أدخل أول أربعة أحرف بعد ALF"
+        accessibilityState={{ disabled }}
+        onChangeText={(text) => handleChange(0, text)}
+        onSubmitEditing={() => secondRef.current?.focus()}
+      />
+      <Text style={localStyles.separator} accessible={false}>-</Text>
       <TextInput
         ref={secondRef}
         style={[fieldStyle, localStyles.group]}
@@ -101,30 +120,6 @@ export function AccessCodeInput({
           if (event.nativeEvent.key === 'Backspace' && groups[1].length === 0) firstRef.current?.focus();
         }}
       />
-      <Text style={localStyles.separator} accessible={false}>-</Text>
-      <TextInput
-        ref={firstRef}
-        style={[fieldStyle, localStyles.group]}
-        value={groups[0]}
-        placeholder="XXXX"
-        placeholderTextColor={colors.muted}
-        maxLength={16}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        autoComplete="off"
-        keyboardType="ascii-capable"
-        editable={!disabled}
-        returnKeyType="next"
-        accessibilityLabel="المجموعة الأولى من رمز الدخول، أربعة أحرف"
-        accessibilityHint="أدخل أول أربعة أحرف بعد ALF"
-        accessibilityState={{ disabled }}
-        onChangeText={(text) => handleChange(0, text)}
-        onSubmitEditing={() => secondRef.current?.focus()}
-      />
-      <Text style={localStyles.separator} accessible={false}>-</Text>
-      <View style={localStyles.prefix} accessible={false}>
-        <Text style={localStyles.prefixText}>ALF</Text>
-      </View>
     </View>
   );
 }
@@ -133,6 +128,7 @@ const localStyles = StyleSheet.create({
   row: {
     width: '100%',
     flexDirection: 'row',
+    direction: 'ltr',
     alignItems: 'center',
     justifyContent: 'flex-start',
     gap: space.sm,

@@ -1,5 +1,8 @@
 import {
   ACTIVITY_CAPABILITIES,
+  gridEntry,
+  gridSelectionCells,
+  gridSelectionKey,
   normalizeText,
   STRICT_TEXT_NORMALIZATION,
   type ActivityAnswer,
@@ -119,11 +122,11 @@ export function assertActivityAnswerValid(
       break;
     }
     case 'WORD_SEARCH': {
-      if (spec.kind !== 'WORD_SEARCH') throw new AnswerKindMismatchError();
-      const ids = new Set(spec.words.map((word) => word.id));
+      if (config.kind !== 'WORD_SEARCH') throw new AnswerKindMismatchError();
       if (
-        new Set(answer.selectedWordIds).size !== answer.selectedWordIds.length ||
-        answer.selectedWordIds.some((id) => !ids.has(id))
+        answer.paths.length > config.targets.length ||
+        new Set(answer.paths.map(gridSelectionKey)).size !== answer.paths.length ||
+        answer.paths.some((path) => !gridSelectionCells(config.grid, path))
       ) {
         invalid();
       }
@@ -263,24 +266,22 @@ export function gradeActivity(
       break;
     }
     case 'WORD_SEARCH': {
-      if (spec.kind !== 'WORD_SEARCH') throw new AnswerKindMismatchError();
-      const selected = answer.selectedWordIds;
-      // Each target is scored separately, like crossword entries and blanks.
+      if (spec.kind !== 'WORD_SEARCH' || config.kind !== 'WORD_SEARCH') {
+        throw new AnswerKindMismatchError();
+      }
+      const selected = new Map(answer.paths.map(path => [gridSelectionKey(path), path]));
       draft = spec.words.map((word, ordinal) => {
-        const found = selected.includes(word.id);
+        const cells = gridEntry(word.start, word.direction, word.value.length);
+        const end = cells[cells.length - 1];
+        const path = selected.get(gridSelectionKey({ start: word.start, end }));
+        const spelling = cells.map(({ row, col }) => config.grid[row]?.[col] ?? '').join('');
         return {
           ordinal,
           itemId: word.id,
-          answer: {
-            kind: answer.kind,
-            selectedWordIds: found ? [word.id] : [],
-          },
+          answer: { kind: answer.kind, paths: path ? [path] : [] },
           answerIndex: -1,
-          correct: found,
-          status:
-            selected.length === 0
-              ? ActivityResultStatus.UNANSWERED
-              : ActivityResultStatus.GRADED,
+          correct: Boolean(path) && normalized(spelling, options) === normalized(word.value, options),
+          status: selected.size === 0 ? ActivityResultStatus.UNANSWERED : ActivityResultStatus.GRADED,
         };
       });
       break;

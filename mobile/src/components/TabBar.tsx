@@ -39,7 +39,9 @@ const TAB_ICONS: Record<MobileTabKey, IconName> = {
 };
 
 const SCREEN_INSET = 16;
-const PILL_HEIGHT = 72;
+export function tabBarHeight(fontScale: number) {
+  return Math.max(72, 40 + 32 * Math.max(1, fontScale));
+}
 const MIN_TAB_WIDTH = 48;
 
 /**
@@ -57,9 +59,10 @@ export function TabBar({
   onChange: (key: MobileTabKey) => void;
   bottomInset?: number;
 }) {
-  const { width } = useWindowDimensions();
+  const { width, fontScale } = useWindowDimensions();
+  const height = tabBarHeight(fontScale);
   const available = Math.max(MIN_TAB_WIDTH, Math.min(width - SCREEN_INSET * 2, 480) - 16);
-  const tabWidth = Math.max(MIN_TAB_WIDTH, available / tabs.length);
+  const tabWidth = Math.max(MIN_TAB_WIDTH, 40 * Math.max(1, fontScale), available / tabs.length);
   const contentWidth = tabWidth * tabs.length;
   const scrollable = contentWidth > available + 0.5;
   const activeIndex = active ? tabs.indexOf(active) : -1;
@@ -81,7 +84,7 @@ export function TabBar({
   const content = (
     <View
       {...rtlViewProps}
-      style={[styles.track, { width: contentWidth }]}
+      style={[styles.track, { width: contentWidth, height }]}
       accessibilityRole="tablist"
     >
       {activeIndex >= 0 ? (
@@ -91,6 +94,7 @@ export function TabBar({
             styles.indicatorRTL,
             {
               width: tabWidth - 6,
+              height: height - 16,
               transform: [{ translateX: Animated.multiply(indicator, -1) }],
             },
           ]}
@@ -110,7 +114,7 @@ export function TabBar({
             hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
             style={({ pressed }) => [
               styles.tab,
-              { width: tabWidth },
+              { width: tabWidth, height: height - 16 },
               pressed && !reduceMotion && styles.pressed,
             ]}
           >
@@ -130,7 +134,7 @@ export function TabBar({
 
   return (
     <View style={[styles.outer, { bottom: 12 + bottomInset }]}>
-      <View style={styles.pill}>
+      <View style={[styles.pill, { height }]}>
         {scrollable ? (
           <ScrollView
             {...rtlViewProps}
@@ -160,7 +164,6 @@ const styles = StyleSheet.create({
   pill: {
     width: '100%',
     maxWidth: 480,
-    height: PILL_HEIGHT,
     paddingHorizontal: 8,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
@@ -170,7 +173,6 @@ const styles = StyleSheet.create({
   scroll: { flex: 1, overflow: 'hidden' },
   scrollContent: { alignItems: 'center' },
   track: {
-    height: PILL_HEIGHT,
     flexDirection: 'row',
     alignItems: 'center',
     position: 'relative',
@@ -178,14 +180,12 @@ const styles = StyleSheet.create({
   indicator: {
     position: 'absolute',
     top: 8,
-    height: PILL_HEIGHT - 16,
     borderRadius: radius.pill,
     backgroundColor: colors.selected,
   },
   indicatorRTL: { start: 3 },
   tab: {
     minHeight: minTouch,
-    height: PILL_HEIGHT - 16,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,

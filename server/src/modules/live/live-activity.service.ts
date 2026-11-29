@@ -1,7 +1,6 @@
 import {
   ACTIVITY_CAPABILITIES,
   LIVE_ACTIVITY_EVENT,
-  type ActivityConfig,
   type LiveActivityGroupSummary,
   type LiveActivityInfo,
   type LiveActivityLaunchView,
@@ -18,6 +17,7 @@ import { withSystem } from '../../db.js';
 import { realtime } from '../realtime/realtime.js';
 import type { AuthContext } from '../../types/auth.js';
 import { badRequest, forbidden } from '../../utils/http-error.js';
+import { toPublicActivityConfig } from '../activities/activity-public.js';
 import {
   activityAnswerSpecSchema,
   activityConfigSchema,
@@ -34,6 +34,7 @@ type LaunchRow = {
   sessionId: string;
   lessonId: string;
   config: Prisma.JsonValue;
+  answerSpec: Prisma.JsonValue;
   participantMode: 'INDIVIDUAL' | 'GROUP';
   groupContext: Prisma.JsonValue;
   maxScore: number;
@@ -67,7 +68,7 @@ function toView(launch: LaunchRow, title: string): LiveActivityLaunchView {
   return {
     ...toInfo(launch),
     title,
-    config: activityConfigSchema.parse(launch.config) as ActivityConfig,
+    config: activityConfigSchema.parse(toPublicActivityConfig(launch.config, launch.answerSpec)),
     closedAt: launch.closedAt?.toISOString() ?? null,
   };
 }

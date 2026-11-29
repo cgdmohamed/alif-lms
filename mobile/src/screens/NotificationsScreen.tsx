@@ -7,6 +7,8 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
+import { useReducedMotion } from '../components/ui/motion';
+import { BottomSheet } from '../components/ui/BottomSheet';
 import { Text } from '../components/ui/Typography';
 import {
   deleteNotification,
@@ -157,14 +159,6 @@ const localStyles = StyleSheet.create({
   itemMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   itemTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xs },
   dateHeading: { color: colors.muted, fontFamily: font.medium, fontSize: fontSize.label, marginTop: space.sm },
-  itemActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  itemActionButton: { flexGrow: 1, flexBasis: 120, paddingHorizontal: space.sm },
-  itemActionText: {
-    fontFamily: font.medium,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    fontWeight: '500',
-  },
   snackbar: {
     position: 'absolute',
     bottom: space.md,
@@ -212,8 +206,10 @@ export function NotificationsScreen({
   onUnreadChange: (count: number) => void;
   onOpen: (notification: NotificationDto) => void;
 }) {
+  const reducedMotion = useReducedMotion();
   const [expandedActions, setExpandedActions] = useState<string | null>(null);
   const [items, setItems] = useState<NotificationDto[]>([]);
+  const actionItem = items.find(item => item.id === expandedActions);
   const itemsRef = useRef<NotificationDto[]>([]);
   itemsRef.current = items;
   const [cursor, setCursor] = useState<string | null>(null);
@@ -258,7 +254,7 @@ export function NotificationsScreen({
           const fresh = result.items.filter((item) => !known.has(item.id));
           if (fresh.length) {
             setItems((current) => [...fresh, ...current]);
-            if (scrollOffset.current < 48) scrollRef.current?.scrollTo({ y: 0, animated: true });
+            if (scrollOffset.current < 48) scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
             else setNewCount((count) => count + fresh.length);
           }
         }
@@ -403,7 +399,7 @@ export function NotificationsScreen({
           accessibilityRole="button"
           accessibilityLabel={`${newCount} إشعارات جديدة، اضغط للانتقال إليها`}
           onPress={() => {
-            scrollRef.current?.scrollTo({ y: 0, animated: true });
+            scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
             setNewCount(0);
           }}
           style={localStyles.newPill}
@@ -493,7 +489,7 @@ export function NotificationsScreen({
               <View style={localStyles.itemTop}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`فتح الإشعار: ${item.title}`}
+                accessibilityLabel={`فتح الإشعار: ${item.title}${unread ? "، غير مقروء" : ""}`}
                 accessibilityHint={item.body}
                 onPress={() => open(item)}
                 style={localStyles.itemPress}
@@ -517,29 +513,9 @@ export function NotificationsScreen({
                   </View>
                 </View>
               </Pressable>
-              <IconButton icon="chevronDown" label={expandedActions === item.id ? "إخفاء إجراءات الإشعار" : "إجراءات الإشعار"} onPress={() => setExpandedActions(current => current === item.id ? null : item.id)} tone="muted" style={{ borderWidth: 0 }} />
+              <IconButton icon="settings" label={`إجراءات الإشعار: ${item.title}`}
+                onPress={() => setExpandedActions(item.id)} tone="muted" style={{ borderWidth: 0 }} />
               </View>
-              {expandedActions === item.id ? <View style={localStyles.itemActions}>
-                {unread ? (
-                  <AppButton
-                    label="تحديد كمقروء"
-                    variant="secondary"
-                    busy={busyId === item.id}
-                    onPress={() => void markRead(item)}
-                    style={localStyles.itemActionButton}
-                    textStyle={localStyles.itemActionText}
-                  />
-                ) : null}
-                <AppButton
-                  label="حذف"
-                  variant="danger"
-                  icon="trash"
-                  disabled={busyId !== null}
-                  onPress={() => requestDelete(item)}
-                  style={localStyles.itemActionButton}
-                  textStyle={localStyles.itemActionText}
-                />
-              </View> : null}
               </View>
             </View>
           );
@@ -554,6 +530,18 @@ export function NotificationsScreen({
           />
         ) : null}
       </ScrollView>
+
+      <BottomSheet visible={Boolean(actionItem)} title={actionItem?.title ?? 'إجراءات الإشعار'}
+        close={() => setExpandedActions(null)}>
+        {actionItem && !actionItem.readAt ? <AppButton
+          label="تحديد كمقروء" variant="secondary" busy={busyId === actionItem.id}
+          onPress={() => { setExpandedActions(null); void markRead(actionItem); }}
+        /> : null}
+        {actionItem ? <AppButton
+          label="حذف الإشعار" variant="danger" icon="trash" disabled={busyId !== null}
+          onPress={() => { setExpandedActions(null); requestDelete(actionItem); }}
+        /> : null}
+      </BottomSheet>
 
       {snackbar ? (
         <View style={localStyles.snackbar} accessible accessibilityLiveRegion="polite">

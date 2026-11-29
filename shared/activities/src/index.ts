@@ -6,3 +6,4 @@ export * from './schema-descriptors.js';
 export * from './blank-text.js';
 export * from './defaults.js';
 export * from './live.js';
+export * from './grid.js';

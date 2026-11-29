@@ -1,19 +1,20 @@
-import { useState, type ComponentProps } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { forwardRef, useState, type ComponentProps } from 'react';
+import { StyleSheet, View, type TextInputInstance } from 'react-native';
 import { Text, TextInput } from '../ui/Typography';
 import { SelectableOption } from '../ui/SelectableOption';
 import { AppButton } from '../ui/AppButton';
 import { colors, fontSize, lineHeight, minTouch, radius, space } from '../../theme';
 
-export function LabeledInput({ label, style, onFocus, onBlur, ...props }: ComponentProps<typeof TextInput> & { label: string }) {
-  const [focused, setFocused] = useState(false);
-  return <View style={[styles.inputShell, focused && styles.focused]}>
-    <Text style={styles.label}>{label}</Text>
-    <TextInput {...props} accessibilityLabel={props.accessibilityLabel ?? label}
-      style={[styles.input, style]} onFocus={e => { setFocused(true); onFocus?.(e); }}
-      onBlur={e => { setFocused(false); onBlur?.(e); }} />
-  </View>;
-}
+export const LabeledInput = forwardRef<TextInputInstance, ComponentProps<typeof TextInput> & { label: string }>(
+  function LabeledInput({ label, style, onFocus, onBlur, ...props }, ref) {
+    const [focused, setFocused] = useState(false);
+    return <View style={[styles.inputShell, focused && styles.focused]}>
+      <Text style={styles.label}>{label}</Text>
+      <TextInput ref={ref} {...props} accessibilityLabel={props.accessibilityLabel ?? label}
+        style={[styles.input, style]} onFocus={e => { setFocused(true); onFocus?.(e); }}
+        onBlur={e => { setFocused(false); onBlur?.(e); }} />
+    </View>;
+});
 
 export function MatchingControl({ left, right, pairs, onChange }: {
   left: string[]; right: string[]; pairs: Record<string, string>; onChange: (next: Record<string, string>) => void;
@@ -58,7 +59,7 @@ const styles = StyleSheet.create({
   section: { gap: space.xs, paddingBottom: space.md },
   heading: { color: colors.deep, fontWeight: '700', fontSize: fontSize.body, textAlign: 'right' },
   label: { color: colors.muted, fontSize: fontSize.label, textAlign: 'right' },
-  inputShell: { borderWidth: 1, borderColor: colors.neutral, backgroundColor: colors.soft,
+  inputShell: { borderWidth: 1, borderColor: colors.neutral, backgroundColor: colors.surface,
     borderRadius: radius.md, padding: space.md, gap: space.xs },
   focused: { borderColor: colors.primary, backgroundColor: colors.surface },
   input: { minHeight: minTouch, fontSize: fontSize.body, lineHeight: lineHeight.body,

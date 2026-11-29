@@ -12,6 +12,7 @@ import {
 import { Text } from './Typography';
 import { Icon } from '../Icon';
 import { colors, fontSize, radius, space } from '../../theme';
+import { useReducedMotion } from './motion';
 import { AppButton } from './AppButton';
 
 /**
@@ -41,6 +42,7 @@ export function ConfirmDialog({
   onConfirm: () => void;
   onCancel: () => void;
 }) {
+  const reduced = useReducedMotion();
   const safeRef = useRef<ViewInstance>(null);
 
   useEffect(() => {
@@ -55,23 +57,22 @@ export function ConfirmDialog({
     <Modal
       visible
       transparent
-      animationType="fade"
+      animationType={reduced ? 'none' : 'fade'}
       onRequestClose={onCancel}
       accessibilityViewIsModal
       statusBarTranslucent
     >
       <View style={localStyles.backdrop}>
         <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="إغلاق التأكيد"
+          accessible={false}
+          focusable={false}
           onPress={onCancel}
           style={localStyles.backdropPress}
         />
         <View
           style={localStyles.card}
-          accessible
-          accessibilityRole="alert"
-          accessibilityLabel={`${title}. ${message}`}
+          accessibilityRole="alertdialog"
+          accessibilityLabel={title}
         >
           <View style={localStyles.heading}>
             <Icon name={destructive ? 'warning' : 'info'} size={22} color={destructive ? colors.danger : colors.primary} />

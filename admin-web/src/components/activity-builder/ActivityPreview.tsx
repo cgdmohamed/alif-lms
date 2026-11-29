@@ -2,6 +2,10 @@ import { useEffect, useState } from 'react';
 import {
   blankPassage,
   emptyAnswer,
+  gridKey,
+  gridSelectionCells,
+  gridSelectionKey,
+  type GridPosition,
   type ActivityAnswer,
   type ActivityConfig,
   type ActivityKind,
@@ -65,10 +69,14 @@ function ChoiceButton({
 export function ActivityPreview({ definition }: { definition: ActivityDefinition }) {
   const config = definition.config;
   const [answer, setAnswer] = useState<ActivityAnswer>(() => emptyAnswer(config.kind));
+  const [searchStart, setSearchStart] = useState<GridPosition | null>(null);
+  const [searchError, setSearchError] = useState(false);
   const [remaining, setRemaining] = useState<number | null>(null);
 
   useEffect(() => {
     setAnswer(emptyAnswer(config.kind));
+    setSearchStart(null);
+    setSearchError(false);
   }, [config.kind]);
 
   useEffect(() => {
@@ -143,30 +151,43 @@ export function ActivityPreview({ definition }: { definition: ActivityDefinition
       </div>
     ));
   } else if (config.kind === 'WORD_SEARCH' && answer.kind === 'WORD_SEARCH') {
-    fields = (
-      <>
-        <div dir="ltr" className="space-y-1 rounded-lg border bg-muted/20 p-3 font-mono text-sm tracking-widest">
-          {config.grid.map((row, index) => (
-            <div key={index}>{row.join(' ')}</div>
-          ))}
-        </div>
-        {config.targets.map((target) => (
-          <ChoiceButton
-            key={target.id}
-            label={target.label}
-            selected={answer.selectedWordIds.includes(target.id)}
-            onClick={() =>
-              setAnswer({
-                ...answer,
-                selectedWordIds: answer.selectedWordIds.includes(target.id)
-                  ? answer.selectedWordIds.filter((id) => id !== target.id)
-                  : [...answer.selectedWordIds, target.id],
-              })
-            }
-          />
+    const marked = new Set(answer.paths.flatMap(path => (gridSelectionCells(config.grid, path) ?? []).map(gridKey)));
+    fields = <>
+      <p className="text-sm">اختر الحرف الأول ثم الأخير في خط مستقيم.</p>
+      <div dir="ltr" className="overflow-auto rounded-lg border p-2">
+        {config.grid.map((row, r) => (
+          <div key={r} className="flex">
+            {row.map((cell, col) => {
+              const end = { row: r, col };
+              const key = gridKey(end);
+              const selected = marked.has(key) || (searchStart && gridKey(searchStart) === key);
+              return <button key={col} type="button" disabled={!cell}
+                aria-label={`${cell}، صف ${r + 1}، عمود ${col + 1}`}
+                aria-pressed={Boolean(selected)}
+                className={cn('size-12 shrink-0 border focus-visible:outline-primary', selected && 'bg-primary/15')}
+                onClick={() => {
+                  setSearchError(false);
+                  if (!searchStart) { setSearchStart(end); return; }
+                  const path = { start: searchStart, end };
+                  setSearchStart(null);
+                  if (!gridSelectionCells(config.grid, path)) { setSearchError(true); return; }
+                  if (answer.paths.length < config.targets.length &&
+                      !answer.paths.some(item => gridSelectionKey(item) === gridSelectionKey(path))) {
+                    setAnswer({ ...answer, paths: [...answer.paths, path] });
+                  }
+                }}
+              >{cell}</button>;
+            })}
+          </div>
         ))}
-      </>
-    );
+      </div>
+      {searchError ? <p role="status">اختر حرفين على خط مستقيم داخل الشبكة.</p> : null}
+      <p>{config.targets.map(target => target.label).join('، ')}</p>
+      {answer.paths.map((path, index) => <button key={gridSelectionKey(path)} type="button"
+        className="min-h-12 text-primary underline"
+        onClick={() => setAnswer({ ...answer, paths: answer.paths.filter((_, i) => i !== index) })}
+      >{ `إزالة التحديد ${index + 1}` }</button>)}
+    </>;
   } else if (config.kind === 'MATCHING' && answer.kind === 'MATCHING') {
     fields = config.left.map((left) => (
       <div key={left} className="space-y-1">

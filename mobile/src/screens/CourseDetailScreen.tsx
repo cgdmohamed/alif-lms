@@ -22,7 +22,6 @@ import { VideoPlayer } from '../video/VideoPlayer';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
 
 type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
-type CourseProgress = StudentProfile['courses'][number]['progress'];
 
 /** Arabic countdown with ASCII digits, independent of device locale. */
 function countdownLabel(scheduledAt: string, now: number): string {
@@ -96,14 +95,11 @@ export function CourseDetailScreen({
   onJoinLive?: (session: LiveSession, token: RtcToken) => void;
 }) {
   const { me, session } = useAuth();
-  const isStudent = Boolean(
-    session?.user.schoolRole === 'STUDENT' ||
-      me?.memberships.some((membership) => membership.role === 'STUDENT'),
-  );
+  const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [allowed, setAllowed] = useState(true);
   const [completedIds, setCompletedIds] = useState<string[] | null>(null);
-  const [progress, setProgress] = useState<CourseProgress>(null);
+  const [progress, setProgress] = useState<NonNullable<CourseDetail['learningProgress']>['progress']>(null);
   const [error, setError] = useState<unknown>(null);
   const [mediaError, setMediaError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -126,7 +122,10 @@ export function CourseDetailScreen({
           const access = await api<CourseAccess>(`/billing/access/${courseId}`);
           setAllowed(access.allowed);
         }
-        if (isStudent) {
+        if (course.learningProgress) {
+          setProgress(course.learningProgress.progress);
+          setCompletedIds(course.learningProgress.completedLessonIds);
+        } else if (isStudent) {
           try {
             const profile = await api<StudentProfile>('/profiles/me');
             const record = profile.courses.find(item => item.courseId === courseId);
@@ -221,6 +220,8 @@ export function CourseDetailScreen({
   }
 
   const now = Date.now();
+  const orderedLessons = detail?.modules.flatMap(module => module.lessons) ?? [];
+  const nextLesson = completedIds && orderedLessons.find(lesson => !completedIds.includes(lesson.id));
   const lessonCount = detail?.modules.reduce((total, module) => total + module.lessons.length, 0) ?? 0;
   const upcomingSessions = liveSessions
     .filter(
@@ -277,6 +278,13 @@ export function CourseDetailScreen({
             {progress ? <ProgressRing value={progress.pct} label="تقدّمك في الدورة" /> : null}
           </View>
 
+          {nextLesson && allowed ? <AppButton
+            label={completedIds?.length ? 'تابع من العنصر التالي' : 'ابدأ مسار التعلم'}
+            icon="play"
+            hint={nextLesson.title}
+            onPress={() => onOpenLesson(courseId, nextLesson.id)}
+          /> : null}
+
           {!allowed ? (
             <Banner
               tone="warning"
@@ -287,7 +295,7 @@ export function CourseDetailScreen({
           {upcomingSessions.length > 0 || recordedSessions.length > 0 ? (
             <View style={localStyles.section}>
               <SectionHeading icon="live" title="اللقاءات والتسجيلات" />
-              {upcomingSessions.slice(0, 2).map((item) => (
+              {upcomingSessions.map((item) => (
                 <View key={item.id} style={localStyles.sessionRow}>
                   <View style={localStyles.sessionIcon}>
                     <Icon name="live" size={20} color={colors.primary} />
@@ -316,13 +324,8 @@ export function CourseDetailScreen({
                   )}
                 </View>
               ))}
-              {upcomingSessions.length > 2 ? (
-                <Text style={localStyles.moreHint}>
-                  و{upcomingSessions.length - 2} لقاءات أخرى في الجدول
-                </Text>
-              ) : null}
 
-              {recordedSessions.slice(0, 2).map((item) => {
+              {recordedSessions.map((item) => {
                 const source = playback[item.id];
                 const title = item.course?.title ?? 'تسجيل اللقاء';
                 return (
@@ -367,11 +370,6 @@ export function CourseDetailScreen({
                   </View>
                 );
               })}
-              {recordedSessions.length > 2 ? (
-                <Text style={localStyles.moreHint}>
-                  و{recordedSessions.length - 2} تسجيلات أخرى
-                </Text>
-              ) : null}
             </View>
           ) : null}
 
@@ -574,14 +572,6 @@ const localStyles = StyleSheet.create({
   },
   compactButton: { minHeight: 40, paddingHorizontal: space.md },
   inlineAction: { alignSelf: 'flex-start', marginBottom: space.sm },
-  moreHint: {
-    fontFamily: font.regular,
-    fontSize: fontSize.tiny,
-    lineHeight: lineHeight.tiny,
-    color: colors.muted,
-    textAlign: 'right',
-    paddingTop: space.xs,
-  },
   modules: { gap: space.sm },
   modulesTitle: {
     fontFamily: font.bold,

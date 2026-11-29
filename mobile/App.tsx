@@ -35,7 +35,8 @@ import type {
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
 import { AmbientBackground } from './src/components/AmbientBackground';
 import { ErrorBoundary, IconButton } from './src/components/ui';
-import { TabBar, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
+import { useReducedMotion, useScreenEntry } from './src/components/ui/motion';
+import { TabBar, tabBarHeight, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
 import { forwardLiveActivityEvent } from './src/live/liveActivityEvents';
 import {
   asRecord,
@@ -123,6 +124,11 @@ function Navigator() {
   // the stack so a deep link can never leave a stale previous screen behind.
   const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
   const route = stack[stack.length - 1];
+  const reducedMotion = useReducedMotion();
+  const screenEntry = useScreenEntry(
+    route.key === 'lesson' ? route.lessonId : route.key === 'course' ? route.courseId : route.key,
+    route.key === 'room' || !session,
+  );
   const [courseTitle, setCourseTitle] = useState('');
   const [unread, setUnread] = useState(0);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -319,16 +325,20 @@ function Navigator() {
     back();
   };
   const stacked = isStackRoute(route);
-  const expanded = route.key === 'courses' || route.key === 'live';
+  const expanded = !reducedMotion && (route.key === 'courses' || route.key === 'live');
   const collapse = scrollY.interpolate({ inputRange: [0, 88], outputRange: [1, 0], extrapolate: 'clamp' });
   const compact = scrollY.interpolate({ inputRange: [0, 88], outputRange: [0, 1], extrapolate: 'clamp' });
 
   return (
-    <View style={[styles.screen, { backgroundColor: colors.surface }]}>
+    <View {...rtlViewProps} style={[styles.screen, { backgroundColor: colors.surface }]}>
       <AmbientBackground />
       <StatusBar barStyle={inRoom ? 'light-content' : 'dark-content'} />
       {!inRoom ? (
-        <View {...rtlViewProps} style={[localStyles.headerShell, { paddingTop: insets.top }]}>
+        <Animated.View {...rtlViewProps} style={[localStyles.headerShell, { paddingTop: insets.top,
+          backgroundColor: expanded ? scrollY.interpolate({
+            inputRange: [0, 88], outputRange: ['rgba(255,255,255,0)', colors.surface], extrapolate: 'clamp',
+          }) : colors.surface,
+        }]}>
           <View style={localStyles.headerRow}>
             {stacked ? (
               <IconButton icon="back" label="رجوع" onPress={back} style={localStyles.action} tone="muted" />
@@ -360,15 +370,15 @@ function Navigator() {
               <Text style={localStyles.largeTitle} accessible={false} importantForAccessibility="no">{headerTitle}</Text>
             </Animated.View>
           ) : null}
-        </View>
+        </Animated.View>
       ) : null}
 
-      <View
-        style={{
+      <Animated.View
+        style={[{
           flex: 1,
           // Reserve space so the floating pill never covers content or sticky actions.
-          paddingBottom: inRoom ? 0 : stacked ? insets.bottom : 96 + insets.bottom,
-        }}
+          paddingBottom: inRoom ? 0 : stacked ? insets.bottom : tabBarHeight(fontScale) + 24 + insets.bottom,
+        }, !inRoom && screenEntry]}
       >
         {route.key === 'courses' && (
           <CoursesScreen onScroll={onHeaderScroll} onSelect={(courseId) => pushRoute({ key: 'course', courseId })} />
@@ -426,7 +436,7 @@ function Navigator() {
           />
         )}
         {route.key === 'profile' && <ProfileScreen />}
-      </View>
+      </Animated.View>
 
       {!inRoom && !stacked ? (
         <TabBar

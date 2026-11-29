@@ -1,4 +1,5 @@
 import type { Lesson, LessonAttachment } from '@prisma/client';
+import { toPublicActivityConfig } from '../activities/activity-public.js';
 import { LESSON_VIDEO_KEY_PATTERN } from './library.schemas.js';
 
 export type PublicLessonAttachment = Pick<
@@ -32,15 +33,15 @@ export function toPublicAttachment(attachment: AttachmentRow): PublicLessonAttac
 /** Strips raw storage keys from every lesson response. */
 export function toPublicLesson<T extends Lesson & { attachments?: AttachmentRow[] }>(
   lesson: T,
-): Omit<T, 'videoKey' | 'attachments' | 'answerSpec'> & {
+): Omit<T, 'videoKey' | 'attachments' | 'answerSpec' | 'activityConfig'> & {
+  activityConfig: Lesson['activityConfig'];
   videoUrl: string | null;
   attachments: PublicLessonAttachment[];
 } {
-  const { videoKey, attachments, answerSpec: _answerSpec, ...rest } = lesson;
-  // Private answer specifications must never reach learners, even in admin-created responses.
-  void _answerSpec;
+  const { videoKey, attachments, answerSpec, activityConfig, ...rest } = lesson;
   return {
     ...rest,
+    activityConfig: toPublicActivityConfig(activityConfig, answerSpec),
     videoUrl: resolvePublicLessonVideoUrl(videoKey),
     attachments: (attachments ?? []).map(toPublicAttachment),
   };

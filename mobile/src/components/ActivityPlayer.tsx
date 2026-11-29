@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './ui/Typography';
-import { ActivityGrid } from './activities/ActivityGrid';
+import { CrosswordGrid, WordSearchGrid } from './activities/ActivityGrid';
 import { LabeledInput, MatchingControl, OrderingControl } from './activities/ActivityControls';
 import {
   blankPassage,
@@ -17,6 +17,7 @@ import { Icon } from './Icon';
 import type { IconName } from './icons';
 import { colors, elevation, fontSize, font, lineHeight, minTouch, radius, space } from '../theme';
 import { AppButton } from './ui/AppButton';
+import { AchievementList } from './ui/Achievements';
 import { ResultSummary } from './ui/LearningFeedback';
 import { Banner } from './ui/Banner';
 import { SelectableOption } from './ui/SelectableOption';
@@ -37,15 +38,15 @@ const KIND_LABELS: Record<ActivityKind, string> = {
 /** Existing semantic icons only; never adds or invents activity types. */
 const KIND_ICONS: Record<ActivityKind, IconName> = {
   SINGLE_CHOICE: 'circle',
-  MULTIPLE_CHOICE: 'list',
-  TRUE_FALSE: 'check',
-  CROSSWORD: 'document',
-  WORD_SEARCH: 'document',
-  MATCHING: 'refresh',
-  ORDERING: 'list',
-  FILL_IN_THE_BLANKS: 'document',
-  POLL: 'question',
-  OPEN: 'document',
+  MULTIPLE_CHOICE: 'multipleChoice',
+  TRUE_FALSE: 'trueFalse',
+  CROSSWORD: 'crossword',
+  WORD_SEARCH: 'wordSearch',
+  MATCHING: 'matching',
+  ORDERING: 'ordering',
+  FILL_IN_THE_BLANKS: 'fillBlanks',
+  POLL: 'poll',
+  OPEN: 'openAnswer',
 };
 
 function updateAnswer(
@@ -71,6 +72,7 @@ export function ActivityPlayer({
   question,
   initialAnswer,
   onAnswerChange,
+  onSubmitted,
 }: {
   lesson?: Lesson;
   liveLaunch?: LiveActivityLaunchView;
@@ -79,6 +81,7 @@ export function ActivityPlayer({
   /** Parent-held answer so reopening a quiz shows the learner's previous input. */
   initialAnswer?: ActivityAnswer;
   onAnswerChange?: (answer: ActivityAnswer) => void;
+  onSubmitted?: () => void;
 }): ReactElement | null {
   const config = (liveLaunch?.config ?? question?.activityConfig ?? lesson?.activityConfig) as
     | ActivityConfig
@@ -132,12 +135,12 @@ export function ActivityPlayer({
   }
 
   async function submit() {
+    if (busy || result) return;
     setBusy(true);
     setError(null);
     try {
       const startedAt = new Date(startedAtRef.current).toISOString();
-      setResult(
-        await api<ActivityResult>(
+      const saved = await api<ActivityResult>(
           `/activities/lessons/${liveLaunch?.lessonId ?? lesson?.id}/submit`,
           {
             method: 'POST',
@@ -155,8 +158,9 @@ export function ActivityPlayer({
                 : { mode: 'PRACTICE', idempotencyKey: requestKey.current }),
             },
           },
-        ),
       );
+      setResult(saved);
+      onSubmitted?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر إرسال النشاط');
     } finally {
@@ -215,38 +219,9 @@ export function ActivityPlayer({
       />
     ));
   } else if (config.kind === 'CROSSWORD' && answer.kind === 'CROSSWORD') {
-    fields = <><ActivityGrid grid={config.grid} crossword />{config.clues.map((clue) => (
-      <View key={clue.id} style={localStyles.field}>
-        <LabeledInput label={clue.clue || `كلمة ${clue.length} أحرف`}
-          accessibilityLabel={clue.clue || `الكلمة ${clue.id}`}
-          value={answer.entries[clue.id] ?? ''}
-          onChangeText={(value) =>
-            patch({ entries: { ...answer.entries, [clue.id]: value } })
-          }
-        />
-      </View>
-    ))}</>;
+    fields = <CrosswordGrid config={config} entries={answer.entries} onChange={entries => patch({ entries })} />;
   } else if (config.kind === 'WORD_SEARCH' && answer.kind === 'WORD_SEARCH') {
-    fields = (
-      <>
-        <ActivityGrid grid={config.grid} />
-        {config.targets.map((target) => (
-          <SelectableOption
-            key={target.id}
-            role="checkbox"
-            label={target.label}
-            selected={answer.selectedWordIds.includes(target.id)}
-            onPress={() =>
-              patch({
-                selectedWordIds: answer.selectedWordIds.includes(target.id)
-                  ? answer.selectedWordIds.filter((id) => id !== target.id)
-                  : [...answer.selectedWordIds, target.id],
-              })
-            }
-          />
-        ))}
-      </>
-    );
+    fields = <WordSearchGrid config={config} paths={answer.paths} onChange={paths => patch({ paths })} />;
   } else if (config.kind === 'MATCHING' && answer.kind === 'MATCHING') {
     fields = <MatchingControl left={config.left} right={config.right} pairs={answer.pairs} onChange={pairs => patch({ pairs })} />;
   } else if (config.kind === 'ORDERING' && answer.kind === 'ORDERING') {
@@ -310,14 +285,15 @@ export function ActivityPlayer({
           </View>
         ) : null}
       </View>
-      <ScrollView nestedScrollEnabled style={localStyles.fields}>
-        {fields}
+      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={localStyles.fields}>
+        {result ? null : fields}
       </ScrollView>
       {error ? <Banner tone="error" message={error} /> : null}
+      {result?.achievements?.length ? <AchievementList achievements={result.achievements} celebrate /> : null}
       {result && !question && result.resultStatus === 'GRADED' && result.scorePercent != null ? (
         <ResultSummary percent={result.scorePercent} earned={result.score} possible={result.maxScore} correct={result.correctItems} total={result.totalItems} />
       ) : statusMessage && !question ? <Banner tone="info" message={statusMessage} /> : null}
-      {question ? null : (
+      {question || result ? null : (
         <AppButton label="إرسال" icon="send" busy={busy} onPress={() => void submit()} />
       )}
       {result && !question ? (

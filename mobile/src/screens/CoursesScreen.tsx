@@ -67,7 +67,7 @@ export function CoursesScreen(props: {
 }) {
   const { onSelect } = props;
   const { me, session } = useAuth();
-  const isStudent = Boolean(session?.user.schoolRole === 'STUDENT' || me?.memberships.some(m => m.role === 'STUDENT'));
+  const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [profileFailed, setProfileFailed] = useState(false);
   const [profileRefresh, setProfileRefresh] = useState(0);

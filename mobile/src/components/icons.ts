@@ -43,4 +43,13 @@ export type IconName =
   | 'minimize'
   | 'leave'
   | 'users'
-  | 'signal';
+  | 'signal'
+  | 'crossword'
+  | 'wordSearch'
+  | 'multipleChoice'
+  | 'trueFalse'
+  | 'matching'
+  | 'ordering'
+  | 'fillBlanks'
+  | 'poll'
+  | 'openAnswer';

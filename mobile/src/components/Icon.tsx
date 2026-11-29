@@ -1,5 +1,14 @@
 import {
   ArrowLeft,
+  ArrowDownUp,
+  ChartNoAxesColumnIncreasing,
+  Grid3x3,
+  ListChecks,
+  LocateFixed,
+  MessageSquare,
+  MoveHorizontal,
+  RectangleEllipsis,
+  ToggleLeft,
   ArrowRight,
   Bell,
   BookOpen,
@@ -92,6 +101,15 @@ const VECTOR_ICONS: Record<IconName, LucideIcon> = {
   leave: LogOut,
   users: Users,
   signal: Signal,
+  crossword: Grid3x3,
+  wordSearch: LocateFixed,
+  multipleChoice: ListChecks,
+  trueFalse: ToggleLeft,
+  matching: MoveHorizontal,
+  ordering: ArrowDownUp,
+  fillBlanks: RectangleEllipsis,
+  poll: ChartNoAxesColumnIncreasing,
+  openAnswer: MessageSquare,
 };
 
 export function Icon({
@@ -111,7 +129,7 @@ export function Icon({
       size={size}
       color={color}
       strokeWidth={1.8}
-      {...(accessibilityLabel ? { accessible: true, accessibilityLabel } : {})}
+      {...(accessibilityLabel ? { accessible: true, accessibilityLabel } : { accessible: false, 'aria-hidden': true })}
     />
   );
 }

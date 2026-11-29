@@ -9,6 +9,7 @@ import {
   notifySubmissionGraded,
   notifySubmissionSubmitted,
 } from '../notifications/notification.events.js';
+import { markLessonComplete } from './library.service.js';
 import { assertGrader, assertGradeWithinMax } from './grading.js';
 
 function requireStudentContext(ctx: DbContext): { userId: string; schoolId: string } {
@@ -162,8 +163,11 @@ export async function createSubmission(
         gradedAt: true,
       },
     });
+    const achievements = ctx.schoolRole === MembershipRole.STUDENT
+      ? await markLessonComplete(tx, { schoolId, studentId: userId, courseId: lesson.module.course.id, lessonId })
+      : [];
     return {
-      submission,
+      submission: { ...submission, ...(achievements.length ? { achievements } : {}) },
       previousFileKey: existing?.fileKey !== file?.key ? existing?.fileKey : undefined,
     };
   });

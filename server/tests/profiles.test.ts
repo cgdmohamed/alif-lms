@@ -453,4 +453,33 @@ describe('profile endpoints', () => {
 
     await withSystem((tx) => tx.liveSession.delete({ where: { id: activeId } }));
   });
+
+  it('records real content completion and achievements once across concurrent retries', async () => {
+    const lessons = await withSystem(async tx => {
+      await tx.lesson.update({ where: { id: lessonId }, data: { type: 'TEXT', content: '<p>محتوى</p>' } });
+      return tx.lesson.create({ data: { moduleId, title: 'درس إضافي', order: 1, type: 'TEXT', content: '<p>محتوى آخر</p>' } });
+    });
+    const student = await login(studentEmail);
+    const teacher = await login(teacherEmail);
+    const outsider = await login(outsiderEmail);
+    const complete = (id: string, token: string) => request(app)
+      .post(`/api/v1/library/lessons/${id}/complete`).set('Authorization', `Bearer ${token}`);
+
+    expect((await complete(lessonId, teacher)).status).toBe(403);
+    expect((await complete(lessonId, outsider)).status).toBe(403);
+    const results = await Promise.all([complete(lessonId, student), complete(lessonId, student), complete(lessons.id, student)]);
+    expect(results.map(result => result.status)).toEqual([200, 200, 200]);
+    expect(results.flatMap(result => result.body.achievements.map((item: { key: string }) => item.key)).sort())
+      .toEqual([`COURSE:${courseId}`, 'FIRST_LESSON'].sort());
+    expect((await complete(lessonId, student)).body.achievements).toEqual([]);
+
+    const profile = await request(app).get('/api/v1/profiles/me').set('Authorization', `Bearer ${student}`);
+    expect(profile.body.achievements).toHaveLength(2);
+    expect(profile.body.completionHistory).toEqual([{ day: profile.body.completionHistoryAsOf, count: 2 }]);
+    const course = await request(app).get(`/api/v1/library/courses/${courseId}`).set('Authorization', `Bearer ${student}`);
+    expect(course.body.learningProgress.completedLessonIds).toEqual(expect.arrayContaining([lessonId, lessons.id]));
+    expect(course.body.learningProgress.progress).toMatchObject({ pct: 100, completedLessons: 2, totalLessons: 2 });
+    const separateProfile = await request(app).get('/api/v1/profiles/me').set('Authorization', `Bearer ${outsider}`);
+    expect(separateProfile.body.achievements).toEqual([]);
+  });
 });

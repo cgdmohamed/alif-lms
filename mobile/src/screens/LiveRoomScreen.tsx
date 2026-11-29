@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
-  Modal,
   Pressable,
-  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -10,7 +8,7 @@ import {
 } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { LIVE_ACTIVITY_EVENT, type LiveActivitySummary } from '@alif/activities';
+import { LIVE_ACTIVITY_EVENT, type ActivityAnswer, type LiveActivitySummary } from '@alif/activities';
 import { api, formatDate, getLiveSessionToken } from '../api/client';
 import type {
   LiveActivityLaunchView,
@@ -23,7 +21,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { ActivityPlayer } from '../components/ActivityPlayer';
 import { Icon } from '../components/Icon';
 import { LiveInteractionPanel } from '../components/LiveInteractionPanel';
-import { AppButton, IconButton } from '../components/ui';
+import { AppButton } from '../components/ui';
+import { BottomSheet } from '../components/ui/BottomSheet';
 import { subscribeLiveActivity } from '../live/liveActivityEvents';
 import { RtcVideoView } from '../rtc/RtcVideoView';
 import { useLiveKitRoom, type RtcQuality, type RtcStatus } from '../rtc/useLiveKitRoom';
@@ -267,37 +266,6 @@ const localStyles = StyleSheet.create({
     lineHeight: lineHeight.tiny,
     textAlign: 'center',
   },
-  sheetBackdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.45)' },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    maxHeight: '78%',
-    backgroundColor: colors.surface,
-    borderTopLeftRadius: radius.lg,
-    borderTopRightRadius: radius.lg,
-    paddingHorizontal: space.lg,
-    paddingBottom: space.lg,
-  },
-  sheetHandle: {
-    alignSelf: 'center',
-    width: 44,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: colors.border,
-    marginVertical: space.sm,
-  },
-  sheetHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: space.sm },
-  sheetTitle: {
-    fontFamily: font.bold,
-    color: colors.text,
-    fontSize: fontSize.card,
-    lineHeight: lineHeight.card,
-    fontWeight: '700',
-    textAlign: 'right',
-  },
-  sheetBody: { maxHeight: 420 },
   infoRow: { paddingVertical: space.sm, borderBottomWidth: 1, borderColor: colors.border, gap: 2 },
   infoLabel: {
     fontFamily: font.regular,
@@ -391,6 +359,7 @@ export function LiveRoomScreen({
   const [retryTick, setRetryTick] = useState(0);
   const [sessionState, setSessionState] = useState(session);
   const [sheet, setSheet] = useState<Sheet>('none');
+  const activityDraft = useRef<{ launchId: string; answer: ActivityAnswer } | null>(null);
   const [liveActivity, setLiveActivity] = useState<LiveActivityLaunchView | null>(null);
   const [chromeHidden, setChromeHidden] = useState(false);
   const [handRaised, setHandRaised] = useState(false);
@@ -784,96 +753,78 @@ export function LiveRoomScreen({
         ) : null}
       </View>
 
-      <Modal
-        visible={sheet !== 'none'}
-        transparent
-        animationType="slide"
-        onRequestClose={closeSheet}
-        statusBarTranslucent
+      <BottomSheet visible={sheet !== 'none'} close={closeSheet}
+        title={sheet === 'questions' ? 'الأسئلة والمشاركة'
+          : sheet === 'participants' ? 'المشاركون'
+          : sheet === 'recording' ? 'تسجيل اللقاء'
+          : sheet === 'activity' ? 'النشاط المباشر' : 'معلومات اللقاء'}
       >
-        <Pressable style={localStyles.sheetBackdrop} onPress={closeSheet} />
-        <View style={[localStyles.sheet, { paddingBottom: insets.bottom + space.lg }]}>
-          <View style={localStyles.sheetHandle} />
-          <View style={localStyles.sheetHeader}>
-            <Text accessibilityRole="header" style={localStyles.sheetTitle}>
-              {sheet === 'questions'
-                ? 'الأسئلة والمشاركة'
-                : sheet === 'participants'
-                  ? 'المشاركون'
-                  : sheet === 'recording'
-                    ? 'تسجيل اللقاء'
-                    : sheet === 'activity'
-                      ? 'النشاط المباشر'
-                      : 'معلومات اللقاء'}
+        {sheet === 'questions' ? (
+          <LiveInteractionPanel
+            sessionId={session.id}
+            canModerate={canModerate}
+            onRemoved={leave}
+            embedded
+          />
+        ) : null}
+        {sheet === 'activity' && liveActivity ? (
+          <ActivityPlayer key={liveActivity.launchId} liveLaunch={liveActivity}
+            initialAnswer={activityDraft.current?.launchId === liveActivity.launchId ? activityDraft.current.answer : undefined}
+            onAnswerChange={answer => { activityDraft.current = { launchId: liveActivity.launchId, answer }; }}
+          />
+        ) : null}
+        {sheet === 'participants' ? (
+          <View style={localStyles.participantCard}>
+            <Icon name="users" size={28} color={colors.primary} />
+            <Text style={localStyles.participantCount}>{rtc.participantCount}</Text>
+            <Text style={localStyles.infoValue}>
+              {rtc.canPublish ? 'أنت المحاضر' : 'أنت مشاهد'} · جودة الاتصال:{' '}
+              {QUALITY_TEXT[rtc.quality] || 'غير معروفة'}
             </Text>
-            <IconButton icon="close" label="إغلاق" onPress={closeSheet} tone="muted" />
           </View>
-          <ScrollView style={localStyles.sheetBody}>
-            {sheet === 'questions' ? (
-              <LiveInteractionPanel
-                sessionId={session.id}
-                canModerate={canModerate}
-                onRemoved={leave}
-                embedded
+        ) : null}
+        {sheet === 'recording' && playbackUrl ? (
+          <VideoPlayer
+            src={playbackUrl}
+            title={sessionState.course?.title ?? 'اللقاء'}
+            onRetry={retryPlayback}
+          />
+        ) : null}
+        {sheet === 'info' ? (
+          <View>
+            <View style={localStyles.infoRow}>
+              <Text style={localStyles.infoLabel}>الحالة</Text>
+              <Text style={localStyles.infoValue}>
+                {sessionEnded ? 'انتهى اللقاء' : liveNow ? 'مباشر' : 'قريباً'}
+              </Text>
+            </View>
+            <View style={localStyles.infoRow}>
+              <Text style={localStyles.infoLabel}>المادة</Text>
+              <Text style={localStyles.infoValue}>{sessionState.course?.title ?? '—'}</Text>
+            </View>
+            <View style={localStyles.infoRow}>
+              <Text style={localStyles.infoLabel}>المدرس</Text>
+              <Text style={localStyles.infoValue}>{sessionState.instructor?.name ?? '—'}</Text>
+            </View>
+            <View style={localStyles.infoRow}>
+              <Text style={localStyles.infoLabel}>المدرسة</Text>
+              <Text style={localStyles.infoValue}>{sessionState.school?.name ?? '—'}</Text>
+            </View>
+            <View style={localStyles.infoRow}>
+              <Text style={localStyles.infoLabel}>الموعد</Text>
+              <Text style={localStyles.infoValue}>{formatDate(sessionState.scheduledAt)}</Text>
+            </View>
+            {playbackUrl ? (
+              <AppButton
+                label="مشاهدة التسجيل"
+                icon="play"
+                variant="secondary"
+                onPress={() => void openRecording()}
               />
             ) : null}
-            {sheet === 'activity' && liveActivity ? (
-              <ActivityPlayer key={liveActivity.launchId} liveLaunch={liveActivity} />
-            ) : null}
-            {sheet === 'participants' ? (
-              <View style={localStyles.participantCard}>
-                <Icon name="users" size={28} color={colors.primary} />
-                <Text style={localStyles.participantCount}>{rtc.participantCount}</Text>
-                <Text style={localStyles.infoValue}>
-                  {rtc.canPublish ? 'أنت المحاضر' : 'أنت مشاهد'} · جودة الاتصال:{' '}
-                  {QUALITY_TEXT[rtc.quality] || 'غير معروفة'}
-                </Text>
-              </View>
-            ) : null}
-            {sheet === 'recording' && playbackUrl ? (
-              <VideoPlayer
-                src={playbackUrl}
-                title={sessionState.course?.title ?? 'اللقاء'}
-                onRetry={retryPlayback}
-              />
-            ) : null}
-            {sheet === 'info' ? (
-              <View>
-                <View style={localStyles.infoRow}>
-                  <Text style={localStyles.infoLabel}>الحالة</Text>
-                  <Text style={localStyles.infoValue}>
-                    {sessionEnded ? 'انتهى اللقاء' : liveNow ? 'مباشر' : 'قريباً'}
-                  </Text>
-                </View>
-                <View style={localStyles.infoRow}>
-                  <Text style={localStyles.infoLabel}>المادة</Text>
-                  <Text style={localStyles.infoValue}>{sessionState.course?.title ?? '—'}</Text>
-                </View>
-                <View style={localStyles.infoRow}>
-                  <Text style={localStyles.infoLabel}>المدرس</Text>
-                  <Text style={localStyles.infoValue}>{sessionState.instructor?.name ?? '—'}</Text>
-                </View>
-                <View style={localStyles.infoRow}>
-                  <Text style={localStyles.infoLabel}>المدرسة</Text>
-                  <Text style={localStyles.infoValue}>{sessionState.school?.name ?? '—'}</Text>
-                </View>
-                <View style={localStyles.infoRow}>
-                  <Text style={localStyles.infoLabel}>الموعد</Text>
-                  <Text style={localStyles.infoValue}>{formatDate(sessionState.scheduledAt)}</Text>
-                </View>
-                {playbackUrl ? (
-                  <AppButton
-                    label="مشاهدة التسجيل"
-                    icon="play"
-                    variant="secondary"
-                    onPress={() => void openRecording()}
-                  />
-                ) : null}
-              </View>
-            ) : null}
-          </ScrollView>
-        </View>
-      </Modal>
+          </View>
+        ) : null}
+      </BottomSheet>
     </View>
   );
 }

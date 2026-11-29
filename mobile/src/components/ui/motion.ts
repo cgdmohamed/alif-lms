@@ -5,6 +5,13 @@ import { motion } from '../../theme';
 export function useReducedMotion() {
   const [reduced, setReduced] = useState(true);
   useEffect(() => {
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
+      const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+      const update = () => setReduced(query.matches);
+      update();
+      query.addEventListener('change', update);
+      return () => query.removeEventListener('change', update);
+    }
     let active = true;
     let changed = false;
     const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
@@ -34,4 +41,23 @@ export function usePressFeedback(disabled = false) {
     return () => scale.stopAnimation();
   }, [reduced, disabled, scale]);
   return { scale, onPressIn: () => animate(true), onPressOut: () => animate(false) };
+}
+
+export function useScreenEntry(key: string, disabled = false) {
+  const reduced = useReducedMotion();
+  const entry = useRef(new Animated.Value(1)).current;
+  useEffect(() => {
+    if (reduced || disabled) { entry.setValue(1); return; }
+    entry.setValue(0);
+    const run = Animated.timing(entry, {
+      toValue: 1, duration: motion.navigation, easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    run.start();
+    return () => run.stop();
+  }, [disabled, entry, key, reduced]);
+  return {
+    opacity: entry,
+    transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
+  };
 }

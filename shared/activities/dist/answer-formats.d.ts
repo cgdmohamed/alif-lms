@@ -1,3 +1,4 @@
+import type { GridSelection } from './grid.js';
 import type { AssessmentKind, ParticipantMode } from './kinds.js';
 import type { TextNormalizationOptions } from './normalize.js';
 export interface GridPosition {
@@ -67,11 +68,13 @@ export interface FillBlank {
     acceptedAnswers: string[];
     hint?: string;
 }
-/** Safe public prompts: they describe the task without revealing positions. */
+/** Public clue geometry tells learners where to enter letters. */
 export interface CrosswordClue {
     id: string;
     clue: string;
     length: number;
+    start?: GridPosition;
+    direction?: GridDirection;
 }
 export interface WordSearchTarget {
     id: string;
@@ -126,7 +129,7 @@ export type ActivityAnswer = {
     entries: Record<string, string>;
 } | {
     kind: 'WORD_SEARCH';
-    selectedWordIds: string[];
+    paths: GridSelection[];
 } | {
     kind: 'MATCHING';
     pairs: Record<string, string>;

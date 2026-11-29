@@ -89,7 +89,7 @@ const localStyles = StyleSheet.create({
     color: colors.deep,
     textAlign: 'right',
   },
-  labelSelected: { color: colors.primary, fontWeight: '700' },
+  labelSelected: { color: colors.primary, fontFamily: font.bold },
   detail: {
     fontFamily: font.regular,
     fontSize: fontSize.tiny,

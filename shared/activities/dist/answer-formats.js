@@ -11,7 +11,7 @@ export function emptyAnswer(kind) {
         case 'CROSSWORD':
             return { kind, entries: {} };
         case 'WORD_SEARCH':
-            return { kind, selectedWordIds: [] };
+            return { kind, paths: [] };
         case 'MATCHING':
             return { kind, pairs: {} };
         case 'ORDERING':

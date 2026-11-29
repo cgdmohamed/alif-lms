@@ -10,8 +10,8 @@ export function isCompleteAnswer(answer: number | ActivityAnswer | undefined, co
     case 'SINGLE_CHOICE': return answer.kind === 'SINGLE_CHOICE' && index(answer.choiceIndex, config.options.length);
     case 'MULTIPLE_CHOICE': return answer.kind === 'MULTIPLE_CHOICE' && answer.choiceIndexes.length > 0 && answer.choiceIndexes.every(i => index(i, config.options.length));
     case 'TRUE_FALSE': return answer.kind === 'TRUE_FALSE' && answer.value !== null;
-    case 'CROSSWORD': return answer.kind === 'CROSSWORD' && config.clues.every(c => text(answer.entries[c.id]));
-    case 'WORD_SEARCH': return answer.kind === 'WORD_SEARCH' && answer.selectedWordIds.length > 0;
+    case 'CROSSWORD': return answer.kind === 'CROSSWORD' && config.clues.every(c => Array.from(answer.entries[c.id]?.trim() ?? '').filter(letter => letter.trim()).length === c.length);
+    case 'WORD_SEARCH': return answer.kind === 'WORD_SEARCH' && answer.paths.length === config.targets.length;
     case 'MATCHING': return answer.kind === 'MATCHING' && config.left.every(item => config.right.includes(answer.pairs[item] ?? ''));
     case 'ORDERING': return answer.kind === 'ORDERING' && answer.orderedIds.length === config.items.length && new Set(answer.orderedIds).size === config.items.length && answer.orderedIds.every(item => config.items.includes(item));
     case 'FILL_IN_THE_BLANKS': return answer.kind === 'FILL_IN_THE_BLANKS' && config.blankIds.every(id => text(answer.blanks[id]));

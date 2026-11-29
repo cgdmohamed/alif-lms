@@ -6,6 +6,7 @@ import {
   LessonKind,
   LessonType,
   LicenseStatus,
+  LiveSessionStatus,
   MembershipRole,
   type CourseCoverType,
   type Lesson,
@@ -46,6 +47,7 @@ import type {
   UpdateQuestionInput,
 } from './library.schemas.js';
 import { sanitizeLessonContent } from './lesson-content.js';
+import { toPublicActivityConfig } from '../activities/activity-public.js';
 import { toPublicLesson } from './lesson-public.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
@@ -220,6 +222,7 @@ export async function getCourse(courseId: string, ctx: DbContext) {
                     order: true,
                     activityKind: true,
                     activityConfig: true,
+                    answerSpec: true,
                   },
                 },
                 attachments: {
@@ -245,11 +248,21 @@ export async function getCourse(courseId: string, ctx: DbContext) {
       await assertCourseContentAccess(tx, ctx, courseId);
     }
     const publicCourse = toCatalogCourse(course, await courseSeats(courseId, ctx.schoolId));
+    const learningProgress = ctx.schoolId && ctx.userId && ctx.schoolRole === MembershipRole.STUDENT
+      ? await studentCourseProgress(tx, { schoolId: ctx.schoolId, studentId: ctx.userId, courseId }, course.modules)
+      : undefined;
     return {
       ...publicCourse,
+      ...(learningProgress ? { learningProgress } : {}),
       modules: course.modules.map((module) => ({
         ...module,
-        lessons: module.lessons.map(toPublicLesson),
+        lessons: module.lessons.map(({ questions, ...lesson }) => ({
+          ...toPublicLesson(lesson),
+          questions: questions.map(({ answerSpec, activityConfig, ...question }) => ({
+            ...question,
+            activityConfig: toPublicActivityConfig(activityConfig, answerSpec),
+          })),
+        })),
       })),
     };
   });
@@ -270,20 +283,104 @@ export function activityContextKey(input: {
   return parts.join('|');
 }
 
-/** Shared by quiz and activity submissions so completion is computed in one place. */
+type StudentCourse = { schoolId: string; studentId: string; courseId: string };
+
+async function studentCourseProgress(
+  tx: Tx,
+  scope: StudentCourse,
+  modules: Array<{ lessons: Array<Pick<Lesson, 'id' | 'type' | 'kind' | 'liveSessionId'>> }>,
+) {
+  const lessons = modules.flatMap(module => module.lessons);
+  const liveLessons = lessons.filter(lesson => lesson.type === LessonType.LIVE && lesson.liveSessionId);
+  const [rows, progress, attendance] = await Promise.all([
+    tx.lessonCompletion.findMany({
+      where: { ...scope, lessonId: { in: lessons.map(lesson => lesson.id) } },
+      select: { lessonId: true },
+    }),
+    tx.progress.findUnique({
+      where: { schoolId_studentId_courseId: scope },
+      select: { pct: true, completedLessons: true, totalLessons: true, updatedAt: true },
+    }),
+    eligibleLiveAttendance(tx, scope, liveLessons.flatMap(lesson => lesson.liveSessionId ?? [])),
+  ]);
+  const attended = new Set(attendance.map(row => row.sessionId));
+  return {
+    completedLessonIds: rows.map(row => row.lessonId),
+    progress: rows.length ? {
+      pct: Math.round(rows.length / lessons.length * 100),
+      completedLessons: rows.length,
+      totalLessons: lessons.length,
+      updatedAt: progress?.updatedAt ?? null,
+    } : progress,
+    completableLiveLessonIds: liveLessons.filter(lesson => attended.has(lesson.liveSessionId!)).map(lesson => lesson.id),
+  };
+}
+
+function eligibleLiveAttendance(tx: Tx, scope: StudentCourse, sessionIds: string[]) {
+  return tx.liveAttendanceInterval.findMany({
+    where: {
+      schoolId: scope.schoolId,
+      userId: scope.studentId,
+      sessionId: { in: sessionIds },
+      session: { schoolId: scope.schoolId, courseId: scope.courseId, status: LiveSessionStatus.ENDED,
+        attendance: { some: { schoolId: scope.schoolId, userId: scope.studentId, role: 'LEARNER', removedAt: null } } },
+    },
+    select: { sessionId: true },
+    distinct: ['sessionId'],
+  });
+}
+
+export async function completeContentLesson(lessonId: string, ctx: DbContext) {
+  if (!ctx.userId || !ctx.schoolId || ctx.schoolRole !== MembershipRole.STUDENT) {
+    throw forbidden('إكمال الدروس متاح للطالب فقط');
+  }
+  const { userId: studentId, schoolId } = ctx;
+  return withDb(ctx, async tx => {
+    const lesson = await tx.lesson.findUnique({
+      where: { id: lessonId },
+      include: {
+        module: { include: { course: { select: { id: true, title: true, status: true } } } },
+        _count: { select: { attachments: true } },
+      },
+    });
+    if (!lesson) throw notFound('الدرس غير موجود');
+    const course = lesson.module.course;
+    if (course.status !== CourseStatus.PUBLISHED) throw forbidden('هذا الدرس غير متاح');
+    await assertCourseContentAccess(tx, ctx, course.id);
+    if (lesson.kind !== LessonKind.LESSON || lesson.activityKind) {
+      throw badRequest('أكمل هذا العنصر بإرسال الإجابة أو التسليم');
+    }
+    const scope = { schoolId, studentId, courseId: course.id };
+    const hasContent = Boolean(lesson.content?.trim() || lesson._count.attachments);
+    if ((lesson.type === LessonType.TEXT && !hasContent) ||
+        (lesson.type === LessonType.VIDEO && !hasContent && !lesson.videoKey) ||
+        (lesson.type === LessonType.LIVE_RECORDING && !lesson.liveSessionId)) {
+      throw badRequest('هذا الدرس لا يحتوي على مادة متاحة للإكمال');
+    }
+    if (lesson.type === LessonType.LIVE && !(lesson.liveSessionId &&
+        (await eligibleLiveAttendance(tx, scope, [lesson.liveSessionId])).length)) {
+      throw forbidden('يُسجّل الإكمال بعد انتهاء اللقاء والتحقق من حضورك');
+    }
+    const achievements = await markLessonComplete(tx, { ...scope, lessonId });
+    return { lessonId, achievements };
+  });
+}
+
+/** Shared by content, hand-ins, quiz and activity completion. */
 export async function markLessonComplete(
   tx: Tx,
-  input: {
-    schoolId: string;
-    studentId: string;
-    courseId: string;
+  input: StudentCourse & {
     lessonId: string;
-    runId: string;
-    mode: ExecutionMode;
-    /** Optional execution-run attribution; a null retry never clears prior attribution. */
+    runId?: string;
+    mode?: ExecutionMode;
     courseRunId?: string | null;
   },
 ) {
+  const { schoolId, studentId, courseId } = input;
+  // Different lessons may finish concurrently. Serialize the aggregate and milestone
+  // writes per learner so the last transaction always sees all earlier completions.
+  const lockKey = `lesson-completion:${schoolId}:${studentId}`;
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
   await tx.lessonCompletion.upsert({
     where: {
       schoolId_studentId_lessonId: {
@@ -300,12 +397,13 @@ export async function markLessonComplete(
       sourceRunId: input.runId,
       courseRunId: input.courseRunId ?? null,
       mode: input.mode,
+      completedAt: new Date(),
     },
     // The first completion timestamp is historical data and is never rewritten.
     update: {
-      sourceRunId: input.runId,
+      ...(input.runId ? { sourceRunId: input.runId } : {}),
       ...(input.courseRunId ? { courseRunId: input.courseRunId } : {}),
-      mode: input.mode,
+      ...(input.mode ? { mode: input.mode } : {}),
     },
   });
 
@@ -316,6 +414,7 @@ export async function markLessonComplete(
         schoolId: input.schoolId,
         studentId: input.studentId,
         courseId: input.courseId,
+        lesson: { module: { courseId: input.courseId } },
       },
     }),
   ]);
@@ -342,6 +441,28 @@ export async function markLessonComplete(
       completedLessons,
       pct: totalLessons ? Math.min(100, Math.round((completedLessons / totalLessons) * 100)) : 0,
     },
+  });
+
+  const scope = { schoolId, studentId };
+  const milestones = await tx.lessonCompletion.findMany({
+    where: scope,
+    orderBy: [{ completedAt: 'asc' }, { id: 'asc' }],
+    select: { completedAt: true },
+    take: 10,
+  });
+  const earned = milestones.flatMap(({ completedAt }, i) => {
+    const key = i === 0 ? 'FIRST_LESSON' : i === 9 ? 'TEN_LESSONS' : null;
+    return key ? [{ ...scope, key, earnedAt: completedAt, courseTitle: null as string | null }] : [];
+  });
+  if (totalLessons > 0 && completedLessons === totalLessons) {
+    const course = await tx.course.findUniqueOrThrow({ where: { id: courseId }, select: { title: true } });
+    earned.push({ ...scope, key: `COURSE:${courseId}`, earnedAt: new Date(), courseTitle: course.title });
+  }
+  if (!earned.length) return [];
+  return tx.studentAchievement.createManyAndReturn({
+    data: earned,
+    skipDuplicates: true,
+    select: { key: true, earnedAt: true, courseTitle: true },
   });
 }
 
@@ -591,7 +712,7 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
       })),
     });
 
-    await markLessonComplete(tx, {
+    const achievements = await markLessonComplete(tx, {
       schoolId,
       studentId,
       courseId: lesson.module.course.id,
@@ -601,6 +722,7 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
     });
 
     return {
+      ...(achievements.length ? { achievements } : {}),
       runId: run.id,
       mode,
       totalQuestions: results.length,
