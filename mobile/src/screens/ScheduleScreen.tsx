@@ -18,7 +18,6 @@ import {
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import {
   colors,
-  elevation,
   font,
   fontSize,
   lineHeight,
@@ -149,18 +148,6 @@ export function ScheduleScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={localStyles.intro}>
-        <View style={localStyles.introIcon}>
-          <Icon name="schedule" size={24} color={colors.primary} />
-        </View>
-        <View style={localStyles.introCopy}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
-            جدول اللقاءات
-          </Text>
-          <Text style={styles.tiny}>اختر يوماً لعرض لقاءاته. القادمة والسابقة متاحتان أدناه عند الحاجة.</Text>
-        </View>
-      </View>
-
       <ErrorBanner error={error} fallback="تعذر تحميل جدول اللقاءات" onRetry={() => void load()} />
 
       {initial ? <DetailSkeleton rows={3} /> : null}
@@ -177,7 +164,7 @@ export function ScheduleScreen({
             <Text style={localStyles.monthTitle}>
               {MONTHS[anchor.getMonth()]} {anchor.getFullYear()}
             </Text>
-            <Text style={styles.tiny}>اسحب الأيام لعرض الأسبوع</Text>
+            <Text style={styles.tiny}>اختر يوم اللقاء</Text>
           </View>
           <View style={localStyles.weekActions}>
             <IconButton
@@ -228,7 +215,7 @@ export function ScheduleScreen({
             <EmptyState
               icon="schedule"
               title="لا توجد لقاءات في هذا اليوم"
-              reason="اختر يوماً آخر من الأسبوع، أو عرض اللقاءات القادمة أدناه."
+              reason="اختر يوماً آخر أو استعرض اللقاءات القادمة."
               actionLabel="العودة إلى اليوم"
               onAction={goToday}
             />
@@ -291,7 +278,6 @@ const localStyles = StyleSheet.create({
     borderColor: colors.neutral,
     padding: space.md,
     gap: space.sm,
-    ...elevation.soft,
   },
   weekHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   month: { flex: 1, alignItems: 'center', gap: space.xs },
@@ -306,7 +292,7 @@ const localStyles = StyleSheet.create({
   weekActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   weekButton: { backgroundColor: colors.soft, borderColor: colors.soft },
   dayStrip: { flexDirection: 'row', gap: space.sm, paddingVertical: space.xs },
-  dayOption: { width: 104, marginBottom: 0 },
+  dayOption: { width: 76, marginBottom: 0 },
   section: { gap: space.sm },
   sectionTitle: {
     fontFamily: font.bold,
