@@ -17,7 +17,6 @@ import { Sphere } from '../components/art/GeometricShapes';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import {
   colors,
-  elevation,
   font,
   fontSize,
   lineHeight,
@@ -60,7 +59,6 @@ const localStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
-    ...elevation.soft,
   },
   heroArt: {
     position: 'absolute',
@@ -137,12 +135,11 @@ const localStyles = StyleSheet.create({
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   stat: {
     flexBasis: '30%',
+    flexGrow: 1,
     minWidth: 96,
     minHeight: minTouch,
     backgroundColor: colors.soft,
     borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.neutral,
     padding: space.md,
     gap: space.xs,
     ...elevation.soft,
@@ -283,7 +280,7 @@ export function ProfileScreen() {
             {me?.email ?? session?.user.email}
           </Text>
           <Text style={localStyles.heroRole}>
-            الدور: {ROLE_LABELS[me?.globalRole ?? ''] ?? me?.globalRole ?? '—'}
+            {isStudent ? 'طالب' : ROLE_LABELS[me?.schoolRole ?? me?.globalRole ?? ''] ?? 'عضو المدرسة'}
           </Text>
         </View>
         {isStudent ? (
@@ -319,7 +316,7 @@ export function ProfileScreen() {
               {section === 'overview' ? (
                 <>
                   <View style={theme.card}>
-                    <Text style={localStyles.cardTitle}>ملفي 360</Text>
+                    <Text style={localStyles.cardTitle}>بياناتي الدراسية</Text>
                     <View style={localStyles.codeWrap}>
                       <Text style={localStyles.codeText} selectable>
                         {profile.identity.studentCode ?? '—'}
@@ -361,9 +358,9 @@ export function ProfileScreen() {
                             ? `الترخيص: ${status(course.license.status)} · المقاعد ${course.license.used}/${course.license.seats}`
                             : 'لا يوجد ترخيص'}
                         </Text>
-                        <Progress value={course.progress?.pct ?? 0} />
+                        {course.progress ? <Progress value={course.progress.pct} /> : null}
                         <Text style={theme.tiny}>
-                          التقدّم: {course.progress?.pct ?? 0}% · الاختبارات:{' '}
+                          التقدّم: {course.progress ? `${course.progress.pct}%` : 'غير متاح'} · الاختبارات:{' '}
                           {course.quiz.attempts} محاولة، متوسط {course.quiz.averageScore}
                         </Text>
                       </View>
@@ -456,7 +453,7 @@ export function ProfileScreen() {
                 <Text style={theme.text}>
                   {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
                 </Text>
-                <Text style={theme.tiny}>نمط اللقاءات: {membership.school.liveDeliveryMode}</Text>
+                <Text style={theme.tiny}>نمط اللقاءات: {membership.school.liveDeliveryMode === 'BOTH' ? 'مباشرة ومسجلة' : status(membership.school.liveDeliveryMode)}</Text>
               </View>
             ))
           ) : (
