@@ -23,7 +23,8 @@ export function MatchingControl({ left, right, pairs, onChange }: {
       <Text style={styles.heading}>{index + 1}. {item}</Text>
       {right.map((choice, choiceIndex) => <SelectableOption key={choice + choiceIndex}
         label={choice} selected={pairs[item] === choice}
-        hint={`اختر ما يقابل ${item}`} onPress={() => onChange({ ...pairs, [item]: choice })} />)}
+        disabled={Object.entries(pairs).some(([key, value]) => key !== item && value === choice)}
+        hint={`اختر ما يقابل ${item}`} onPress={() => { const next = { ...pairs }; if (next[item] === choice) delete next[item]; else next[item] = choice; onChange(next); }} />)}
     </View>)}
   </View>;
 }
