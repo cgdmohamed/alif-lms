@@ -14,6 +14,7 @@ import {
 } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { Sphere } from '../components/art/GeometricShapes';
+import { AnimatedCounter } from '../components/ui/LearningArtwork';
 import { ProgressBar, ProgressRing } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import {
@@ -185,7 +186,7 @@ function InfoRow({ label, value, selectable = false, ltr = false }: { label: str
 function Stat({ label, value }: { label: string; value: string | number }) {
   return (
     <View style={localStyles.stat} accessible accessibilityLabel={`${label}: ${value}`}>
-      <Text style={localStyles.statValue}>{value}</Text>
+      {typeof value === 'number' ? <AnimatedCounter value={value} style={localStyles.statValue} /> : <Text style={localStyles.statValue}>{value}</Text>}
       <Text style={theme.tiny}>{label}</Text>
     </View>
   );
