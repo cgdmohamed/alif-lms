@@ -1,4 +1,5 @@
 import { unlink } from 'node:fs/promises';
+import path from 'node:path';
 import { GlobalRole, InvoiceStatus, type ContractStatus } from '@prisma/client';
 import { Router, type Request, type RequestHandler } from 'express';
 import {
@@ -19,7 +20,11 @@ import {
   schoolDocumentUpload,
 } from '../library/lesson-attachment-upload.js';
 import { mediaDirPath } from '../library/video-upload.js';
-import { createSchoolDocument, requireSchoolForDocument } from '../schools/schools.service.js';
+import {
+  createSchoolDocument,
+  getSchoolDocumentFile,
+  requireSchoolForDocument,
+} from '../schools/schools.service.js';
 import { buildInvoicePdf, invoiceFilename } from './invoice-pdf.service.js';
 import {
   contractFilterSchema,
@@ -264,6 +269,49 @@ billingRouter.post(
       await unlink(req.file.path).catch(() => undefined);
       throw error;
     }
+  }),
+);
+
+/** Evidence download is scoped through the invoice; no client school id is trusted. */
+const resolveEvidenceForDownload: RequestHandler = async (req, _res, next) => {
+  try {
+    const evidence = await withSystem((tx) =>
+      tx.installment.findFirst({
+        where: { invoiceId: req.params.id, evidenceDocumentId: req.params.documentId },
+        select: {
+          invoice: { select: { schoolId: true } },
+          evidenceDocument: { select: { fileKey: true, fileName: true } },
+        },
+      }),
+    );
+    if (!evidence) {
+      next(notFound('المرفق غير موجود'));
+      return;
+    }
+    req.params.schoolId = evidence.invoice.schoolId;
+    next();
+  } catch {
+    next(unauthorized('تعذر التحقق من المرفق'));
+  }
+};
+
+billingRouter.get(
+  '/invoices/:id/evidence/:documentId/file',
+  ...financeWriteGuard,
+  resolveEvidenceForDownload,
+  asyncHandler(async (req, res) => {
+    const { key, name } = await getSchoolDocumentFile(
+      req.params.schoolId,
+      req.params.documentId,
+    );
+    if (!ATTACHMENT_KEY_PATTERN.test(key)) throw badRequest('مفتاح الملف غير صالح');
+    const safeName = path.basename(name).replace(/[\r\n"]/g, '_');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(safeName)}`,
+    );
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.sendFile(key, { root: mediaDirPath, dotfiles: 'deny' });
   }),
 );
 

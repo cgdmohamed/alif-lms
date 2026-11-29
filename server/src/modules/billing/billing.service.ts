@@ -211,7 +211,7 @@ export async function publishDraftInvoice(invoiceId: string, actorId: string) {
     if (invoice.status !== InvoiceStatus.DRAFT) {
       throw conflict('يمكن إصدار المسودات فقط');
     }
-    const updated = await tx.invoice.update({
+    await tx.invoice.update({
       where: { id: invoice.id },
       data: { status: InvoiceStatus.AWAITING_TRANSFER, issuedAt: new Date() },
     });
@@ -223,7 +223,14 @@ export async function publishDraftInvoice(invoiceId: string, actorId: string) {
       schoolId: invoice.schoolId,
       metadata: { from: InvoiceStatus.DRAFT, to: InvoiceStatus.AWAITING_TRANSFER },
     });
-    return { ...updated, licenses: invoice.licenses };
+    // Return the same populated shape as getInvoice: the billing UI replaces
+    // its selected invoice with this response and reads installments/school.
+    const published = await tx.invoice.findUnique({
+      where: { id: invoice.id },
+      include: invoiceInclude,
+    });
+    if (!published) throw notFound('الفاتورة غير موجودة');
+    return published;
   });
   await notifyInvoiceIssued(result).catch(() => undefined);
   return result;
@@ -235,6 +242,11 @@ async function countablePaidHalalas(tx: Tx, invoiceId: string): Promise<number> 
     _sum: { amountHalalas: true },
   });
   return result._sum.amountHalalas ?? 0;
+}
+
+/** Serializes payment and void decisions for the same invoice across concurrent writes. */
+async function lockInvoiceTx(tx: Tx, invoiceId: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`alif:invoice:${invoiceId}`}, 0))`;
 }
 
 async function activateLicensesIfPaidTx(
@@ -286,6 +298,7 @@ export async function recordInstallment(
   actorId: string,
 ) {
   const result = await withSystem(async (tx) => {
+    await lockInvoiceTx(tx, invoiceId);
     const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) throw notFound('الفاتورة غير موجودة');
     if (invoice.status === InvoiceStatus.DRAFT) throw conflict('الفاتورة لم تُصدر بعد');
@@ -377,6 +390,13 @@ async function decideInstallment(
   reason?: string,
 ) {
   const result = await withSystem(async (tx) => {
+    const target = await tx.installment.findUnique({
+      where: { id: installmentId },
+      select: { invoiceId: true },
+    });
+    if (!target) throw notFound('الدفعة غير موجودة');
+    await lockInvoiceTx(tx, target.invoiceId);
+    // Re-read after the lock so a concurrent decision cannot be overwritten.
     const installment = await tx.installment.findUnique({
       where: { id: installmentId },
       include: { invoice: true },
@@ -464,6 +484,7 @@ export function rejectInstallment(
 
 export async function voidInvoice(invoiceId: string, reason: string, actorId: string) {
   return withSystem(async (tx) => {
+    await lockInvoiceTx(tx, invoiceId);
     const invoice = await tx.invoice.findUnique({ where: { id: invoiceId } });
     if (!invoice) throw notFound('الفاتورة غير موجودة');
     if (invoice.status === InvoiceStatus.VOID) throw conflict('الفاتورة ملغية بالفعل');
@@ -565,6 +586,9 @@ export type SchoolStatement = {
   generatedAt: string;
   from: string | null;
   to: string | null;
+  /** Balance carried in from effective entries before `from`; included in outstanding. */
+  openingBalanceHalalas: number;
+  openingBalanceSar: string;
   entries: StatementEntry[];
   totalInvoicedHalalas: number;
   totalDiscountHalalas: number;
@@ -629,13 +653,14 @@ export function getSchoolStatement(
       orderBy: { receivedAt: 'asc' },
     });
 
-    const pending: PendingEntry[] = [];
+    const allEntries: PendingEntry[] = [];
     const invoiceStatus = new Map(invoices.map((invoice) => [invoice.id, invoice.status]));
+    // Keep older effective entries so a date filter can carry their balance
+    // forward instead of starting every statement from zero.
     const add = (entry: PendingEntry) => {
       const occurredAt = entry.sortAt.getTime();
-      if (from && occurredAt < from.getTime()) return;
       if (to && occurredAt > to.getTime()) return;
-      pending.push(entry);
+      allEntries.push(entry);
     };
 
     for (const invoice of invoices) {
@@ -733,7 +758,7 @@ export function getSchoolStatement(
       });
     }
 
-    pending.sort(
+    allEntries.sort(
       (a, b) =>
         a.sortAt.getTime() - b.sortAt.getTime() ||
         a.sequence - b.sequence ||
@@ -741,14 +766,23 @@ export function getSchoolStatement(
     );
 
     let balance = 0;
-    const entries: StatementEntry[] = pending.map(({ sortAt: _sortAt, sequence: _sequence, ...entry }) => {
-      balance += entry.amountHalalas;
-      return {
-        ...entry,
-        balanceHalalas: balance,
-        balanceSar: formatSar(balance),
-      };
-    });
+    if (from) {
+      for (const entry of allEntries) {
+        if (entry.sortAt >= from) break;
+        balance += entry.amountHalalas;
+      }
+    }
+    const openingBalanceHalalas = balance;
+    const entries: StatementEntry[] = allEntries
+      .filter((entry) => !from || entry.sortAt >= from)
+      .map(({ sortAt: _sortAt, sequence: _sequence, ...entry }) => {
+        balance += entry.amountHalalas;
+        return {
+          ...entry,
+          balanceHalalas: balance,
+          balanceSar: formatSar(balance),
+        };
+      });
 
     return {
       schoolId: school.id,
@@ -757,6 +791,8 @@ export function getSchoolStatement(
       generatedAt: new Date().toISOString(),
       from: from?.toISOString() ?? null,
       to: to?.toISOString() ?? null,
+      openingBalanceHalalas,
+      openingBalanceSar: formatSar(openingBalanceHalalas),
       entries,
       totalInvoicedHalalas: entries
         .filter((entry) => entry.type === 'INVOICE' && entry.effective)

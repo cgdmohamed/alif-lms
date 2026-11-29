@@ -264,6 +264,8 @@ describe('PR-9 finance administration', () => {
     expect(published.status).toBe(200);
     expect(published.body.status).toBe(InvoiceStatus.AWAITING_TRANSFER);
     expect(published.body.issuedAt).toBeTruthy();
+    expect(Array.isArray(published.body.installments)).toBe(true);
+    expect(published.body.school).toMatchObject({ id: schoolAId });
 
     const voided = await request(api)
       .post(`/api/v1/billing/invoices/${draft.id}/void`)
@@ -533,6 +535,157 @@ describe('PR-9 finance administration', () => {
     expect(csv.text.charCodeAt(0)).toBe(0xfeff);
     expect(csv.text).toContain(invoiceB.number);
     expect(csv.text).not.toContain(invoiceA.number);
+  });
+
+  it('serializes concurrent approvals on the same invoice', async () => {
+    const offer = await createOffer(schoolAId);
+    const invoice = await issueInvoice(offer.id);
+    const firstDocument = await createDocument(schoolAId, `مرفق-تزامن-1-${unique}.pdf`);
+    const secondDocument = await createDocument(schoolAId, `مرفق-تزامن-2-${unique}.pdf`);
+    const firstRecorded = await addInstallment(invoice.id, {
+      amountHalalas: 7500,
+      bankReference: `PR9-RACE-A-${unique}`,
+      evidenceDocumentId: firstDocument,
+    });
+    const secondRecorded = await addInstallment(invoice.id, {
+      amountHalalas: 7500,
+      bankReference: `PR9-RACE-B-${unique}`,
+      evidenceDocumentId: secondDocument,
+    });
+    expect(firstRecorded.status).toBe(200);
+    expect(secondRecorded.status).toBe(200);
+    const first = firstRecorded.body.installments.find(
+      (row: Record<string, unknown>) => row.bankReference === `PR9-RACE-A-${unique}`,
+    ) as Record<string, unknown>;
+    const second = secondRecorded.body.installments.find(
+      (row: Record<string, unknown>) => row.bankReference === `PR9-RACE-B-${unique}`,
+    ) as Record<string, unknown>;
+
+    const [firstDecision, secondDecision] = await Promise.all([
+      request(api).post(`/api/v1/billing/installments/${first.id}/approve`).set(auth(financeToken)),
+      request(api).post(`/api/v1/billing/installments/${second.id}/approve`).set(auth(financeToken)),
+    ]);
+    expect([firstDecision.status, secondDecision.status].sort()).toEqual([200, 400]);
+
+    const detail = await request(api)
+      .get(`/api/v1/billing/invoices/${invoice.id}`)
+      .query({ schoolId: schoolAId })
+      .set(auth(financeToken));
+    expect(detail.status).toBe(200);
+    expect(detail.body.paidAmountHalalas).toBe(7500);
+    expect(detail.body.status).toBe(InvoiceStatus.PARTIAL);
+    const statuses = detail.body.installments
+      .filter((row: Record<string, unknown>) =>
+        [first.id, second.id].includes(row.id as string),
+      )
+      .map((row: Record<string, unknown>) => row.approvalStatus)
+      .sort();
+    expect(statuses).toEqual([PaymentApprovalStatus.APPROVED, PaymentApprovalStatus.PENDING]);
+  });
+
+  it('serializes concurrent payment recording on the same invoice', async () => {
+    const offer = await createOffer(schoolAId);
+    const invoice = await issueInvoice(offer.id);
+    const [first, second] = await Promise.all([
+      addInstallment(invoice.id, {
+        amountHalalas: 7500,
+        bankReference: `PR9-REC-A-${unique}`,
+      }),
+      addInstallment(invoice.id, {
+        amountHalalas: 7500,
+        bankReference: `PR9-REC-B-${unique}`,
+      }),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([200, 400]);
+
+    const detail = await request(api)
+      .get(`/api/v1/billing/invoices/${invoice.id}`)
+      .query({ schoolId: schoolAId })
+      .set(auth(financeToken));
+    expect(detail.body.paidAmountHalalas).toBe(7500);
+    expect(
+      await withSystem((tx) => tx.installment.count({ where: { invoiceId: invoice.id } })),
+    ).toBe(1);
+  });
+
+  it('carries older effective entries into a date-filtered statement', async () => {
+    const offer = await createOffer(schoolAId);
+    const invoice = await issueInvoice(offer.id);
+    await withSystem((tx) =>
+      tx.invoice.update({
+        where: { id: invoice.id },
+        data: { issuedAt: new Date('2026-01-10T00:00:00.000Z') },
+      }),
+    );
+    const paid = await addInstallment(invoice.id, {
+      amountHalalas: 2000,
+      bankReference: `PR9-OPENING-${unique}`,
+      receivedAt: '2026-02-10T00:00:00.000Z',
+    });
+    expect(paid.status).toBe(200);
+
+    const statement = await request(api)
+      .get('/api/v1/billing/statements')
+      .query({
+        schoolId: schoolAId,
+        from: '2026-02-01T00:00:00.000Z',
+        to: '2026-03-01T00:00:00.000Z',
+      })
+      .set(auth(financeToken));
+    expect(statement.status).toBe(200);
+    expect(statement.body.openingBalanceHalalas).toBe(invoice.totalHalalas);
+    expect(statement.body.entries).toHaveLength(1);
+    expect(statement.body.entries[0]).toMatchObject({
+      type: 'PAYMENT',
+      balanceHalalas: invoice.totalHalalas - 2000,
+    });
+    expect(statement.body.entries.some((entry: Record<string, unknown>) => entry.type === 'INVOICE')).toBe(false);
+    expect(statement.body.outstandingHalalas).toBe(invoice.totalHalalas - 2000);
+  });
+
+  it('lets finance download tenant-scoped payment evidence', async () => {
+    const offer = await createOffer(schoolAId);
+    const invoice = await issueInvoice(offer.id);
+    const uploaded = await request(api)
+      .post(`/api/v1/billing/invoices/${invoice.id}/evidence`)
+      .set(auth(financeToken))
+      .attach('file', Buffer.from('financial evidence review'), {
+        filename: 'مرفق-مراجعة.pdf',
+        contentType: 'application/pdf',
+      });
+    expect(uploaded.status).toBe(201);
+    const documentId = uploaded.body.id as string;
+    documentIds.push(documentId);
+    const stored = await withSystem((tx) =>
+      tx.schoolDocument.findUniqueOrThrow({
+        where: { id: documentId },
+        select: { fileKey: true },
+      }),
+    );
+    fileKeys.push(stored.fileKey);
+
+    const recorded = await addInstallment(invoice.id, {
+      amountHalalas: 2000,
+      bankReference: `PR9-DOWNLOAD-${unique}`,
+      evidenceDocumentId: documentId,
+    });
+    expect(recorded.status).toBe(200);
+
+    const download = await request(api)
+      .get(`/api/v1/billing/invoices/${invoice.id}/evidence/${documentId}/file`)
+      .set(auth(financeToken));
+    expect(download.status).toBe(200);
+    expect(download.headers['content-type']).toContain('application/pdf');
+    expect(Buffer.isBuffer(download.body)).toBe(true);
+    expect((download.body as Buffer).length).toBeGreaterThan(0);
+
+    const foreignDocumentId = await createDocument(schoolBId, `مرفق-أجنبي-${unique}.pdf`);
+    expect((await request(api)
+      .get(`/api/v1/billing/invoices/${invoice.id}/evidence/${foreignDocumentId}/file`)
+      .set(auth(financeToken))).status).toBe(404);
+    expect((await request(api)
+      .get(`/api/v1/billing/invoices/${invoice.id}/evidence/${documentId}/file`)
+      .set(auth(operationsToken))).status).toBe(403);
   });
 
   it('emits stable due and overdue notices for pending installments', async () => {

@@ -386,6 +386,17 @@ export function BillingPage({
     }
   };
 
+  const downloadEvidence = async (invoiceId: string, documentId: string, fileName: string) => {
+    try {
+      await apiDownload(
+        `/billing/invoices/${invoiceId}/evidence/${documentId}/file`,
+        fileName,
+      );
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   const exportStatement = async () => {
     if (!filterSchool) return;
     try {
@@ -587,6 +598,7 @@ export function BillingPage({
           subtitle="الفواتير والخصومات والمدفوعات والإلغاءات"
         >
           <div className="kv-list">
+            <div><span className="muted">الرصيد الافتتاحي</span><strong>{statement.openingBalanceSar}</strong></div>
             <div><span className="muted">إجمالي الفواتير</span><strong>{formatSar(statement.totalInvoicedHalalas)}</strong></div>
             <div><span className="muted">إجمالي الخصومات</span><strong>{formatSar(statement.totalDiscountHalalas)}</strong></div>
             <div><span className="muted">إجمالي المدفوعات</span><strong>{formatSar(statement.totalPaidHalalas)}</strong></div>
@@ -970,7 +982,27 @@ export function BillingPage({
                           )}
                         </div>
                       </TableCell>
-                      <TableCell>{row.evidenceDocument?.fileName ?? '—'}</TableCell>
+                      <TableCell>
+                        {row.evidenceDocumentId ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              void downloadEvidence(
+                                selected.id,
+                                row.evidenceDocumentId!,
+                                row.evidenceDocument?.fileName ?? 'مرفق الدفع',
+                              )
+                            }
+                          >
+                            <FileText className="size-4" aria-hidden />
+                            {row.evidenceDocument?.fileName ?? 'مرفق الدفع'}
+                          </Button>
+                        ) : (
+                          '—'
+                        )}
+                      </TableCell>
                       <TableCell>{row.note ?? '—'}</TableCell>
                       <TableCell>
                         {canManageBilling && row.approvalStatus === 'PENDING' ? (

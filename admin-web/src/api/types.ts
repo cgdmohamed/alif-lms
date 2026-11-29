@@ -850,6 +850,8 @@ export type SchoolStatement = {
   generatedAt: string;
   from: string | null;
   to: string | null;
+  openingBalanceHalalas: number;
+  openingBalanceSar: string;
   entries: StatementEntry[];
   totalInvoicedHalalas: number;
   totalDiscountHalalas: number;
