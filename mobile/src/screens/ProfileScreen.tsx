@@ -143,7 +143,7 @@ const localStyles = StyleSheet.create({
   learningOverview: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, backgroundColor: colors.deep, padding: space.lg, borderRadius: radius.hero },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   stat: {
-    flexBasis: '30%',
+    flexBasis: '45%',
     flexGrow: 1,
     minWidth: 96,
     minHeight: minTouch,
@@ -153,6 +153,7 @@ const localStyles = StyleSheet.create({
     gap: space.xs,
 
   },
+  statPrimary: { flexBasis: '100%', backgroundColor: colors.selected },
   statValue: {
     fontFamily: font.bold,
     fontSize: fontSize.bodyLarge,
@@ -183,9 +184,9 @@ function InfoRow({ label, value, selectable = false, ltr = false }: { label: str
   );
 }
 
-function Stat({ label, value }: { label: string; value: string | number }) {
+function Stat({ label, value, primary = false }: { label: string; value: string | number; primary?: boolean }) {
   return (
-    <View style={localStyles.stat} accessible accessibilityLabel={`${label}: ${value}`}>
+    <View style={[localStyles.stat, primary && localStyles.statPrimary]} accessible accessibilityLabel={`${label}: ${value}`}>
       {typeof value === 'number' ? <AnimatedCounter value={value} style={localStyles.statValue} /> : <Text style={localStyles.statValue}>{value}</Text>}
       <Text style={theme.tiny}>{label}</Text>
     </View>
@@ -337,7 +338,7 @@ export function ProfileScreen() {
                     <Stat label="متاحة" value={profile.summary.accessibleCourses} />
                     <Stat label="محاولات" value={profile.summary.quizAttempts} />
                     <Stat label="تسليمات" value={profile.summary.submissions} />
-                    <Stat label="لقاءات حضرها" value={profile.summary.attendedSessions} />
+                    <Stat label="لقاءات حضرها" value={profile.summary.attendedSessions} primary />
                   </View>
                 </>
               ) : null}
