@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
-import { Text, TextInput } from './ui/Typography';
+import { Text } from './ui/Typography';
+import { LabeledInput, MatchingControl, OrderingControl } from './activities/ActivityControls';
 import {
   blankPassage,
   emptyAnswer,
@@ -215,11 +216,7 @@ export function ActivityPlayer({
   } else if (config.kind === 'CROSSWORD' && answer.kind === 'CROSSWORD') {
     fields = config.clues.map((clue) => (
       <View key={clue.id} style={localStyles.field}>
-        <Text style={localStyles.label}>
-          {clue.clue || `كلمة ${clue.length} أحرف`}
-        </Text>
-        <TextInput
-          style={localStyles.input}
+        <LabeledInput label={clue.clue || `كلمة ${clue.length} أحرف`}
           accessibilityLabel={clue.clue || `الكلمة ${clue.id}`}
           value={answer.entries[clue.id] ?? ''}
           onChangeText={(value) =>
@@ -256,34 +253,9 @@ export function ActivityPlayer({
       </>
     );
   } else if (config.kind === 'MATCHING' && answer.kind === 'MATCHING') {
-    fields = config.left.map((left) => (
-      <View key={left} style={localStyles.field}>
-        <Text style={localStyles.label}>{left}</Text>
-        <TextInput
-          style={localStyles.input}
-          accessibilityLabel={`ما يقابل ${left}`}
-          placeholder={config.right.join(' / ')}
-          value={answer.pairs[left] ?? ''}
-          onChangeText={(value) => patch({ pairs: { ...answer.pairs, [left]: value } })}
-        />
-      </View>
-    ));
+    fields = <MatchingControl left={config.left} right={config.right} pairs={answer.pairs} onChange={pairs => patch({ pairs })} />;
   } else if (config.kind === 'ORDERING' && answer.kind === 'ORDERING') {
-    fields = config.items.map((item, index) => (
-      <View key={`${item}-${index}`} style={localStyles.field}>
-        <Text style={localStyles.label}>{index + 1}</Text>
-        <TextInput
-          style={localStyles.input}
-          accessibilityLabel={`العنصر رقم ${index + 1}`}
-          value={answer.orderedIds[index] ?? ''}
-          onChangeText={(value) => {
-            const ordered = [...answer.orderedIds];
-            ordered[index] = value;
-            patch({ orderedIds: ordered });
-          }}
-        />
-      </View>
-    ));
+    fields = <OrderingControl items={config.items} ordered={answer.orderedIds} onChange={orderedIds => patch({ orderedIds })} />;
   } else if (config.kind === 'FILL_IN_THE_BLANKS' && answer.kind === 'FILL_IN_THE_BLANKS') {
     const passage = blankPassage(config);
     fields = (
@@ -291,9 +263,7 @@ export function ActivityPlayer({
         {passage ? <Text style={localStyles.passage}>{passage}</Text> : null}
         {config.blankIds.map((id, index) => (
           <View key={id} style={localStyles.field}>
-            <Text style={localStyles.label}>الفراغ {index + 1}</Text>
-            <TextInput
-              style={localStyles.input}
+            <LabeledInput label={`الفراغ ${index + 1}`}
               accessibilityLabel={`الفراغ ${index + 1}`}
               value={answer.blanks[id] ?? ''}
               onChangeText={(value) => patch({ blanks: { ...answer.blanks, [id]: value } })}
@@ -304,8 +274,8 @@ export function ActivityPlayer({
     );
   } else if (config.kind === 'OPEN' && answer.kind === 'OPEN') {
     fields = (
-      <TextInput
-        style={[localStyles.input, localStyles.multiline]}
+      <LabeledInput label="إجابتك"
+        style={localStyles.multiline}
         accessibilityLabel="إجابتك"
         multiline
         value={answer.text}
