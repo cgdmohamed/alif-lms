@@ -14,6 +14,7 @@ import {
 } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { Sphere } from '../components/art/GeometricShapes';
+import { ProgressBar, ProgressRing } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import {
   colors,
@@ -138,6 +139,7 @@ const localStyles = StyleSheet.create({
     textAlign: 'right',
   },
   ltr: { textAlign: 'left', writingDirection: 'ltr' },
+  learningOverview: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, backgroundColor: colors.deep, padding: space.lg, borderRadius: radius.hero },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   stat: {
     flexBasis: '30%',
@@ -158,8 +160,8 @@ const localStyles = StyleSheet.create({
     color: colors.primary,
     textAlign: 'right',
   },
-  progressTrack: { height: 8, borderRadius: radius.pill, backgroundColor: colors.neutral, overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.primary },
+  timelineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.md, borderBottomWidth: 1, borderColor: colors.neutral },
+  timelineDot: { width: 10, height: 10, marginTop: 8, borderRadius: radius.pill, backgroundColor: colors.primary },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
   sectionTabs: { minWidth: 560 },
   logout: { width: '100%' },
@@ -185,21 +187,6 @@ function Stat({ label, value }: { label: string; value: string | number }) {
     <View style={localStyles.stat} accessible accessibilityLabel={`${label}: ${value}`}>
       <Text style={localStyles.statValue}>{value}</Text>
       <Text style={theme.tiny}>{label}</Text>
-    </View>
-  );
-}
-
-function Progress({ value }: { value: number }) {
-  const pct = Math.max(0, Math.min(100, Math.round(value)));
-  return (
-    <View
-      style={localStyles.progressTrack}
-      accessible
-      accessibilityRole="progressbar"
-      accessibilityLabel="نسبة التقدّم في الدورة"
-      accessibilityValue={{ min: 0, max: 100, now: pct, text: `${pct}%` }}
-    >
-      <View style={[localStyles.progressFill, { width: `${pct}%` }]} />
     </View>
   );
 }
@@ -321,6 +308,14 @@ export function ProfileScreen() {
 
               {section === 'overview' ? (
                 <>
+                  <View style={localStyles.learningOverview}>
+                    <View style={{ flex: 1, minWidth: 120, gap: space.sm }}>
+                      <Text style={localStyles.heroName}>رحلتك التعليمية</Text>
+                      <Text style={localStyles.heroEmail}>{profile.summary.assignedCourses} دورات مسندة · {profile.summary.accessibleCourses} متاحة</Text>
+                      {!profile.courses.some(c => c.progress !== null) ? <Text style={localStyles.heroEmail}>لا توجد بيانات تقدّم بعد</Text> : null}
+                    </View>
+                    {profile.courses.some(c => c.progress !== null) ? <ProgressRing value={profile.summary.averageProgress} dark label="متوسط التقدّم" /> : null}
+                  </View>
                   <View style={theme.card}>
                     <Text style={localStyles.cardTitle}>بياناتي الدراسية</Text>
                     <View style={localStyles.codeWrap}>
@@ -339,7 +334,6 @@ export function ProfileScreen() {
                   <View style={localStyles.statGrid}>
                     <Stat label="دورات مُسندة" value={profile.summary.assignedCourses} />
                     <Stat label="متاحة" value={profile.summary.accessibleCourses} />
-                    <Stat label="متوسط التقدّم" value={`${profile.summary.averageProgress}%`} />
                     <Stat label="محاولات" value={profile.summary.quizAttempts} />
                     <Stat label="تسليمات" value={profile.summary.submissions} />
                     <Stat label="لقاءات حضرها" value={profile.summary.attendedSessions} />
@@ -364,7 +358,7 @@ export function ProfileScreen() {
                             ? `الترخيص: ${status(course.license.status)} · المقاعد ${course.license.used}/${course.license.seats}`
                             : 'لا يوجد ترخيص'}
                         </Text>
-                        {course.progress ? <Progress value={course.progress.pct} /> : null}
+                        {course.progress ? <ProgressBar value={course.progress.pct} /> : null}
                         <Text style={theme.tiny}>
                           التقدّم: {course.progress ? `${course.progress.pct}%` : 'غير متاح'} · الاختبارات:{' '}
                           {course.quiz.attempts} محاولة، متوسط {course.quiz.averageScore}
@@ -438,10 +432,12 @@ export function ProfileScreen() {
                     <Text style={theme.muted}>لا يوجد نشاط مسجّل بعد.</Text>
                   ) : (
                     profile.activity.map((item, index) => (
-                      <View key={`${item.type}-${index}`} style={theme.row}>
-                        <Text style={theme.muted}>{status(item.type)}</Text>
-                        <Text style={theme.text}>{item.label}</Text>
-                        <Text style={theme.tiny}>{formatDate(item.at)}</Text>
+                      <View key={`${item.type}-${index}`} style={localStyles.timelineRow}>
+                        <View style={localStyles.timelineDot} />
+                        <View style={{ flex: 1, gap: space.xs }}>
+                          <Text style={theme.text}>{item.label}</Text>
+                          <Text style={theme.tiny}>{status(item.type)} · {formatDate(item.at)}</Text>
+                        </View>
                       </View>
                     ))
                   )}
