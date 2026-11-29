@@ -613,7 +613,7 @@ export function LessonScreen({
             ) : null}
 
             {lesson.activityKind && lesson.activityConfig ? (
-              <ActivityPlayer lesson={lesson} />
+              <ActivityPlayer key={lesson.id} lesson={lesson} />
             ) : null}
 
             {!lesson.activityKind && lesson.kind === 'QUIZ' ? (
