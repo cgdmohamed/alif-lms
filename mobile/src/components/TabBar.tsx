@@ -1,6 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import {
-  AccessibilityInfo,
   Animated,
   Easing,
   Platform,
@@ -10,6 +9,7 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
+import { useReducedMotion } from './ui/motion';
 import { Text } from './ui/Typography';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
@@ -64,30 +64,18 @@ export function TabBar({
   const scrollable = contentWidth > available + 0.5;
   const activeIndex = active ? tabs.indexOf(active) : -1;
   const indicator = useRef(new Animated.Value(Math.max(0, activeIndex) * tabWidth)).current;
-  const [reduceMotion, setReduceMotion] = useState(false);
-
-  useEffect(() => {
-    let mounted = true;
-    void AccessibilityInfo.isReduceMotionEnabled()
-      .then((enabled) => {
-        if (mounted) setReduceMotion(enabled);
-      })
-      .catch(() => undefined);
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', setReduceMotion);
-    return () => {
-      mounted = false;
-      subscription?.remove();
-    };
-  }, []);
+  const reduceMotion = useReducedMotion();
 
   useEffect(() => {
     if (activeIndex < 0) return;
-    Animated.timing(indicator, {
+    const animation = Animated.timing(indicator, {
       toValue: activeIndex * tabWidth,
       duration: reduceMotion ? 0 : motion.navigation,
       easing: Easing.bezier(0.2, 0.8, 0.2, 1),
       useNativeDriver: Platform.OS !== 'web',
-    }).start();
+    });
+    animation.start();
+    return () => animation.stop();
   }, [activeIndex, tabWidth, indicator, reduceMotion]);
 
   const content = (
@@ -123,7 +111,7 @@ export function TabBar({
             style={({ pressed }) => [
               styles.tab,
               { width: tabWidth },
-              pressed && styles.pressed,
+              pressed && !reduceMotion && styles.pressed,
             ]}
           >
             <Icon
