@@ -231,6 +231,22 @@ enum NotificationCategory {
   MESSAGE
 }
 
+enum AnnouncementAudience {
+  PLATFORM_ALL
+  PLATFORM_ROLE
+  SCHOOL_ALL
+  SCHOOL_ROLE
+  CLASS_GROUP
+  COURSE_RUN
+}
+
+enum AnnouncementStatus {
+  SCHEDULED
+  SENDING
+  SENT
+  CANCELLED
+}
+
 enum PushPlatform {
   WEB
   EXPO
@@ -294,6 +310,7 @@ model User {
   submissions             Submission[]             @relation("SubmissionStudent")
   gradedSubmissions       Submission[]             @relation("SubmissionGrader")
   notifications           Notification[]           @relation("UserNotifications")
+  announcements           Announcement[]           @relation("AnnouncementAuthor")
   pushSubscriptions       PushSubscription[]       @relation("UserPushSubscriptions")
   authoredSchoolNotes     SchoolInternalNote[]
   ledCourseRuns           CourseRun[]              @relation("CourseRunLeadInstructor")
@@ -379,6 +396,7 @@ model School {
   submissions             Submission[]
   accessRequests          CourseAccessRequest[]
   notifications           Notification[]
+  announcements           Announcement[]
   courseRuns              CourseRun[]
   courseRunMembers        CourseRunMember[]
   courseRunInstructors    CourseRunInstructor[]
@@ -1299,26 +1317,29 @@ model AuditLog {
  * secrets (passwords, student codes, tokens, media keys) never go here.
  */
 model Notification {
-  id        String               @id @default(uuid()) @db.Uuid
-  userId    String               @db.Uuid
-  schoolId  String?              @db.Uuid
-  type      NotificationType
-  category  NotificationCategory
-  title     String
-  body      String
-  payload   Json?
-  readAt    DateTime?
-  dedupeKey String?
-  createdAt DateTime             @default(now())
-  expiresAt DateTime?
+  id             String               @id @default(uuid()) @db.Uuid
+  userId         String               @db.Uuid
+  schoolId       String?              @db.Uuid
+  type           NotificationType
+  category       NotificationCategory
+  title          String
+  body           String
+  payload        Json?
+  readAt         DateTime?
+  dedupeKey      String?
+  announcementId String?              @db.Uuid
+  createdAt      DateTime             @default(now())
+  expiresAt      DateTime?
 
-  user   User    @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
-  school School? @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  user         User          @relation("UserNotifications", fields: [userId], references: [id], onDelete: Cascade)
+  school       School?       @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  announcement Announcement? @relation(fields: [announcementId], references: [id], onDelete: SetNull)
 
   @@unique([userId, dedupeKey])
   @@index([userId, createdAt])
   @@index([userId, readAt, createdAt])
   @@index([userId, category, createdAt])
+  @@index([announcementId])
 }
 
 /**
@@ -1343,6 +1364,40 @@ model NotificationOutbox {
   lastError String?
 
   @@index([createdAt])
+}
+
+/**
+ * Canonical announcement and schedule. Recipients exist only as Notification
+ * rows; delivery/read stats are computed from those receipts, never from a
+ * separate delivery log. Content and audience are snapshotted on send.
+ */
+model Announcement {
+  id            String               @id @default(uuid()) @db.Uuid
+  authorId      String               @db.Uuid
+  authorName    String               @db.VarChar(150)
+  schoolId      String?              @db.Uuid
+  title         String               @db.VarChar(200)
+  body          String
+  audience      AnnouncementAudience
+  platformRole  GlobalRole?
+  schoolRole    MembershipRole?
+  classGroupId  String?              @db.Uuid
+  courseRunId   String?              @db.Uuid
+  audienceLabel String               @db.VarChar(200)
+  status        AnnouncementStatus   @default(SCHEDULED)
+  scheduledAt   DateTime?
+  sentAt        DateTime?
+  cancelledAt   DateTime?
+  createdAt     DateTime             @default(now())
+  updatedAt     DateTime             @updatedAt
+
+  author        User           @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+  school        School?        @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  notifications Notification[]
+
+  @@index([schoolId, createdAt])
+  @@index([status, scheduledAt])
+  @@index([authorId, createdAt])
 }
 
 model PushSubscription {

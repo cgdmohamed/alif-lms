@@ -23,6 +23,7 @@ export type NotificationInput = {
   payload?: Record<string, unknown>;
   schoolId?: string;
   dedupeKey?: string;
+  announcementId?: string;
   expiresAt?: Date;
 };
 
@@ -49,6 +50,7 @@ function clientPayload(row: NotificationRow) {
     readAt: row.readAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     schoolId: row.schoolId ?? null,
+    announcementId: row.announcementId ?? null,
   };
 }
 
@@ -68,6 +70,7 @@ export async function notifyUsers(userIds: string[], input: NotificationInput) {
         body: input.body,
         payload: (input.payload ?? {}) as Prisma.InputJsonValue,
         dedupeKey: input.dedupeKey,
+        announcementId: input.announcementId,
         expiresAt: input.expiresAt,
       })),
       skipDuplicates: true,

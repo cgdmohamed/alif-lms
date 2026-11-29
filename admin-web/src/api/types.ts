@@ -105,6 +105,7 @@ export type NotificationDto = {
   readAt: string | null;
   createdAt: string;
   schoolId: string | null;
+  announcementId?: string | null;
 };
 
 export type NotificationList = { items: NotificationDto[]; nextCursor: string | null };
@@ -127,6 +128,75 @@ export type RealtimeEvent<T = unknown> = {
   type: string;
   data: T;
   createdAt: string;
+};
+
+// ------------------------- announcements ------------------------------------
+
+export type AnnouncementAudience =
+  | 'PLATFORM_ALL'
+  | 'PLATFORM_ROLE'
+  | 'SCHOOL_ALL'
+  | 'SCHOOL_ROLE'
+  | 'CLASS_GROUP'
+  | 'COURSE_RUN';
+
+export type AnnouncementStatus = 'SCHEDULED' | 'SENDING' | 'SENT' | 'CANCELLED';
+
+export type AnnouncementInput = {
+  audience: AnnouncementAudience;
+  title: string;
+  body: string;
+  schoolId?: string;
+  platformRole?: GlobalRole;
+  schoolRole?: SchoolRole;
+  classGroupId?: string;
+  courseRunId?: string;
+  scheduledAt?: string;
+};
+
+export type AnnouncementAudienceInput = Omit<AnnouncementInput, 'title' | 'body'>;
+
+export type AnnouncementPreview = {
+  count: number;
+  sample: Array<{ id: string; name: string }>;
+  audienceLabel: string;
+};
+
+export type AnnouncementStats = {
+  delivered: number;
+  read: number;
+  unread: number;
+  readRate: number;
+};
+
+export type AnnouncementDto = {
+  id: string;
+  authorId: string;
+  authorName: string;
+  schoolId: string | null;
+  title: string;
+  body: string;
+  audience: AnnouncementAudience;
+  platformRole: GlobalRole | null;
+  schoolRole: SchoolRole | null;
+  classGroupId: string | null;
+  courseRunId: string | null;
+  audienceLabel: string;
+  status: AnnouncementStatus;
+  scheduledAt: string | null;
+  sentAt: string | null;
+  cancelledAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  stats: AnnouncementStats;
+};
+
+/** Full message returned to a recipient whose notification receipt grants access. */
+export type AnnouncementMessage = {
+  id: string;
+  title: string;
+  body: string;
+  sentAt: string | null;
 };
 
 /** Server-side pagination envelope shared by all list endpoints. */

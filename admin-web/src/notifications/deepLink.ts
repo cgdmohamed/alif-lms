@@ -8,11 +8,12 @@ export type NotificationDeepLink = {
   sessionId?: string;
   schoolId?: string;
   schoolName?: string;
+  announcementId?: string;
   tabKey?: string;
   openProfile?: boolean;
 };
 
-const TABS: TabKey[] = ['overview', 'schools', 'library', 'billing', 'live'];
+const TABS: TabKey[] = ['overview', 'schools', 'library', 'billing', 'live', 'announcements'];
 const SCHOOL_TABS = new Set(['overview', 'staff', 'members', 'licenses', 'billing', 'live']);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -48,6 +49,7 @@ export function notificationDeepLink(input: unknown): NotificationDeepLink {
     ...(text(route.sessionId) ? { sessionId: text(route.sessionId) } : {}),
     ...(text(route.schoolId) ? { schoolId: text(route.schoolId) } : {}),
     ...(text(route.schoolName) ? { schoolName: text(route.schoolName) } : {}),
+    ...(text(route.announcementId) ? { announcementId: text(route.announcementId) } : {}),
     ...(SCHOOL_TABS.has(mappedKey) ? { tabKey: mappedKey } : {}),
     ...(text(route.key) === 'profile' ? { openProfile: true } : {}),
   };

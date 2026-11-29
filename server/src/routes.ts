@@ -1,5 +1,6 @@
 import { Router } from 'express';
 import { activitiesRouter } from './modules/activities/activity.routes.js';
+import { announcementsRouter } from './modules/announcements/announcement.routes.js';
 import { assignmentsRouter } from './modules/assignments/assignments.routes.js';
 import { myAssignmentsRouter } from './modules/assignments/my-assignments.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
@@ -40,6 +41,7 @@ apiRouter.use('/live', liveRouter);
 apiRouter.use('/execution-results', executionResultsRouter);
 apiRouter.use('/search', searchRouter);
 apiRouter.use('/notifications', notificationsRouter);
+apiRouter.use('/announcements', announcementsRouter);
 apiRouter.use('/staff', staffRouter);
 apiRouter.use('/instructors', instructorRouter);
 // Mounted after liveRouter so the unauthenticated LiveKit webhook keeps matching first.
