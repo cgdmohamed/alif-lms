@@ -5,8 +5,9 @@ import { colors, radius, space } from '../../theme';
 /** Public grid only. Coordinates and answer keys are not inferred or exposed. */
 export function ActivityGrid({ grid, crossword = false }: { grid: string[][]; crossword?: boolean }) {
   return <ScrollView horizontal showsHorizontalScrollIndicator>
-    <View style={styles.grid} accessible accessibilityLabel={crossword ? 'شبكة الكلمات المتقاطعة' : 'شبكة البحث عن الكلمات'}>
-      {grid.map((row, r) => <View key={r} style={styles.row}>
+    <View style={styles.grid} accessible={false}>
+      {grid.map((row, r) => <View key={r} style={styles.row} accessible={!crossword}
+        accessibilityLabel={crossword ? undefined : `الصف ${r + 1}: ${row.map(cell => cell || 'فارغ').join('، ')}`}>
         {row.map((cell, c) => <View key={c} style={[styles.cell, !cell && crossword && styles.block]}>
           <Text style={styles.letter}>{crossword ? '' : cell}</Text>
         </View>)}
