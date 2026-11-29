@@ -339,13 +339,14 @@ export function CourseDetailScreen({
                 const source = playback[item.id];
                 const title = item.course?.title ?? 'تسجيل اللقاء';
                 return (
-                  <View key={item.id} style={localStyles.sessionRow}>
+                  <View key={item.id} style={{ gap: space.sm }}>
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={`تشغيل ${title}`}
                       accessibilityHint={formatDate(item.scheduledAt)}
                       onPress={() => void playRecording(item.id)}
                       style={({ pressed }) => [
+                        localStyles.sessionRow,
                         localStyles.sessionPress,
                         pressed && localStyles.pressed,
                       ]}
@@ -391,7 +392,7 @@ export function CourseDetailScreen({
             <View style={localStyles.empty}>
               <GeometricCluster size={104} opacity={0.9} />
               <Text style={localStyles.emptyTitle}>لم يُضف المعلم محتوى لهذه الدورة بعد</Text>
-              <Text style={styles.muted}>عدّ تحديث الصفحة إذا كنت تتوقع وجود دروس.</Text>
+              <Text style={styles.muted}>أعد تحديث الصفحة إذا كنت تتوقع وجود دروس.</Text>
               <AppButton
                 label="تحديث الدورة"
                 variant="quiet"
