@@ -134,7 +134,7 @@ export function Triangle({ size = 64, opacity = 1, style }: ShapeProps) {
       style={[baseStyle.shape, style]}
       pointerEvents="none"
     >
-      <Path d="M32 8 L58 54 H6 Z" fill={colors.sky} opacity={opacity} />
+      <Path d="M32 8 L58 54 H6 Z" fill={colors.primary} opacity={opacity} />
     </Svg>
   );
 }
