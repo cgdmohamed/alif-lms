@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, Easing, StyleSheet, View } from 'react-native';
 import { Svg, Circle } from 'react-native-svg';
 import { Text } from './Typography';
 import { colors, motion, radius, space } from '../../theme';
@@ -9,22 +9,7 @@ export function normalizeProgress(value: number | null | undefined): number | nu
     ? Math.max(0, Math.min(100, value)) : null;
 }
 
-export function useReducedMotion() {
-  const [reduced, setReduced] = useState(true);
-  useEffect(() => {
-    let active = true;
-    let changed = false;
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', value => {
-      changed = true;
-      setReduced(value);
-    });
-    void AccessibilityInfo.isReduceMotionEnabled().then(value => {
-      if (active && !changed) setReduced(value);
-    }).catch(() => undefined);
-    return () => { active = false; subscription?.remove(); };
-  }, []);
-  return reduced;
-}
+import { useReducedMotion } from './motion';
 
 function useAnimatedProgress(value: number) {
   const reduced = useReducedMotion();

@@ -387,7 +387,7 @@ export function CourseDetailScreen({
           ) : (
             <View style={localStyles.modules}>
               <Text style={localStyles.modulesTitle} accessibilityRole="header">
-                محتوى الدورة
+                رحلة التعلم
               </Text>
               {detail.modules.map((module, moduleIndex) => (
                 <View
@@ -408,7 +408,7 @@ export function CourseDetailScreen({
                       <Text style={styles.tiny}>{module.lessons.length} عناصر تعليمية</Text>
                     </View>
                   </View>
-                  {module.lessons.map((lesson) => (
+                  {module.lessons.map((lesson, lessonIndex) => (
                     <Pressable
                       key={lesson.id}
                       accessibilityRole="button"
@@ -421,6 +421,10 @@ export function CourseDetailScreen({
                       ]}
                       hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
                     >
+                      <View style={localStyles.journeyMarker}>
+                        <Text style={localStyles.journeyOrdinal}>{lessonIndex + 1}</Text>
+                        {lessonIndex < module.lessons.length - 1 ? <View style={localStyles.journeyConnector} /> : null}
+                      </View>
                       <View style={localStyles.lessonIcon}>
                         <Icon name={lessonIcon(lesson)} size={20} color={colors.primary} />
                       </View>
@@ -631,6 +635,9 @@ const localStyles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.neutral,
   },
+  journeyMarker: { alignSelf: 'stretch', width: 24, alignItems: 'center', justifyContent: 'center' },
+  journeyOrdinal: { color: colors.primary, fontSize: fontSize.tiny, fontWeight: '700', textAlign: 'center' },
+  journeyConnector: { flex: 1, minHeight: 8, width: 2, backgroundColor: colors.selected },
   lessonIcon: {
     width: 36,
     height: 36,

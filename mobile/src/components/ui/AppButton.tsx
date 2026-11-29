@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import { Animated, Pressable, StyleSheet, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import { usePressFeedback } from './motion';
 import { Text } from './Typography';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
@@ -8,7 +9,7 @@ export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'quiet';
 
 /**
  * The single pressable used for text actions. Guarantees an accessible name,
- * button role, disabled/busy state and a >= 44dp target.
+ * button role, disabled/busy state and a >= 48dp target.
  */
 export function AppButton({
   label,
@@ -36,6 +37,7 @@ export function AppButton({
   testID?: string;
 }) {
   const inactive = disabled || busy;
+  const feedback = usePressFeedback(inactive);
   const variantStyle =
     variant === 'secondary'
       ? localStyles.secondary
@@ -56,6 +58,8 @@ export function AppButton({
       accessibilityState={{ disabled: inactive, busy }}
       disabled={inactive}
       onPress={onPress}
+      onPressIn={feedback.onPressIn}
+      onPressOut={feedback.onPressOut}
       hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
       style={({ pressed }) => [
         localStyles.base,
@@ -65,8 +69,10 @@ export function AppButton({
         style,
       ]}
     >
+      <Animated.View style={[localStyles.content, { transform: [{ scale: feedback.scale }] }]}>
       {icon ? <Icon name={icon} size={18} color={textColor} /> : null}
       <Text style={[localStyles.text, { color: textColor }, textStyle]}>{label}</Text>
+      </Animated.View>
     </Pressable>
   );
 }
@@ -82,11 +88,12 @@ const localStyles = StyleSheet.create({
     justifyContent: 'center',
     gap: space.sm,
   },
+  content: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, flexShrink: 1 },
   primary: { backgroundColor: colors.primary },
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   danger: { backgroundColor: colors.dangerLight, borderWidth: 1, borderColor: '#f5c6c0' },
   quiet: { backgroundColor: colors.primaryLight },
-  text: { color: '#fff', fontWeight: 'bold', fontSize: fontSize.body, textAlign: 'center' },
+  text: { color: '#fff', fontWeight: 'bold', fontSize: fontSize.body, textAlign: 'center', flexShrink: 1 },
   pressed: { opacity: 0.82 },
   disabled: { opacity: 0.5 },
 });
