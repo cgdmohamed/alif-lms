@@ -52,11 +52,12 @@ export function AccessCodeInput({
 
   const handleChange = (index: 0 | 1, text: string) => {
     const cleaned = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (cleaned.length > GROUP_LENGTH || /^ALF/i.test(text)) {
-      const [first, second] = splitCode(cleaned);
+    if (cleaned.length > GROUP_LENGTH) {
+      const body = /^ALF[-\s]/i.test(text.trim()) || cleaned.length === 11 ? cleaned.slice(3) : cleaned;
+      const [first, second] = [body.slice(0, GROUP_LENGTH), body.slice(GROUP_LENGTH, GROUP_LENGTH * 2)];
       commit([first, second]);
       if (second.length === GROUP_LENGTH) secondRef.current?.focus();
-      else if (first.length === GROUP_LENGTH) firstRef.current?.blur();
+      else if (first.length === GROUP_LENGTH) secondRef.current?.focus();
       return;
     }
     const next: [string, string] = index === 0 ? [cleaned, groups[1]] : [groups[0], cleaned];
