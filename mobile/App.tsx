@@ -351,7 +351,7 @@ function Navigator() {
           </View>
           {expanded ? (
             <Animated.View style={{ height: scrollY.interpolate({ inputRange: [0, 88], outputRange: [54, 0], extrapolate: 'clamp' }), opacity: collapse, overflow: 'hidden' }}>
-              <Text style={localStyles.largeTitle} accessibilityRole="header">{headerTitle}</Text>
+              <Text style={localStyles.largeTitle} accessible={false} importantForAccessibility="no">{headerTitle}</Text>
             </Animated.View>
           ) : null}
         </View>
