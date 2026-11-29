@@ -74,7 +74,7 @@ export function ProgressBar({ value, label = 'نسبة التقدّم' }: { valu
 const styles = StyleSheet.create({
   ring: { alignItems: 'center', gap: space.xs },
   dial: { width: 100, height: 100, position: 'relative' },
-  dialCenter: { ...StyleSheet.absoluteFillObject, alignItems: 'center', justifyContent: 'center' },
+  dialCenter: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, alignItems: 'center', justifyContent: 'center' },
   ringValue: { fontSize: 20, fontWeight: '700', textAlign: 'center' },
   track: { height: 8, borderRadius: radius.pill, backgroundColor: colors.selected, overflow: 'hidden' },
   fill: { height: 8, borderRadius: radius.pill, backgroundColor: colors.primary },
