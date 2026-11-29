@@ -39,6 +39,12 @@ const ROLE_LABELS: Record<string, string> = {
   NONE: 'مستخدم',
 };
 
+const DELIVERY_MODE_LABELS: Record<string, string> = {
+  PLATFORM_ONLY: 'مدرسو المنصة فقط',
+  SCHOOL_ONLY: 'معلمو المدرسة فقط',
+  BOTH: 'مدرسو المنصة ومعلمو المدرسة',
+};
+
 type ProfileSection = 'overview' | 'courses' | 'submissions' | 'live' | 'activity';
 
 const SECTIONS: Array<{ key: ProfileSection; label: string }> = [
@@ -453,7 +459,7 @@ export function ProfileScreen() {
                 <Text style={theme.text}>
                   {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
                 </Text>
-                <Text style={theme.tiny}>نمط اللقاءات: {membership.school.liveDeliveryMode === 'BOTH' ? 'مباشرة ومسجلة' : status(membership.school.liveDeliveryMode)}</Text>
+                <Text style={theme.tiny}>جهة تقديم اللقاءات: {DELIVERY_MODE_LABELS[membership.school.liveDeliveryMode] ?? 'غير محددة'}</Text>
               </View>
             ))
           ) : (
