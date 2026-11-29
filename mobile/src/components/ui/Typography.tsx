@@ -35,9 +35,14 @@ const WEIGHT_FAMILY: Record<string, string> = {
  */
 function withFont(style?: StyleProp<TextStyle>): StyleProp<TextStyle> {
   const flat = (StyleSheet.flatten(style) ?? {}) as TextStyle;
-  if (flat.fontFamily) return style as StyleProp<TextStyle>;
+  if (flat.fontFamily) {
+    return Object.values(font).some(family => family === flat.fontFamily)
+      ? [style, { fontWeight: 'normal' }]
+      : style;
+  }
   const weight = flat.fontWeight == null ? '400' : String(flat.fontWeight);
-  return [{ fontFamily: WEIGHT_FAMILY[weight] ?? font.regular }, style];
+  // Each Tajarib asset already contains its intended weight.
+  return [style, { fontFamily: WEIGHT_FAMILY[weight] ?? font.regular, fontWeight: 'normal' }];
 }
 
 export const Text = forwardRef<TextInstance, TextProps>(function AlifText(

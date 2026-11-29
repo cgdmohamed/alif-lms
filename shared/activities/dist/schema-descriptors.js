@@ -36,7 +36,7 @@ export const ACTIVITY_SCHEMA_DESCRIPTORS = {
         hasCorrectAnswer: true,
         requiresGrid: true,
         requiresOptions: false,
-        answerKey: 'selectedWordIds',
+        answerKey: 'paths',
     },
     MATCHING: {
         editor: 'matching',

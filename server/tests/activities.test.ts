@@ -18,6 +18,7 @@ import {
   submitActivity,
 } from '../src/modules/activities/activity.service.js';
 import { gradeActivityRun } from '../src/modules/library/attempt-run.service.js';
+import { toPublicActivityConfig } from '../src/modules/activities/activity-public.js';
 import { toPublicLesson } from '../src/modules/library/lesson-public.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -162,7 +163,7 @@ describe('shared activity engine', () => {
         kind: 'WORD_SEARCH',
         words: [{ id: 'w1', value: 'abc', start: { row: 0, col: 0 }, direction: 'ACROSS' }],
       },
-      { kind: 'WORD_SEARCH', selectedWordIds: ['w1'] },
+      { kind: 'WORD_SEARCH', paths: [{ start: { row: 0, col: 0 }, end: { row: 0, col: 2 } }] },
       1,
     );
     expect(wordSearch).toMatchObject({ score: 1, status: 'GRADED' });
@@ -286,11 +287,27 @@ describe('shared activity engine', () => {
       ],
     };
     expect(() =>
-      gradeActivity(wordConfig, wordSpec, { kind: 'WORD_SEARCH', selectedWordIds: ['w1', 'w1'] }, 2),
+      gradeActivity(wordConfig, wordSpec, { kind: 'WORD_SEARCH', paths: [
+        { start: { row: 0, col: 0 }, end: { row: 0, col: 1 } },
+        { start: { row: 0, col: 1 }, end: { row: 0, col: 0 } },
+      ] }, 2),
     ).toThrow(InvalidActivityAnswerError);
     expect(() =>
-      gradeActivity(wordConfig, wordSpec, { kind: 'WORD_SEARCH', selectedWordIds: ['unknown'] }, 2),
+      gradeActivity(wordConfig, wordSpec, { kind: 'WORD_SEARCH', paths: [{ start: { row: 0, col: 0 }, end: { row: 0, col: 4 } }] }, 2),
     ).toThrow(InvalidActivityAnswerError);
+
+    expect(() => gradeActivity(wordConfig, wordSpec, {
+      kind: 'WORD_SEARCH', paths: [
+        { start: { row: 0, col: 0 }, end: { row: 0, col: 1 } },
+        { start: { row: 1, col: 0 }, end: { row: 1, col: 1 } },
+        { start: { row: 0, col: 0 }, end: { row: 1, col: 1 } },
+      ],
+    }, 2)).toThrow(InvalidActivityAnswerError);
+    expect(activityAnswerSchema.safeParse({ kind: 'WORD_SEARCH', selectedWordIds: ['w1'] }).success).toBe(false);
+    const wrong = gradeActivity(wordConfig, wordSpec, {
+      kind: 'WORD_SEARCH', paths: [{ start: { row: 0, col: 0 }, end: { row: 1, col: 1 } }],
+    }, 2);
+    expect(wrong.score).toBe(0);
 
     // Strict schemas reject extra fields before grading is even attempted.
     expect(activityAnswerSchema.safeParse({ kind: 'SINGLE_CHOICE', choiceIndex: 0, extra: 1 }).success).toBe(
@@ -341,12 +358,26 @@ describe('shared activity engine', () => {
           { id: 'w2', value: 'cd', start: { row: 1, col: 0 }, direction: 'ACROSS' },
         ],
       },
-      { kind: 'WORD_SEARCH', selectedWordIds: ['w1'] },
+      { kind: 'WORD_SEARCH', paths: [{ start: { row: 0, col: 1 }, end: { row: 0, col: 0 } }] },
       4,
     );
     expect(words.score).toBe(2);
     expect(words.items.map((item) => item.correct)).toEqual([true, false]);
     expect(words.items.map((item) => item.pointsEarned)).toEqual([2, 0]);
+  });
+});
+
+describe('learner puzzle projection', () => {
+  it('gives older crosswords clue coordinates while masking every answer letter', () => {
+    const config = { ...base, kind: 'CROSSWORD', grid: [['a', 'b'], ['', '']],
+      clues: [{ id: 'e1', clue: 'تلميح', length: 2 }] };
+    const spec = { kind: 'CROSSWORD', entries: [
+      { id: 'e1', answer: 'ab', start: { row: 0, col: 0 }, direction: 'ACROSS' },
+    ] };
+    expect(toPublicActivityConfig(config, spec)).toEqual({
+      ...config, grid: [['□', '□'], ['', '']],
+      clues: [{ id: 'e1', clue: 'تلميح', length: 2, start: { row: 0, col: 0 }, direction: 'ACROSS' }],
+    });
   });
 });
 

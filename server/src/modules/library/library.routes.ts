@@ -37,6 +37,7 @@ import {
   updateLessonSchema,
 } from './library.schemas.js';
 import {
+  completeContentLesson,
   createCategory,
   createCourse,
   createLiveLesson,
@@ -168,6 +169,14 @@ libraryRouter.patch(
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
     res.json(await resolveCourseAccessRequest(req.params.id, req.body, req.auth.userId));
+  }),
+);
+
+libraryRouter.post(
+  '/lessons/:id/complete',
+  requireSchoolRole(MembershipRole.STUDENT),
+  asyncHandler(async (req, res) => {
+    res.json(await completeContentLesson(req.params.id, dbContext(req)));
   }),
 );
 

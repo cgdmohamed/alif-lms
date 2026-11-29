@@ -58,7 +58,7 @@ export const ACTIVITY_SCHEMA_DESCRIPTORS: Record<
     hasCorrectAnswer: true,
     requiresGrid: true,
     requiresOptions: false,
-    answerKey: 'selectedWordIds',
+    answerKey: 'paths',
   },
   MATCHING: {
     editor: 'matching',

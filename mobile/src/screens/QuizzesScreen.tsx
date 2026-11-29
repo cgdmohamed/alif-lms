@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { Text } from '../components/ui/Typography';
+import { RefreshControl, ScrollView } from 'react-native';
 import { api } from '../api/client';
 import type { MyQuiz } from '../api/types';
-import { Icon } from '../components/Icon';
 import { Badge, EmptyState, ErrorBanner, LearningListCard } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { colors, radius, space, styles } from '../theme';
+import { styles } from '../theme';
 
 export function QuizzesScreen({
   onOpenQuiz,
@@ -45,20 +43,6 @@ export function QuizzesScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={localStyles.intro}>
-        <View style={localStyles.introIcon}>
-          <Icon name="quiz" size={24} color={colors.primary} />
-        </View>
-        <View style={localStyles.introCopy}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
-            اختباراتي
-          </Text>
-          {!initial && !error ? (
-            <Text style={styles.tiny}>عدد الاختبارات: {quizzes.length}</Text>
-          ) : null}
-        </View>
-      </View>
-
       <ErrorBanner error={error} fallback="تعذر تحميل الاختبارات" onRetry={() => void load()} />
 
       {initial ? <DetailSkeleton rows={2} /> : null}
@@ -76,9 +60,17 @@ export function QuizzesScreen({
       {quizzes.map((quiz) => (
         <LearningListCard
           key={quiz.id}
-          icon="quiz"
+          icon={quiz.activityKind ? 'list' : 'quiz'}
           title={quiz.title}
-          lines={[quiz.courseTitle, quiz.moduleTitle]}
+          lines={[
+            quiz.courseTitle,
+            quiz.moduleTitle,
+            quiz.latestResult?.resultStatus === 'GRADED' && quiz.latestResult.scorePercent != null
+              ? `نتيجة آخر محاولة: ${quiz.latestResult.scorePercent}%`
+              : quiz.latestResult?.resultStatus === 'PENDING' ? 'آخر محاولة بانتظار التصحيح'
+              : quiz.latestResult?.resultStatus === 'POLL' ? 'تم تسجيل مشاركتك'
+              : quiz.latestResult === null ? 'لم تبدأ بعد' : '',
+          ].filter(Boolean)}
           badges={
             <Badge label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`} />
           }
@@ -94,16 +86,3 @@ export function QuizzesScreen({
     </ScrollView>
   );
 }
-
-const localStyles = StyleSheet.create({
-  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  introIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
-    backgroundColor: colors.selected,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  introCopy: { flex: 1, gap: space.xs },
-});

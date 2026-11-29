@@ -346,7 +346,7 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
       })),
     });
 
-    await markLessonComplete(tx, {
+    const achievements = await markLessonComplete(tx, {
       schoolId,
       studentId,
       courseId: lesson.module.course.id,
@@ -357,6 +357,7 @@ export async function submitActivity(lessonId: string, input: ActivitySubmitInpu
     });
 
     return {
+      ...(achievements.length ? { achievements } : {}),
       runId: run.id,
       mode,
       resultStatus: grade.status,

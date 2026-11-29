@@ -297,6 +297,7 @@ model User {
   gradedAttemptRuns       AttemptRun[]             @relation("AttemptRunGrader")
   gradedAttempts          Attempt[]                @relation("AttemptGrader")
   lessonCompletions       LessonCompletion[]
+  studentAchievements     StudentAchievement[]
   progress                Progress[]
   recordedInstallments    Installment[]            @relation("InstallmentRecorder")
   approvedInstallments    Installment[]            @relation("InstallmentApprover")
@@ -391,6 +392,7 @@ model School {
   attempts                Attempt[]
   attemptRuns             AttemptRun[]
   lessonCompletions       LessonCompletion[]
+  studentAchievements     StudentAchievement[]
   progress                Progress[]
   auditLogs               AuditLog[]
   submissions             Submission[]
@@ -1066,6 +1068,19 @@ model LessonCompletion {
   @@unique([schoolId, studentId, lessonId])
   @@index([schoolId, studentId, courseId])
   @@index([courseRunId, lessonId])
+}
+
+model StudentAchievement {
+  schoolId    String   @db.Uuid
+  studentId   String   @db.Uuid
+  key         String
+  earnedAt    DateTime @default(now())
+  courseTitle String?
+
+  school  School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+  student User   @relation(fields: [studentId], references: [id], onDelete: Cascade)
+
+  @@id([schoolId, studentId, key])
 }
 
 model Progress {

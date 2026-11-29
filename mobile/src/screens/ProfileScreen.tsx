@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api, formatDate } from '../api/client';
 import type { AccessDenialReason, StudentProfile } from '../api/types';
@@ -14,6 +14,7 @@ import {
 } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { Sphere } from '../components/art/GeometricShapes';
+import { AchievementList } from '../components/ui/Achievements';
 import { CompletionHistory } from '../components/ui/CompletionHistory';
 import { AnimatedCounter } from '../components/ui/LearningArtwork';
 import { ProgressBar, ProgressRing } from '../components/ui/Progress';
@@ -142,6 +143,10 @@ const localStyles = StyleSheet.create({
   },
   ltr: { textAlign: 'left', writingDirection: 'ltr' },
   learningOverview: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, backgroundColor: colors.deep, padding: space.lg, borderRadius: radius.hero },
+  insightGrid: { gap: space.md },
+  insightGridWide: { flexDirection: 'row', alignItems: 'flex-start' },
+  historyColumn: { flex: 2, minWidth: 0 },
+  achievementColumn: { flex: 1, minWidth: 0, gap: space.md },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   stat: {
     flexBasis: '45%',
@@ -203,10 +208,9 @@ function AccessBadge({ access }: { access: StudentProfile['courses'][number]['ac
 
 export function ProfileScreen() {
   const { me, session, logout } = useAuth();
-  const isStudent = Boolean(
-    session?.user.schoolRole === 'STUDENT' ||
-      me?.memberships.some((membership) => membership.role === 'STUDENT'),
-  );
+  const { width, fontScale } = useWindowDimensions();
+  const wide = width >= 700 && fontScale <= 1.35;
+  const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(isStudent);
   const [refreshing, setRefreshing] = useState(false);
@@ -334,13 +338,18 @@ export function ProfileScreen() {
                     <InfoRow label="تاريخ الانضمام" value={formatDate(profile.identity.joinedAt)} />
                   </View>
 
-                  {profile.completionHistory ? <CompletionHistory days={profile.completionHistory} /> : null}
-                  <View style={localStyles.statGrid}>
-                    <Stat label="دورات مُسندة" value={profile.summary.assignedCourses} />
-                    <Stat label="متاحة" value={profile.summary.accessibleCourses} />
-                    <Stat label="محاولات" value={profile.summary.quizAttempts} />
-                    <Stat label="تسليمات" value={profile.summary.submissions} />
-                    <Stat label="لقاءات حضرها" value={profile.summary.attendedSessions} primary />
+                  <View style={[localStyles.insightGrid, wide && localStyles.insightGridWide]}>
+                    <View style={wide && localStyles.historyColumn}>
+                      {profile.completionHistory ? <CompletionHistory days={profile.completionHistory} asOf={profile.completionHistoryAsOf} /> : null}
+                    </View>
+                    <View style={localStyles.achievementColumn}>
+                      {profile.achievements ? <AchievementList achievements={profile.achievements} /> : null}
+                      <View style={localStyles.statGrid}>
+                        <Stat label="بنود تقييم مسجّلة" value={profile.summary.quizAttempts} />
+                        <Stat label="تسليمات" value={profile.summary.submissions} />
+                        <Stat label="الحضور ضمن آخر ٢٠ لقاءً" value={profile.summary.attendedSessions} primary />
+                      </View>
+                    </View>
                   </View>
                 </>
               ) : null}
@@ -364,8 +373,8 @@ export function ProfileScreen() {
                         </Text>
                         {course.progress ? <ProgressBar value={course.progress.pct} /> : null}
                         <Text style={theme.tiny}>
-                          التقدّم: {course.progress ? `${course.progress.pct}%` : 'غير متاح'} · الاختبارات:{' '}
-                          {course.quiz.attempts} محاولة، متوسط {course.quiz.averageScore}
+                          التقدّم: {course.progress ? `${course.progress.pct}%` : 'غير متاح'}
+                          {course.quiz.attempts > 0 ? ` · ${course.quiz.attempts} بنود تقييم مسجّلة` : ''}
                         </Text>
                       </View>
                     ))

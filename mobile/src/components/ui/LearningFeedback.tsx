@@ -22,7 +22,7 @@ export function ResultSummary({ percent, earned, possible, correct, total }: {
       <Text style={styles.detail}>{correct} من {total} إجابات صحيحة</Text>
       <Text style={styles.detail}>{earned} من {possible} نقطة</Text>
     </View>
-    <AchievementArtwork celebrate={possible > 0 && earned >= possible} />
+    <AchievementArtwork celebrate={false} />
     <ProgressRing value={percent} label="الدرجة" dark />
   </View>;
 }

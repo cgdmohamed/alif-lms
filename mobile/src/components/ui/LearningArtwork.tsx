@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
 import { useReducedMotion } from './motion';
-import { Arch, Sphere, Ring } from '../art/GeometricShapes';
+import { Arch, Capsule, Sphere, Ring, SoftCube, Triangle } from '../art/GeometricShapes';
 import { Icon } from '../Icon';
 import { colors, motion, space } from '../../theme';
 import type { ComponentProps } from 'react';
@@ -25,7 +25,7 @@ export function AnimatedCounter({ value, style }: { value: number; style?: Compo
   return <Text style={style}>{Number.isFinite(value) ? Math.round(reduced ? value : shown) : '—'}</Text>;
 }
 
-/** A result illustration, not a persistent badge or invented achievement. */
+/** A geometric illustration for confirmed learning results and milestones. */
 export function AchievementArtwork({ celebrate }: { celebrate: boolean }) {
   const reduced = useReducedMotion();
   const scale = useRef(new Animated.Value(1)).current;
@@ -40,6 +40,11 @@ export function AchievementArtwork({ celebrate }: { celebrate: boolean }) {
     <Ring size={64} opacity={0.5} style={styles.ring} />
     <Arch size={48} opacity={0.8} style={styles.arch} />
     <Sphere size={24} style={styles.sphere} />
+    {celebrate ? <>
+      <SoftCube size={24} style={styles.cube} />
+      <Triangle size={24} style={styles.triangle} />
+      <Capsule size={22} style={styles.capsule} />
+    </> : null}
     <View style={styles.icon}><Icon name={celebrate ? 'trophy' : 'check'} size={28} color={colors.surface} /></View>
   </Animated.View>;
 }
@@ -49,5 +54,8 @@ const styles = StyleSheet.create({
   ring: { position: 'absolute', left: 0, top: 0 },
   arch: { position: 'absolute', right: 0, bottom: 0 },
   sphere: { position: 'absolute', right: 0, top: 0 },
+  cube: { position: 'absolute', left: 4, bottom: 8 },
+  triangle: { position: 'absolute', right: 5, top: 18 },
+  capsule: { position: 'absolute', left: 28, top: 0 },
   icon: { padding: space.sm, backgroundColor: colors.primary, borderRadius: 16 },
 });

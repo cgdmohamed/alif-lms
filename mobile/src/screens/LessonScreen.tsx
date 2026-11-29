@@ -18,7 +18,7 @@ import {
   View,
   type TextInputInstance,
 } from 'react-native';
-import { Text, TextInput } from '../components/ui/Typography';
+import { Text } from '../components/ui/Typography';
 import { emptyAnswer, type ActivityAnswer, type ActivityConfig } from '@alif/activities';
 import * as DocumentPicker from 'expo-document-picker';
 import type { DocumentPickerAsset } from 'expo-document-picker';
@@ -26,6 +26,7 @@ import { downloadAttachment } from '../api/attachments';
 import { api, apiForm, formatDate, getLiveSessionToken, resolveVideoUrl } from '../api/client';
 import { createRequestId } from '../api/deviceId';
 import type {
+  Achievement,
   CourseDetail,
   LivePlaybackSource,
   LiveSession,
@@ -34,6 +35,9 @@ import type {
   RtcToken,
   Submission,
 } from '../api/types';
+import { LabeledInput } from '../components/activities/ActivityControls';
+import { AchievementList } from '../components/ui/Achievements';
+import { useReducedMotion } from '../components/ui/motion';
 import { isCompleteAnswer } from '../components/activities/answerCompleteness';
 import { ActivityPlayer } from '../components/ActivityPlayer';
 import { GeometricCluster } from '../components/art/GeometricShapes';
@@ -165,6 +169,10 @@ export function LessonScreen({
   onJoinLive?: (session: LiveSession, token: RtcToken) => void;
   onNavigateLesson?: (lessonId: string) => void;
 }) {
+  const reducedMotion = useReducedMotion();
+  const [completionSaved, setCompletionSaved] = useState(false);
+  const [completionBusy, setCompletionBusy] = useState(false);
+  const [newAchievements, setNewAchievements] = useState<Achievement[]>([]);
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [mediaError, setMediaError] = useState<unknown>(null);
@@ -238,6 +246,8 @@ export function LessonScreen({
   useEffect(() => {
     setAnswers({});
     setResult(null);
+    setCompletionSaved(false);
+    setNewAchievements([]);
     setSubmission(null);
     setSubmissionText('');
     setSubmissionFile(null);
@@ -356,6 +366,8 @@ export function LessonScreen({
         },
       });
       setResult(graded);
+      setCompletionSaved(true);
+      if (graded.achievements?.length) setNewAchievements(graded.achievements);
       setPendingQuiz(null);
     } catch (err) {
       fail(err);
@@ -413,6 +425,8 @@ export function LessonScreen({
       }
       const saved = await apiForm<Submission>(`/library/lessons/${lesson.id}/submissions`, form);
       setSubmission(saved);
+      setCompletionSaved(true);
+      if (saved.achievements?.length) setNewAchievements(saved.achievements);
       setSubmissionFile(null);
       setPendingResubmit(null);
       setSuccess(submission ? 'تم تحديث التسليم بنجاح' : 'تم إرسال التسليم بنجاح');
@@ -420,6 +434,24 @@ export function LessonScreen({
       fail(err);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const completeLesson = async () => {
+    if (!lesson || completionBusy || completionSaved) return;
+    setCompletionBusy(true);
+    setError(null);
+    try {
+      const completed = await api<{ lessonId: string; achievements: Achievement[] }>(
+        `/library/lessons/${lesson.id}/complete`,
+        { method: 'POST' },
+      );
+      setCompletionSaved(true);
+      setNewAchievements(completed.achievements);
+    } catch (err) {
+      fail(err);
+    } finally {
+      setCompletionBusy(false);
     }
   };
 
@@ -432,7 +464,7 @@ export function LessonScreen({
     if (!scrollHandle) return;
     input.measureLayout(
       scrollHandle,
-      (_x: number, y: number) => scroll.scrollTo({ y: Math.max(0, y - 140), animated: true }),
+      (_x: number, y: number) => scroll.scrollTo({ y: Math.max(0, y - 140), animated: !reducedMotion }),
       () => undefined,
     );
   };
@@ -459,6 +491,13 @@ export function LessonScreen({
     lesson.type === 'TEXT' &&
     !lesson.content?.trim() &&
     lesson.attachments.length === 0;
+
+  const learning = detail?.learningProgress;
+  const completed = completionSaved || (lesson && learning?.completedLessonIds.includes(lesson.id));
+  const canComplete = lesson?.kind === 'LESSON' && learning && !lesson.activityKind &&
+    (lesson.type === 'LIVE' ? learning.completableLiveLessonIds.includes(lesson.id)
+      : lesson.type === 'LIVE_RECORDING' ? Boolean(recordingSource?.url)
+      : Boolean(lesson.content?.trim() || lesson.attachments.length || videoUrl));
 
   return (
     <KeyboardAvoidingView
@@ -518,6 +557,7 @@ export function LessonScreen({
             </View>
 
             <LearningPosition current={lessonPosition} total={orderedLessons.length} />
+            {learning && completed ? <Banner tone="success" message="تم تسجيل الإكمال" /> : null}
 
             {lesson.kind === 'LESSON' ? (
               <>
@@ -621,8 +661,11 @@ export function LessonScreen({
               </>
             ) : null}
 
+            {canComplete && !completed ? <AppButton label="تسجيل الإكمال" icon="check"
+              busy={completionBusy} onPress={() => void completeLesson()} /> : null}
+
             {lesson.activityKind && lesson.activityConfig ? (
-              <ActivityPlayer key={lesson.id} lesson={lesson} />
+              <ActivityPlayer key={lesson.id} lesson={lesson} onSubmitted={() => setCompletionSaved(true)} />
             ) : null}
 
             {!lesson.activityKind && lesson.kind === 'QUIZ' ? (
@@ -726,9 +769,10 @@ export function LessonScreen({
                 ) : null}
 
                 {lesson.submissionType !== 'FILE' ? (
-                  <TextInput
+                  <LabeledInput
                     ref={inputRef}
-                    style={[styles.input, localStyles.assignmentInput]}
+                    label="نص التسليم"
+                    style={localStyles.assignmentInput}
                     multiline
                     placeholder="اكتب إجابتك هنا"
                     placeholderTextColor={colors.muted}
@@ -789,6 +833,7 @@ export function LessonScreen({
         ) : (
           <NoContent />
         )}
+        {newAchievements.length ? <AchievementList achievements={newAchievements} celebrate /> : null}
         {lesson?.kind === 'LESSON' && !lesson.activityKind && onNavigateLesson && lessonPosition > 0 ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
             {lessonPosition > 1 ? <AppButton label="السابق" variant="secondary" onPress={() => onNavigateLesson(orderedLessons[lessonPosition - 2].id)} /> : null}
@@ -819,7 +864,9 @@ export function LessonScreen({
         visible={Boolean(pendingResubmit)}
         title="تحديث التسليم؟"
         message="سيحل هذا التسليم محل تسليمك الحالي."
-        consequence="لا يمكنك استعادة التسليم السابق بعد التحديث."
+        consequence={submission?.fileName && !submissionFile
+          ? 'سيُحذف المرفق الحالي عند إرسال النص وحده.'
+          : 'لا يمكنك استعادة التسليم السابق بعد التحديث.'}
         confirmLabel="تحديث التسليم"
         busy={submitting}
         onConfirm={() => {

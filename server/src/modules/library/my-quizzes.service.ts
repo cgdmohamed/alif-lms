@@ -1,4 +1,4 @@
-import { CourseStatus, LessonKind } from '@prisma/client';
+import { CourseStatus, LessonKind, MembershipRole } from '@prisma/client';
 import { withDb, type DbContext } from '../../db.js';
 import { evaluateCourseAccess } from '../billing/license-access.service.js';
 
@@ -11,6 +11,7 @@ export type MyQuiz = {
   moduleTitle: string;
   questionCount: number;
   activityKind?: string | null;
+  latestResult?: { resultStatus: string; scorePercent: number | null } | null;
 };
 
 /**
@@ -62,6 +63,15 @@ export function listMyQuizzes(ctx: DbContext): Promise<MyQuiz[]> {
       },
     });
 
+    const isStudent = ctx.schoolRole === MembershipRole.STUDENT && Boolean(ctx.schoolId && ctx.userId);
+    const latestResults = isStudent ? await tx.attemptRun.findMany({
+      where: { schoolId: ctx.schoolId, studentId: ctx.userId, lessonId: { in: lessons.map(lesson => lesson.id) } },
+      orderBy: [{ completedAt: 'desc' }, { id: 'desc' }],
+      distinct: ['lessonId'],
+      select: { lessonId: true, scorePercent: true, resultStatus: true },
+    }) : [];
+    const resultByLesson = new Map(latestResults.map(({ lessonId, ...result }) => [lessonId, result]));
+
     return lessons
       .map((lesson) => ({
         id: lesson.id,
@@ -72,6 +82,7 @@ export function listMyQuizzes(ctx: DbContext): Promise<MyQuiz[]> {
         moduleTitle: lesson.module.title,
         questionCount: lesson._count.questions,
         activityKind: lesson.activityKind,
+        ...(isStudent ? { latestResult: resultByLesson.get(lesson.id) ?? null } : {}),
       }))
       .sort(
         (a, b) =>
