@@ -5,7 +5,6 @@ import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
-import { Icon } from '../components/Icon';
 import {
   AppButton,
   CollapsibleSection,
@@ -132,18 +131,6 @@ export function LiveScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
       keyboardShouldPersistTaps="handled"
     >
-      <View style={localStyles.intro}>
-        <View style={localStyles.introIcon}>
-          <Icon name="live" size={24} color={colors.primary} />
-        </View>
-        <View style={localStyles.introCopy}>
-          <Text style={styles.sectionTitle} accessibilityRole="header">
-            اللقاءات المباشرة
-          </Text>
-          <Text style={styles.tiny}>اللقاءات المتاحة لك حسب مدرستك وتراخيصها.</Text>
-        </View>
-      </View>
-
       <ErrorBanner error={error} fallback="تعذر تحميل اللقاءات" onRetry={() => void load('initial')} />
 
       {initial ? <DetailSkeleton rows={3} /> : null}
@@ -152,7 +139,7 @@ export function LiveScreen({
         <EmptyState
           icon="live"
           title="لا توجد لقاءات"
-          reason="لا توجد لقاءات مجدولة لك حالياً، أو أنها خارج نطاق مدرستك."
+          reason="ستظهر لقاءاتك هنا عند جدولتها."
           actionLabel="تحديث اللقاءات"
           onAction={() => void load('refresh')}
         />
@@ -161,7 +148,7 @@ export function LiveScreen({
       {current.length > 0 ? (
         <View style={localStyles.section}>
           <Text style={localStyles.sectionTitle} accessibilityRole="header">
-            القادمة والمباشرة ({current.length})
+            لقاءاتك القادمة والمباشرة ({current.length})
           </Text>
           {current.map(renderCard)}
         </View>
