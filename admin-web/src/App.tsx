@@ -24,6 +24,7 @@ import { LivePage } from './pages/LivePage';
 import { LiveSessionPage } from './pages/LiveSessionPage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
+import { ReportsPage } from './pages/ReportsPage';
 import { School360Page } from './pages/School360Page';
 import { SchoolsPage } from './pages/SchoolsPage';
 import { StaffPage } from './pages/StaffPage';
@@ -437,6 +438,7 @@ export default function App() {
           {current === 'staff' && <StaffPage />}
           {current === 'instructors' && <InstructorsPage onProfile={openInstructor} />}
           {current === 'audit' && <AuditLogsPage />}
+          {current === 'reports' && <ReportsPage />}
         </>
       )}
     </Layout>

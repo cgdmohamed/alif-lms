@@ -208,6 +208,38 @@ export type Paginated<T> = {
   totalPages: number;
 };
 
+/** Read-only reports: the server owns the column whitelist and tenant scope. */
+export type ReportKind =
+  | 'students'
+  | 'schools'
+  | 'classes'
+  | 'courses'
+  | 'instructors'
+  | 'sessions'
+  | 'activities'
+  | 'groups'
+  | 'financial'
+  | 'licensing';
+export type ReportColumn = { key: string; label: string; numeric?: boolean };
+export type ReportValue = string | number | boolean | null;
+export type ReportRow = Record<string, ReportValue>;
+export type ReportQuery = {
+  page?: number;
+  pageSize?: number;
+  schoolId?: string;
+  classGroupId?: string;
+  courseRunId?: string;
+  courseId?: string;
+  instructorId?: string;
+  studentId?: string;
+  from?: string;
+  to?: string;
+};
+export type ReportResult = Paginated<ReportRow> & {
+  kind: ReportKind;
+  columns: ReportColumn[];
+};
+
 /** Compact results from GET /search; no credentials or gated content is included. */
 export type CourseSearchHit = {
   id: string;

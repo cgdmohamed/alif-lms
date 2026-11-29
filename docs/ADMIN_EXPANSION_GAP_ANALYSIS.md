@@ -124,17 +124,17 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 
 | ID | Requirement | Status | Evidence / gap | Acceptance criteria (concise) | PR |
 |---|---|---|---|---|---|
-| R49 | Student report | MISSING | No `/reports` route | Filter by school/class/run; completion, results, attendance; export-ready | PR-12 |
-| R50 | School report | MISSING | Aggregates only in 360 | School-level operational/financial/licensing summary; tenant-scoped | PR-12 |
-| R51 | Class report | MISSING | — | Class performance and promotion history; frozen group membership respected | PR-12 |
-| R52 | Course report | MISSING | — | Run/cohort completion and outcomes from `AttemptRun` snapshots | PR-12 |
-| R53 | Instructor report | MISSING | — | Sessions, attendance, workload, results by instructor assignment | PR-12 |
-| R54 | Session report | MISSING | Embedded summary only | Attendance, activities, recording status by session/run | PR-12 |
-| R55 | Activity report | MISSING | — | Activity/kind outcomes from immutable snapshots; answer specs hidden | PR-12 |
-| R56 | Group report | MISSING | — | Training-group outcomes using `CourseRunMember` frozen membership | PR-12 |
-| R57 | Financial report | MISSING | — | Invoices, payments, discounts, balances, statements from existing records | PR-12 |
-| R58 | Licensing report | MISSING | — | Contract/seat/renewal/expiry history; no mutable-only status claims | PR-12 |
-| R59 | Reporting dashboards | MISSING | No analytics UI | One clear question per dashboard; RTL and Latin numerals; no Phase 5 work before PR-11 approval | PR-12 |
+| R49 | Student report | COMPLETE | `GET /reports/students` joins existing `Progress`, `AttemptRun` and `LiveAttendance` rows; school/class/run/student filters and CSV export | Filter by school/class/run; completion, results, attendance; export-ready | PR-12 |
+| R50 | School report | COMPLETE | `GET /reports/schools` aggregates members, classes, runs, sessions, invoices, licences and contracts from existing rows | School-level operational/financial/licensing summary; tenant-scoped | PR-12 |
+| R51 | Class report | COMPLETE | `GET /reports/classes` reads promotion snapshots and resolves outcomes through frozen `CourseRunMember` provenance | Class performance and promotion history; frozen group membership respected | PR-12 |
+| R52 | Course report | COMPLETE | `GET /reports/courses` summarises runs, learners, progress and graded results without reading answer payloads | Run/cohort completion and outcomes from `AttemptRun` snapshots | PR-12 |
+| R53 | Instructor report | COMPLETE | `GET /reports/instructors` uses session ownership plus lead/additional run assignments | Sessions, attendance, workload, results by instructor assignment | PR-12 |
+| R54 | Session report | COMPLETE | `GET /reports/sessions` exposes attendance, launches, scores and `hasRecording` only | Attendance, activities, recording status by session/run | PR-12 |
+| R55 | Activity report | COMPLETE | `GET /reports/activities` reads only title/kind/question count from `definitionSnapshot`; answer snapshots never leave the service | Activity/kind outcomes from immutable snapshots; answer specs hidden | PR-12 |
+| R56 | Group report | COMPLETE | `GET /reports/groups` uses `CourseRunMember` pairs and provenance-only `sourceClassGroupId` | Training-group outcomes using `CourseRunMember` frozen membership | PR-12 |
+| R57 | Financial report | COMPLETE | `GET /reports/financial` reads invoices, halala totals and approved instalments; no statements are rewritten | Invoices, payments, discounts, balances, statements from existing records | PR-12 |
+| R58 | Licensing report | COMPLETE | `GET /reports/licensing` reads licences, seat counts and contract/renewal metadata; no mutable-only status claims | Contract/seat/renewal/expiry history; no mutable-only status claims | PR-12 |
+| R59 | Reporting dashboards | COMPLETE | Arabic RTL «التقارير» tab with kind/school/date filters, metadata-driven table and CSV download; no new schema or permission | One clear question per dashboard; RTL and Latin numerals; no Phase 5 work before PR-11 approval | PR-12 |
 
 ### Cross-cutting security and engineering prerequisites
 
@@ -186,7 +186,7 @@ Status legend: **COMPLETE** = full lifecycle + guards + audit/tests. **PARTIAL**
 | PR-8 | `20261128230000_pr8_contracts`: `ContractStatus`, `Contract` (school + approved offer + unique number + one renewal per contract + optional `SchoolDocument` attachment), nullable `License.contractId`, `CONTRACT_RENEWED`/`CONTRACT_EXPIRED` notification types; `FORCE RLS` with tenant read and platform-only write | Reuse offer/invoice/installment/licence engine; attachment is an existing uploaded school document; no seat table, permission table, or second billing lifecycle |
 | PR-9 | `20261129000000_pr9_finance`: `SubscriptionOffer.discountHalalas` (default 0), `discountBasisPoints`, `discountReason`; `Invoice.discountHalalas` (default 0), `discountBasisPoints`, `voidedAt`, `voidedById`, `voidReason`; enum `PaymentApprovalStatus` (`NONE`/`PENDING`/`APPROVED`/`REJECTED`), `Installment.dueAt`, `evidenceDocumentId`, `approvalStatus` (default `NONE`), `approvedById`, `approvedAt`, `rejectionReason` plus `(schoolId, dueAt)`/`(schoolId, approvalStatus)` indexes. `20261129001000_pr9_invoice_discount_reason`: `Invoice.discountReason` | All columns additive/nullable or defaulted; no history rewrite, table creation, permission table or ledger engine |
 | PR-10 | `20261129002000_pr10_announcements`: `AnnouncementAudience`/`AnnouncementStatus`, `Announcement` (author snapshot, school, title/body, audience fields, schedule/send/cancel timestamps), nullable `Notification.announcementId` with index and `SET NULL` FK; tenant RLS | No `Notification.scheduledAt` (scheduler reuses `Announcement.scheduledAt`); no delivery-log table; receipt = `Notification`; no permission/table engine added |
-| PR-11/12 | No schema changes planned | Reports read existing immutable records |
+| PR-11/12 | No schema changes | Reports read existing immutable records |
 
 ---
 
@@ -494,7 +494,7 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 
 ## 15. PR-11 implementation notes (audit, monitoring, admin exports)
 
-**Status:** Implemented on branch `pr-11-admin-ops` (GitHub PR #12, open for review); R46–R48 are COMPLETE in §2. There is no schema delta: no migration, table, column or static permission was introduced. Every new view reads existing immutable `AuditLog`, `Announcement`, `NotificationOutbox`, `License` and `Contract` records.
+**Status:** Implemented on branch `pr-11-admin-ops` and merged as GitHub PR #12 at `e1e757e`; R46–R48 are COMPLETE in §2. There is no schema delta: no migration, table, column or static permission was introduced. Every new view reads existing immutable `AuditLog`, `Announcement`, `NotificationOutbox`, `License` and `Contract` records.
 
 | Item | Implemented evidence |
 |---|---|
@@ -519,3 +519,29 @@ Verification recorded for this slice: `npm run typecheck` in `mobile/` — see �
 | `npm run lint` (`server/`) | Still unavailable in this workspace — pre-existing setup gap. |
 
 No schema change means no `prisma generate` or `migrate deploy` was needed for this PR; the generated client is unchanged.
+
+## 16. PR-12 implementation notes (read-only reporting dashboards)
+
+**Status:** Implemented on branch `pr-12-reporting` (GitHub PR #13, open for review); R49–R59 are COMPLETE in §2. This is the final phase of the admin expansion. There is no schema delta: no migration, table, column or static permission was introduced. Every report reads existing records through one read-only module.
+
+| Item | Implemented evidence |
+|---|---|
+| R49–R58 reports | `GET /reports/:kind` serves ten kinds (`students`, `schools`, `classes`, `courses`, `instructors`, `sessions`, `activities`, `groups`, `financial`, `licensing`) from existing `Progress`, `AttemptRun`, `LiveAttendance`, `CourseRunMember`, invoice/licence/contract and scheduling records. Each kind has an explicit server-owned column whitelist and applies only the common filters meaningful to it. |
+| R59 dashboard | New Arabic RTL «التقارير» tab lets the user pick a report, tenant and date range, then renders a table from the returned `columns` metadata and downloads CSV. Numerals stay Latin; the table scrolls horizontally on narrow screens. |
+| Scope and isolation | `resolveReportScope` resolves static role and tenant before any `withSystem` read. The owner may read all or one school; `SCHOOL_MANAGE`/`FINANCE_MANAGE` staff must send `schoolId`; school admins/teachers are pinned to their own school and a foreign `schoolId` is `403`; teachers get educational kinds only. Unknown query keys and kinds are `400`, unauthenticated access is `401`. |
+| Safe snapshots | Activity DTOs read only title/kind/question count from frozen `definitionSnapshot`; answer specs, answer snapshots and `groupContext` never leave the service. `LiveSession.recordingKey` becomes `hasRecording` and room names are omitted. Class/group outcomes use frozen `CourseRunMember.studentId` with `sourceClassGroupId` as provenance only. |
+| CSV export | `GET /reports/:kind.csv` is registered before `/:kind`, reuses `getReport` with `MAX_PAGE_SIZE`, the same Arabic column labels and the shared `utils/csv.ts`, and writes one `ADMIN_EXPORTED` row with `{ kind, rows }` and `targetType: \"Report\"`. |
+
+### 16.1 Commands and actual results
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` (`server/` and `admin-web/`) | Passed. |
+| `npx vitest run tests/pr12-reporting.test.ts` | Passed: 7/7 tests (ten kinds and Arabic metadata, static-role and tenant scopes, date filters, frozen class provenance, hidden answer/storage fields, SAR money and licence seats, CSV BOM/headers/filters/audit). |
+| `npm test` (full server suite, isolated DB on port 5433) | 45 files: 44 passed, 1 failed; 377 tests passed and 2 skipped. The only failure remains `tests/recording-media.test.ts` with `spawn ffmpeg ENOENT` — the same pre-existing environment gap. |
+| `npm run build` (`admin-web/`) | Passed. |
+| `git diff --check` | Clean. |
+| `npx prisma migrate status` with explicit 5433 owner `DATABASE_URL` (not `--url`) | Both `alif_platform` and `alif_platform_test`: 41 migrations found, schema up to date. |
+| `npm run lint` (`server/`) | Still unavailable in this workspace — pre-existing setup gap. |
+
+No migration was added or applied for this PR; the generated client is unchanged.

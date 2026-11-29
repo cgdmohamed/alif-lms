@@ -32,6 +32,9 @@ import type {
   PushSubscribeInput,
   PushSubscriptionSummary,
   PushWebConfig,
+  ReportKind,
+  ReportQuery,
+  ReportResult,
   Session,
   StaffDto,
   StaffListQuery,
@@ -353,6 +356,39 @@ export const monitoringApi = {
     return api<MonitoringStatus>('/monitoring');
   },
 };
+
+/** Read-only dashboards; all role and tenant checks are repeated on the server. */
+export const reportsApi = {
+  get(kind: ReportKind, query: ReportQuery = {}): Promise<ReportResult> {
+    const params = reportQueryParams(query);
+    const suffix = params.toString();
+    return api<ReportResult>(`/reports/${kind}${suffix ? `?${suffix}` : ''}`);
+  },
+  download(kind: ReportKind, query: ReportQuery = {}): Promise<void> {
+    const params = reportQueryParams(query);
+    const suffix = params.toString();
+    return apiDownload(`/reports/${kind}.csv${suffix ? `?${suffix}` : ''}`, `${kind}.csv`);
+  },
+};
+
+function reportQueryParams(query: ReportQuery): URLSearchParams {
+  const params = new URLSearchParams();
+  if (query.page !== undefined) params.set('page', String(query.page));
+  if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+  for (const key of [
+    'schoolId',
+    'classGroupId',
+    'courseRunId',
+    'courseId',
+    'instructorId',
+    'studentId',
+    'from',
+    'to',
+  ] as const) {
+    if (query[key]) params.set(key, query[key]);
+  }
+  return params;
+}
 
 /** Instructor directory and 360 views; static STAFF_* permissions are enforced server-side. */
 export const instructorApi = {
