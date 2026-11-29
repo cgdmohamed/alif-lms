@@ -188,7 +188,7 @@ export function ActivityPlayer({
     fields = config.options.map((option, index) => (
       <SelectableOption
         key={index}
-        role="button"
+        role="checkbox"
         label={option}
         selected={answer.choiceIndexes.includes(index)}
         onPress={() =>
@@ -241,7 +241,7 @@ export function ActivityPlayer({
         {config.targets.map((target) => (
           <SelectableOption
             key={target.id}
-            role="button"
+            role="checkbox"
             label={target.label}
             selected={answer.selectedWordIds.includes(target.id)}
             onPress={() =>
