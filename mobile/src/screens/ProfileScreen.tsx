@@ -142,7 +142,7 @@ const localStyles = StyleSheet.create({
     borderRadius: radius.md,
     padding: space.md,
     gap: space.xs,
-    ...elevation.soft,
+
   },
   statValue: {
     fontFamily: font.bold,
@@ -280,7 +280,7 @@ export function ProfileScreen() {
             {me?.email ?? session?.user.email}
           </Text>
           <Text style={localStyles.heroRole}>
-            {isStudent ? 'طالب' : ROLE_LABELS[me?.schoolRole ?? me?.globalRole ?? ''] ?? 'عضو المدرسة'}
+            {isStudent ? 'طالب' : ROLE_LABELS[session?.user.schoolRole ?? me?.globalRole ?? ''] ?? 'عضو المدرسة'}
           </Text>
         </View>
         {isStudent ? (
