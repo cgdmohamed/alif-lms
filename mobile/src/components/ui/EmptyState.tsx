@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './Typography';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
 import { colors, fontSize, radius, space } from '../../theme';

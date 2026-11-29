@@ -3,16 +3,28 @@ import {
   KeyboardAvoidingView,
   Platform,
   ScrollView,
-  Text,
-  TextInput,
+  StyleSheet,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Text } from '../components/ui/Typography';
 import { AppButton, ErrorBanner } from '../components/ui';
+import { AccessCodeInput } from '../components/auth/AccessCodeInput';
+import { AmbientBackground } from '../components/AmbientBackground';
+import { Arch, Sphere } from '../components/art/GeometricShapes';
 import { Icon } from '../components/Icon';
 import { isValidStudentCode, normalizeStudentCode } from '../auth/code';
 import { useAuth } from '../auth/AuthProvider';
-import { colors, radius, space, styles } from '../theme';
+import {
+  colors,
+  font,
+  fontSize,
+  lineHeight,
+  primaryTouch,
+  radius,
+  space,
+  styles,
+} from '../theme';
 
 export function LoginScreen() {
   const { login } = useAuth();
@@ -38,79 +50,159 @@ export function LoginScreen() {
   };
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      keyboardVerticalOffset={insets.top}
-    >
-      <ScrollView
-        contentContainerStyle={[
-          styles.centered,
-          { paddingTop: insets.top + space.xl, paddingBottom: insets.bottom + space.xl },
-        ]}
-        keyboardShouldPersistTaps="handled"
+    <View style={styles.screen}>
+      <AmbientBackground />
+      <KeyboardAvoidingView
+        style={styles.screen}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        keyboardVerticalOffset={insets.top}
       >
-        <View style={{ alignItems: 'center', marginBottom: space.xl }}>
-          <View style={localStyles.brand}>
-            <Icon name="brand" size={36} color="#ffffff" accessibilityLabel="شعار منصة ألف" />
+        <ScrollView
+          contentContainerStyle={[
+            localStyles.content,
+            {
+              paddingTop: insets.top,
+              paddingBottom: insets.bottom + space.xl,
+            },
+          ]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={localStyles.hero} accessible={false} importantForAccessibility="no-hide-descendants">
+            <View style={localStyles.heroArt} pointerEvents="none">
+              <Arch size={132} opacity={0.5} />
+              <Sphere size={52} opacity={0.85} style={localStyles.sphere} />
+            </View>
+            <View style={localStyles.brand}>
+              <Icon name="brand" size={26} color="#ffffff" />
+            </View>
+            <Text style={localStyles.heroTitle}>منصة ألف</Text>
+            <Text style={localStyles.heroLine}>ادخل إلى مساحة تعلمك</Text>
           </View>
-          <Text style={styles.title} accessibilityRole="header">منصة ألف</Text>
-          <Text style={styles.muted}>دوراتك واختباراتك ولقاءاتك المباشرة</Text>
-        </View>
 
-        <View style={{ width: '100%', gap: space.md + 2 }}>
-          <Text style={styles.text}>رمز الدخول</Text>
-          <TextInput
-            style={[styles.input, styles.inputLtr, { minHeight: 48 }]}
-            placeholder="ALF-XXXX-XXXX"
-            placeholderTextColor={colors.muted}
-            autoCapitalize="characters"
-            autoCorrect={false}
-            autoComplete="off"
-            keyboardType="ascii-capable"
-            maxLength={24}
-            returnKeyType="go"
-            blurOnSubmit
-            accessibilityLabel="رمز الدخول"
-            accessibilityHint="أدخل الرمز بصيغة ALF-XXXX-XXXX. تقبل الحروف الصغيرة والمسافات."
-            accessibilityState={{ disabled: busy }}
-            value={code}
-            onChangeText={setCode}
-            onSubmitEditing={() => void submit()}
-          />
-          <Text style={[styles.muted, { fontSize: 12, textAlign: 'center' }]}>
-            الرمز من 13 حرفاً بصيغة ALF-XXXX-XXXX. يمكنك كتابته بحروف صغيرة أو مع مسافات، وسنضبطه تلقائياً. لا تحتاج إلى إيميل أو كلمة مرور.
-          </Text>
-          <Text style={[styles.muted, { fontSize: 12, textAlign: 'center' }]}>
-            بعد الدخول سنطلب إذن الإشعارات لتنبيهك باللقاءات والتكليفات. يمكنك تغيير القرار لاحقاً من إعدادات الجهاز.
-          </Text>
-
-          {error ? <ErrorBanner error={error} fallback="تعذر الدخول. حاول مرة أخرى." onRetry={() => void submit()} /> : null}
-
-          <View accessible accessibilityLiveRegion="polite">
-            <AppButton
-              label={busy ? 'جارٍ الدخول...' : 'دخول'}
-              icon={busy ? undefined : 'send'}
-              onPress={() => void submit()}
-              disabled={!valid}
-              busy={busy}
-              hint={!valid ? 'أدخل رمز دخول صالحاً أولاً' : 'تسجيل الدخول إلى حساب الطالب'}
+          <View style={localStyles.form}>
+            <Text style={localStyles.label} accessibilityRole="header">رمز الدخول</Text>
+            <AccessCodeInput
+              value={code}
+              onChange={(next) => {
+                setCode(next);
+                setError(null);
+              }}
+              onSubmit={() => void submit()}
+              disabled={busy}
+              invalid={Boolean(error)}
             />
+            <Text style={localStyles.helper}>
+              الرمز مكوّن من ALF ثم ٨ أحرف. يمكنك لصقه أو كتابته بحروف صغيرة أو بمسافات.
+            </Text>
+
+            {error ? (
+              <ErrorBanner error={error} fallback="تعذر الدخول. حاول مرة أخرى." onRetry={() => void submit()} />
+            ) : null}
+
+            <View accessible accessibilityLiveRegion="polite">
+              <AppButton
+                label={busy ? 'جارٍ الدخول...' : 'دخول'}
+                icon={busy ? undefined : 'send'}
+                onPress={() => void submit()}
+                disabled={!valid}
+                busy={busy}
+                hint={!valid ? 'أكمل رمز الدخول أولاً' : 'تسجيل الدخول إلى حساب الطالب'}
+                style={localStyles.submit}
+              />
+            </View>
+
+            <Text style={localStyles.footnote}>
+              سنطلب إذن الإشعارات بعد الدخول لتنبيهك باللقاءات والتكليفات.
+            </Text>
           </View>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </View>
   );
 }
 
-const localStyles = {
-  brand: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.lg,
-    backgroundColor: colors.primary,
-    alignItems: 'center' as const,
-    justifyContent: 'center' as const,
-    marginBottom: space.md,
+const localStyles = StyleSheet.create({
+  content: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    paddingHorizontal: space.lg,
   },
-};
+  hero: {
+    width: '100%',
+    minHeight: 212,
+    borderRadius: radius.sheet,
+    backgroundColor: colors.deep,
+    overflow: 'hidden',
+    paddingHorizontal: space.xl,
+    paddingTop: space.xl,
+    paddingBottom: space.xl,
+    marginBottom: space.xl,
+    justifyContent: 'flex-end',
+    gap: space.xs,
+  },
+  heroArt: {
+    position: 'absolute',
+    top: -space.md,
+    left: -space.lg,
+    alignItems: 'center',
+  },
+  sphere: {
+    position: 'absolute',
+    top: 4,
+    right: -space.xl,
+  },
+  brand: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space.sm,
+  },
+  heroTitle: {
+    fontFamily: font.black,
+    fontSize: fontSize.section,
+    lineHeight: lineHeight.section,
+    fontWeight: '900',
+    color: '#ffffff',
+    textAlign: 'right',
+  },
+  heroLine: {
+    fontFamily: font.regular,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    color: colors.lavender,
+    textAlign: 'right',
+  },
+  form: {
+    width: '100%',
+    gap: space.md,
+  },
+  label: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '500',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  helper: {
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.muted,
+    textAlign: 'right',
+  },
+  footnote: {
+    fontFamily: font.regular,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    color: colors.muted,
+    textAlign: 'center',
+  },
+  submit: {
+    minHeight: primaryTouch,
+    width: '100%',
+  },
+});

@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { api } from '../api/client';
 import type { MyQuiz } from '../api/types';
-import { Badge, EmptyState, ErrorBanner } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { Badge, EmptyState, ErrorBanner, LearningListCard } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { styles } from '../theme';
+import { colors, radius, space, styles } from '../theme';
 
 export function QuizzesScreen({
   onOpenQuiz,
@@ -43,6 +45,20 @@ export function QuizzesScreen({
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
+      <View style={localStyles.intro}>
+        <View style={localStyles.introIcon}>
+          <Icon name="quiz" size={24} color={colors.primary} />
+        </View>
+        <View style={localStyles.introCopy}>
+          <Text style={styles.sectionTitle} accessibilityRole="header">
+            اختباراتي
+          </Text>
+          {!initial && !error ? (
+            <Text style={styles.tiny}>عدد الاختبارات: {quizzes.length}</Text>
+          ) : null}
+        </View>
+      </View>
+
       <ErrorBanner error={error} fallback="تعذر تحميل الاختبارات" onRetry={() => void load()} />
 
       {initial ? <DetailSkeleton rows={2} /> : null}
@@ -58,25 +74,36 @@ export function QuizzesScreen({
       ) : null}
 
       {quizzes.map((quiz) => (
-        <Pressable
+        <LearningListCard
           key={quiz.id}
-          accessibilityRole="button"
-          accessibilityLabel={quiz.title}
-          accessibilityHint="افتح الاختبار للإجابة عن أسئلته"
+          icon="quiz"
+          title={quiz.title}
+          lines={[quiz.courseTitle, quiz.moduleTitle]}
+          badges={
+            <Badge label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`} />
+          }
+          actionLabel={quiz.activityKind ? 'افتح النشاط' : 'افتح الاختبار'}
+          accessibilityHint={
+            quiz.activityKind
+              ? 'افتح النشاط التفاعلي للإجابة عن أسئلته'
+              : 'افتح الاختبار للإجابة عن أسئلته'
+          }
           onPress={() => onOpenQuiz(quiz.courseId, quiz.id)}
-          style={({ pressed }) => [styles.listItem, pressed && { opacity: 0.75 }]}
-        >
-          <View style={styles.row}>
-            <Badge
-              label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`}
-            />
-            <Text style={styles.sectionTitle}>{quiz.title}</Text>
-          </View>
-          <Text style={styles.muted}>{quiz.courseTitle}</Text>
-          <Text style={styles.tiny}>{quiz.moduleTitle}</Text>
-          <Text style={styles.tiny}>اضغط لفتح الاختبار</Text>
-        </Pressable>
+        />
       ))}
     </ScrollView>
   );
 }
+
+const localStyles = StyleSheet.create({
+  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  introIcon: {
+    width: 48,
+    height: 48,
+    borderRadius: radius.md,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  introCopy: { flex: 1, gap: space.xs },
+});

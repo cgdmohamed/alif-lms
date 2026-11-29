@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { Text } from '../components/ui/Typography';
 import { api, formatDate } from '../api/client';
 import type { AccessDenialReason, StudentProfile } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
@@ -9,9 +10,22 @@ import {
   ConfirmDialog,
   ErrorBanner,
   IconButton,
+  SegmentedControl,
 } from '../components/ui';
+import { Icon } from '../components/Icon';
+import { Sphere } from '../components/art/GeometricShapes';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { colors, fontSize, minTouch, radius, space, styles as theme } from '../theme';
+import {
+  colors,
+  elevation,
+  font,
+  fontSize,
+  lineHeight,
+  minTouch,
+  radius,
+  space,
+  styles as theme,
+} from '../theme';
 import { statusInfo } from '../theme/status';
 
 const ROLE_LABELS: Record<string, string> = {
@@ -37,36 +51,115 @@ const SECTIONS: Array<{ key: ProfileSection; label: string }> = [
 ];
 
 const localStyles = StyleSheet.create({
-  codeText: { color: colors.primary, fontWeight: 'bold', fontSize: 18, textAlign: 'right' },
+  heroCard: {
+    position: 'relative',
+    overflow: 'hidden',
+    borderRadius: radius.hero,
+    backgroundColor: colors.deep,
+    padding: space.lg,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+    ...elevation.soft,
+  },
+  heroArt: {
+    position: 'absolute',
+    top: -space.lg,
+    left: -space.md,
+    opacity: 0.55,
+  },
+  heroIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.md,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  heroCopy: { flex: 1, gap: space.xs },
+  heroName: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    color: '#ffffff',
+    textAlign: 'right',
+  },
+  heroEmail: {
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.neutral,
+    textAlign: 'right',
+  },
+  heroRole: {
+    fontFamily: font.medium,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    fontWeight: '500',
+    color: colors.lavender,
+    textAlign: 'right',
+  },
+  heroRefresh: { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.22)' },
+  cardTitle: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: lineHeight.card,
+    fontWeight: '700',
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  codeWrap: {
+    alignSelf: 'flex-start',
+    backgroundColor: colors.selected,
+    borderRadius: radius.sm,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+  },
+  codeText: {
+    fontFamily: font.bold,
+    fontSize: fontSize.bodyLarge,
+    lineHeight: lineHeight.bodyLarge,
+    fontWeight: '700',
+    color: colors.primary,
+    textAlign: 'left',
+    writingDirection: 'ltr',
+  },
+  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  infoValue: {
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.text,
+    textAlign: 'right',
+  },
+  ltr: { textAlign: 'left', writingDirection: 'ltr' },
   statGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   stat: {
     flexBasis: '30%',
     minWidth: 96,
     minHeight: minTouch,
-    backgroundColor: colors.primaryLight,
-    borderRadius: radius.sm,
-    padding: space.sm + 2,
-    gap: 2,
-  },
-  statValue: { color: colors.primary, fontWeight: 'bold', fontSize: 18, textAlign: 'right' },
-  progressTrack: { height: 8, borderRadius: radius.pill, backgroundColor: colors.border, overflow: 'hidden' },
-  progressFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.accent },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  sectionTabs: { flexDirection: 'row', gap: space.sm },
-  sectionTab: {
-    minHeight: minTouch,
-    paddingHorizontal: space.md,
-    borderRadius: radius.sm,
+    backgroundColor: colors.soft,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.surface,
+    borderColor: colors.neutral,
+    padding: space.md,
+    gap: space.xs,
+    ...elevation.soft,
   },
-  sectionTabActive: { backgroundColor: colors.primaryLight, borderColor: colors.primary },
-  sectionTabText: { color: colors.muted, fontSize: fontSize.tiny, fontWeight: '600' },
-  sectionTabTextActive: { color: colors.primary },
-  ltr: { textAlign: 'left', writingDirection: 'ltr' },
+  statValue: {
+    fontFamily: font.bold,
+    fontSize: fontSize.bodyLarge,
+    lineHeight: lineHeight.bodyLarge,
+    fontWeight: '700',
+    color: colors.primary,
+    textAlign: 'right',
+  },
+  progressTrack: { height: 8, borderRadius: radius.pill, backgroundColor: colors.neutral, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: radius.pill, backgroundColor: colors.primary },
+  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  sectionTabs: { minWidth: 560 },
+  logout: { width: '100%' },
 });
 
 function status(value: string): string {
@@ -75,9 +168,9 @@ function status(value: string): string {
 
 function InfoRow({ label, value, selectable = false, ltr = false }: { label: string; value: string; selectable?: boolean; ltr?: boolean }) {
   return (
-    <View style={theme.row}>
+    <View style={localStyles.infoRow}>
       <Text style={theme.muted}>{label}</Text>
-      <Text style={[theme.text, ltr && localStyles.ltr]} selectable={selectable}>
+      <Text style={[localStyles.infoValue, ltr && localStyles.ltr]} selectable={selectable}>
         {value}
       </Text>
     </View>
@@ -172,18 +265,36 @@ export function ProfileScreen() {
       }
       keyboardShouldPersistTaps="handled"
     >
-      <View style={localStyles.rowBetween}>
-        <View style={{ flex: 1 }}>
-          <Text style={theme.sectionTitle}>{me?.name ?? session?.user.name}</Text>
-          <Text style={theme.muted} selectable>
+      <View style={localStyles.heroCard}>
+        <View
+          style={localStyles.heroArt}
+          accessible={false}
+          importantForAccessibility="no-hide-descendants"
+          pointerEvents="none"
+        >
+          <Sphere size={96} opacity={0.85} />
+        </View>
+        <View style={localStyles.heroIcon}>
+          <Icon name="profile" size={26} color="#ffffff" />
+        </View>
+        <View style={localStyles.heroCopy}>
+          <Text style={localStyles.heroName}>{me?.name ?? session?.user.name}</Text>
+          <Text style={localStyles.heroEmail} selectable>
             {me?.email ?? session?.user.email}
           </Text>
-          <Text style={theme.text}>
+          <Text style={localStyles.heroRole}>
             الدور: {ROLE_LABELS[me?.globalRole ?? ''] ?? me?.globalRole ?? '—'}
           </Text>
         </View>
         {isStudent ? (
-          <IconButton icon="refresh" label="تحديث الملف الشخصي" onPress={() => void load(true)} busy={refreshing} />
+          <IconButton
+            icon="refresh"
+            label="تحديث الملف الشخصي"
+            onPress={() => void load(true)}
+            busy={refreshing}
+            light
+            style={localStyles.heroRefresh}
+          />
         ) : null}
       </View>
 
@@ -196,39 +307,24 @@ export function ProfileScreen() {
           {profile ? (
             <>
               <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <View style={localStyles.sectionTabs}>
-                  {SECTIONS.map((item) => (
-                    <Pressable
-                      key={item.key}
-                      accessibilityRole="tab"
-                      accessibilityLabel={item.label}
-                      accessibilityState={{ selected: section === item.key }}
-                      onPress={() => setSection(item.key)}
-                      style={[
-                        localStyles.sectionTab,
-                        section === item.key && localStyles.sectionTabActive,
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          localStyles.sectionTabText,
-                          section === item.key && localStyles.sectionTabTextActive,
-                        ]}
-                      >
-                        {item.label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </View>
+                <SegmentedControl
+                  accessibilityLabel="أقسام الملف الشخصي"
+                  value={section}
+                  onChange={setSection}
+                  options={SECTIONS.map((item) => ({ value: item.key, label: item.label }))}
+                  style={localStyles.sectionTabs}
+                />
               </ScrollView>
 
               {section === 'overview' ? (
                 <>
                   <View style={theme.card}>
-                    <Text style={theme.sectionTitle}>ملفي 360</Text>
-                    <Text style={localStyles.codeText} selectable>
-                      {profile.identity.studentCode ?? '—'}
-                    </Text>
+                    <Text style={localStyles.cardTitle}>ملفي 360</Text>
+                    <View style={localStyles.codeWrap}>
+                      <Text style={localStyles.codeText} selectable>
+                        {profile.identity.studentCode ?? '—'}
+                      </Text>
+                    </View>
                     <Text style={theme.tiny}>رمز الدخول — يُستخدم لتسجيل الدخول فقط</Text>
                     <View style={theme.divider} />
                     <InfoRow label="المدرسة" value={profile.identity.school.name} />
@@ -250,7 +346,7 @@ export function ProfileScreen() {
 
               {section === 'courses' ? (
                 <View style={theme.card}>
-                  <Text style={theme.sectionTitle}>دوراتي وتقدّمي</Text>
+                  <Text style={localStyles.cardTitle}>دوراتي وتقدّمي</Text>
                   {profile.courses.length === 0 ? (
                     <Text style={theme.muted}>لا توجد دورات مُسندة إليك بعد.</Text>
                   ) : (
@@ -278,7 +374,7 @@ export function ProfileScreen() {
 
               {section === 'submissions' ? (
                 <View style={theme.card}>
-                  <Text style={theme.sectionTitle}>تسليماتي</Text>
+                  <Text style={localStyles.cardTitle}>تسليماتي</Text>
                   {profile.submissions.length === 0 ? (
                     <Text style={theme.muted}>لم تسلّم أي تكليف بعد.</Text>
                   ) : (
@@ -302,7 +398,7 @@ export function ProfileScreen() {
 
               {section === 'live' ? (
                 <View style={theme.card}>
-                  <Text style={theme.sectionTitle}>اللقاءات</Text>
+                  <Text style={localStyles.cardTitle}>اللقاءات</Text>
                   {profile.liveSessions.length === 0 ? (
                     <Text style={theme.muted}>لا توجد لقاءات مرتبطة بدوراتك.</Text>
                   ) : (
@@ -334,7 +430,7 @@ export function ProfileScreen() {
 
               {section === 'activity' ? (
                 <View style={theme.card}>
-                  <Text style={theme.sectionTitle}>آخر النشاطات</Text>
+                  <Text style={localStyles.cardTitle}>آخر النشاطات</Text>
                   {profile.activity.length === 0 ? (
                     <Text style={theme.muted}>لا يوجد نشاط مسجّل بعد.</Text>
                   ) : (
@@ -353,7 +449,7 @@ export function ProfileScreen() {
         </>
       ) : (
         <View style={theme.card}>
-          <Text style={theme.sectionTitle}>المدارس</Text>
+          <Text style={localStyles.cardTitle}>المدارس</Text>
           {me?.memberships.length ? (
             me.memberships.map((membership) => (
               <View key={membership.schoolId} style={{ marginBottom: space.sm }}>
@@ -374,6 +470,7 @@ export function ProfileScreen() {
         variant="danger"
         icon="close"
         onPress={() => setConfirmLogout(true)}
+        style={localStyles.logout}
       />
 
       <ConfirmDialog

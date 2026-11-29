@@ -1,10 +1,13 @@
 export { AppButton } from './AppButton';
 export { IconButton } from './IconButton';
 export { SelectableOption } from './SelectableOption';
+export { SegmentedControl } from './SegmentedControl';
 export { Badge } from './Badge';
 export { Banner, ErrorBanner } from './Banner';
 export { ConfirmDialog } from './ConfirmDialog';
 export { EmptyState } from './EmptyState';
 export { DetailSkeleton } from './Skeleton';
 export { CollapsibleSection } from './CollapsibleSection';
+export { LearningListCard } from './LearningListCard';
 export { ErrorBoundary } from './ErrorBoundary';
+export { Text, TextInput } from './Typography';

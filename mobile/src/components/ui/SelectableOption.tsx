@@ -1,7 +1,8 @@
-import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Text } from './Typography';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
-import { colors, fontSize, minTouch, radius, space } from '../../theme';
+import { colors, fontSize, font, lineHeight, minTouch, radius, space } from '../../theme';
 
 /** Shared choice control. Quiz answers use role=radio + checked state. */
 export function SelectableOption({
@@ -31,6 +32,7 @@ export function SelectableOption({
       accessibilityLabel={label}
       accessibilityHint={hint}
       accessibilityState={{ checked: role === 'radio' ? selected : undefined, selected, disabled }}
+      aria-selected={role === 'tab' ? selected : undefined}
       disabled={disabled}
       onPress={onPress}
       hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
@@ -61,22 +63,34 @@ export function SelectableOption({
 const localStyles = StyleSheet.create({
   base: {
     minHeight: minTouch,
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.neutral,
     backgroundColor: colors.surface,
     paddingHorizontal: space.md,
-    paddingVertical: space.sm,
+    paddingVertical: space.md,
     marginBottom: space.sm,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
   },
-  selected: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  selected: { borderColor: colors.primary, backgroundColor: colors.selected },
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.5 },
-  textWrap: { flex: 1, gap: 2 },
-  label: { color: colors.text, fontSize: fontSize.body, textAlign: 'right' },
-  labelSelected: { color: colors.primary, fontWeight: '600' },
-  detail: { color: colors.muted, fontSize: fontSize.tiny, textAlign: 'right' },
+  textWrap: { flex: 1, gap: space.xs },
+  label: {
+    fontFamily: font.regular,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  labelSelected: { color: colors.primary, fontWeight: '700' },
+  detail: {
+    fontFamily: font.regular,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    color: colors.muted,
+    textAlign: 'right',
+  },
 });

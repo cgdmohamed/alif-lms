@@ -1,4 +1,5 @@
-import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import { Pressable, StyleSheet, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import { Text } from './Typography';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
 import { colors, fontSize, minTouch, radius, space } from '../../theme';

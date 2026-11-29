@@ -1,53 +1,97 @@
-import { Ionicons } from '@expo/vector-icons';
-import type { ComponentProps } from 'react';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bell,
+  BookOpen,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  Circle,
+  CircleCheck,
+  CircleExclamationPoint,
+  CirclePlay,
+  CircleQuestionMark,
+  ClipboardList,
+  Clock3,
+  CloudOff,
+  FileText,
+  GraduationCap,
+  Hand,
+  Inbox,
+  Info,
+  List,
+  LogOut,
+  Maximize,
+  Mic,
+  MicOff,
+  Minimize,
+  Paperclip,
+  RefreshCw,
+  Send,
+  Settings,
+  Signal,
+  Trash,
+  TriangleExclamationPoint,
+  Trophy,
+  UserRound,
+  Users,
+  Video,
+  VideoOff,
+  X,
+  type LucideIcon,
+} from 'lucide-react-native';
 import { colors } from '../theme';
 import type { IconName } from './icons';
 
-type IoniconsName = ComponentProps<typeof Ionicons>['name'];
-
-/** Mapping from semantic names to the single vector set (Ionicons via Expo). */
-const VECTOR_ICONS: Record<IconName, IoniconsName> = {
-  course: 'book-outline',
-  quiz: 'help-circle-outline',
-  assignment: 'clipboard-outline',
-  schedule: 'calendar-outline',
-  live: 'videocam-outline',
-  notifications: 'notifications-outline',
-  profile: 'person-outline',
-  back: 'arrow-forward',
-  forward: 'arrow-back-outline',
-  attach: 'attach-outline',
-  document: 'document-text-outline',
-  play: 'play-circle-outline',
-  video: 'videocam-outline',
-  close: 'close-outline',
-  trash: 'trash-outline',
-  check: 'checkmark-circle-outline',
-  refresh: 'refresh-outline',
-  settings: 'settings-outline',
-  warning: 'warning-outline',
-  info: 'information-circle-outline',
-  error: 'alert-circle-outline',
-  chevronDown: 'chevron-down-outline',
-  chevronUp: 'chevron-up-outline',
-  brand: 'school-outline',
-  clock: 'time-outline',
-  empty: 'file-tray-outline',
-  send: 'send-outline',
-  trophy: 'trophy-outline',
-  list: 'list-outline',
-  offline: 'cloud-offline-outline',
-  circle: 'ellipse-outline',
-  mic: 'mic-outline',
-  micOff: 'mic-off-outline',
-  cameraOff: 'videocam-off-outline',
-  hand: 'hand-left-outline',
-  question: 'help-circle-outline',
-  fullscreen: 'expand-outline',
-  minimize: 'contract-outline',
-  leave: 'exit-outline',
-  users: 'people-outline',
-  signal: 'cellular-outline',
+/**
+ * One semantic icon vocabulary for the mobile app. Screens never reference raw
+ * icon-pack names, so the vector set can be swapped in one place.
+ *
+ * Lucide outline icons use rounded caps/joins and a consistent 1.8 stroke.
+ */
+const VECTOR_ICONS: Record<IconName, LucideIcon> = {
+  course: BookOpen,
+  quiz: CircleQuestionMark,
+  assignment: ClipboardList,
+  schedule: CalendarDays,
+  live: Video,
+  notifications: Bell,
+  profile: UserRound,
+  // Arabic RTL: "back" points right, "forward" points left.
+  back: ArrowRight,
+  forward: ArrowLeft,
+  attach: Paperclip,
+  document: FileText,
+  play: CirclePlay,
+  video: Video,
+  close: X,
+  trash: Trash,
+  check: CircleCheck,
+  refresh: RefreshCw,
+  settings: Settings,
+  warning: TriangleExclamationPoint,
+  info: Info,
+  error: CircleExclamationPoint,
+  chevronDown: ChevronDown,
+  chevronUp: ChevronUp,
+  brand: GraduationCap,
+  clock: Clock3,
+  empty: Inbox,
+  send: Send,
+  trophy: Trophy,
+  list: List,
+  offline: CloudOff,
+  circle: Circle,
+  mic: Mic,
+  micOff: MicOff,
+  cameraOff: VideoOff,
+  hand: Hand,
+  question: CircleQuestionMark,
+  fullscreen: Maximize,
+  minimize: Minimize,
+  leave: LogOut,
+  users: Users,
+  signal: Signal,
 };
 
 export function Icon({
@@ -61,14 +105,13 @@ export function Icon({
   color?: string;
   accessibilityLabel?: string;
 }) {
+  const Vector = VECTOR_ICONS[name];
   return (
-    <Ionicons
-      name={VECTOR_ICONS[name]}
+    <Vector
       size={size}
       color={color}
-      accessible={Boolean(accessibilityLabel)}
-      accessibilityLabel={accessibilityLabel}
-      importantForAccessibility={accessibilityLabel ? 'yes' : 'no'}
+      strokeWidth={1.8}
+      {...(accessibilityLabel ? { accessible: true, accessibilityLabel } : {})}
     />
   );
 }

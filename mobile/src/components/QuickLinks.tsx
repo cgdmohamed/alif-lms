@@ -1,8 +1,9 @@
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { Text } from './ui/Typography';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
-import { colors, fontSize, minTouch, radius, space } from '../theme';
+import { colors, elevation, fontSize, minTouch, radius, space } from '../theme';
 
 export type QuickLinkKey = 'quizzes' | 'assignments' | 'schedule' | 'live';
 
@@ -52,11 +53,14 @@ export function QuickLinks({ onNavigate }: { onNavigate: (key: QuickLinkKey) => 
 
 const localStyles = StyleSheet.create({
   wrap: {
-    backgroundColor: colors.primaryLight,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     paddingHorizontal: space.md,
     paddingVertical: space.sm,
     gap: space.sm,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    ...elevation.soft,
   },
   toggle: {
     minHeight: minTouch,
@@ -64,20 +68,18 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  toggleText: { color: colors.primary, fontSize: fontSize.tiny, fontWeight: 'bold' },
+  toggleText: { color: colors.primary, fontSize: fontSize.label, fontWeight: '500' },
   grid: { flexDirection: 'row', gap: space.sm },
   link: {
     flex: 1,
-    minHeight: minTouch,
+    minHeight: minTouch + 4,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,
     borderRadius: radius.sm,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
+    backgroundColor: colors.selected,
     paddingHorizontal: space.xs,
     paddingVertical: space.sm,
   },
-  label: { color: colors.primary, fontSize: fontSize.tiny - 1, fontWeight: '600', textAlign: 'center' },
+  label: { color: colors.deep, fontSize: fontSize.tiny, fontWeight: '500', textAlign: 'center' },
 });

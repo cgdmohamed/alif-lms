@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
+import { Text, TextInput } from './ui/Typography';
 import {
   blankPassage,
   emptyAnswer,
@@ -10,7 +11,9 @@ import {
 import { api } from '../api/client';
 import { createRequestId } from '../api/deviceId';
 import type { ActivityResult, Lesson, LiveActivityLaunchView, Question } from '../api/types';
-import { colors, fontSize, minTouch, radius, space } from '../theme';
+import { Icon } from './Icon';
+import type { IconName } from './icons';
+import { colors, elevation, fontSize, font, lineHeight, minTouch, radius, space } from '../theme';
 import { AppButton } from './ui/AppButton';
 import { Banner } from './ui/Banner';
 import { SelectableOption } from './ui/SelectableOption';
@@ -26,6 +29,20 @@ const KIND_LABELS: Record<ActivityKind, string> = {
   FILL_IN_THE_BLANKS: 'املأ الفراغات',
   POLL: 'شارك برأيك',
   OPEN: 'إجابة مفتوحة',
+};
+
+/** Existing semantic icons only; never adds or invents activity types. */
+const KIND_ICONS: Record<ActivityKind, IconName> = {
+  SINGLE_CHOICE: 'circle',
+  MULTIPLE_CHOICE: 'list',
+  TRUE_FALSE: 'check',
+  CROSSWORD: 'document',
+  WORD_SEARCH: 'document',
+  MATCHING: 'refresh',
+  ORDERING: 'list',
+  FILL_IN_THE_BLANKS: 'document',
+  POLL: 'question',
+  OPEN: 'document',
 };
 
 function updateAnswer(
@@ -305,16 +322,28 @@ export function ActivityPlayer({
     : null;
 
   return (
-    <View style={localStyles.card}>
-      {liveLaunch?.title ? (
-        <Text style={localStyles.title}>{liveLaunch.title}</Text>
-      ) : null}
-      <Text style={localStyles.kind}>{KIND_LABELS[config.kind]}</Text>
-      {remaining !== null ? (
-        <Text accessibilityLiveRegion="polite" style={localStyles.kind}>
-          الوقت المتبقي: {formatSeconds(remaining)}
-        </Text>
-      ) : null}
+    <View style={[localStyles.card, question && localStyles.embeddedCard]}>
+      <View style={localStyles.header}>
+        <View style={localStyles.headerIcon}>
+          <Icon name={KIND_ICONS[config.kind]} size={22} color={colors.primary} />
+        </View>
+        <View style={localStyles.headerCopy}>
+          {liveLaunch?.title ? (
+            <Text style={localStyles.title} accessibilityRole="header">
+              {liveLaunch.title}
+            </Text>
+          ) : null}
+          <Text style={localStyles.kind}>{KIND_LABELS[config.kind]}</Text>
+        </View>
+        {remaining !== null ? (
+          <View style={localStyles.timer}>
+            <Icon name="clock" size={14} color={colors.primary} />
+            <Text accessibilityLiveRegion="polite" style={localStyles.timerText}>
+              {formatSeconds(remaining)}
+            </Text>
+          </View>
+        ) : null}
+      </View>
       <ScrollView nestedScrollEnabled style={localStyles.fields}>
         {fields}
       </ScrollView>
@@ -341,36 +370,111 @@ export function ActivityPlayer({
 const localStyles = StyleSheet.create({
   card: {
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.md,
+    borderColor: colors.neutral,
+    borderRadius: radius.lg,
     backgroundColor: colors.surface,
-    padding: space.md,
+    padding: space.lg,
     marginBottom: space.md,
-    gap: space.sm,
+    gap: space.md,
+    ...elevation.soft,
   },
-  title: { color: colors.text, fontSize: fontSize.section, fontWeight: '700' },
-  kind: { color: colors.muted, fontSize: fontSize.tiny },
-  fields: { maxHeight: 320 },
-  field: { gap: 4, marginBottom: space.sm },
-  label: { color: colors.text, fontSize: fontSize.body },
-  passage: { color: colors.text, fontSize: fontSize.body, lineHeight: 24, marginBottom: space.sm },
+  // Quiz questions already sit inside a panel; keep one visual surface there.
+  embeddedCard: {
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    paddingHorizontal: 0,
+    paddingVertical: 0,
+    marginBottom: 0,
+    shadowOpacity: 0,
+    elevation: 0,
+  },
+  header: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radius.sm,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerCopy: { flex: 1, gap: space.xs },
+  title: {
+    fontFamily: font.bold,
+    fontSize: fontSize.card,
+    lineHeight: 25,
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  kind: {
+    fontFamily: font.regular,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.muted,
+    textAlign: 'right',
+  },
+  timer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+    borderRadius: radius.pill,
+    backgroundColor: colors.selected,
+    paddingHorizontal: space.sm,
+    paddingVertical: space.xs,
+  },
+  timerText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.tiny,
+    color: colors.primary,
+  },
+  fields: { maxHeight: 320, gap: space.xs },
+  field: { gap: space.xs, marginBottom: space.sm },
+  label: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  passage: {
+    fontFamily: font.regular,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    color: colors.text,
+    textAlign: 'right',
+    backgroundColor: colors.soft,
+    borderRadius: radius.sm,
+    padding: space.md,
+    marginBottom: space.sm,
+  },
   input: {
     minHeight: minTouch,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: colors.neutral,
     borderRadius: radius.sm,
-    paddingHorizontal: space.sm,
+    backgroundColor: colors.surface,
+    paddingHorizontal: space.md,
     paddingVertical: space.sm,
+    fontFamily: font.regular,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
     color: colors.text,
     textAlign: 'right',
   },
-  multiline: { minHeight: 120 },
+  multiline: { minHeight: 120, textAlignVertical: 'top' },
   grid: {
     borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius.sm,
-    padding: space.sm,
+    borderColor: colors.neutral,
+    borderRadius: radius.md,
+    backgroundColor: colors.soft,
+    padding: space.md,
     marginBottom: space.sm,
+    gap: space.xs,
   },
-  gridRow: { color: colors.text, fontSize: fontSize.body, letterSpacing: 2 },
+  gridRow: {
+    fontFamily: font.medium,
+    fontSize: fontSize.body,
+    letterSpacing: 2,
+    color: colors.text,
+    textAlign: 'center',
+  },
 });

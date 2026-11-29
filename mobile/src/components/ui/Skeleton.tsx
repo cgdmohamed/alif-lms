@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
+import { Text } from './Typography';
 import { colors, radius, space } from '../../theme';
 
 /** Initial-load placeholder. Refresh uses only the native spinner, never this. */
