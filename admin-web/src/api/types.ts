@@ -1285,3 +1285,48 @@ export type SchoolProfile = {
   documents: SchoolDocument[];
   internalNotes: SchoolInternalNote[];
 };
+
+// --------------------------- audit + monitoring -----------------------------
+
+/** GET /audit — metadata is an allowlist of non-sensitive scalar values. */
+export type AuditLogDto = {
+  id: string;
+  action: string;
+  targetType: string;
+  targetId: string | null;
+  actorId: string;
+  actorName: string;
+  schoolId: string | null;
+  createdAt: string;
+  metadata: Record<string, string | number | boolean>;
+};
+
+export type AuditLogQuery = {
+  page?: number;
+  pageSize?: number;
+  from?: string;
+  to?: string;
+  actorId?: string;
+  action?: string;
+  targetType?: string;
+  targetId?: string;
+  schoolId?: string;
+};
+
+/** GET /monitoring — owner-only counts; no payloads or configuration secrets. */
+export type MonitoringStatus = {
+  timestamp: string;
+  scheduler: {
+    intervalMs: number;
+    announcements: {
+      SCHEDULED: number;
+      SENDING: number;
+      SENT: number;
+      CANCELLED: number;
+    };
+    staleSending: number;
+    outboxPending: number;
+    outboxRetries: number;
+  };
+  recovery: { expiredLicenses: number; expiredContracts: number };
+};

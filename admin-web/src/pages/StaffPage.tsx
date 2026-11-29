@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Pencil, Plus, Search } from 'lucide-react';
-import { formatDate, staffApi } from '../api/client';
+import { Download, Pencil, Plus, Search } from 'lucide-react';
+import { apiDownload, formatDate, staffApi } from '../api/client';
 import type {
   GlobalRole,
   Paginated,
@@ -104,6 +104,21 @@ export function StaffPage() {
   useEffect(() => {
     void load();
   }, [load]);
+
+  const downloadCsv = async () => {
+    const params = new URLSearchParams();
+    if (search) params.set('q', search);
+    if (role) params.set('role', role);
+    if (status) params.set('status', status);
+    const suffix = params.toString();
+    try {
+      await apiDownload(`/exports/staff.csv${suffix ? `?${suffix}` : ''}`, 'staff.csv');
+      setNotice(null);
+      setError(null);
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
 
   /** Keep the list and the permission-driven tab in sync after each successful change. */
   const afterMutation = async (message: string) => {
@@ -219,10 +234,16 @@ export function StaffPage() {
           <h1>فريق المنصة</h1>
           <p className="muted">إدارة مستخدمي المنصة وأدوارهم على مستوى المنصة ككل.</p>
         </div>
-        <Button type="button" disabled={!canCreate} onClick={openCreate}>
-          <Plus className="size-4" aria-hidden />
-          عضو جديد
-        </Button>
+        <div className="row">
+          <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
+            <Download className="size-4" aria-hidden />
+            تصدير CSV
+          </Button>
+          <Button type="button" disabled={!canCreate} onClick={openCreate}>
+            <Plus className="size-4" aria-hidden />
+            عضو جديد
+          </Button>
+        </div>
       </div>
 
       <SuccessBanner message={notice} />

@@ -1,5 +1,7 @@
 import type {
   AddRunInstructorsInput,
+  AuditLogDto,
+  AuditLogQuery,
   AddRunMembersInput,
   AnnouncementAudienceInput,
   AnnouncementDto,
@@ -22,6 +24,7 @@ import type {
   InstructorAssignment,
   InstructorDto,
   InstructorListQuery,
+  MonitoringStatus,
   NotificationDto,
   NotificationList,
   NotificationSince,
@@ -323,6 +326,31 @@ export const staffApi = {
     return api<DeactivateStaffResult>(`/staff/${encodeURIComponent(userId)}/deactivate`, {
       method: 'POST',
     });
+  },
+};
+
+/** Audit log read view; the server scopes school admins to their own tenant. */
+export const auditApi = {
+  list(query: AuditLogQuery = {}): Promise<Paginated<AuditLogDto>> {
+    const params = new URLSearchParams();
+    if (query.page !== undefined) params.set('page', String(query.page));
+    if (query.pageSize !== undefined) params.set('pageSize', String(query.pageSize));
+    if (query.from) params.set('from', query.from);
+    if (query.to) params.set('to', query.to);
+    if (query.actorId) params.set('actorId', query.actorId);
+    if (query.action) params.set('action', query.action);
+    if (query.targetType) params.set('targetType', query.targetType);
+    if (query.targetId) params.set('targetId', query.targetId);
+    if (query.schoolId) params.set('schoolId', query.schoolId);
+    const suffix = params.toString();
+    return api<Paginated<AuditLogDto>>(`/audit${suffix ? `?${suffix}` : ''}`);
+  },
+};
+
+/** Owner-only operational diagnostics (counts and configured interval only). */
+export const monitoringApi = {
+  status(): Promise<MonitoringStatus> {
+    return api<MonitoringStatus>('/monitoring');
   },
 };
 

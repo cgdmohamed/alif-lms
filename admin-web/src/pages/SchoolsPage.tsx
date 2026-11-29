@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { Plus } from 'lucide-react';
-import { api } from '../api/client';
+import { Download, Plus } from 'lucide-react';
+import { api, apiDownload } from '../api/client';
 import type { LiveDeliveryMode, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
@@ -101,6 +101,14 @@ export function SchoolsPage({
 
   const isOwner = me?.globalRole === 'PLATFORM_OWNER';
 
+  const downloadCsv = async () => {
+    try {
+      await apiDownload('/exports/schools.csv', 'schools.csv');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   return (
     <div className="page-stack">
       <div className="page-title">
@@ -108,12 +116,18 @@ export function SchoolsPage({
           <h1>المدارس</h1>
           <p className="muted">كل مدرسة مستأجر مستقل بصلاحيات ومستخدمين منفصلين.</p>
         </div>
-        {isOwner && (
-          <Button type="button" onClick={() => setShowForm(true)}>
-            <Plus className="size-4" aria-hidden />
-            مدرسة جديدة
+        <div className="row">
+          <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
+            <Download className="size-4" aria-hidden />
+            تصدير CSV
           </Button>
-        )}
+          {isOwner && (
+            <Button type="button" onClick={() => setShowForm(true)}>
+              <Plus className="size-4" aria-hidden />
+              مدرسة جديدة
+            </Button>
+          )}
+        </div>
       </div>
 
       <SuccessBanner message={notice} />

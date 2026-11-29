@@ -14,6 +14,7 @@ import {
   invoiceTotals,
 } from '../../utils/money.js';
 import { writeAudit } from '../../utils/audit.js';
+import { toCsv } from '../../utils/csv.js';
 import type {
   CreateOfferInput,
   RecordInstallmentInput,
@@ -809,17 +810,10 @@ export function getSchoolStatement(
   });
 }
 
-function csvCell(value: unknown): string {
-  const text = String(value ?? '');
-  const looksNumeric = /^-?\d+(\.\d+)?$/.test(text);
-  const unsafe = /^[=+@\t\r]/.test(text) || (text.startsWith('-') && !looksNumeric);
-  return `"${(unsafe ? `'${text}` : text).replace(/"/g, '""')}"`;
-}
-
 export function statementToCsv(statement: SchoolStatement): string {
-  const rows: Array<Array<unknown>> = [
+  return toCsv(
     ['التاريخ', 'النوع', 'المرجع', 'الوصف', 'المبلغ (هللات)', 'المبلغ (ر.س)', 'الرصيد (ر.س)', 'الحالة'],
-    ...statement.entries.map((entry) => [
+    statement.entries.map((entry) => [
       entry.occurredAt,
       entry.type,
       entry.reference,
@@ -829,8 +823,7 @@ export function statementToCsv(statement: SchoolStatement): string {
       entry.balanceSar,
       entry.status,
     ]),
-  ];
-  return `\uFEFF${rows.map((row) => row.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  );
 }
 
 export async function checkCourseAccess(ctx: DbContext, courseId: string) {
