@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { auditApi, formatDate } from '../api/client';
 import { useSchoolOptions } from '../api/hooks';
 import type { AuditLogDto, Paginated } from '../api/types';
@@ -43,38 +43,53 @@ export function AuditLogsPage() {
   const [result, setResult] = useState<Paginated<AuditLogDto>>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  /** Monotonic id so a late response from a superseded query cannot win. */
+  const requestId = useRef(0);
 
-  const load = useCallback(() => {
-    setLoading(true);
-    auditApi
-      .list({
-        page,
-        pageSize,
-        ...(from ? { from: dayStart(from) } : {}),
-        ...(to ? { to: dayEnd(to) } : {}),
-        ...(action.trim() ? { action: action.trim() } : {}),
-        ...(targetType.trim() ? { targetType: targetType.trim() } : {}),
-        ...(actorId.trim() ? { actorId: actorId.trim() } : {}),
-        ...(targetId.trim() ? { targetId: targetId.trim() } : {}),
-        ...(isOwner && schoolId ? { schoolId } : {}),
-      })
-      .then((data) => {
-        setResult(data);
-        setError(null);
-      })
-      .catch((err: unknown) => {
-        setResult(EMPTY);
-        setError(err instanceof Error ? err.message : 'تعذر تحميل سجل التدقيق');
-      })
-      .finally(() => setLoading(false));
-  }, [page, pageSize, from, to, action, targetType, actorId, targetId, schoolId, isOwner]);
+  const load = useCallback(
+    (nextPage = page) => {
+      const id = requestId.current + 1;
+      requestId.current = id;
+      setLoading(true);
+      auditApi
+        .list({
+          page: nextPage,
+          pageSize,
+          ...(from ? { from: dayStart(from) } : {}),
+          ...(to ? { to: dayEnd(to) } : {}),
+          ...(action.trim() ? { action: action.trim() } : {}),
+          ...(targetType.trim() ? { targetType: targetType.trim() } : {}),
+          ...(actorId.trim() ? { actorId: actorId.trim() } : {}),
+          ...(targetId.trim() ? { targetId: targetId.trim() } : {}),
+          ...(isOwner && schoolId ? { schoolId } : {}),
+        })
+        .then((data) => {
+          if (id !== requestId.current) return;
+          setResult(data);
+          setError(null);
+        })
+        .catch((err: unknown) => {
+          if (id !== requestId.current) return;
+          setResult(EMPTY);
+          setError(err instanceof Error ? err.message : 'تعذر تحميل سجل التدقيق');
+        })
+        .finally(() => {
+          if (id === requestId.current) setLoading(false);
+        });
+    },
+    [page, pageSize, from, to, action, targetType, actorId, targetId, schoolId, isOwner],
+  );
 
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const apply = (event: FormEvent) => {
     event.preventDefault();
     setPage(1);
-    load();
+    // Use the updated page immediately; the effect for setPage(1) is a duplicate
+    // and both responses are for page 1, so the sequence guard keeps the last one.
+    load(1);
   };
 
   return (
