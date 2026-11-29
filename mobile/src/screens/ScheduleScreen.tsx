@@ -6,7 +6,6 @@ import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { dateKey, dayLabel, MONTHS, WEEKDAYS, weekDays } from '../api/schedule';
 import { useAuth } from '../auth/AuthProvider';
 import { SessionCard } from '../components/SessionCard';
-import { Icon } from '../components/Icon';
 import {
   CollapsibleSection,
   ConfirmDialog,
