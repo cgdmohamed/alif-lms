@@ -18,7 +18,8 @@ export type PlatformPermission =
   | 'STAFF_CREATE'
   | 'STAFF_UPDATE'
   | 'STAFF_DEACTIVATE'
-  | 'SCHOOL_MANAGE';
+  | 'SCHOOL_MANAGE'
+  | 'FINANCE_MANAGE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
@@ -28,6 +29,7 @@ export type LessonKind = 'LESSON' | 'QUIZ' | 'ASSIGNMENT' | 'ACTIVITY';
 export type SubmissionType = 'TEXT' | 'FILE' | 'BOTH';
 export type SubmissionStatus = 'SUBMITTED' | 'GRADED' | 'RETURNED';
 export type InvoiceStatus = 'DRAFT' | 'AWAITING_TRANSFER' | 'PARTIAL' | 'PAID' | 'VOID';
+export type PaymentApprovalStatus = 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
 export type LicenseStatus = 'PENDING' | 'ACTIVE' | 'EXPIRED';
 export type LiveSessionStatus = 'SCHEDULED' | 'LIVE' | 'ENDED' | 'CANCELLED';
 export type LiveDeliverySource = 'PLATFORM' | 'SCHOOL';
@@ -751,6 +753,9 @@ export type Offer = {
   schoolId: string;
   status: string;
   validUntil?: string;
+  discountHalalas: number;
+  discountBasisPoints?: number;
+  discountReason?: string;
   items: OfferItem[];
 };
 
@@ -758,8 +763,14 @@ export type Installment = {
   id: string;
   amountHalalas: number;
   bankReference?: string;
+  dueAt?: string;
   receivedAt: string;
   note?: string;
+  evidenceDocumentId?: string;
+  evidenceDocument?: { id: string; fileName: string };
+  approvalStatus: PaymentApprovalStatus;
+  approvedAt?: string;
+  rejectionReason?: string;
 };
 
 export type License = {
@@ -800,6 +811,9 @@ export type Invoice = {
   schoolId: string;
   status: InvoiceStatus;
   subtotalHalalas: number;
+  discountHalalas: number;
+  discountBasisPoints?: number;
+  discountReason?: string;
   vatAmountHalalas: number;
   totalHalalas: number;
   paidAmountHalalas: number;
@@ -807,10 +821,43 @@ export type Invoice = {
   paymentReference: string;
   issuedAt?: string;
   dueAt?: string;
+  voidedAt?: string;
+  voidReason?: string;
   createdAt: string;
   school?: { id: string; name: string; code: string; vatNumber?: string; address?: string };
   installments: Installment[];
   licenses?: License[];
+};
+
+export type StatementEntry = {
+  id: string;
+  occurredAt: string;
+  type: 'INVOICE' | 'DISCOUNT' | 'PAYMENT' | 'VOID';
+  reference: string;
+  descriptionAr: string;
+  amountHalalas: number;
+  amountSar: string;
+  balanceHalalas: number;
+  balanceSar: string;
+  effective: boolean;
+  status: string;
+};
+
+export type SchoolStatement = {
+  schoolId: string;
+  schoolName: string;
+  currency: 'SAR';
+  generatedAt: string;
+  from: string | null;
+  to: string | null;
+  openingBalanceHalalas: number;
+  openingBalanceSar: string;
+  entries: StatementEntry[];
+  totalInvoicedHalalas: number;
+  totalDiscountHalalas: number;
+  totalPaidHalalas: number;
+  outstandingHalalas: number;
+  outstandingSar: string;
 };
 
 export type LiveSession = {

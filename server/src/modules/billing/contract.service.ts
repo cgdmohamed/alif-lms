@@ -231,9 +231,12 @@ export async function listContracts(
   });
 }
 
-export async function getContract(id: string, ctx: DbContext) {
+export async function getContract(id: string, ctx: DbContext, schoolId?: string) {
   return withDb(ctx, async (tx) => {
-    const row = await tx.contract.findUnique({ where: { id }, include: contractInclude });
+    const row = await tx.contract.findFirst({
+      where: { id, ...(schoolId ? { schoolId } : {}) },
+      include: contractInclude,
+    });
     if (!row) throw notFound('العقد غير موجود');
     return toDto(row);
   });
@@ -330,9 +333,18 @@ export async function renewContract(id: string, input: RenewContractInput, actor
     }));
     await assertSeatsAtLeastUsed(tx, previous.schoolId, items);
 
+    const discount = previous.offer.discountBasisPoints
+      ? { discountBasisPoints: previous.offer.discountBasisPoints }
+      : { discountHalalas: previous.offer.discountHalalas };
     const offer = await createOfferTx(
       tx,
-      { schoolId: previous.schoolId, items, validUntil: input.startDate },
+      {
+        schoolId: previous.schoolId,
+        items,
+        validUntil: input.startDate,
+        ...discount,
+        discountReason: previous.offer.discountReason ?? undefined,
+      },
       actorId,
     );
     const issued = await issueInvoiceTx(tx, offer.id, actorId);

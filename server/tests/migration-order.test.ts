@@ -69,4 +69,10 @@ describe('migration ordering convention', () => {
     const groups = prefixesByDirectory();
     expect(groups.get('20261128230000')).toEqual(['20261128230000_pr8_contracts']);
   });
+
+  it('keeps the PR-9 finance migrations as new unique timestamps', () => {
+    const groups = prefixesByDirectory();
+    expect(groups.get('20261129000000')).toEqual(['20261129000000_pr9_finance']);
+    expect(groups.get('20261129001000')).toEqual(['20261129001000_pr9_invoice_discount_reason']);
+  });
 });

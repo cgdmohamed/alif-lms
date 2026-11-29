@@ -31,7 +31,7 @@ type AccessRequestLike = Pick<
   'id' | 'schoolId' | 'courseId' | 'requestedById' | 'status'
 >;
 type InvoiceLike = Pick<Invoice, 'id' | 'schoolId' | 'number' | 'totalHalalas' | 'dueAt'>;
-type InstallmentLike = Pick<Installment, 'id' | 'schoolId' | 'invoiceId' | 'amountHalalas' | 'receivedAt'>;
+type InstallmentLike = Pick<Installment, 'id' | 'schoolId' | 'invoiceId' | 'amountHalalas' | 'dueAt'>;
 type LicenseLike = Pick<License, 'id' | 'schoolId' | 'courseId' | 'expiresAt'>;
 type ContractLike = { id: string; schoolId: string; number: string; endDate: Date };
 type MembershipLike = Pick<SchoolMembership, 'id' | 'userId' | 'schoolId'>;
@@ -368,13 +368,18 @@ export async function notifyInvoiceDue(invoice: InvoiceLike) {
   });
 }
 
-export async function notifyInstallmentDue(installment: InstallmentLike, invoiceNumber: string) {
+export async function notifyInstallmentDue(
+  installment: InstallmentLike,
+  invoiceNumber: string,
+  overdue = false,
+) {
+  const dueDate = installment.dueAt?.toISOString().slice(0, 10) ?? '';
   await notifySchoolRoles(installment.schoolId, ['SCHOOL_ADMIN'], {
     type: NotificationType.INSTALLMENT_DUE,
     category: NotificationCategory.BILLING,
-    title: 'دفعة مستحقة',
-    body: `دفعة بقيمة ${formatSar(installment.amountHalalas)} مستحقة للفاتورة ${invoiceNumber}.`,
-    dedupeKey: `installment:${installment.id}:due:${installment.receivedAt.toISOString()}`,
+    title: overdue ? 'دفعة متأخرة بانتظار الاعتماد' : 'دفعة مستحقة قريباً',
+    body: `دفعة بقيمة ${formatSar(installment.amountHalalas)} للفاتورة ${invoiceNumber}${dueDate ? ` مستحقة بتاريخ ${dueDate}` : ''}.`,
+    dedupeKey: `installment:${installment.id}:${overdue ? 'overdue' : 'due'}:${installment.dueAt?.toISOString() ?? 'none'}`,
     payload: {
       route: { tab: 'billing', invoiceId: installment.invoiceId, schoolId: installment.schoolId },
       invoiceId: installment.invoiceId,

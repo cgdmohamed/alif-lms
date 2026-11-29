@@ -1,4 +1,10 @@
-import { InvoiceStatus, LicenseStatus, NotificationType, Prisma } from '@prisma/client';
+import {
+  InvoiceStatus,
+  LicenseStatus,
+  NotificationType,
+  PaymentApprovalStatus,
+  Prisma,
+} from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
 import { env } from '../../env.js';
 import { logger } from '../../middleware/logger.js';
@@ -8,6 +14,7 @@ import {
   notifyAssignmentDue,
   notifyInvoiceDue,
   notifyLicenseStatusChanged,
+  notifyInstallmentDue,
   notifyLiveSessionStarting,
 } from './notification.events.js';
 import { expireDueContracts } from '../billing/contract.service.js';
@@ -90,7 +97,16 @@ export async function scanNotificationWindows() {
   try {
     await processNotificationOutbox();
     const windows = await withSystem(async (tx) => {
-      const [sessions, dueSoon, overdue, invoices, expiring, overdueLicenses] = await Promise.all([
+      const [
+        sessions,
+        dueSoon,
+        overdue,
+        invoices,
+        installmentsDueSoon,
+        installmentsOverdue,
+        expiring,
+        overdueLicenses,
+      ] = await Promise.all([
         tx.liveSession.findMany({
           where: {
             status: 'SCHEDULED',
@@ -136,6 +152,34 @@ export async function scanNotificationWindows() {
             dueAt: { gt: now, lte: new Date(now.getTime() + DAY) },
           },
           select: { id: true, schoolId: true, number: true, totalHalalas: true, dueAt: true },
+        }),
+        tx.installment.findMany({
+          where: {
+            approvalStatus: PaymentApprovalStatus.PENDING,
+            dueAt: { gt: now, lte: new Date(now.getTime() + DAY) },
+          },
+          select: {
+            id: true,
+            schoolId: true,
+            invoiceId: true,
+            amountHalalas: true,
+            dueAt: true,
+            invoice: { select: { number: true } },
+          },
+        }),
+        tx.installment.findMany({
+          where: {
+            approvalStatus: PaymentApprovalStatus.PENDING,
+            dueAt: { gt: new Date(now.getTime() - DAY), lt: now },
+          },
+          select: {
+            id: true,
+            schoolId: true,
+            invoiceId: true,
+            amountHalalas: true,
+            dueAt: true,
+            invoice: { select: { number: true } },
+          },
         }),
         tx.license.findMany({
           where: {
@@ -218,7 +262,17 @@ export async function scanNotificationWindows() {
       if (contractJobs.length > 0) {
         await tx.notificationOutbox.createMany({ data: contractJobs, skipDuplicates: true });
       }
-      return { sessions, dueSoon, overdue, invoices, expiring, expiredJobs, expiredContracts };
+      return {
+        sessions,
+        dueSoon,
+        overdue,
+        invoices,
+        installmentsDueSoon,
+        installmentsOverdue,
+        expiring,
+        expiredJobs,
+        expiredContracts,
+      };
     });
 
     for (const session of windows.sessions) {
@@ -236,6 +290,14 @@ export async function scanNotificationWindows() {
     }
     for (const invoice of windows.invoices) {
       await notifyInvoiceDue(invoice).catch(() => undefined);
+    }
+    for (const installment of windows.installmentsDueSoon) {
+      await notifyInstallmentDue(installment, installment.invoice.number).catch(() => undefined);
+    }
+    for (const installment of windows.installmentsOverdue) {
+      await notifyInstallmentDue(installment, installment.invoice.number, true).catch(
+        () => undefined,
+      );
     }
     for (const license of windows.expiring) {
       await notifyLicenseStatusChanged(license, 'EXPIRING').catch(() => undefined);
