@@ -19,7 +19,7 @@ import type { NotificationDto } from '../api/types';
 import type { PushAccess } from '../notifications/useExpoPush';
 import {
   AppButton,
-  Badge,
+  IconButton,
   Banner,
   ConfirmDialog,
   EmptyState,
@@ -71,7 +71,6 @@ const localStyles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.neutral,
     padding: space.md,
-    ...elevation.soft,
   },
   summaryCopy: { flex: 1, gap: space.xs },
   summaryLabel: {
@@ -119,17 +118,14 @@ const localStyles = StyleSheet.create({
     color: '#ffffff',
   },
   itemCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
+    borderBottomWidth: 1,
     borderColor: colors.neutral,
-    padding: space.md,
-    marginBottom: space.md,
-    gap: space.sm,
-    ...elevation.soft,
+    paddingVertical: space.md,
+    paddingHorizontal: space.sm,
+    gap: space.xs,
   },
-  unreadCard: { borderColor: colors.primary, backgroundColor: colors.soft },
-  itemPress: { minHeight: minTouch },
+  unreadCard: { backgroundColor: colors.soft, borderRadius: radius.sm },
+  itemPress: { minHeight: minTouch, flex: 1 },
   itemHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
   itemIcon: {
     width: 40,
@@ -159,6 +155,8 @@ const localStyles = StyleSheet.create({
     textAlign: 'right',
   },
   itemMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  itemTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xs },
+  dateHeading: { color: colors.muted, fontFamily: font.medium, fontSize: fontSize.label, marginTop: space.sm },
   itemActions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   itemActionButton: { flexGrow: 1, flexBasis: 120, paddingHorizontal: space.sm },
   itemActionText: {
@@ -214,6 +212,7 @@ export function NotificationsScreen({
   onUnreadChange: (count: number) => void;
   onOpen: (notification: NotificationDto) => void;
 }) {
+  const [expandedActions, setExpandedActions] = useState<string | null>(null);
   const [items, setItems] = useState<NotificationDto[]>([]);
   const itemsRef = useRef<NotificationDto[]>([]);
   itemsRef.current = items;
@@ -417,7 +416,7 @@ export function NotificationsScreen({
       <ScrollView
         ref={scrollRef}
         style={styles.screen}
-        contentContainerStyle={styles.container}
+        contentContainerStyle={[styles.container, { gap: space.md }]}
         onScroll={(event) => {
           scrollOffset.current = event.nativeEvent.contentOffset.y;
         }}
@@ -425,21 +424,8 @@ export function NotificationsScreen({
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={localStyles.intro}>
-          <View style={localStyles.introIcon}>
-            <Icon name="notifications" size={24} color={colors.primary} />
-          </View>
-          <View style={localStyles.introCopy}>
-            <Text style={styles.sectionTitle} accessibilityRole="header">
-              الإشعارات
-            </Text>
-            <Text style={styles.tiny}>تنبيهات الدورات واللقاءات والتكليفات.</Text>
-          </View>
-        </View>
-
         <View style={localStyles.summaryCard}>
           <View style={localStyles.summaryCopy}>
-            <Text style={localStyles.summaryLabel}>حالة صندوق الوارد</Text>
             <Text style={localStyles.summaryValue}>
               {unreadCount > 0 ? `${unreadCount} إشعار غير مقروء` : 'كل إشعاراتك مقروءة'}
             </Text>
@@ -447,7 +433,7 @@ export function NotificationsScreen({
           {showMarkAll ? (
             <AppButton
               label={busyId === 'all' ? 'جارٍ التحديث...' : 'تحديد الكل كمقروء'}
-              variant="secondary"
+              variant="quiet"
               icon="check"
               busy={busyId === 'all'}
               onPress={() => void markAll()}
@@ -496,10 +482,15 @@ export function NotificationsScreen({
           />
         ) : null}
 
-        {items.map((item) => {
+        {items.map((item, index) => {
+          const day = new Date(item.createdAt).toDateString();
+          const showDay = index === 0 || new Date(items[index - 1].createdAt).toDateString() !== day;
           const unread = !item.readAt;
           return (
-            <View key={item.id} style={[localStyles.itemCard, unread && localStyles.unreadCard]}>
+            <View key={item.id}>
+              {showDay ? <Text style={localStyles.dateHeading}>{new Date(item.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })}</Text> : null}
+              <View style={[localStyles.itemCard, unread && localStyles.unreadCard]}>
+              <View style={localStyles.itemTop}>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`فتح الإشعار: ${item.title}`}
@@ -522,12 +513,13 @@ export function NotificationsScreen({
                     <Text style={localStyles.itemBody}>{item.body}</Text>
                     <View style={localStyles.itemMeta}>
                       <Text style={styles.tiny}>{formatDate(item.createdAt)}</Text>
-                      {unread ? <Badge label="جديدة" tone="primary" /> : null}
                     </View>
                   </View>
                 </View>
               </Pressable>
-              <View style={localStyles.itemActions}>
+              <IconButton icon="chevronDown" label={expandedActions === item.id ? "إخفاء إجراءات الإشعار" : "إجراءات الإشعار"} onPress={() => setExpandedActions(current => current === item.id ? null : item.id)} tone="muted" style={{ borderWidth: 0 }} />
+              </View>
+              {expandedActions === item.id ? <View style={localStyles.itemActions}>
                 {unread ? (
                   <AppButton
                     label="تحديد كمقروء"
@@ -547,6 +539,7 @@ export function NotificationsScreen({
                   style={localStyles.itemActionButton}
                   textStyle={localStyles.itemActionText}
                 />
+              </View> : null}
               </View>
             </View>
           );
