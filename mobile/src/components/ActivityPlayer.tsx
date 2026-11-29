@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from './ui/Typography';
+import { ActivityGrid } from './activities/ActivityGrid';
 import { LabeledInput, MatchingControl, OrderingControl } from './activities/ActivityControls';
 import {
   blankPassage,
@@ -214,7 +215,7 @@ export function ActivityPlayer({
       />
     ));
   } else if (config.kind === 'CROSSWORD' && answer.kind === 'CROSSWORD') {
-    fields = config.clues.map((clue) => (
+    fields = <><ActivityGrid grid={config.grid} crossword />{config.clues.map((clue) => (
       <View key={clue.id} style={localStyles.field}>
         <LabeledInput label={clue.clue || `كلمة ${clue.length} أحرف`}
           accessibilityLabel={clue.clue || `الكلمة ${clue.id}`}
@@ -224,17 +225,11 @@ export function ActivityPlayer({
           }
         />
       </View>
-    ));
+    ))}</>;
   } else if (config.kind === 'WORD_SEARCH' && answer.kind === 'WORD_SEARCH') {
     fields = (
       <>
-        <View style={localStyles.grid}>
-          {config.grid.map((row, rowIndex) => (
-            <Text key={rowIndex} style={localStyles.gridRow}>
-              {row.join(' ')}
-            </Text>
-          ))}
-        </View>
+        <ActivityGrid grid={config.grid} />
         {config.targets.map((target) => (
           <SelectableOption
             key={target.id}

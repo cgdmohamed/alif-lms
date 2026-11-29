@@ -1,0 +1,33 @@
+name: Mobile V2 checks
+on:
+  pull_request:
+    paths:
+      - 'mobile/**'
+      - 'shared/activities/**'
+      - '.github/workflows/mobile-v2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mobile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            shared/activities/package-lock.json
+            mobile/package-lock.json
+      - run: npm ci
+        working-directory: shared/activities
+      - run: npm run build
+        working-directory: shared/activities
+      - run: npm ci
+        working-directory: mobile
+      - run: npm run typecheck
+        working-directory: mobile
+      - run: npx expo export --platform web
+        working-directory: mobile
