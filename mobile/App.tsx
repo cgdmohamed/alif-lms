@@ -318,7 +318,7 @@ function Navigator() {
               label="رجوع"
               hint="العودة إلى الشاشة السابقة"
               onPress={back}
-              style={{ backgroundColor: colors.selected, borderColor: colors.selected }}
+              style={localStyles.action}
             />
           ) : (
             <Text style={styles.tiny}>منصة ألف</Text>
@@ -362,7 +362,7 @@ function Navigator() {
         style={{
           flex: 1,
           // Reserve space so the floating pill never covers content or sticky actions.
-          paddingBottom: inRoom || stacked ? 0 : 96 + insets.bottom,
+          paddingBottom: inRoom || stacked ? 0 : 88 + insets.bottom,
         }}
       >
         {route.key === 'courses' && (
@@ -488,7 +488,7 @@ export default function App() {
 const localStyles = StyleSheet.create({
   headerActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   actionWrap: { position: 'relative' },
-  action: { backgroundColor: colors.selected, borderColor: colors.selected },
+  action: { backgroundColor: 'transparent', borderWidth: 0 },
   badge: {
     position: 'absolute',
     top: 2,
