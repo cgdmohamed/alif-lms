@@ -26,6 +26,10 @@ function playbackUrlTemplate(placeholder: string) {
 
 export const envSchema = z.object({
   NODE_ENV: z.string().default('development'),
+  /** Optional log-level override; defaults to debug in dev, info otherwise. */
+  LOG_LEVEL: z
+    .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+    .optional(),
   PORT: z.coerce.number().int().positive().default(4000),
   DATABASE_URL: z.string().min(1),
   APP_DATABASE_URL: z.string().min(1),

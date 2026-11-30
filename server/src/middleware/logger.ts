@@ -4,9 +4,29 @@ import pino from 'pino';
 import { pinoHttp } from 'pino-http';
 import { env } from '../env.js';
 
+const isDevelopment = env.NODE_ENV === 'development';
+
+const level =
+  env.LOG_LEVEL ??
+  (env.NODE_ENV === 'test' ? 'silent' : isDevelopment ? 'debug' : 'info');
+
 export const logger = pino({
-  level:
-    env.NODE_ENV === 'test' ? 'silent' : env.NODE_ENV === 'development' ? 'debug' : 'info',
+  level,
+  // Keep structured JSON in production/test, but make `npm run dev` readable.
+  ...(isDevelopment
+    ? {
+        transport: {
+          target: 'pino-pretty',
+          options: {
+            colorize: true,
+            translateTime: 'SYS:HH:MM:ss',
+            // The serialized req/res objects are large; pino-http copies the
+            // useful fields into flat bindings via customProps below.
+            ignore: 'pid,hostname,req,res',
+          },
+        },
+      }
+    : {}),
 });
 
 export const httpLogger = pinoHttp({
@@ -26,6 +46,18 @@ export const httpLogger = pinoHttp({
     if (err || res.statusCode >= 500) return 'error';
     if (res.statusCode >= 400) return 'warn';
     return 'info';
+  },
+  customProps: (req: IncomingMessage, res: ServerResponse) => {
+    const expressReq = req as IncomingMessage & {
+      originalUrl?: string;
+      id?: string | number;
+    };
+    return {
+      reqId: expressReq.id,
+      method: req.method,
+      url: expressReq.originalUrl ?? req.url,
+      status: res.statusCode,
+    };
   },
 });
 
