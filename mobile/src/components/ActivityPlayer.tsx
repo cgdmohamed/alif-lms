@@ -17,7 +17,7 @@ import { Icon } from './Icon';
 import type { IconName } from './icons';
 import { colors, elevation, fontSize, font, lineHeight, minTouch, radius, space } from '../theme';
 import { AppButton } from './ui/AppButton';
-import { AchievementList } from './ui/Achievements';
+import { AchievementBottomSheet } from './ui/AchievementBottomSheet';
 import { ResultSummary } from './ui/LearningFeedback';
 import { Banner } from './ui/Banner';
 import { SelectableOption } from './ui/SelectableOption';
@@ -91,6 +91,7 @@ export function ActivityPlayer({
   );
   const [remaining, setRemaining] = useState<number | null>(null);
   const [result, setResult] = useState<ActivityResult | null>(null);
+  const [achievementOpen, setAchievementOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestKey = useRef(createRequestId());
@@ -160,6 +161,7 @@ export function ActivityPlayer({
           },
       );
       setResult(saved);
+      setAchievementOpen(Boolean(saved.achievements?.length));
       onSubmitted?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'تعذر إرسال النشاط');
@@ -289,7 +291,6 @@ export function ActivityPlayer({
         {result ? null : fields}
       </ScrollView>
       {error ? <Banner tone="error" message={error} /> : null}
-      {result?.achievements?.length ? <AchievementList achievements={result.achievements} celebrate /> : null}
       {result && !question && result.resultStatus === 'GRADED' && result.scorePercent != null ? (
         <ResultSummary percent={result.scorePercent} earned={result.score} possible={result.maxScore} correct={result.correctItems} total={result.totalItems} />
       ) : statusMessage && !question ? <Banner tone="info" message={statusMessage} /> : null}
@@ -303,10 +304,23 @@ export function ActivityPlayer({
           onPress={() => {
             requestKey.current = createRequestId();
             setResult(null);
+            setAchievementOpen(false);
             setAnswer(config ? emptyAnswer(config.kind) : { kind: 'OPEN', text: '' });
           }}
         />
       ) : null}
+      <AchievementBottomSheet
+        visible={achievementOpen}
+        achievements={result?.achievements ?? []}
+        event="activity"
+        status={
+          result?.resultStatus === 'PENDING' ? 'pending'
+            : result?.resultStatus === 'GRADED' ? 'passed'
+              : result?.resultStatus === 'UNANSWERED' || result?.resultStatus === 'INVALID' ? 'retry'
+                : 'success'
+        }
+        onClose={() => setAchievementOpen(false)}
+      />
     </View>
   );
 }

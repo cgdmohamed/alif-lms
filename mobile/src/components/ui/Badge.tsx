@@ -1,6 +1,7 @@
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from './Typography';
 import { Icon } from '../Icon';
+import type { IconName } from '../icons';
 import { colors, fontSize, radius, space } from '../../theme';
 import { statusInfo, type StatusTone } from '../../theme/status';
 
@@ -19,6 +20,8 @@ export function Badge({
   tone = 'primary',
   status,
   icon,
+  iconName,
+  accessibilityLabel,
   style,
 }: {
   label?: string;
@@ -26,19 +29,22 @@ export function Badge({
   /** Raw status from the API; supplies label, tone, icon and a11y description. */
   status?: string | null;
   icon?: boolean;
+  /** Explicit icon when a semantic status is not available. */
+  iconName?: IconName;
+  accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
 }) {
   const resolved = status ? statusInfo(status) : null;
   const finalTone = resolved?.tone ?? tone;
   const finalLabel = label ?? resolved?.label ?? '';
   const palette = TONE_COLORS[finalTone];
-  const finalIcon = icon ? (resolved?.icon ?? 'info') : null;
+  const finalIcon = icon ? (resolved?.icon ?? 'info') : (iconName ?? null);
 
   return (
     <View
       style={[localStyles.view, { backgroundColor: palette.background }, style]}
       accessible
-      accessibilityLabel={resolved?.description ?? finalLabel}
+      accessibilityLabel={accessibilityLabel ?? resolved?.description ?? finalLabel}
     >
       {finalIcon ? <Icon name={finalIcon} size={fontSize.tiny} color={palette.text} /> : null}
       <Text style={[localStyles.text, { color: palette.text }]}>{finalLabel}</Text>

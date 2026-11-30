@@ -7,8 +7,8 @@ import { colors, radius, space, fontSize } from '../../theme';
 export function LearningPosition({ current, total }: { current: number; total: number }) {
   if (total <= 0 || current < 1 || current > total) return null;
   return <View style={styles.position}>
-    <Text style={styles.label}>موضعك في المحتوى: {current} من {total}</Text>
-    <ProgressBar value={current / total * 100} label="موضعك في ترتيب المحتوى، وليس نسبة الإنجاز" />
+    <Text style={styles.label}>الدرس الحالي: {current} من {total}</Text>
+    <ProgressBar value={current / total * 100} label="الدرس الحالي في ترتيب المحتوى، وليس نسبة الإنجاز" />
   </View>;
 }
 

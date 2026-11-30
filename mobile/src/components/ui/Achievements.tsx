@@ -1,6 +1,5 @@
 import { StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
-import { AchievementArtwork } from './LearningArtwork';
 import { Icon } from '../Icon';
 import { formatDate } from '../../api/client';
 import type { Achievement } from '../../api/types';
@@ -12,13 +11,9 @@ function achievementTitle(item: Achievement) {
   return item.courseTitle ? `إكمال دورة: ${item.courseTitle}` : 'إكمال دورة';
 }
 
-export function AchievementList({ achievements, celebrate = false }: {
-  achievements: Achievement[];
-  celebrate?: boolean;
-}) {
+export function AchievementList({ achievements }: { achievements: Achievement[] }) {
   return <View style={styles.panel}>
-    <Text accessibilityRole="header" style={styles.title}>{celebrate ? 'إنجاز جديد' : 'إنجازاتك'}</Text>
-    {celebrate ? <AchievementArtwork celebrate /> : null}
+    <Text accessibilityRole="header" style={styles.title}>إنجازاتك</Text>
     {achievements.length ? achievements.map(item => <View key={item.key} style={styles.row}>
       <Icon name="trophy" size={24} color={colors.primary} />
       <View style={styles.copy}>

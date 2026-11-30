@@ -1,10 +1,57 @@
-import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import type { MyQuiz } from '../api/types';
-import { Badge, EmptyState, ErrorBanner, LearningListCard } from '../components/ui';
+import {
+  Badge,
+  EmptyState,
+  ErrorBanner,
+  FilterChips,
+  LearningListCard,
+  type FilterChipOption,
+} from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import { styles } from '../theme';
+import { space, styles } from '../theme';
+import { rtlViewProps } from '../webRtl';
+
+type QuizFilter = 'all' | 'notStarted' | 'inProgress' | 'graded';
+
+const FILTER_OPTIONS: ReadonlyArray<FilterChipOption<QuizFilter>> = [
+  { value: 'all', label: 'الكل' },
+  { value: 'notStarted', label: 'لم تبدأ' },
+  { value: 'inProgress', label: 'قيد التنفيذ' },
+  { value: 'graded', label: 'تم التقييم' },
+];
+
+/** Status buckets come only from the latestResult already returned by the API. */
+function quizBucket(quiz: MyQuiz): Exclude<QuizFilter, 'all'> {
+  const status = quiz.latestResult?.resultStatus;
+  if (status == null) return 'notStarted';
+  if (status === 'GRADED') return 'graded';
+  return 'inProgress';
+}
+
+/** Registry-backed status; missing results are shown as not started, never invented. */
+function quizStatus(quiz: MyQuiz): { status: string; label?: string; accessibilityLabel?: string } {
+  const status = quiz.latestResult?.resultStatus;
+  if (status == null) {
+    return { status: 'AVAILABLE', label: 'لم تبدأ بعد', accessibilityLabel: 'لم تبدأ بعد' };
+  }
+  return { status };
+}
+
+function resultLine(quiz: MyQuiz): string {
+  const status = quiz.latestResult?.resultStatus;
+  if (status == null) return 'لم تبدأ بعد';
+  if (status === 'GRADED' && quiz.latestResult?.scorePercent != null) {
+    return `نتيجة آخر محاولة: ${quiz.latestResult.scorePercent}%`;
+  }
+  if (status === 'PENDING') return 'آخر محاولة بانتظار التصحيح';
+  if (status === 'POLL') return 'تم تسجيل مشاركتك';
+  if (status === 'UNANSWERED') return 'هناك أسئلة لم تُجب';
+  if (status === 'INVALID') return 'النتيجة غير صالحة';
+  return '';
+}
 
 export function QuizzesScreen({
   onOpenQuiz,
@@ -12,6 +59,7 @@ export function QuizzesScreen({
   onOpenQuiz: (courseId: string, lessonId: string) => void;
 }) {
   const [quizzes, setQuizzes] = useState<MyQuiz[]>([]);
+  const [filter, setFilter] = useState<QuizFilter>('all');
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -34,18 +82,33 @@ export function QuizzesScreen({
     void load();
   }, [load]);
 
-  const initial = loading && quizzes.length === 0;
+  const initial = loading && quizzes.length === 0 && !error;
+  const showFilters = quizzes.some((quiz) => quiz.latestResult != null);
+  const visible = useMemo(
+    () => (filter === 'all' ? quizzes : quizzes.filter((quiz) => quizBucket(quiz) === filter)),
+    [quizzes, filter],
+  );
 
   return (
     <ScrollView
+      {...rtlViewProps}
       style={styles.screen}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[styles.container, localStyles.content]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
       <ErrorBanner error={error} fallback="تعذر تحميل الاختبارات" onRetry={() => void load()} />
 
       {initial ? <DetailSkeleton rows={2} /> : null}
+
+      {showFilters ? (
+        <FilterChips
+          options={FILTER_OPTIONS}
+          value={filter}
+          onChange={setFilter}
+          accessibilityLabel="تصفية الاختبارات"
+        />
+      ) : null}
 
       {!initial && quizzes.length === 0 && !error ? (
         <EmptyState
@@ -57,22 +120,27 @@ export function QuizzesScreen({
         />
       ) : null}
 
-      {quizzes.map((quiz) => (
+      {!initial && quizzes.length > 0 && visible.length === 0 && !error ? (
+        <EmptyState
+          icon="quiz"
+          title="لا توجد اختبارات في هذا التصنيف"
+          reason="جرّب عرض كل الاختبارات أو اختر تصنيفاً آخر."
+          actionLabel="عرض الكل"
+          onAction={() => setFilter('all')}
+        />
+      ) : null}
+
+      {visible.map((quiz) => (
         <LearningListCard
           key={quiz.id}
           icon={quiz.activityKind ? 'list' : 'quiz'}
           title={quiz.title}
-          lines={[
-            quiz.courseTitle,
-            quiz.moduleTitle,
-            quiz.latestResult?.resultStatus === 'GRADED' && quiz.latestResult.scorePercent != null
-              ? `نتيجة آخر محاولة: ${quiz.latestResult.scorePercent}%`
-              : quiz.latestResult?.resultStatus === 'PENDING' ? 'آخر محاولة بانتظار التصحيح'
-              : quiz.latestResult?.resultStatus === 'POLL' ? 'تم تسجيل مشاركتك'
-              : quiz.latestResult === null ? 'لم تبدأ بعد' : '',
-          ].filter(Boolean)}
+          lines={[quiz.courseTitle, quiz.moduleTitle, resultLine(quiz)]}
           badges={
-            <Badge label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`} />
+            <>
+              <Badge label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`} />
+              <Badge {...quizStatus(quiz)} icon />
+            </>
           }
           actionLabel={quiz.activityKind ? 'افتح النشاط' : 'افتح الاختبار'}
           accessibilityHint={
@@ -86,3 +154,7 @@ export function QuizzesScreen({
     </ScrollView>
   );
 }
+
+const localStyles = StyleSheet.create({
+  content: { gap: space.md, paddingTop: space.sm },
+});

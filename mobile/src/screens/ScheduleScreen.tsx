@@ -3,52 +3,52 @@ import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
-import { dateKey, dayLabel, MONTHS, WEEKDAYS, weekDays } from '../api/schedule';
+import { dateKey, dayLabel } from '../api/schedule';
 import { useAuth } from '../auth/AuthProvider';
-import { SessionCard } from '../components/SessionCard';
+import { MonthCalendar } from '../components/schedule/MonthCalendar';
+import { ScheduleList, sessionToEntry } from '../components/schedule/ScheduleList';
 import {
-  CollapsibleSection,
-  ConfirmDialog,
-  EmptyState,
-  ErrorBanner,
-  IconButton,
-  SelectableOption,
-} from '../components/ui';
+  byScheduledTime,
+  canManageSession,
+  classifySessions,
+  resolveRecordingLessons,
+} from '../components/schedule/sessionModel';
+import { useScheduleNow } from '../components/schedule/useScheduleNow';
+import { SessionActions } from '../components/live/SessionActions';
+import { useSessionStatusChange } from '../components/live/useSessionStatusChange';
+import { EmptyState, ErrorBanner } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import {
-  colors,
-  font,
-  fontSize,
-  lineHeight,
-  radius,
-  space,
-  styles,
-} from '../theme';
+import { colors, font, fontSize, lineHeight, space, styles } from '../theme';
 
-type StatusAction = { session: LiveSession; action: 'start' | 'end' };
-
-/** Weekly timetable with a primary selected day and collapsible extra lists. */
+/** Month timetable with a selected day and always-visible upcoming/past lists. */
 export function ScheduleScreen({
   onJoin,
+  onOpenCourse,
+  onOpenLesson,
 }: {
   onJoin: (session: LiveSession, token: RtcToken) => void;
+  onOpenCourse: (courseId: string) => void;
+  onOpenLesson: (courseId: string, lessonId: string) => void;
 }) {
   const { me } = useAuth();
   const [sessions, setSessions] = useState<LiveSession[]>([]);
+  const [recordingLessons, setRecordingLessons] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [anchor, setAnchor] = useState(() => new Date());
   const [selectedDay, setSelectedDay] = useState(() => dateKey(new Date()));
-  const [confirming, setConfirming] = useState<StatusAction | null>(null);
-  const [busy, setBusy] = useState(false);
+  const now = useScheduleNow();
 
   const load = useCallback(async (refresh = false) => {
     if (refresh) setRefreshing(true);
     else setLoading(true);
     try {
-      // The weekly timetable needs the full set, so request a larger server page.
-      setSessions((await api<Paginated<LiveSession>>('/live/sessions?page=1&pageSize=100')).items);
+      // The timetable needs the full set, so request a larger server page.
+      const page = await api<Paginated<LiveSession>>('/live/sessions?page=1&pageSize=100');
+      const lessons = await resolveRecordingLessons(page.items);
+      setSessions(page.items);
+      setRecordingLessons(lessons);
       setError(null);
     } catch (err) {
       setError(err);
@@ -62,23 +62,15 @@ export function ScheduleScreen({
     void load();
   }, [load]);
 
-  const applyStatus = async () => {
-    if (!confirming) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api(`/live/sessions/${confirming.session.id}/${confirming.action}`, { method: 'POST' });
-      setConfirming(null);
-      await load(true);
-    } catch (err) {
-      setError(err);
-      setConfirming(null);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const reload = useCallback(() => load(true), [load]);
+  const status = useSessionStatusChange({
+    onApplied: reload,
+    onError: setError,
+    onClearError: () => setError(null),
+  });
 
   const join = async (session: LiveSession) => {
+    // Token issuance stamps attendance: only call it from an explicit join press.
     setError(null);
     try {
       const token = await getLiveSessionToken(session.id);
@@ -88,7 +80,6 @@ export function ScheduleScreen({
     }
   };
 
-  const days = useMemo(() => weekDays(anchor), [anchor]);
   const counts = useMemo(() => {
     const result = new Map<string, number>();
     for (const session of sessions) {
@@ -98,52 +89,68 @@ export function ScheduleScreen({
     return result;
   }, [sessions]);
 
-  const byTime = (a: LiveSession, b: LiveSession) =>
-    new Date(a.scheduledAt).getTime() - new Date(b.scheduledAt).getTime();
   const selectedSessions = sessions
     .filter((session) => dateKey(new Date(session.scheduledAt)) === selectedDay)
-    .sort(byTime);
-  const now = Date.now();
-  const upcoming = sessions
-    .filter((session) => new Date(session.scheduledAt).getTime() >= now || session.status === 'LIVE')
-    .sort(byTime);
-  const past = sessions
-    .filter((session) => new Date(session.scheduledAt).getTime() < now && session.status !== 'LIVE')
-    .sort((a, b) => byTime(b, a));
+    .sort(byScheduledTime);
 
-  const shiftWeek = (delta: number) => {
-    const next = new Date(anchor);
-    next.setDate(next.getDate() + delta * 7);
-    setAnchor(next);
-    setSelectedDay(dateKey(next));
+  const grouped = useMemo(() => classifySessions(sessions, now), [sessions, now]);
+  // The selected-day list owns those sessions; never repeat them below it.
+  const selectedIds = new Set(selectedSessions.map((session) => session.id));
+  const upcoming = grouped.upcoming.filter((session) => !selectedIds.has(session.id));
+  const past = grouped.past.filter((session) => !selectedIds.has(session.id));
+
+  const todayKey = dateKey(new Date(now));
+  const todaySelected = selectedDay === todayKey;
+
+  const selectDay = (key: string) => {
+    const [year, month, day] = key.split('-').map(Number);
+    setAnchor(new Date(year, month - 1, day));
+    setSelectedDay(key);
+  };
+  const shiftMonth = (delta: number) => {
+    const target = new Date(anchor.getFullYear(), anchor.getMonth() + delta, 1);
+    const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate();
+    target.setDate(Math.min(Number(selectedDay.split('-')[2]), lastDay));
+    setAnchor(target);
+    setSelectedDay(dateKey(target));
   };
   const goToday = () => {
-    const today = new Date();
+    const today = new Date(now);
     setAnchor(today);
     setSelectedDay(dateKey(today));
   };
 
-  const renderCard = (session: LiveSession, showDate: boolean) => (
-    <SessionCard
-      key={session.id}
-      session={session}
-      showDate={showDate}
-      canManage={
-        me?.id === session.instructorId ||
-        me?.schoolRole === 'SCHOOL_ADMIN' ||
-        me?.globalRole === 'PLATFORM_OWNER'
-      }
-      onChangeStatus={(item, action) => setConfirming({ session: item, action })}
-      onJoin={(item) => void join(item)}
-    />
-  );
+  const entryFor = (session: LiveSession) => {
+    const recordingLessonId = recordingLessons[session.id];
+    const actions = (
+      <SessionActions
+        session={session}
+        now={now}
+        canManage={canManageSession(me, session)}
+        onChangeStatus={status.request}
+        onJoin={(item) => void join(item)}
+      />
+    );
+    return sessionToEntry(
+      session,
+      () => onOpenCourse(session.courseId),
+      actions,
+      true,
+      Boolean(recordingLessonId),
+      recordingLessonId ? () => onOpenLesson(session.courseId, recordingLessonId) : undefined,
+    );
+  };
+
+  const selectedEntries = selectedSessions.map(entryFor);
+  const upcomingEntries = upcoming.map(entryFor);
+  const pastEntries = past.map(entryFor);
 
   const initial = loading && sessions.length === 0;
 
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[styles.container, localStyles.contentWidth]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
@@ -151,147 +158,63 @@ export function ScheduleScreen({
 
       {initial ? <DetailSkeleton rows={3} /> : null}
 
-      <View style={localStyles.weekCard}>
-        <View style={localStyles.weekHeader}>
-          <IconButton
-            icon="back"
-            label="الأسبوع السابق"
-            onPress={() => shiftWeek(-1)}
-            style={localStyles.weekButton}
-          />
-          <View style={localStyles.month}>
-            <Text style={localStyles.monthTitle}>
-              {MONTHS[anchor.getMonth()]} {anchor.getFullYear()}
-            </Text>
-            <Text style={styles.tiny}>اختر يوم اللقاء</Text>
-          </View>
-          <View style={localStyles.weekActions}>
-            <IconButton
-              icon="refresh"
-              label="العودة إلى اليوم"
-              onPress={goToday}
-              style={localStyles.weekButton}
-            />
-            <IconButton
-              icon="forward"
-              label="الأسبوع التالي"
-              onPress={() => shiftWeek(1)}
-              style={localStyles.weekButton}
-            />
-          </View>
-        </View>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-          <View
-            accessibilityRole="tablist"
-            accessibilityLabel="أيام الأسبوع"
-            style={localStyles.dayStrip}
-          >
-            {days.map((day) => {
-              const key = dateKey(day);
-              return (
-                <SelectableOption
-                  key={key}
-                  label={`${WEEKDAYS[day.getDay()]} ${day.getDate()}`}
-                  detail={`${counts.get(key) ?? 0} لقاء`}
-                  selected={key === selectedDay}
-                  onPress={() => setSelectedDay(key)}
-                  role="tab"
-                  hint={`${counts.get(key) ?? 0} لقاء في هذا اليوم`}
-                  style={localStyles.dayOption}
-                />
-              );
-            })}
-          </View>
-        </ScrollView>
-      </View>
+      <MonthCalendar
+        anchor={anchor}
+        selectedDay={selectedDay}
+        counts={counts}
+        onSelectDay={selectDay}
+        onPreviousMonth={() => shiftMonth(-1)}
+        onNextMonth={() => shiftMonth(1)}
+        onToday={goToday}
+      />
 
       {!initial ? (
         <View style={localStyles.section}>
           <Text style={localStyles.sectionTitle} accessibilityRole="header">
-            لقاءات {dayLabel(selectedDay)} ({selectedSessions.length})
+            لقاءات يوم {dayLabel(selectedDay)} ({selectedSessions.length})
           </Text>
-          {selectedSessions.length === 0 ? (
-            <EmptyState
-              icon="schedule"
-              title="لا توجد لقاءات في هذا اليوم"
-              reason="اختر يوماً آخر أو استعرض اللقاءات القادمة."
-              actionLabel="العودة إلى اليوم"
-              onAction={goToday}
-            />
-          ) : (
-            selectedSessions.map((session) => renderCard(session, false))
-          )}
+          <ScheduleList
+            entries={selectedEntries}
+            empty={
+              <EmptyState
+                icon="schedule"
+                title="لا توجد لقاءات في هذا اليوم"
+                reason="اختر يوماً آخر أو استعرض اللقاءات القادمة."
+                actionLabel={todaySelected ? undefined : 'العودة إلى اليوم'}
+                onAction={todaySelected ? undefined : goToday}
+              />
+            }
+          />
         </View>
       ) : null}
 
-      <CollapsibleSection title="اللقاءات القادمة" count={upcoming.length}>
-        {upcoming.length === 0 ? (
-          <EmptyState icon="live" title="لا توجد لقاءات قادمة" reason="لم يُجدوَل أي لقاء بعد هذا الوقت." />
-        ) : (
-          upcoming.map((session) => renderCard(session, true))
-        )}
-      </CollapsibleSection>
+      <View style={localStyles.section}>
+        <Text style={localStyles.sectionTitle} accessibilityRole="header">
+          اللقاءات القادمة ({upcoming.length})
+        </Text>
+        <ScheduleList
+          entries={upcomingEntries}
+          empty={<EmptyState icon="live" title="لا توجد لقاءات قادمة" reason="لم يُجدوَل أي لقاء بعد هذا الوقت." />}
+        />
+      </View>
 
-      <CollapsibleSection title="اللقاءات السابقة" count={past.length}>
-        {past.length === 0 ? (
-          <EmptyState icon="clock" title="لا توجد لقاءات سابقة" reason="ستظهر اللقاءات المنتهية هنا بعد انعقادها." />
-        ) : (
-          past.map((session) => renderCard(session, true))
-        )}
-      </CollapsibleSection>
+      <View style={localStyles.section}>
+        <Text style={localStyles.sectionTitle} accessibilityRole="header">
+          اللقاءات السابقة ({past.length})
+        </Text>
+        <ScheduleList
+          entries={pastEntries}
+          empty={<EmptyState icon="clock" title="لا توجد لقاءات سابقة" reason="ستظهر اللقاءات المنتهية هنا بعد انعقادها." />}
+        />
+      </View>
 
-      <ConfirmDialog
-        visible={Boolean(confirming)}
-        title={confirming?.action === 'end' ? 'إنهاء اللقاء؟' : 'بدء اللقاء؟'}
-        message={
-          confirming?.action === 'end'
-            ? 'سيتوقف اللقاء فوراً ولن يتمكن الطلاب من الانضمام إليه.'
-            : 'سيبدأ اللقاء الآن ويصبح متاحاً للطلاب للانضمام.'
-        }
-        consequence={`اللقاء: ${confirming?.session.course?.title ?? 'لقاء مباشر'}`}
-        destructive={confirming?.action === 'end'}
-        confirmLabel={confirming?.action === 'end' ? 'إنهاء اللقاء' : 'بدء اللقاء'}
-        busy={busy}
-        onConfirm={() => void applyStatus()}
-        onCancel={() => setConfirming(null)}
-      />
+      {status.dialog}
     </ScrollView>
   );
 }
 
 const localStyles = StyleSheet.create({
-  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  introIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
-    backgroundColor: colors.selected,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  introCopy: { flex: 1, gap: space.xs },
-  weekCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.neutral,
-    padding: space.md,
-    gap: space.sm,
-  },
-  weekHeader: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  month: { flex: 1, alignItems: 'center', gap: space.xs },
-  monthTitle: {
-    fontFamily: font.bold,
-    fontSize: fontSize.card,
-    lineHeight: lineHeight.card,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'center',
-  },
-  weekActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  weekButton: { backgroundColor: colors.soft, borderColor: colors.soft },
-  dayStrip: { flexDirection: 'row', gap: space.sm, paddingVertical: space.xs },
-  dayOption: { width: 76, marginBottom: 0 },
+  contentWidth: { width: '100%' },
   section: { gap: space.sm },
   sectionTitle: {
     fontFamily: font.bold,

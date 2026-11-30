@@ -109,6 +109,19 @@ export const lineHeight = {
 export const minTouch = 48 as const;
 export const primaryTouch = 52 as const;
 
+/** Shared shell geometry, consumed by App.tsx and the floating tab bar. */
+export const layout = {
+  screenPadding: 16,
+  headerContentHeight: 56,
+  cardIconSize: 44,
+  tabScreenInset: 16,
+  tabBottomGap: 12,
+  tabMaxWidth: 480,
+  tabMinHeight: 72,
+  tabInnerPadding: 8,
+  sheetMaxWidth: 680,
+} as const;
+
 export const motion = {
   instant: 80,
   fast: 150,

@@ -13,7 +13,7 @@ import { useReducedMotion } from './ui/motion';
 import { Text } from './ui/Typography';
 import { Icon } from './Icon';
 import type { IconName } from './icons';
-import { colors, elevation, minTouch, motion, radius } from '../theme';
+import { colors, elevation, layout, minTouch, motion, radius } from '../theme';
 import { rtlViewProps } from '../webRtl';
 
 export const MOBILE_TAB_TITLES = {
@@ -38,11 +38,10 @@ const TAB_ICONS: Record<MobileTabKey, IconName> = {
   profile: 'profile',
 };
 
-const SCREEN_INSET = 16;
 export function tabBarHeight(fontScale: number) {
-  return Math.max(72, 40 + 32 * Math.max(1, fontScale));
+  return Math.max(layout.tabMinHeight, 40 + 32 * Math.max(1, fontScale));
 }
-const MIN_TAB_WIDTH = 48;
+const MIN_TAB_WIDTH = minTouch;
 
 /**
  * Solid-white floating navigation. Bottom destinations come from App.tsx's
@@ -61,7 +60,10 @@ export function TabBar({
 }) {
   const { width, fontScale } = useWindowDimensions();
   const height = tabBarHeight(fontScale);
-  const available = Math.max(MIN_TAB_WIDTH, Math.min(width - SCREEN_INSET * 2, 480) - 16);
+  const available = Math.max(
+    MIN_TAB_WIDTH,
+    Math.min(width - layout.tabScreenInset * 2, layout.tabMaxWidth) - layout.tabInnerPadding * 2,
+  );
   const tabWidth = Math.max(MIN_TAB_WIDTH, 40 * Math.max(1, fontScale), available / tabs.length);
   const contentWidth = tabWidth * tabs.length;
   const scrollable = contentWidth > available + 0.5;
@@ -86,6 +88,7 @@ export function TabBar({
       {...rtlViewProps}
       style={[styles.track, { width: contentWidth, height }]}
       accessibilityRole="tablist"
+      accessibilityLabel="التنقل الرئيسي"
     >
       {activeIndex >= 0 ? (
         <Animated.View
@@ -133,7 +136,7 @@ export function TabBar({
   );
 
   return (
-    <View style={[styles.outer, { bottom: 12 + bottomInset }]}>
+    <View style={[styles.outer, { bottom: layout.tabBottomGap + bottomInset }]}>
       <View style={[styles.pill, { height }]}>
         {scrollable ? (
           <ScrollView
@@ -157,14 +160,14 @@ export function TabBar({
 const styles = StyleSheet.create({
   outer: {
     position: 'absolute',
-    left: SCREEN_INSET,
-    right: SCREEN_INSET,
+    left: layout.tabScreenInset,
+    right: layout.tabScreenInset,
     alignItems: 'center',
   },
   pill: {
     width: '100%',
-    maxWidth: 480,
-    paddingHorizontal: 8,
+    maxWidth: layout.tabMaxWidth,
+    paddingHorizontal: layout.tabInnerPadding,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,
     borderWidth: 0,

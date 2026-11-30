@@ -1,25 +1,25 @@
 import { useEffect, useRef, useState } from 'react';
-import { StyleSheet, View, type TextInputInstance } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
+import { Platform, Pressable, StyleSheet, View, type TextInputInstance } from 'react-native';
 import { ltrLayoutStyle, ltrViewProps } from '../../webRtl';
-import { Text, TextInput } from '../ui/Typography';
-import { colors, font, fontSize, lineHeight, minTouch, space } from '../../theme';
+import { TextInput } from '../ui/Typography';
+import { Icon } from '../Icon';
+import { isValidStudentCode, normalizeStudentCode } from '../../auth/code';
+import {
+  colors,
+  font,
+  fontSize,
+  lineHeight,
+  minTouch,
+  radius,
+  space,
+} from '../../theme';
 
 /**
- * Student access codes are always ALF-XXXX-XXXX. The two groups are separate
- * fields so students can read and enter the code in the same rhythm; pasting a
- * complete code still fills both groups in one move.
+ * Student access codes are ALF-XXXX-XXXX. One centered line keeps the field
+ * calm; the placeholder shows the format and paste fills it in one move.
  */
-const GROUP_LENGTH = 4;
-
-function splitCode(value: string): [string, string] {
-  const body = value
-    .trim()
-    .toUpperCase()
-    .replace(/^ALF[-\s]*/, '')
-    .replace(/[^A-Z0-9]/g, '')
-    .slice(0, GROUP_LENGTH * 2);
-  return [body.slice(0, GROUP_LENGTH), body.slice(GROUP_LENGTH, GROUP_LENGTH * 2)];
-}
+const MAX_LENGTH = 13; // ALF-XXXX-XXXX
 
 export function AccessCodeInput({
   value,
@@ -34,74 +34,60 @@ export function AccessCodeInput({
   disabled?: boolean;
   invalid?: boolean;
 }) {
-  const [groups, setGroups] = useState<[string, string]>(() => splitCode(value));
-  const firstRef = useRef<TextInputInstance>(null);
-  const secondRef = useRef<TextInputInstance>(null);
+  const [text, setText] = useState(value);
+  const [focused, setFocused] = useState(false);
+  const inputRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
-    const next = splitCode(value);
-    if (next[0] !== groups[0] || next[1] !== groups[1]) setGroups(next);
+    if (value !== text) setText(value);
     // `value` is the single source of truth; local state only mirrors it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
 
-  const commit = (next: [string, string]) => {
-    setGroups(next);
-    onChange(`ALF-${next[0]}-${next[1]}`);
+  const commit = (next: string) => {
+    setText(next);
+    onChange(next);
   };
 
-  const handleChange = (index: 0 | 1, text: string) => {
-    const cleaned = text.toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (cleaned.length > GROUP_LENGTH) {
-      const body = /^ALF[-\s]/i.test(text.trim()) || cleaned.length === 11 ? cleaned.slice(3) : cleaned;
-      const [first, second] = [body.slice(0, GROUP_LENGTH), body.slice(GROUP_LENGTH, GROUP_LENGTH * 2)];
-      commit([first, second]);
-      if (second.length === GROUP_LENGTH) secondRef.current?.focus();
-      else if (first.length === GROUP_LENGTH) secondRef.current?.focus();
-      return;
+  const handleChange = (raw: string) => {
+    const cleaned = raw
+      .toUpperCase()
+      .replace(/[^A-Z0-9-]/g, '')
+      .slice(0, MAX_LENGTH);
+    commit(cleaned);
+  };
+
+  const paste = async () => {
+    if (disabled) return;
+    try {
+      const clipboard = await Clipboard.getStringAsync();
+      if (!clipboard || !/[A-Za-z0-9]/.test(clipboard)) return;
+      commit(normalizeStudentCode(clipboard));
+      inputRef.current?.focus();
+    } catch {
+      // Clipboard permission denied or empty: leave the current code intact.
     }
-    const next: [string, string] = index === 0 ? [cleaned, groups[1]] : [groups[0], cleaned];
-    commit(next);
-    if (index === 0 && cleaned.length === GROUP_LENGTH) secondRef.current?.focus();
   };
 
-  const fieldStyle = [localStyles.field, invalid && localStyles.fieldInvalid, disabled && localStyles.fieldDisabled];
-  const complete = groups[0].length === GROUP_LENGTH && groups[1].length === GROUP_LENGTH;
+  // Web already gets the app-wide :focus-visible outline; adding a border ring
+  // here would draw two outlines. Native keeps the token-based focus border.
+  const fieldStyle = [
+    localStyles.field,
+    Platform.OS !== 'web' && focused && localStyles.fieldFocused,
+    invalid && localStyles.fieldInvalid,
+    disabled && localStyles.fieldDisabled,
+  ];
 
   return (
     <View {...ltrViewProps} style={[localStyles.row, ltrLayoutStyle]}
       accessibilityRole="group" accessibilityLabel="رمز الدخول بصيغة ALF-XXXX-XXXX">
-      <View style={localStyles.prefix} accessible={false}>
-        <Text style={localStyles.prefixText}>ALF</Text>
-      </View>
-      <Text style={localStyles.separator} accessible={false}>-</Text>
       <TextInput
-        ref={firstRef}
-        style={[fieldStyle, localStyles.group]}
-        value={groups[0]}
-        placeholder="XXXX"
+        ref={inputRef}
+        style={fieldStyle}
+        value={text}
+        placeholder="ALF-XXXX-XXXX"
         placeholderTextColor={colors.muted}
-        maxLength={16}
-        autoCapitalize="characters"
-        autoCorrect={false}
-        autoComplete="off"
-        keyboardType="ascii-capable"
-        editable={!disabled}
-        returnKeyType="next"
-        accessibilityLabel="المجموعة الأولى من رمز الدخول، أربعة أحرف"
-        accessibilityHint="أدخل أول أربعة أحرف بعد ALF"
-        accessibilityState={{ disabled }}
-        onChangeText={(text) => handleChange(0, text)}
-        onSubmitEditing={() => secondRef.current?.focus()}
-      />
-      <Text style={localStyles.separator} accessible={false}>-</Text>
-      <TextInput
-        ref={secondRef}
-        style={[fieldStyle, localStyles.group]}
-        value={groups[1]}
-        placeholder="XXXX"
-        placeholderTextColor={colors.muted}
-        maxLength={16}
+        maxLength={MAX_LENGTH}
         autoCapitalize="characters"
         autoCorrect={false}
         autoComplete="off"
@@ -109,17 +95,31 @@ export function AccessCodeInput({
         editable={!disabled}
         returnKeyType="go"
         blurOnSubmit
-        accessibilityLabel="المجموعة الثانية من رمز الدخول، أربعة أحرف"
-        accessibilityHint="أكمل آخر أربعة أحرف من رمز الدخول"
+        textAlign="center"
+        accessibilityLabel="رمز الدخول"
+        accessibilityHint="أدخل رمز الدخول بصيغة ALF ثم ثمانية أحرف"
         accessibilityState={{ disabled }}
-        onChangeText={(text) => handleChange(1, text)}
+        onChangeText={handleChange}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         onSubmitEditing={() => {
-          if (complete) onSubmit?.();
-        }}
-        onKeyPress={(event) => {
-          if (event.nativeEvent.key === 'Backspace' && groups[1].length === 0) firstRef.current?.focus();
+          if (isValidStudentCode(text)) onSubmit?.();
         }}
       />
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="لصق رمز الدخول من الحافظة"
+        accessibilityHint="يملأ رمز الدخول من الحافظة"
+        disabled={disabled}
+        onPress={() => void paste()}
+        style={({ pressed }) => [
+          localStyles.paste,
+          pressed && localStyles.pastePressed,
+          disabled && localStyles.pasteDisabled,
+        ]}
+      >
+        <Icon name="paste" size={22} color={colors.primary} />
+      </Pressable>
     </View>
   );
 }
@@ -129,46 +129,52 @@ const localStyles = StyleSheet.create({
     width: '100%',
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'flex-start',
     gap: space.sm,
   },
-  prefix: {
-    minHeight: minTouch,
-    justifyContent: 'center',
-    paddingHorizontal: space.sm,
-  },
-  prefixText: {
-    fontFamily: font.medium,
-    fontSize: fontSize.bodyLarge,
-    lineHeight: lineHeight.bodyLarge,
-    fontWeight: '500',
-    color: colors.primary,
-    textAlign: 'left',
-    writingDirection: 'ltr',
-    letterSpacing: 1,
-  },
-  separator: {
-    fontFamily: font.regular,
-    fontSize: fontSize.bodyLarge,
-    color: colors.muted,
-  },
   field: {
-    minHeight: minTouch + 12,
-    borderBottomWidth: 2,
-    borderBottomColor: colors.neutral,
-    backgroundColor: 'transparent',
+    flex: 1,
+    minHeight: minTouch,
+    borderWidth: 1,
+    borderColor: colors.primaryLight,
+    borderRadius: radius.xs,
+    backgroundColor: colors.surface,
     color: colors.deep,
-    fontSize: fontSize.title,
-    lineHeight: lineHeight.title,
-    fontWeight: '700',
+    fontFamily: font.medium,
+    fontSize: fontSize.section,
+    lineHeight: lineHeight.section,
+    fontWeight: '500',
     textAlign: 'center',
     writingDirection: 'ltr',
-    paddingVertical: space.sm,
+    letterSpacing: 1.5,
+    paddingVertical: space.xs,
+    paddingHorizontal: space.sm,
   },
-  group: {
-    flex: 1,
-    minWidth: 0,
+  fieldFocused: {
+    borderWidth: 2,
+    borderColor: colors.primary,
+    backgroundColor: colors.activeSurface,
   },
-  fieldInvalid: { borderBottomColor: colors.danger },
-  fieldDisabled: { opacity: 0.5 },
+  fieldInvalid: {
+    borderColor: colors.danger,
+    backgroundColor: colors.dangerLight,
+  },
+  fieldDisabled: {
+    opacity: 0.5,
+  },
+  paste: {
+    width: minTouch,
+    height: minTouch,
+    borderWidth: 1,
+    borderColor: colors.primary,
+    borderRadius: radius.xs,
+    backgroundColor: colors.surface,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pastePressed: {
+    backgroundColor: colors.activeSurface,
+  },
+  pasteDisabled: {
+    opacity: 0.5,
+  },
 });

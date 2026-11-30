@@ -12,7 +12,6 @@ import { BottomSheet } from '../components/ui/BottomSheet';
 import { Text } from '../components/ui/Typography';
 import {
   deleteNotification,
-  formatDate,
   listNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -21,26 +20,24 @@ import type { NotificationDto } from '../api/types';
 import type { PushAccess } from '../notifications/useExpoPush';
 import {
   AppButton,
-  IconButton,
   Banner,
   ConfirmDialog,
   EmptyState,
   ErrorBanner,
-  SegmentedControl,
+  FilterChips,
 } from '../components/ui';
 import { Icon } from '../components/Icon';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import {
-  colors,
-  elevation,
-  font,
-  fontSize,
-  lineHeight,
-  minTouch,
-  radius,
-  space,
-  styles,
-} from '../theme';
+  NOTIFICATION_FILTERS,
+  NotificationCard,
+  NotificationHeader,
+  filterNotifications,
+  sortNotifications,
+  type NotificationFilter,
+} from '../components/notification';
+import { colors, elevation, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { rtlViewProps } from '../webRtl';
 
 const PAGE_SIZE = 20;
 const UNDO_SECONDS = 5;
@@ -53,51 +50,6 @@ type PendingDelete = {
 };
 
 const localStyles = StyleSheet.create({
-  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  introIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
-    backgroundColor: colors.selected,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  introCopy: { flex: 1, gap: space.xs },
-  summaryCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.md,
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.neutral,
-    padding: space.md,
-  },
-  summaryCopy: { flex: 1, gap: space.xs },
-  summaryLabel: {
-    fontFamily: font.medium,
-    fontSize: fontSize.tiny,
-    lineHeight: lineHeight.tiny,
-    fontWeight: '500',
-    color: colors.muted,
-    textAlign: 'right',
-  },
-  summaryValue: {
-    fontFamily: font.bold,
-    fontSize: fontSize.card,
-    lineHeight: lineHeight.card,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'right',
-  },
-  summaryButton: { paddingHorizontal: space.md },
-  summaryButtonText: {
-    fontFamily: font.medium,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    fontWeight: '500',
-  },
   newPill: {
     position: 'absolute',
     top: space.md,
@@ -119,46 +71,29 @@ const localStyles = StyleSheet.create({
     fontWeight: '500',
     color: '#ffffff',
   },
-  itemCard: {
-    borderBottomWidth: 1,
-    borderColor: colors.neutral,
-    paddingVertical: space.md,
-    paddingHorizontal: space.sm,
-    gap: space.xs,
-  },
-  unreadCard: { backgroundColor: colors.soft, borderRadius: radius.sm },
-  itemPress: { minHeight: minTouch, flex: 1 },
-  itemHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
-  itemIcon: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.sm,
-    backgroundColor: colors.selected,
+  filterRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: -space.sm },
+  unreadToggle: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: space.xs,
+    minHeight: minTouch,
+    paddingHorizontal: space.md,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    flexShrink: 0,
   },
-  itemCopy: { flex: 1, gap: space.xs },
-  itemTitleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  itemTitle: {
-    flex: 1,
-    fontFamily: font.bold,
-    fontSize: fontSize.card,
-    lineHeight: lineHeight.card,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'right',
+  unreadToggleActive: { borderColor: colors.primary, backgroundColor: colors.primaryLight },
+  unreadToggleText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    fontWeight: '500',
+    color: colors.muted,
+    textAlign: 'center',
   },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.primary },
-  itemBody: {
-    fontFamily: font.regular,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    color: colors.text,
-    textAlign: 'right',
-  },
-  itemMeta: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
-  itemTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xs },
-  dateHeading: { color: colors.muted, fontFamily: font.medium, fontSize: fontSize.label, marginTop: space.sm },
+  unreadToggleTextActive: { color: colors.primary },
   snackbar: {
     position: 'absolute',
     bottom: space.md,
@@ -192,28 +127,33 @@ const localStyles = StyleSheet.create({
   },
 });
 
-/** Inbox: cursor pagination, unread styling and per-item actions. */
+/** Inbox: client-side filters, newest-first cards and existing read/delete behavior. */
 export function NotificationsScreen({
   refreshKey,
   unreadCount,
   pushAccess,
   onUnreadChange,
+  onUnreadRefresh,
   onOpen,
+  onNavigateProfile,
 }: {
   refreshKey: number;
   unreadCount: number;
   pushAccess: PushAccess;
   onUnreadChange: (count: number) => void;
+  onUnreadRefresh: () => void;
   onOpen: (notification: NotificationDto) => void;
+  onNavigateProfile: () => void;
 }) {
   const reducedMotion = useReducedMotion();
   const [expandedActions, setExpandedActions] = useState<string | null>(null);
   const [items, setItems] = useState<NotificationDto[]>([]);
-  const actionItem = items.find(item => item.id === expandedActions);
+  const actionItem = items.find((item) => item.id === expandedActions);
   const itemsRef = useRef<NotificationDto[]>([]);
   itemsRef.current = items;
   const [cursor, setCursor] = useState<string | null>(null);
   const [hasMore, setHasMore] = useState(false);
+  const [typeFilter, setTypeFilter] = useState<NotificationFilter>('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -238,22 +178,28 @@ export function NotificationsScreen({
         const result = await listNotifications({
           ...(mode === 'more' ? { cursor } : {}),
           limit: PAGE_SIZE,
-          unreadOnly,
         });
         if (mode === 'more') {
-          setItems((current) => [...current, ...result.items]);
+          setItems((current) => sortNotifications([...current, ...result.items]));
+          setCursor(result.nextCursor);
+          setHasMore(Boolean(result.nextCursor));
         } else if (mode === 'initial') {
-          setItems(result.items);
+          setItems(sortNotifications(result.items));
           setCursor(result.nextCursor);
           setHasMore(Boolean(result.nextCursor));
           setNewCount(0);
         } else {
-          // Pull-to-refresh and realtime events prepend only genuinely new
-          // items. The existing cursor and the user's scroll position survive.
+          // Pull-to-refresh and realtime events keep the cursor and scroll
+          // position, while merging read-state changes for already loaded items.
           const known = new Set(itemsRef.current.map((item) => item.id));
           const fresh = result.items.filter((item) => !known.has(item.id));
+          setItems((current) =>
+            sortNotifications([
+              ...fresh,
+              ...current.map((item) => result.items.find((entry) => entry.id === item.id) ?? item),
+            ]),
+          );
           if (fresh.length) {
-            setItems((current) => [...fresh, ...current]);
             if (scrollOffset.current < 48) scrollRef.current?.scrollTo({ y: 0, animated: !reducedMotion });
             else setNewCount((count) => count + fresh.length);
           }
@@ -267,14 +213,20 @@ export function NotificationsScreen({
         setLoadingMore(false);
       }
     },
-    [cursor, hasMore, unreadOnly],
+    [cursor, hasMore, reducedMotion],
   );
 
+  const didMount = useRef(false);
   useEffect(() => {
-    void load('initial');
-    // refreshKey is bumped by pushes/realtime events; toggling the filter reloads.
+    if (!didMount.current) {
+      didMount.current = true;
+      void load('initial');
+      return;
+    }
+    // Push/realtime events must preserve cursor, read-state merges and scroll position.
+    void load('refresh');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refreshKey, unreadOnly]);
+  }, [refreshKey]);
 
   const commitDelete = useCallback((id: string) => {
     const pending = pendingDeletes.current.get(id);
@@ -283,17 +235,17 @@ export function NotificationsScreen({
     void deleteNotification(id)
       .then(() => {
         if (!pending.item.readAt) onUnreadChange(Math.max(0, unreadCount - 1));
+        onUnreadRefresh();
       })
       .catch((err: unknown) => {
         setError(err);
         setItems((current) => {
-          const next = [...current];
-          next.splice(Math.min(pending.index, next.length), 0, pending.item);
+          const next = sortNotifications([...current, pending.item]);
           return next;
         });
       })
       .finally(() => setSnackbar((current) => (current === id ? null : current)));
-  }, [onUnreadChange, unreadCount]);
+  }, [onUnreadChange, onUnreadRefresh, unreadCount]);
 
   // Never lose a pending delete if the user leaves the inbox during the undo window.
   useEffect(() => {
@@ -320,6 +272,7 @@ export function NotificationsScreen({
       const updated = await markNotificationRead(item.id);
       setItems((current) => current.map((entry) => (entry.id === updated.id ? updated : entry)));
       onUnreadChange(Math.max(0, unreadCount - 1));
+      onUnreadRefresh();
       setStatusMessage('تم تحديد الإشعار كمقروء');
     } catch (err) {
       fail(err, 'تعذر تحديد الإشعار كمقروء');
@@ -354,19 +307,20 @@ export function NotificationsScreen({
     setItems((current) => {
       const next = [...current];
       next.splice(Math.min(pending.index, next.length), 0, pending.item);
-      return next;
+      return sortNotifications(next);
     });
     setSnackbar(null);
     setStatusMessage('تم التراجع عن الحذف');
   };
 
   const markAll = async () => {
-    if (busyId) return;
+    if (busyId || unreadCount === 0) return;
     setBusyId('all');
     setStatusMessage('');
     try {
       await markAllNotificationsRead();
       onUnreadChange(0);
+      onUnreadRefresh();
       setStatusMessage('تم تحديد كل الإشعارات كمقروءة');
       await load('refresh');
     } catch (err) {
@@ -389,8 +343,20 @@ export function NotificationsScreen({
       }
     : null;
 
-  const showMarkAll = unreadCount > 0 || items.some((item) => !item.readAt);
   const initial = loading && items.length === 0;
+  const visibleItems = filterNotifications(items, typeFilter, unreadOnly);
+  const hasFilters = typeFilter !== 'all' || unreadOnly;
+  const filteredEmptyAction = hasMore
+    ? { label: 'تحميل المزيد', onAction: () => void load('more') }
+    : hasFilters
+      ? {
+          label: 'عرض كل الإشعارات',
+          onAction: () => {
+            setTypeFilter('all');
+            setUnreadOnly(false);
+          },
+        }
+      : null;
 
   return (
     <View style={styles.screen}>
@@ -420,35 +386,41 @@ export function NotificationsScreen({
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={localStyles.summaryCard}>
-          <View style={localStyles.summaryCopy}>
-            <Text style={localStyles.summaryValue}>
-              {unreadCount > 0 ? `${unreadCount} إشعار غير مقروء` : 'كل إشعاراتك مقروءة'}
-            </Text>
-          </View>
-          {showMarkAll ? (
-            <AppButton
-              label={busyId === 'all' ? 'جارٍ التحديث...' : 'تحديد الكل كمقروء'}
-              variant="quiet"
-              icon="check"
-              busy={busyId === 'all'}
-              onPress={() => void markAll()}
-              style={localStyles.summaryButton}
-              textStyle={localStyles.summaryButtonText}
-            />
-          ) : null}
-        </View>
-
-        <SegmentedControl
-          accessibilityLabel="تصفية الإشعارات"
-          value={unreadOnly ? 'unread' : 'all'}
-          onChange={(value) => setUnreadOnly(value === 'unread')}
-          options={[
-            { value: 'all', label: 'الكل' },
-            { value: 'unread', label: 'غير المقروءة' },
-          ]}
-          disabled={busyId === 'all'}
+        <NotificationHeader
+          unreadCount={unreadCount}
+          busy={busyId === 'all'}
+          onMarkAll={() => void markAll()}
+          onNavigateProfile={onNavigateProfile}
         />
+
+        <View {...rtlViewProps} style={localStyles.filterRow}>
+          <View style={{ flex: 1 }}>
+            <FilterChips
+              accessibilityLabel="تصفية الإشعارات"
+              value={typeFilter}
+              onChange={setTypeFilter}
+              options={NOTIFICATION_FILTERS}
+              disabled={busyId === 'all'}
+            />
+          </View>
+          <Pressable
+            accessibilityRole="checkbox"
+            accessibilityLabel="غير المقروءة فقط"
+            accessibilityState={{ checked: unreadOnly, disabled: busyId === 'all' }}
+            disabled={busyId === 'all'}
+            onPress={() => setUnreadOnly((value) => !value)}
+            style={({ pressed }) => [
+              localStyles.unreadToggle,
+              unreadOnly && localStyles.unreadToggleActive,
+              pressed && busyId !== 'all' && { opacity: 0.8 },
+            ]}
+          >
+            <Icon name={unreadOnly ? 'check' : 'circle'} size={16} color={unreadOnly ? colors.primary : colors.muted} />
+            <Text style={[localStyles.unreadToggleText, unreadOnly && localStyles.unreadToggleTextActive]}>
+              غير المقروءة
+            </Text>
+          </Pressable>
+        </View>
 
         {pushRecovery ? (
           <Banner tone="warning" message={pushRecovery.message} actionLabel={pushRecovery.actionLabel} onAction={pushRecovery.onAction} />
@@ -467,61 +439,34 @@ export function NotificationsScreen({
         {!initial && items.length === 0 && !error ? (
           <EmptyState
             icon="notifications"
-            title={unreadOnly ? 'لا توجد إشعارات غير مقروءة' : 'صندوق الإشعارات فارغ'}
-            reason={
-              unreadOnly
-                ? 'كل إشعاراتك مقروءة. يمكنك عرض كل الإشعارات من التصفية أعلاه.'
-                : 'ستظهر هنا التنبيهات المرتبطة بدوراتك ولقاءاتك وتكليفاتك.'
-            }
-            actionLabel={unreadOnly ? 'عرض كل الإشعارات' : 'تحديث الإشعارات'}
-            onAction={() => (unreadOnly ? setUnreadOnly(false) : void load('refresh'))}
+            title="صندوق الإشعارات فارغ"
+            reason="ستظهر هنا التنبيهات المرتبطة بدوراتك ولقاءاتك وتكليفاتك."
+            actionLabel="تحديث الإشعارات"
+            onAction={() => void load('refresh')}
           />
         ) : null}
 
-        {items.map((item, index) => {
-          const day = new Date(item.createdAt).toDateString();
-          const showDay = index === 0 || new Date(items[index - 1].createdAt).toDateString() !== day;
-          const unread = !item.readAt;
-          return (
-            <View key={item.id}>
-              {showDay ? <Text style={localStyles.dateHeading}>{new Date(item.createdAt).toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' })}</Text> : null}
-              <View style={[localStyles.itemCard, unread && localStyles.unreadCard]}>
-              <View style={localStyles.itemTop}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`فتح الإشعار: ${item.title}${unread ? "، غير مقروء" : ""}`}
-                accessibilityHint={item.body}
-                onPress={() => open(item)}
-                style={localStyles.itemPress}
-                hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
-              >
-                <View style={localStyles.itemHead}>
-                  <View style={localStyles.itemIcon}>
-                    <Icon name="notifications" size={20} color={colors.primary} />
-                  </View>
-                  <View style={localStyles.itemCopy}>
-                    <View style={localStyles.itemTitleRow}>
-                      <Text style={localStyles.itemTitle} numberOfLines={2}>
-                        {item.title}
-                      </Text>
-                      {unread ? <View style={localStyles.unreadDot} /> : null}
-                    </View>
-                    <Text style={localStyles.itemBody}>{item.body}</Text>
-                    <View style={localStyles.itemMeta}>
-                      <Text style={styles.tiny}>{formatDate(item.createdAt)}</Text>
-                    </View>
-                  </View>
-                </View>
-              </Pressable>
-              <IconButton icon="settings" label={`إجراءات الإشعار: ${item.title}`}
-                onPress={() => setExpandedActions(item.id)} tone="muted" style={{ borderWidth: 0 }} />
-              </View>
-              </View>
-            </View>
-          );
-        })}
+        {!initial && items.length > 0 && visibleItems.length === 0 && !error ? (
+          <EmptyState
+            icon="notifications"
+            title="لا توجد إشعارات مطابقة"
+            reason={hasMore ? 'جرّب تحميل المزيد من الإشعارات أو تغيير التصفية.' : 'جرّب تغيير التصفية لعرض إشعارات أخرى.'}
+            actionLabel={filteredEmptyAction?.label}
+            onAction={filteredEmptyAction?.onAction}
+          />
+        ) : null}
 
-        {hasMore ? (
+        {visibleItems.map((item) => (
+          <NotificationCard
+            key={item.id}
+            notification={item}
+            onOpen={open}
+            onManage={(notification) => setExpandedActions(notification.id)}
+            busy={busyId === item.id || busyId === 'all'}
+          />
+        ))}
+
+        {hasMore && visibleItems.length > 0 ? (
           <AppButton
             label={loadingMore ? 'جارٍ التحميل...' : 'تحميل المزيد'}
             variant="secondary"
@@ -531,16 +476,37 @@ export function NotificationsScreen({
         ) : null}
       </ScrollView>
 
-      <BottomSheet visible={Boolean(actionItem)} title={actionItem?.title ?? 'إجراءات الإشعار'}
-        close={() => setExpandedActions(null)}>
-        {actionItem && !actionItem.readAt ? <AppButton
-          label="تحديد كمقروء" variant="secondary" busy={busyId === actionItem.id}
-          onPress={() => { setExpandedActions(null); void markRead(actionItem); }}
-        /> : null}
-        {actionItem ? <AppButton
-          label="حذف الإشعار" variant="danger" icon="trash" disabled={busyId !== null}
-          onPress={() => { setExpandedActions(null); requestDelete(actionItem); }}
-        /> : null}
+      <BottomSheet
+        visible={Boolean(actionItem)}
+        title={actionItem?.title ?? 'إجراءات الإشعار'}
+        close={() => setExpandedActions(null)}
+        centerTitle
+        ghostClose
+      >
+        {actionItem && !actionItem.readAt ? (
+          <AppButton
+            label="تحديد كمقروء"
+            variant="secondary"
+            icon="check"
+            busy={busyId === actionItem.id}
+            onPress={() => {
+              setExpandedActions(null);
+              void markRead(actionItem);
+            }}
+          />
+        ) : null}
+        {actionItem ? (
+          <AppButton
+            label="حذف الإشعار"
+            variant="danger"
+            icon="trash"
+            disabled={busyId !== null}
+            onPress={() => {
+              setExpandedActions(null);
+              requestDelete(actionItem);
+            }}
+          />
+        ) : null}
       </BottomSheet>
 
       {snackbar ? (

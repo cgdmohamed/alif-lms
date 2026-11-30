@@ -1,11 +1,19 @@
-import { Animated, Pressable, StyleSheet, type StyleProp, type ViewStyle, type TextStyle } from 'react-native';
+import {
+  Animated,
+  Pressable,
+  StyleSheet,
+  type GestureResponderEvent,
+  type StyleProp,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 import { usePressFeedback } from './motion';
 import { Text } from './Typography';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
 import { colors, fontSize, minTouch, radius, space } from '../../theme';
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'quiet';
+export type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'quiet' | 'success';
 
 /**
  * The single pressable used for text actions. Guarantees an accessible name,
@@ -25,7 +33,7 @@ export function AppButton({
   testID,
 }: {
   label: string;
-  onPress?: () => void;
+  onPress?: (event: GestureResponderEvent) => void;
   variant?: ButtonVariant;
   disabled?: boolean;
   busy?: boolean;
@@ -45,9 +53,17 @@ export function AppButton({
         ? localStyles.danger
         : variant === 'quiet'
           ? localStyles.quiet
-          : localStyles.primary;
+          : variant === 'success'
+            ? localStyles.success
+            : localStyles.primary;
   const textColor =
-    variant === 'secondary' ? colors.primary : variant === 'danger' ? colors.danger : variant === 'quiet' ? colors.primary : '#fff';
+    variant === 'secondary'
+      ? colors.primary
+      : variant === 'danger'
+        ? colors.danger
+        : variant === 'quiet'
+          ? colors.primary
+          : '#fff';
 
   return (
     <Pressable
@@ -93,6 +109,7 @@ const localStyles = StyleSheet.create({
   secondary: { backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border },
   danger: { backgroundColor: colors.dangerLight, borderWidth: 1, borderColor: '#f5c6c0' },
   quiet: { backgroundColor: colors.primaryLight },
+  success: { backgroundColor: colors.success },
   text: { color: '#fff', fontWeight: 'bold', fontSize: fontSize.body, textAlign: 'center', flexShrink: 1 },
   pressed: { opacity: 0.82 },
   disabled: { opacity: 0.5 },

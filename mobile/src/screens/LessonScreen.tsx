@@ -25,6 +25,7 @@ import type { DocumentPickerAsset } from 'expo-document-picker';
 import { downloadAttachment } from '../api/attachments';
 import { api, apiForm, formatDate, getLiveSessionToken, resolveVideoUrl } from '../api/client';
 import { createRequestId } from '../api/deviceId';
+import { formatDurationSeconds, formatScheduleDateTime } from '../api/schedule';
 import type {
   Achievement,
   CourseDetail,
@@ -36,30 +37,34 @@ import type {
   Submission,
 } from '../api/types';
 import { LabeledInput } from '../components/activities/ActivityControls';
-import { AchievementList } from '../components/ui/Achievements';
 import { useReducedMotion } from '../components/ui/motion';
 import { isCompleteAnswer } from '../components/activities/answerCompleteness';
 import { ActivityPlayer } from '../components/ActivityPlayer';
-import { GeometricCluster } from '../components/art/GeometricShapes';
 import { LessonContent } from '../components/LessonContent';
+import { CountdownText } from '../components/course/CountdownText';
+import { lessonKindLabel, lessonTitle, type CourseLesson } from '../components/course/lessonMeta';
 import { Icon } from '../components/Icon';
 import type { IconName } from '../components/icons';
 import {
+  AchievementBottomSheet,
   AppButton,
   Badge,
   Banner,
   ConfirmDialog,
+  EmptyState,
   ErrorBanner,
   IconButton,
   SelectableOption,
+  type AchievementEvent,
 } from '../components/ui';
+import { SectionHeading } from '../components/ui/SectionHeading';
+import type { StatusArtworkState } from '../components/ui/StatusArtwork';
 import { LearningPosition, ResultSummary } from '../components/ui/LearningFeedback';
 import { ProgressBar } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { VideoPlayer } from '../video/VideoPlayer';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
-
-type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
+import { statusInfo } from '../theme/status';
 type PickedFile = { uri: string; name: string; size: number; type?: string | null };
 type ScrollViewRef = ElementRef<typeof ScrollView>;
 
@@ -77,51 +82,6 @@ const formatAttachmentSize = (bytes: number): string =>
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     : `${Math.max(1, Math.round(bytes / 1024))} KB`;
 
-function countdownLabel(scheduledAt: string, now: number): string {
-  const remaining = new Date(scheduledAt).getTime() - now;
-  if (remaining <= 0) return 'يبدأ الآن';
-  const totalSeconds = Math.floor(remaining / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const parts: string[] = [];
-  if (days) parts.push(`${days} يوم`);
-  if (hours) parts.push(`${hours} ساعة`);
-  if (minutes) parts.push(`${minutes} دقيقة`);
-  if (!days && !hours) parts.push(`${seconds} ثانية`);
-  return `يبدأ بعد ${parts.join(' و')}`;
-}
-
-function CountdownText({ scheduledAt }: { scheduledAt: string }): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return <Text style={styles.tiny}>{countdownLabel(scheduledAt, now)}</Text>;
-}
-
-function lessonIcon(lesson: CourseLesson): IconName {
-  if (lesson.kind === 'QUIZ') return 'quiz';
-  if (lesson.kind === 'ASSIGNMENT') return 'assignment';
-  if (lesson.kind === 'ACTIVITY') return 'list';
-  if (lesson.type === 'TEXT') return 'document';
-  if (lesson.type === 'LIVE_RECORDING') return 'video';
-  if (lesson.type === 'LIVE') return 'live';
-  return 'play';
-}
-
-function lessonKindLabel(lesson: CourseLesson): string {
-  if (lesson.kind === 'ACTIVITY') return 'نشاط تفاعلي';
-  if (lesson.kind === 'QUIZ') return `اختبار · ${lesson.questions.length} سؤال`;
-  if (lesson.kind === 'ASSIGNMENT') return `تكليف${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`;
-  if (lesson.type === 'TEXT') return 'درس نصي';
-  if (lesson.type === 'LIVE_RECORDING') return 'تسجيل لقاء';
-  if (lesson.type === 'LIVE') return 'لقاء مباشر';
-  return 'درس';
-}
-
 function ContentSection({
   icon,
   title,
@@ -133,25 +93,8 @@ function ContentSection({
 }): ReactElement {
   return (
     <View style={localStyles.section}>
-      <View style={localStyles.sectionHeading}>
-        <View style={localStyles.sectionIcon}>
-          <Icon name={icon} size={18} color={colors.primary} />
-        </View>
-        <Text style={localStyles.sectionHeadingText} accessibilityRole="header">
-          {title}
-        </Text>
-      </View>
+      <SectionHeading icon={icon} title={title} />
       <View style={localStyles.sectionBody}>{children}</View>
-    </View>
-  );
-}
-
-function NoContent(): ReactElement {
-  return (
-    <View style={localStyles.noContent}>
-      <GeometricCluster size={104} opacity={0.9} />
-      <Text style={localStyles.noContentTitle}>لا يوجد محتوى لعرضه بعد</Text>
-      <Text style={styles.muted}>سيظهر هنا محتوى الدرس عندما يضيفه المعلم.</Text>
     </View>
   );
 }
@@ -171,8 +114,12 @@ export function LessonScreen({
 }) {
   const reducedMotion = useReducedMotion();
   const [completionSaved, setCompletionSaved] = useState(false);
+  const [lessonCompletionSaved, setLessonCompletionSaved] = useState(false);
   const [completionBusy, setCompletionBusy] = useState(false);
   const [newAchievements, setNewAchievements] = useState<Achievement[]>([]);
+  const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const [achievementEvent, setAchievementEvent] = useState<AchievementEvent>('lesson');
+  const [achievementStatus, setAchievementStatus] = useState<StatusArtworkState>('success');
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [mediaError, setMediaError] = useState<unknown>(null);
@@ -181,7 +128,7 @@ export function LessonScreen({
   const [refreshing, setRefreshing] = useState(false);
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
   const [playback, setPlayback] = useState<Record<string, LivePlaybackSource>>({});
-  const [activeRecording, setActiveRecording] = useState<string | null>(null);
+  const [recordingLoading, setRecordingLoading] = useState(false);
   const [answers, setAnswers] = useState<Record<string, number | ActivityAnswer>>({});
   const [result, setResult] = useState<QuizResult | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -215,7 +162,7 @@ export function LessonScreen({
         const item = course.modules
           .flatMap((module) => module.lessons)
           .find((candidate) => candidate.id === lessonId);
-        if (item) onTitleChange?.(item.title);
+        if (item) onTitleChange?.(lessonTitle(item));
         setError(null);
       } catch (err) {
         setError(err);
@@ -238,6 +185,18 @@ export function LessonScreen({
     }
   }, [courseId]);
 
+  const announceAchievements = useCallback((
+    items: Achievement[],
+    event: AchievementEvent,
+    status: StatusArtworkState = 'success',
+  ) => {
+    if (items.length === 0) return;
+    setNewAchievements(items);
+    setAchievementEvent(event);
+    setAchievementStatus(status);
+    setAchievementsOpen(true);
+  }, []);
+
   useEffect(() => {
     void load();
     void loadLive();
@@ -247,14 +206,18 @@ export function LessonScreen({
     setAnswers({});
     setResult(null);
     setCompletionSaved(false);
+    setLessonCompletionSaved(false);
     setNewAchievements([]);
+    setAchievementsOpen(false);
+    setAchievementEvent('lesson');
+    setAchievementStatus('success');
     setSubmission(null);
     setSubmissionText('');
     setSubmissionFile(null);
     setSuccess('');
     setError(null);
     setMediaError(null);
-    setActiveRecording(null);
+    setRecordingLoading(false);
     delete quizStartedAtRef.current[lessonId];
   }, [courseId, lessonId]);
 
@@ -298,31 +261,27 @@ export function LessonScreen({
     }
   };
 
-  const playRecording = async (sessionId: string) => {
-    try {
-      const source = await api<LivePlaybackSource>(`/live/sessions/${sessionId}/playback`);
-      if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
-      setPlayback((current) => ({ ...current, [sessionId]: source }));
-      setActiveRecording(sessionId);
-      setMediaError(null);
-    } catch (err) {
-      setMediaError(err);
-    }
-  };
-
-  const refreshRecording = async (sessionId: string) => {
+  const loadRecording = useCallback(async (sessionId: string, refresh = false) => {
+    setRecordingLoading(true);
     try {
       const source = await api<LivePlaybackSource>(
-        `/live/sessions/${sessionId}/playback?refresh=1`,
+        `/live/sessions/${sessionId}/playback${refresh ? '?refresh=1' : ''}`,
       );
       if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
       setPlayback((current) => ({ ...current, [sessionId]: source }));
-      setActiveRecording(sessionId);
       setMediaError(null);
     } catch (err) {
       setMediaError(err);
+    } finally {
+      setRecordingLoading(false);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    const sessionId = lesson?.liveSessionId;
+    if (!lesson || lesson.type !== 'LIVE_RECORDING' || !sessionId) return;
+    void loadRecording(sessionId);
+  }, [lesson?.id, lesson?.type, lesson?.liveSessionId, loadRecording]);
 
   const downloadLessonAttachment = async (
     attachment: CourseLesson['attachments'][number],
@@ -367,7 +326,14 @@ export function LessonScreen({
       });
       setResult(graded);
       setCompletionSaved(true);
-      if (graded.achievements?.length) setNewAchievements(graded.achievements);
+      announceAchievements(
+        graded.achievements ?? [],
+        'quiz',
+        graded.resultStatus === 'PENDING' ? 'pending'
+          : graded.resultStatus === 'GRADED' ? 'passed'
+            : graded.resultStatus === 'UNANSWERED' || graded.resultStatus === 'INVALID' ? 'retry'
+              : 'success',
+      );
       setPendingQuiz(null);
     } catch (err) {
       fail(err);
@@ -426,7 +392,7 @@ export function LessonScreen({
       const saved = await apiForm<Submission>(`/library/lessons/${lesson.id}/submissions`, form);
       setSubmission(saved);
       setCompletionSaved(true);
-      if (saved.achievements?.length) setNewAchievements(saved.achievements);
+      announceAchievements(saved.achievements ?? [], 'assignment', 'pending');
       setSubmissionFile(null);
       setPendingResubmit(null);
       setSuccess(submission ? 'تم تحديث التسليم بنجاح' : 'تم إرسال التسليم بنجاح');
@@ -447,7 +413,8 @@ export function LessonScreen({
         { method: 'POST' },
       );
       setCompletionSaved(true);
-      setNewAchievements(completed.achievements);
+      setLessonCompletionSaved(true);
+      announceAchievements(completed.achievements, 'lesson');
     } catch (err) {
       fail(err);
     } finally {
@@ -498,6 +465,18 @@ export function LessonScreen({
     (lesson.type === 'LIVE' ? learning.completableLiveLessonIds.includes(lesson.id)
       : lesson.type === 'LIVE_RECORDING' ? Boolean(recordingSource?.url)
       : Boolean(lesson.content?.trim() || lesson.attachments.length || videoUrl));
+  const showCompletionAction = Boolean(canComplete && !completed);
+  const showNavigation = lesson?.kind === 'LESSON' && !lesson.activityKind &&
+    Boolean(onNavigateLesson) && lessonPosition > 0;
+  const showPrevious = showNavigation && lessonPosition > 1;
+  const showNext = showNavigation && lessonPosition < orderedLessons.length;
+  const showLessonActions = showCompletionAction || showPrevious || showNext;
+  // Quiz/assignment submissions set `completionSaved` too; only a real lesson
+  // completion may claim «أكملت الدرس».
+  const realLessonCompleted = Boolean(
+    lesson && lesson.kind === 'LESSON' && !lesson.activityKind &&
+    (lessonCompletionSaved || learning?.completedLessonIds.includes(lesson.id)),
+  );
 
   return (
     <KeyboardAvoidingView
@@ -520,44 +499,59 @@ export function LessonScreen({
         keyboardShouldPersistTaps="handled"
       >
         <ErrorBanner error={error} fallback="تعذر تحميل الدرس" onRetry={() => void load(true)} />
-        {mediaError ? (
+        {mediaError && lesson?.type !== 'LIVE_RECORDING' ? (
           <ErrorBanner
             error={mediaError}
             fallback="تعذر إكمال الطلب"
             onRetry={() => {
-              if (lesson?.liveSessionId) void refreshRecording(lesson.liveSessionId);
+              if (lesson?.liveSessionId) void loadRecording(lesson.liveSessionId, true);
             }}
           />
         ) : null}
-        {success && !error ? (
-          <View accessible accessibilityLiveRegion="polite">
-            <Banner tone="success" message={success} />
-          </View>
-        ) : null}
+        {success && !error ? <Banner tone="success" message={success} /> : null}
 
         {lesson ? (
           <>
-            <View style={localStyles.lessonHero}>
-              <View style={localStyles.lessonIcon}>
-                <Icon name={lessonIcon(lesson)} size={24} color={colors.primary} />
+            {lesson.type === 'LIVE_RECORDING' ? (
+              <View style={localStyles.sessionHero}>
+                <View style={localStyles.sessionIcon}>
+                  <Icon name="video" size={24} color={colors.primary} />
+                </View>
+                <View style={localStyles.sessionCopy}>
+                  <Text style={localStyles.eyebrow}>معلومات الجلسة</Text>
+                  <View style={localStyles.sessionMeta}>
+                    <Icon name="clock" size={14} color={colors.muted} />
+                    <Text style={localStyles.sessionDate}>
+                      {linkedSession
+                        ? formatScheduleDateTime(linkedSession.scheduledAt)
+                        : 'تاريخ اللقاء غير متاح'}
+                    </Text>
+                    {linkedSession ? <Badge status={linkedSession.status} icon /> : null}
+                  </View>
+                  <Text style={styles.tiny} numberOfLines={1}>
+                    {linkedSession?.course?.title ?? detail?.title ?? 'تسجيل لقاء'}
+                  </Text>
+                  {linkedSession?.instructor?.name ? (
+                    <Text style={styles.tiny} numberOfLines={1}>
+                      المعلم: {linkedSession.instructor.name}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
-              <View style={localStyles.lessonHeroCopy}>
-                {moduleTitle ? (
-                  <Text style={localStyles.lessonTitle}>{moduleTitle}</Text>
-                ) : (
-                  <Text style={localStyles.eyebrow}>درس</Text>
-                )}
+            ) : (
+              <View style={localStyles.lessonHero}>
+                <Text style={localStyles.eyebrow}>{moduleTitle ?? 'درس'}</Text>
                 <Text style={styles.tiny}>
                   {lessonKindLabel(lesson)}
                   {lesson.kind === 'LESSON' && lesson.durationSeconds
-                    ? ` · ${lesson.durationSeconds} ثانية`
+                    ? ` · ${formatDurationSeconds(lesson.durationSeconds)}`
                     : ''}
                 </Text>
               </View>
-            </View>
+            )}
 
             <LearningPosition current={lessonPosition} total={orderedLessons.length} />
-            {learning && completed ? <Banner tone="success" message="تم تسجيل الإكمال" /> : null}
+            {realLessonCompleted ? <Banner tone="success" message="أكملت الدرس" /> : null}
 
             {lesson.kind === 'LESSON' ? (
               <>
@@ -581,34 +575,50 @@ export function LessonScreen({
                   </ContentSection>
                 ) : lesson.type === 'LIVE_RECORDING' ? (
                   <ContentSection icon="video" title="تسجيل اللقاء">
-                    <Text style={styles.tiny}>
-                      {linkedSession
-                        ? `تاريخ اللقاء: ${formatDate(linkedSession.scheduledAt)}`
-                        : 'تسجيل لقاء سابق'}
-                    </Text>
-                    {lesson.liveSessionId ? (
-                      <AppButton
-                        label={recordingSource?.url ? 'إعادة تشغيل التسجيل' : 'تشغيل التسجيل'}
-                        variant="secondary"
-                        icon="play"
-                        onPress={() => void playRecording(lesson.liveSessionId!)}
-                      />
-                    ) : null}
-                    {activeRecording === lesson.liveSessionId && recordingSource?.url ? (
-                      <>
+                    {lesson.liveSessionId && recordingSource?.url ? (
+                      <View style={localStyles.recordingPlayer}>
                         <VideoPlayer
                           src={recordingSource.url}
-                          title={lesson.title}
-                          onRetry={() => void refreshRecording(lesson.liveSessionId!)}
+                          title={lessonTitle(lesson)}
+                          onRetry={() => void loadRecording(lesson.liveSessionId!, true)}
                         />
-                        <AppButton
-                          label="إخفاء التسجيل"
-                          variant="quiet"
-                          onPress={() => setActiveRecording(null)}
-                          style={localStyles.inlineAction}
-                        />
-                      </>
-                    ) : null}
+                      </View>
+                    ) : recordingLoading ? (
+                      <Text style={styles.muted}>جارٍ تحميل التسجيل...</Text>
+                    ) : (
+                      <View style={localStyles.recordingCard}>
+                        <View style={localStyles.recordingCardHead}>
+                          <View style={localStyles.recordingIcon}>
+                            <Icon
+                              name={mediaError ? 'warning' : 'video'}
+                              size={24}
+                              color={mediaError ? colors.warning : colors.primary}
+                            />
+                          </View>
+                          <View style={localStyles.recordingCopy}>
+                            <Text style={localStyles.recordingTitle} numberOfLines={1}>
+                              {mediaError ? 'تعذّر تحميل التسجيل' : 'التسجيل غير متاح بعد'}
+                            </Text>
+                            <View style={localStyles.recordingMeta}>
+                              <Icon name="clock" size={14} color={colors.muted} />
+                              <Text style={localStyles.recordingDate}>
+                                {linkedSession
+                                  ? formatScheduleDateTime(linkedSession.scheduledAt)
+                                  : 'تاريخ اللقاء غير متاح'}
+                              </Text>
+                            </View>
+                          </View>
+                        </View>
+                        {!mediaError ? <Text style={styles.tiny}>سيكون متاحاً قريباً</Text> : null}
+                        {mediaError && lesson.liveSessionId ? (
+                          <ErrorBanner
+                            error={mediaError}
+                            fallback="تعذر تحميل التسجيل"
+                            onRetry={() => void loadRecording(lesson.liveSessionId!, true)}
+                          />
+                        ) : null}
+                      </View>
+                    )}
                   </ContentSection>
                 ) : (
                   <>
@@ -618,7 +628,11 @@ export function LessonScreen({
                       </View>
                     ) : null}
                     {lesson.type !== 'TEXT' && !videoUrl ? (
-                      <Text style={styles.tiny}>لا يوجد ملف فيديو مرتبط بهذا الدرس بعد.</Text>
+                      <EmptyState
+                        icon="video"
+                        title="لا يوجد فيديو بعد"
+                        reason="سيظهر الفيديو هنا عندما يضيفه المعلم."
+                      />
                     ) : null}
                     {lesson.content ? <LessonContent html={lesson.content} /> : null}
                   </>
@@ -657,12 +671,15 @@ export function LessonScreen({
                   </ContentSection>
                 ) : null}
 
-                {isEmptyLesson ? <NoContent /> : null}
+                {isEmptyLesson ? (
+                  <EmptyState
+                    icon="document"
+                    title="لا يوجد محتوى لعرضه بعد"
+                    reason="سيظهر هنا محتوى الدرس عندما يضيفه المعلم."
+                  />
+                ) : null}
               </>
             ) : null}
-
-            {canComplete && !completed ? <AppButton label="تسجيل الإكمال" icon="check"
-              busy={completionBusy} onPress={() => void completeLesson()} /> : null}
 
             {lesson.activityKind && lesson.activityConfig ? (
               <ActivityPlayer key={lesson.id} lesson={lesson} onSubmitted={() => setCompletionSaved(true)} />
@@ -672,7 +689,11 @@ export function LessonScreen({
               <ContentSection icon="quiz" title="أسئلة الاختبار">
                 {lesson.content ? <LessonContent html={lesson.content} /> : null}
                 {lesson.questions.length === 0 ? (
-                  <Text style={styles.muted}>لم يضف المعلم أسئلة إلى هذا الاختبار بعد.</Text>
+                  <EmptyState
+                    icon="quiz"
+                    title="لا توجد أسئلة"
+                    reason="لم يضف المعلم أسئلة إلى هذا الاختبار بعد."
+                  />
                 ) : null}
                 {lesson.questions.map((question, index) => (
                   <View
@@ -745,6 +766,13 @@ export function LessonScreen({
                     <Icon name="clock" size={14} color={colors.muted} />
                     <Text style={styles.tiny}>موعد التسليم: {formatDate(lesson.dueAt)}</Text>
                   </View>
+                ) : null}
+                {submission ? (
+                  <Badge
+                    status={submission.status}
+                    icon
+                    accessibilityLabel={statusInfo(submission.status).description}
+                  />
                 ) : null}
                 {submission ? (
                   <Banner
@@ -831,17 +859,56 @@ export function LessonScreen({
             ) : null}
           </>
         ) : (
-          <NoContent />
+          <EmptyState
+            icon="document"
+            title="لا يوجد محتوى لعرضه بعد"
+            reason="سيظهر هنا محتوى الدرس عندما يضيفه المعلم."
+          />
         )}
-        {newAchievements.length ? <AchievementList achievements={newAchievements} celebrate /> : null}
-        {lesson?.kind === 'LESSON' && !lesson.activityKind && onNavigateLesson && lessonPosition > 0 ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {lessonPosition > 1 ? <AppButton label="السابق" variant="secondary" onPress={() => onNavigateLesson(orderedLessons[lessonPosition - 2].id)} /> : null}
-            {lessonPosition < orderedLessons.length ? <AppButton label="التالي" onPress={() => onNavigateLesson(orderedLessons[lessonPosition].id)} /> : null}
+        {showLessonActions ? (
+          <View style={localStyles.lessonActions}>
+            {showCompletionAction ? (
+              <AppButton
+                label="إكمال الدرس"
+                icon="check"
+                variant="secondary"
+                busy={completionBusy}
+                style={[localStyles.actionButton, localStyles.completionAction]}
+                textStyle={localStyles.actionText}
+                onPress={() => void completeLesson()}
+              />
+            ) : null}
+            {showPrevious && onNavigateLesson ? (
+              <AppButton
+                label="السابق"
+                icon="back"
+                variant="quiet"
+                style={localStyles.actionButton}
+                textStyle={localStyles.actionText}
+                onPress={() => onNavigateLesson(orderedLessons[lessonPosition - 2].id)}
+              />
+            ) : null}
+            {showNext && onNavigateLesson ? (
+              <AppButton
+                label="التالي"
+                icon="forward"
+                style={localStyles.actionButton}
+                textStyle={localStyles.actionText}
+                onPress={() => onNavigateLesson(orderedLessons[lessonPosition].id)}
+              />
+            ) : null}
           </View>
         ) : null}
         <View style={localStyles.footer} />
       </ScrollView>
+
+      <AchievementBottomSheet
+        visible={achievementsOpen}
+        achievements={newAchievements}
+        event={achievementEvent}
+        status={achievementStatus}
+        onClose={() => setAchievementsOpen(false)}
+      />
 
       <ConfirmDialog
         visible={Boolean(pendingQuiz)}
@@ -890,20 +957,12 @@ const localStyles = StyleSheet.create({
   lessonHero: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.md,
+    flexWrap: 'wrap',
+    gap: space.sm,
     paddingBottom: space.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.neutral,
   },
-  lessonIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: radius.md,
-    backgroundColor: colors.selected,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lessonHeroCopy: { flex: 1, gap: space.xs },
   eyebrow: {
     fontFamily: font.medium,
     fontSize: fontSize.tiny,
@@ -911,30 +970,63 @@ const localStyles = StyleSheet.create({
     color: colors.primary,
     textAlign: 'right',
   },
-  lessonTitle: {
-    fontFamily: font.black,
-    fontSize: fontSize.card,
-    lineHeight: lineHeight.card,
-    fontWeight: '900',
-    color: colors.deep,
-    textAlign: 'right',
-  },
-  section: { gap: space.sm },
-  sectionHeading: {
+  sessionHero: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: space.sm,
+    gap: space.md,
+    padding: space.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    borderRadius: radius.md,
   },
-  sectionIcon: {
-    width: 36,
-    height: 36,
+  sessionIcon: {
+    width: 48,
+    height: 48,
     borderRadius: radius.sm,
     backgroundColor: colors.selected,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sectionHeadingText: {
-    flex: 1,
+  sessionCopy: { flex: 1, gap: space.xs },
+  sessionMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: space.xs,
+  },
+  sessionDate: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.deep,
+    textAlign: 'right',
+  },
+  section: { gap: space.sm },
+  sectionBody: { gap: space.sm },
+  recordingCard: {
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    borderRadius: radius.md,
+    padding: space.lg,
+    gap: space.md,
+  },
+  recordingCardHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.md,
+  },
+  recordingIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: radius.sm,
+    backgroundColor: colors.selected,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  recordingCopy: { flex: 1, gap: space.xs },
+  recordingTitle: {
     fontFamily: font.bold,
     fontSize: fontSize.bodyLarge,
     lineHeight: lineHeight.bodyLarge,
@@ -942,7 +1034,20 @@ const localStyles = StyleSheet.create({
     color: colors.deep,
     textAlign: 'right',
   },
-  sectionBody: { gap: space.sm },
+  recordingMeta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  recordingDate: {
+    flexShrink: 1,
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    color: colors.muted,
+    textAlign: 'right',
+  },
+  recordingPlayer: { gap: space.sm },
   video: {
     borderRadius: radius.md,
     overflow: 'hidden',
@@ -1015,19 +1120,26 @@ const localStyles = StyleSheet.create({
     paddingVertical: space.xs,
   },
   fileCopy: { flex: 1, gap: 2 },
-  inlineAction: { alignSelf: 'flex-start' },
-  noContent: {
+  lessonActions: {
+    flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: space.sm,
-    paddingVertical: space.xxl,
+    borderTopWidth: 1,
+    borderTopColor: colors.neutral,
+    paddingTop: space.md,
   },
-  noContentTitle: {
-    fontFamily: font.bold,
-    fontSize: fontSize.bodyLarge,
-    lineHeight: lineHeight.bodyLarge,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'center',
+  actionButton: {
+    flexGrow: 1,
+    flexBasis: minTouch * 2,
+    minWidth: minTouch * 2,
+    paddingHorizontal: space.sm,
+  },
+  completionAction: { flexGrow: 1.4 },
+  actionText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
   },
   pressed: { opacity: 0.8 },
   footer: { height: space.lg },

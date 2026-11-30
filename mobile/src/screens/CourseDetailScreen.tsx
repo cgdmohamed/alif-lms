@@ -1,87 +1,33 @@
-import { useCallback, useEffect, useState, type ReactElement } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api, formatDate, getLiveSessionToken } from '../api/client';
+import { formatDurationSeconds } from '../api/schedule';
 import type {
   CourseAccess,
   CourseDetail,
-  LivePlaybackSource,
   LiveSession,
   Paginated,
   RtcToken,
   StudentProfile,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { GeometricCluster } from '../components/art/GeometricShapes';
 import { Icon } from '../components/Icon';
-import type { IconName } from '../components/icons';
-import { AppButton, Badge, Banner, ErrorBanner } from '../components/ui';
-import { ProgressRing } from '../components/ui/Progress';
-import { DetailSkeleton } from '../components/ui/Skeleton';
-import { VideoPlayer } from '../video/VideoPlayer';
-import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
-
-type CourseLesson = CourseDetail['modules'][number]['lessons'][number];
-
-/** Arabic countdown with ASCII digits, independent of device locale. */
-function countdownLabel(scheduledAt: string, now: number): string {
-  const remaining = new Date(scheduledAt).getTime() - now;
-  if (remaining <= 0) return 'يبدأ الآن';
-  const totalSeconds = Math.floor(remaining / 1000);
-  const days = Math.floor(totalSeconds / 86400);
-  const hours = Math.floor((totalSeconds % 86400) / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  const parts: string[] = [];
-  if (days) parts.push(`${days} يوم`);
-  if (hours) parts.push(`${hours} ساعة`);
-  if (minutes) parts.push(`${minutes} دقيقة`);
-  if (!days && !hours) parts.push(`${seconds} ثانية`);
-  return `يبدأ بعد ${parts.join(' و')}`;
-}
-
-/** Keeps the once-per-second countdown local so players never remount. */
-function CountdownText({ scheduledAt }: { scheduledAt: string }): ReactElement {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  return <Text style={styles.tiny}>{countdownLabel(scheduledAt, now)}</Text>;
-}
-
-function lessonIcon(lesson: CourseLesson): IconName {
-  if (lesson.kind === 'QUIZ') return 'quiz';
-  if (lesson.kind === 'ASSIGNMENT') return 'assignment';
-  if (lesson.kind === 'ACTIVITY') return 'list';
-  if (lesson.type === 'TEXT') return 'document';
-  if (lesson.type === 'LIVE_RECORDING') return 'video';
-  if (lesson.type === 'LIVE') return 'live';
-  return 'play';
-}
-
-function lessonKindLabel(lesson: CourseLesson): string {
-  if (lesson.kind === 'ACTIVITY') return 'نشاط تفاعلي';
-  if (lesson.kind === 'QUIZ') return `اختبار · ${lesson.questions.length} سؤال`;
-  if (lesson.kind === 'ASSIGNMENT') return `تكليف${lesson.maxPoints ? ` · ${lesson.maxPoints} نقطة` : ''}`;
-  if (lesson.type === 'TEXT') return 'درس نصي';
-  if (lesson.type === 'LIVE_RECORDING') return 'تسجيل لقاء';
-  if (lesson.type === 'LIVE') return 'لقاء مباشر';
-  return 'درس';
-}
-
-function SectionHeading({ icon, title }: { icon: IconName; title: string }): ReactElement {
-  return (
-    <View style={localStyles.sectionHeading}>
-      <View style={localStyles.sectionIcon}>
-        <Icon name={icon} size={18} color={colors.primary} />
-      </View>
-      <Text style={localStyles.sectionHeadingText} accessibilityRole="header">
-        {title}
-      </Text>
-    </View>
-  );
-}
+import { AppButton, Badge, Banner, DetailSkeleton, EmptyState, ErrorBanner } from '../components/ui';
+import { SectionHeading } from '../components/ui/SectionHeading';
+import { CountdownText } from '../components/course/CountdownText';
+import { lessonIcon, lessonKindLabel } from '../components/course/lessonMeta';
+import {
+  CourseOverviewCard,
+  CurriculumSection,
+  LearningItemRow,
+  type LearningItemStatus,
+  UnitContentCard,
+  UnitHeader,
+} from '../components/course/CourseDetailParts';
+import { colors, font, fontSize, layout, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { statusInfo } from '../theme/status';
+import { rtlViewProps } from '../webRtl';
 
 export function CourseDetailScreen({
   courseId,
@@ -105,8 +51,7 @@ export function CourseDetailScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [liveSessions, setLiveSessions] = useState<LiveSession[]>([]);
-  const [playback, setPlayback] = useState<Record<string, LivePlaybackSource>>({});
-  const [activeRecording, setActiveRecording] = useState<string | null>(null);
+  const [expandedModules, setExpandedModules] = useState<Record<string, boolean>>({});
 
   const load = useCallback(
     async (refresh = false) => {
@@ -179,36 +124,6 @@ export function CourseDetailScreen({
     }
   };
 
-  const playRecording = async (sessionId: string) => {
-    try {
-      const source = await api<LivePlaybackSource>(`/live/sessions/${sessionId}/playback`);
-      if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
-      setPlayback((current) => ({ ...current, [sessionId]: source }));
-      setActiveRecording(sessionId);
-      setMediaError(null);
-    } catch (err) {
-      setMediaError(err);
-    }
-  };
-
-  const refreshRecording = async (sessionId: string) => {
-    try {
-      const source = await api<LivePlaybackSource>(
-        `/live/sessions/${sessionId}/playback?refresh=1`,
-      );
-      if (!source.url) throw new Error('لا يوجد تسجيل متاح لهذا اللقاء بعد');
-      setPlayback((current) => ({ ...current, [sessionId]: source }));
-      setActiveRecording(sessionId);
-      setMediaError(null);
-    } catch (err) {
-      setMediaError(err);
-    }
-  };
-
-  const retryRecording = () => {
-    if (activeRecording) void refreshRecording(activeRecording);
-  };
-
   if (loading && !detail) {
     return (
       <View style={styles.screen}>
@@ -222,7 +137,17 @@ export function CourseDetailScreen({
   const now = Date.now();
   const orderedLessons = detail?.modules.flatMap(module => module.lessons) ?? [];
   const nextLesson = completedIds && orderedLessons.find(lesson => !completedIds.includes(lesson.id));
-  const lessonCount = detail?.modules.reduce((total, module) => total + module.lessons.length, 0) ?? 0;
+  const currentModuleId = nextLesson
+    ? detail?.modules.find(module => module.lessons.some(lesson => lesson.id === nextLesson.id))?.id
+    : detail?.modules[0]?.id;
+  const completedInCourse = completedIds
+    ? completedIds.filter(id => orderedLessons.some(lesson => lesson.id === id)).length
+    : null;
+  const completionPct = progress?.pct ??
+    (completedInCourse != null && orderedLessons.length > 0
+      ? (completedInCourse / orderedLessons.length) * 100
+      : null);
+  const instructorName = liveSessions.find(item => item.instructor?.name)?.instructor?.name ?? null;
   const upcomingSessions = liveSessions
     .filter(
       (item) =>
@@ -234,6 +159,12 @@ export function CourseDetailScreen({
   const recordedSessions = liveSessions
     .filter((item) => item.status === 'ENDED' && item.hasRecording)
     .sort((a, b) => new Date(b.scheduledAt).getTime() - new Date(a.scheduledAt).getTime());
+  const toggleModule = (moduleId: string) => {
+    setExpandedModules((current) => ({
+      ...current,
+      [moduleId]: !(current[moduleId] ?? moduleId === currentModuleId),
+    }));
+  };
 
   return (
     <ScrollView
@@ -252,38 +183,27 @@ export function CourseDetailScreen({
     >
       <ErrorBanner error={error} fallback="تعذر تحميل الدورة" onRetry={() => void load(true)} />
       {mediaError ? (
-        <ErrorBanner error={mediaError} fallback="تعذر إكمال الطلب" onRetry={retryRecording} />
+        <ErrorBanner
+          error={mediaError}
+          fallback="تعذر إكمال الطلب"
+          onRetry={() => {
+            setMediaError(null);
+            void loadLive();
+          }}
+        />
       ) : null}
 
       {detail ? (
         <>
-          <View style={localStyles.hero}>
-            <View style={localStyles.heroCopy}>
-              <Text style={localStyles.eyebrow}>دورتك</Text>
-              {detail.description ? (
-                <Text style={localStyles.heroDescription} numberOfLines={3}>
-                  {detail.description}
-                </Text>
-              ) : null}
-              <View style={localStyles.heroMeta}>
-                <Text style={localStyles.metaChip}>{detail.modules.length} وحدات</Text>
-                <Text style={localStyles.metaChip}>{lessonCount} عناصر تعليمية</Text>
-                {progress ? (
-                  <Text style={localStyles.metaChip}>
-                    {progress.completedLessons} من {progress.totalLessons} مكتمل
-                  </Text>
-                ) : null}
-              </View>
-            </View>
-            {progress ? <ProgressRing value={progress.pct} label="تقدّمك في الدورة" /> : null}
-          </View>
-
-          {nextLesson && allowed ? <AppButton
-            label={completedIds?.length ? 'تابع من العنصر التالي' : 'ابدأ مسار التعلم'}
-            icon="play"
-            hint={nextLesson.title}
-            onPress={() => onOpenLesson(courseId, nextLesson.id)}
-          /> : null}
+          <CourseOverviewCard
+            title={detail.title}
+            coverUrl={detail.coverUrl}
+            instructorName={instructorName}
+            progress={completionPct}
+            hideTitle
+            onPress={nextLesson && allowed ? () => onOpenLesson(courseId, nextLesson.id) : undefined}
+            accessibilityLabel={nextLesson ? `افتح ${nextLesson.title}` : detail.title}
+          />
 
           {!allowed ? (
             <Banner
@@ -296,13 +216,13 @@ export function CourseDetailScreen({
             <View style={localStyles.section}>
               <SectionHeading icon="live" title="اللقاءات والتسجيلات" />
               {upcomingSessions.map((item) => (
-                <View key={item.id} style={localStyles.sessionRow}>
+                <View key={item.id} {...rtlViewProps} style={localStyles.sessionRow}>
                   <View style={localStyles.sessionIcon}>
                     <Icon name="live" size={20} color={colors.primary} />
                   </View>
                   <View style={localStyles.sessionCopy}>
                     <Text style={localStyles.sessionTitle} numberOfLines={1}>
-                      {item.status === 'LIVE' ? 'اللقاء جارٍ الآن' : 'اللقاء القادم'}
+                      {statusInfo(item.status).label}
                     </Text>
                     <Text style={styles.tiny}>{formatDate(item.scheduledAt)}</Text>
                     {item.instructor?.name ? (
@@ -312,61 +232,57 @@ export function CourseDetailScreen({
                       <CountdownText scheduledAt={item.scheduledAt} />
                     ) : null}
                   </View>
-                  {item.status === 'LIVE' && onJoinLive ? (
-                    <AppButton
-                      label="انضم"
-                      icon="live"
-                      onPress={() => void joinLive(item)}
-                      style={localStyles.compactButton}
-                    />
-                  ) : (
+                  <View {...rtlViewProps} style={localStyles.sessionActions}>
+                    {item.status === 'LIVE' && onJoinLive ? (
+                      <AppButton
+                        label="انضم"
+                        icon="live"
+                        onPress={() => void joinLive(item)}
+                        style={localStyles.compactButton}
+                      />
+                    ) : null}
                     <Badge status={item.status} />
-                  )}
+                  </View>
                 </View>
               ))}
 
               {recordedSessions.map((item) => {
-                const source = playback[item.id];
-                const title = item.course?.title ?? 'تسجيل اللقاء';
-                return (
-                  <View key={item.id} style={{ gap: space.sm }}>
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`تشغيل ${title}`}
-                      accessibilityHint={formatDate(item.scheduledAt)}
-                      onPress={() => void playRecording(item.id)}
-                      style={({ pressed }) => [
-                        localStyles.sessionRow,
-                        localStyles.sessionPress,
-                        pressed && localStyles.pressed,
-                      ]}
-                    >
-                      <View style={localStyles.sessionIcon}>
-                        <Icon name="video" size={20} color={colors.primary} />
-                      </View>
-                      <View style={localStyles.sessionCopy}>
-                        <Text style={localStyles.sessionTitle} numberOfLines={1}>
-                          تسجيل اللقاء
-                        </Text>
-                        <Text style={styles.tiny}>{formatDate(item.scheduledAt)}</Text>
-                      </View>
-                      <Icon name={source?.url ? 'refresh' : 'play'} size={18} color={colors.primary} />
-                    </Pressable>
-                    {activeRecording === item.id && source?.url ? (
-                      <>
-                        <VideoPlayer
-                          src={source.url}
-                          title={title}
-                          onRetry={() => void refreshRecording(item.id)}
-                        />
-                        <AppButton
-                          label="إخفاء التسجيل"
-                          variant="quiet"
-                          onPress={() => setActiveRecording(null)}
-                          style={localStyles.inlineAction}
-                        />
-                      </>
-                    ) : null}
+                const lesson = orderedLessons.find(
+                  (candidate) =>
+                    candidate.type === 'LIVE_RECORDING' && candidate.liveSessionId === item.id,
+                );
+                const copy = (
+                  <View style={localStyles.sessionCopy}>
+                    <Text style={localStyles.sessionTitle} numberOfLines={1}>
+                      تسجيل اللقاء
+                    </Text>
+                    <Text style={styles.tiny}>{formatDate(item.scheduledAt)}</Text>
+                    {!lesson ? <Text style={styles.tiny}>سيكون متاحاً قريباً</Text> : null}
+                  </View>
+                );
+                return lesson ? (
+                  <Pressable
+                    key={item.id}
+                    {...rtlViewProps}
+                    accessibilityRole="button"
+                    accessibilityLabel={`تشغيل ${item.course?.title ?? 'تسجيل اللقاء'}`}
+                    accessibilityHint={formatDate(item.scheduledAt)}
+                    onPress={() => onOpenLesson(courseId, lesson.id)}
+                    style={({ pressed }) => [localStyles.recordingRow, pressed && localStyles.pressed]}
+                  >
+                    <View style={localStyles.sessionIcon}>
+                      <Icon name="video" size={20} color={colors.primary} />
+                    </View>
+                    {copy}
+                    <Icon name="forward" size={18} color={colors.muted} />
+                  </Pressable>
+                ) : (
+                  <View key={item.id} {...rtlViewProps} style={localStyles.recordingRow}>
+                    <View style={localStyles.sessionIcon}>
+                      <Icon name="video" size={20} color={colors.muted} />
+                    </View>
+                    {copy}
+                    <Icon name="clock" size={18} color={colors.muted} />
                   </View>
                 );
               })}
@@ -374,84 +290,71 @@ export function CourseDetailScreen({
           ) : null}
 
           {detail.modules.length === 0 ? (
-            <View style={localStyles.empty}>
-              <GeometricCluster size={104} opacity={0.9} />
-              <Text style={localStyles.emptyTitle}>لم يُضف المعلم محتوى لهذه الدورة بعد</Text>
-              <Text style={styles.muted}>أعد تحديث الصفحة إذا كنت تتوقع وجود دروس.</Text>
-              <AppButton
-                label="تحديث الدورة"
-                variant="quiet"
-                onPress={() => {
-                  void load(true);
-                  void loadLive();
-                }}
-              />
-            </View>
+            <EmptyState
+              icon="course"
+              title="لم يُضف المعلم محتوى لهذه الدورة بعد"
+              reason="أعد تحديث الصفحة إذا كنت تتوقع وجود دروس."
+              actionLabel="تحديث الدورة"
+              onAction={() => {
+                void load(true);
+                void loadLive();
+              }}
+            />
           ) : (
-            <View style={localStyles.modules}>
-              <Text style={localStyles.modulesTitle} accessibilityRole="header">
-                رحلة التعلم
-              </Text>
-              {detail.modules.map((module, moduleIndex) => (
-                <View
-                  key={module.id}
-                  style={[
-                    localStyles.moduleBlock,
-                    moduleIndex > 0 && localStyles.moduleDivider,
-                  ]}
-                >
-                  <View style={localStyles.moduleHeader}>
-                    <View style={localStyles.moduleNumber}>
-                      <Text style={localStyles.moduleNumberText}>
-                        {String(module.order + 1).padStart(2, '0')}
-                      </Text>
-                    </View>
-                    <View style={localStyles.moduleCopy}>
-                      <Text style={localStyles.moduleTitle}>{module.title}</Text>
-                      <Text style={styles.tiny}>{module.lessons.length} عناصر تعليمية</Text>
-                    </View>
+            <CurriculumSection title="رحلة التعلم">
+              {detail.modules.map((module) => {
+                const expanded = expandedModules[module.id] ?? module.id === currentModuleId;
+                return (
+                  <View key={module.id} style={localStyles.unit}>
+                    <UnitHeader
+                      title={module.title}
+                      count={module.lessons.length}
+                      expanded={expanded}
+                      onPress={() => toggleModule(module.id)}
+                    />
+                    {expanded ? (
+                      <UnitContentCard>
+                        {module.lessons.map((lesson, lessonIndex) => {
+                          const isCompleted = Boolean(completedIds?.includes(lesson.id));
+                          const isNext = Boolean(nextLesson && lesson.id === nextLesson.id);
+                          const status: LearningItemStatus = !allowed
+                            ? 'locked'
+                            : isCompleted
+                              ? 'completed'
+                              : isNext
+                                ? 'inProgress'
+                                : 'available';
+                          const meta = [
+                            lessonKindLabel(lesson),
+                            lesson.kind === 'LESSON' && lesson.durationSeconds
+                              ? formatDurationSeconds(lesson.durationSeconds)
+                              : null,
+                          ].filter(Boolean).join(' · ');
+                          return (
+                            <LearningItemRow
+                              key={lesson.id}
+                              icon={lessonIcon(lesson)}
+                              title={lesson.title}
+                              meta={meta}
+                              status={status}
+                              highlighted={status === 'inProgress'}
+                              here={isNext}
+                              divided={lessonIndex < module.lessons.length - 1}
+                              accessibilityLabel={`${lesson.title}${isCompleted ? '، مكتمل' : ''}${isNext ? '، أنت هنا' : status === 'inProgress' ? '، قيد التعلّم' : ''}${status === 'locked' ? '، مقفل' : ''}`}
+                              accessibilityHint={`${lessonKindLabel(lesson)} — افتح الدرس`}
+                              onPress={() => onOpenLesson(courseId, lesson.id)}
+                            />
+                          );
+                        })}
+                      </UnitContentCard>
+                    ) : null}
                   </View>
-                  {module.lessons.map((lesson, lessonIndex) => (
-                    <Pressable
-                      key={lesson.id}
-                      accessibilityRole="button"
-                      accessibilityLabel={`${lesson.title}${completedIds?.includes(lesson.id) ? '، مكتمل' : ''}`}
-                      accessibilityHint={`${lessonKindLabel(lesson)} — افتح الدرس`}
-                      onPress={() => onOpenLesson(courseId, lesson.id)}
-                      style={({ pressed }) => [
-                        localStyles.lessonRow,
-                        pressed && localStyles.pressed,
-                      ]}
-                      hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
-                    >
-                      <View style={localStyles.journeyMarker}>
-                        {completedIds?.includes(lesson.id) ? <Icon name="check" size={18} color={colors.success} /> : <Text style={localStyles.journeyOrdinal}>{lessonIndex + 1}</Text>}
-                        {lessonIndex < module.lessons.length - 1 ? <View style={localStyles.journeyConnector} /> : null}
-                      </View>
-                      <View style={localStyles.lessonIcon}>
-                        <Icon name={lessonIcon(lesson)} size={20} color={colors.primary} />
-                      </View>
-                      <View style={localStyles.lessonCopy}>
-                        <Text style={localStyles.lessonTitle} numberOfLines={2}>
-                          {lesson.title}
-                        </Text>
-                        <Text style={styles.tiny}>
-                          {lessonKindLabel(lesson)}{completedIds?.includes(lesson.id) ? ' · مكتمل' : ''}
-                          {lesson.kind === 'LESSON' && lesson.durationSeconds
-                            ? ` · ${lesson.durationSeconds} ثانية`
-                            : ''}
-                        </Text>
-                      </View>
-                      <Icon name="forward" size={18} color={colors.muted} />
-                    </Pressable>
-                  ))}
-                </View>
-              ))}
-            </View>
+                );
+              })}
+            </CurriculumSection>
           )}
         </>
       ) : null}
-      <View style={localStyles.footer} />
     </ScrollView>
   );
 }
@@ -461,75 +364,7 @@ const localStyles = StyleSheet.create({
     paddingHorizontal: space.lg,
     paddingTop: space.md,
     paddingBottom: space.xl,
-    gap: space.lg,
-  },
-  sectionHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: space.xs,
-  },
-  sectionIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    backgroundColor: colors.selected,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sectionHeadingText: {
-    flex: 1,
-    fontFamily: font.bold,
-    fontSize: fontSize.bodyLarge,
-    lineHeight: lineHeight.bodyLarge,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'right',
-  },
-  hero: {
-    position: 'relative',
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
     gap: space.md,
-    borderRadius: radius.hero,
-    backgroundColor: colors.selected,
-    padding: space.lg,
-    minHeight: 148,
-    overflow: 'hidden',
-  },
-  heroCopy: { flex: 1, minWidth: 100, gap: space.xs },
-  eyebrow: {
-    fontFamily: font.medium,
-    fontSize: fontSize.tiny,
-    lineHeight: lineHeight.tiny,
-    color: colors.primary,
-    textAlign: 'right',
-  },
-  heroDescription: {
-    fontFamily: font.regular,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    color: colors.muted,
-    textAlign: 'right',
-  },
-  heroMeta: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'flex-start',
-    gap: space.xs,
-    marginTop: space.xs,
-  },
-  metaChip: {
-    fontFamily: font.medium,
-    fontSize: fontSize.tiny,
-    lineHeight: lineHeight.tiny,
-    color: colors.primary,
-    backgroundColor: colors.surface,
-    borderRadius: radius.pill,
-    paddingHorizontal: space.sm,
-    paddingVertical: space.xs,
-    overflow: 'hidden',
   },
   section: {
     borderTopWidth: 1,
@@ -542,20 +377,25 @@ const localStyles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    paddingVertical: space.sm,
+    paddingVertical: space.md,
     borderBottomWidth: 1,
     borderBottomColor: colors.neutral,
   },
-  sessionPress: {
-    flex: 1,
+  recordingRow: {
+    minHeight: minTouch,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    minHeight: minTouch,
+    paddingVertical: space.sm,
+    paddingHorizontal: space.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.neutral,
+    borderRadius: radius.sm,
   },
   sessionIcon: {
-    width: 40,
-    height: 40,
+    width: layout.cardIconSize,
+    height: layout.cardIconSize,
     borderRadius: radius.sm,
     backgroundColor: colors.surface,
     alignItems: 'center',
@@ -570,99 +410,8 @@ const localStyles = StyleSheet.create({
     color: colors.deep,
     textAlign: 'right',
   },
-  compactButton: { minHeight: 40, paddingHorizontal: space.md },
-  inlineAction: { alignSelf: 'flex-start', marginBottom: space.sm },
-  modules: { gap: space.sm },
-  modulesTitle: {
-    fontFamily: font.bold,
-    fontSize: fontSize.section,
-    lineHeight: lineHeight.section,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'right',
-    marginBottom: space.xs,
-  },
-  moduleBlock: { gap: space.xs },
-  moduleDivider: {
-    borderTopWidth: 1,
-    borderTopColor: colors.neutral,
-    marginTop: space.md,
-    paddingTop: space.md,
-  },
-  moduleHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    marginBottom: space.xs,
-  },
-  moduleNumber: {
-    width: 40,
-    height: 40,
-    borderRadius: radius.sm,
-    backgroundColor: colors.selected,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  moduleNumberText: {
-    fontFamily: font.bold,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    color: colors.primary,
-    textAlign: 'center',
-    writingDirection: 'ltr',
-  },
-  moduleCopy: { flex: 1, gap: 1 },
-  moduleTitle: {
-    fontFamily: font.bold,
-    fontSize: fontSize.bodyLarge,
-    lineHeight: lineHeight.bodyLarge,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'right',
-  },
-  lessonRow: {
-    minHeight: minTouch + 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.sm,
-    paddingHorizontal: space.xs,
-    borderBottomWidth: 1,
-    borderBottomColor: colors.neutral,
-  },
-  journeyMarker: { alignSelf: 'stretch', width: 24, alignItems: 'center', justifyContent: 'center' },
-  journeyOrdinal: { color: colors.primary, fontSize: fontSize.tiny, fontWeight: '700', textAlign: 'center' },
-  journeyConnector: { flex: 1, minHeight: 8, width: 2, backgroundColor: colors.selected },
-  lessonIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: radius.sm,
-    backgroundColor: colors.soft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  lessonCopy: { flex: 1, gap: 1 },
-  lessonTitle: {
-    fontFamily: font.bold,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'right',
-  },
-  empty: {
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.xxl,
-  },
-  emptyTitle: {
-    fontFamily: font.bold,
-    fontSize: fontSize.bodyLarge,
-    lineHeight: lineHeight.bodyLarge,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'center',
-  },
+  sessionActions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: space.sm },
+  compactButton: { minHeight: minTouch, paddingHorizontal: space.md },
+  unit: { gap: space.sm },
   pressed: { opacity: 0.8 },
-  footer: { height: space.lg },
 });

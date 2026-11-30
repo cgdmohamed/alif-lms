@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
+  AccessibilityInfo,
   Pressable,
+  ScrollView,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -27,6 +29,7 @@ import { subscribeLiveActivity } from '../live/liveActivityEvents';
 import { RtcVideoView } from '../rtc/RtcVideoView';
 import { useLiveKitRoom, type RtcQuality, type RtcStatus } from '../rtc/useLiveKitRoom';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space } from '../theme';
+import { rtlViewProps } from '../webRtl';
 import { VideoPlayer } from '../video/VideoPlayer';
 
 type Credentials = {
@@ -102,10 +105,20 @@ const localStyles = StyleSheet.create({
     left: 0,
     right: 0,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
-    gap: space.sm,
+    alignContent: 'flex-start',
+    justifyContent: 'flex-start',
+    gap: space.xs,
     paddingHorizontal: space.md,
     paddingBottom: space.md,
+  },
+  announcement: {
+    position: 'absolute',
+    width: 1,
+    height: 1,
+    opacity: 0,
+    overflow: 'hidden',
   },
   topShade: {
     position: 'absolute',
@@ -115,8 +128,14 @@ const localStyles = StyleSheet.create({
     height: 110,
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
-  topContent: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  titleBlock: { flex: 1, gap: 2 },
+  topContent: {
+    width: '100%',
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.xs,
+  },
+  titleBlock: { flexGrow: 1, flexBasis: 150, minWidth: 0, gap: 2 },
   title: {
     fontFamily: font.bold,
     color: '#fff',
@@ -196,11 +215,14 @@ const localStyles = StyleSheet.create({
   },
   endedActions: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: space.sm },
   watchButton: {
+    minHeight: minTouch,
     borderRadius: radius.sm,
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.4)',
     paddingHorizontal: space.lg,
     paddingVertical: space.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   watchText: {
     fontFamily: font.bold,
@@ -235,9 +257,11 @@ const localStyles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
+  },
+  controlsContent: {
     flexDirection: 'row',
     alignItems: 'flex-end',
-    justifyContent: 'space-around',
+    justifyContent: 'center',
     gap: space.xs,
     paddingHorizontal: space.sm,
     paddingBottom: space.md,
@@ -346,7 +370,7 @@ export function LiveRoomScreen({
 }) {
   const insets = useSafeAreaInsets();
   const { me } = useAuth();
-  const { width, height } = useWindowDimensions();
+  const { width, height, fontScale } = useWindowDimensions();
   const landscape = width > height;
 
   const [credentials, setCredentials] = useState(() => credentialsFrom(token));
@@ -358,6 +382,8 @@ export function LiveRoomScreen({
   const [playbackUrl, setPlaybackUrl] = useState<string | null>(null);
   const [retryTick, setRetryTick] = useState(0);
   const [sessionState, setSessionState] = useState(session);
+  const [announcement, setAnnouncement] = useState('');
+  const previousStatus = useRef(sessionState.status);
   const [sheet, setSheet] = useState<Sheet>('none');
   const activityDraft = useRef<{ launchId: string; answer: ActivityAnswer } | null>(null);
   const [liveActivity, setLiveActivity] = useState<LiveActivityLaunchView | null>(null);
@@ -413,6 +439,20 @@ export function LiveRoomScreen({
   }, [session.id]);
 
   const sessionEnded = sessionState.status === 'ENDED' || sessionState.status === 'CANCELLED';
+
+  // Announce terminal/live transitions politely; the room chrome stays visual only.
+  useEffect(() => {
+    const previous = previousStatus.current;
+    if (previous === sessionState.status) return;
+    previousStatus.current = sessionState.status;
+    const message =
+      sessionState.status === 'LIVE' ? 'اللقاء بدأ الآن'
+        : sessionState.status === 'ENDED' ? 'انتهى اللقاء'
+          : sessionState.status === 'CANCELLED' ? 'أُلغي اللقاء' : '';
+    if (!message) return;
+    setAnnouncement(message);
+    AccessibilityInfo.announceForAccessibility(message);
+  }, [sessionState.status]);
 
   const handleStatusChange = useCallback((next: RtcStatus) => setStatus(next), []);
   const rtc = useLiveKitRoom({ onStatusChange: handleStatusChange });
@@ -569,9 +609,14 @@ export function LiveRoomScreen({
     ? { width: 160, height: 92, bottom: insets.bottom + 90 }
     : { width: 116, height: 84, bottom: insets.bottom + 90 };
   const topPadding = insets.top + space.sm;
+  const compactChrome = width < 360 || fontScale > 1.3;
+  const shadeHeight = topPadding + (compactChrome ? 160 : 110);
 
   return (
     <View style={localStyles.room}>
+      <Text accessible accessibilityLiveRegion="polite" style={localStyles.announcement}>
+        {announcement}
+      </Text>
       <View style={localStyles.stage}>
         {sessionEnded ? (
           <View style={localStyles.waiting}>
@@ -649,9 +694,9 @@ export function LiveRoomScreen({
 
         {!chromeHidden ? (
           <>
-            <View style={localStyles.topShade} />
-            <View style={[localStyles.topBar, { paddingTop: topPadding }]}>
-              <View style={localStyles.topContent}>
+            <View style={[localStyles.topShade, { height: shadeHeight }]} />
+            <View {...rtlViewProps} style={[localStyles.topBar, { paddingTop: topPadding }]}>
+              <View {...rtlViewProps} style={localStyles.topContent}>
                 {onLeave ? (
                   <Pressable
                     accessibilityRole="button"
@@ -696,7 +741,16 @@ export function LiveRoomScreen({
             </View>
 
             <View style={localStyles.controlsShade} />
-            <View style={[localStyles.controls, { paddingBottom: insets.bottom + space.sm }]}>
+            <ScrollView
+              {...rtlViewProps}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              style={localStyles.controls}
+              contentContainerStyle={[
+                localStyles.controlsContent,
+                { paddingBottom: insets.bottom + space.sm },
+              ]}
+            >
               {sessionEnded ? (
                 <Control icon="leave" label="العودة" danger onPress={leave} />
               ) : (
@@ -748,7 +802,7 @@ export function LiveRoomScreen({
                   <Control icon="leave" label="مغادرة" danger onPress={leave} />
                 </>
               )}
-            </View>
+            </ScrollView>
           </>
         ) : null}
       </View>

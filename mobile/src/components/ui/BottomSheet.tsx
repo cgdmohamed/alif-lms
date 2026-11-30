@@ -10,11 +10,22 @@ import { IconButton } from './IconButton';
 import { useReducedMotion } from './motion';
 import { Text } from './Typography';
 
-export function BottomSheet({ visible, title, close, children }: {
+export function BottomSheet({
+  visible,
+  title,
+  close,
+  children,
+  centerTitle = false,
+  ghostClose = false,
+  backdropColor,
+}: {
   visible: boolean;
   title: string;
   close: () => void;
   children: ReactNode;
+  centerTitle?: boolean;
+  ghostClose?: boolean;
+  backdropColor?: string;
 }) {
   const insets = useSafeAreaInsets();
   const reduced = useReducedMotion();
@@ -44,16 +55,25 @@ export function BottomSheet({ visible, title, close, children }: {
       }
     }}
   >
-    <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardAvoidingView style={[styles.overlay, backdropColor && { backgroundColor: backdropColor }]}
+      behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={StyleSheet.absoluteFill} accessible={false} focusable={false} onPress={close} />
       <Animated.View {...rtlViewProps} accessibilityViewIsModal aria-modal accessibilityRole="dialog"
         accessibilityLabel={title} style={[styles.sheet, { paddingBottom: insets.bottom + space.lg,
           opacity: entry, transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [32, 0] }) }],
         }]}>
         <View style={styles.handle} accessible={false} />
-        <View style={styles.header}>
-          <Text ref={heading} accessibilityRole="header" {...headingFocusProps} style={styles.title}>{title}</Text>
-          <IconButton icon="close" label="إغلاق" onPress={close} tone="muted" />
+        <View style={[styles.header, centerTitle && styles.headerCentered]}>
+          <View style={[styles.titleSlot, centerTitle && styles.titleSlotCentered]}
+            pointerEvents={centerTitle ? 'none' : undefined}>
+            <Text ref={heading} accessibilityRole="header" {...headingFocusProps}
+              style={[styles.title, centerTitle && styles.titleCentered]}>{title}</Text>
+          </View>
+          <IconButton icon="close" label="إغلاق" onPress={close} tone="muted"
+            style={[
+              ghostClose && styles.ghostClose,
+              centerTitle && styles.closeCenteredSheet,
+            ]} />
         </View>
         <ScrollView keyboardShouldPersistTaps="handled" style={styles.body} contentContainerStyle={styles.content}>
           {children}
@@ -69,7 +89,13 @@ const styles = StyleSheet.create({
     borderTopStartRadius: 28, borderTopEndRadius: 28, paddingHorizontal: space.lg },
   handle: { alignSelf: 'center', width: 44, height: 4, borderRadius: 2, backgroundColor: colors.border, marginTop: space.sm },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.sm },
-  title: { flex: 1, color: colors.deep, fontSize: fontSize.card, fontWeight: '700', textAlign: 'right' },
+  headerCentered: { position: 'relative' },
+  titleSlot: { flex: 1 },
+  titleSlotCentered: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  title: { color: colors.deep, fontSize: fontSize.card, fontWeight: '700', textAlign: 'right' },
+  titleCentered: { textAlign: 'center' },
+  ghostClose: { borderColor: 'transparent', backgroundColor: 'transparent' },
+  closeCenteredSheet: { marginStart: 'auto' },
   body: { flexGrow: 0, flexShrink: 1 },
   content: { gap: space.sm },
 });

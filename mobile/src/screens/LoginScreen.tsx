@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import {
+  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -11,8 +12,6 @@ import { Text } from '../components/ui/Typography';
 import { AppButton, ErrorBanner } from '../components/ui';
 import { AccessCodeInput } from '../components/auth/AccessCodeInput';
 import { AmbientBackground } from '../components/AmbientBackground';
-import { Arch, Sphere } from '../components/art/GeometricShapes';
-import { Icon } from '../components/Icon';
 import { isValidStudentCode, normalizeStudentCode } from '../auth/code';
 import { useAuth } from '../auth/AuthProvider';
 import {
@@ -21,7 +20,6 @@ import {
   fontSize,
   lineHeight,
   primaryTouch,
-  radius,
   space,
   styles,
 } from '../theme';
@@ -67,16 +65,14 @@ export function LoginScreen() {
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={localStyles.hero}>
-            <View style={localStyles.heroArt} pointerEvents="none" accessible={false} importantForAccessibility="no-hide-descendants">
-              <Arch size={132} opacity={0.5} />
-              <Sphere size={52} opacity={0.85} style={localStyles.sphere} />
-            </View>
-            <View style={localStyles.brand} accessible={false} importantForAccessibility="no-hide-descendants">
-              <Icon name="brand" size={26} color="#ffffff" />
-            </View>
-            <Text style={localStyles.heroTitle} accessibilityRole="header">منصة ألف</Text>
-            <Text style={localStyles.heroLine}>ادخل إلى مساحة تعلمك</Text>
+          <View style={localStyles.brand}>
+            <Image
+              source={require('../../assets/images/alif-logo.png')}
+              style={localStyles.logo}
+              resizeMode="contain"
+              accessible
+              accessibilityLabel="شعار ألف"
+            />
           </View>
 
           <View style={localStyles.form}>
@@ -127,53 +123,14 @@ const localStyles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: space.lg,
   },
-  hero: {
-    width: '100%',
-    minHeight: 212,
-    borderRadius: radius.sheet,
-    backgroundColor: colors.deep,
-    overflow: 'hidden',
-    paddingHorizontal: space.xl,
-    paddingTop: space.xl,
-    paddingBottom: space.xl,
-    marginBottom: space.xl,
-    justifyContent: 'flex-end',
-    gap: space.xs,
-  },
-  heroArt: {
-    position: 'absolute',
-    top: -space.md,
-    left: -space.lg,
-    alignItems: 'center',
-  },
-  sphere: {
-    position: 'absolute',
-    top: 4,
-    right: -space.xl,
-  },
   brand: {
-    width: 44,
-    height: 44,
-    borderRadius: radius.md,
-    backgroundColor: colors.primary,
+    width: '100%',
     alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: space.sm,
+    marginBottom: space.lg,
   },
-  heroTitle: {
-    fontFamily: font.black,
-    fontSize: fontSize.section,
-    lineHeight: lineHeight.section,
-    fontWeight: '900',
-    color: '#ffffff',
-    textAlign: 'right',
-  },
-  heroLine: {
-    fontFamily: font.regular,
-    fontSize: fontSize.body,
-    lineHeight: lineHeight.body,
-    color: colors.neutral,
-    textAlign: 'right',
+  logo: {
+    width: 96,
+    height: 96,
   },
   form: {
     width: '100%',
@@ -185,14 +142,14 @@ const localStyles = StyleSheet.create({
     lineHeight: lineHeight.label,
     fontWeight: '500',
     color: colors.deep,
-    textAlign: 'right',
+    textAlign: 'center',
   },
   helper: {
     fontFamily: font.regular,
     fontSize: fontSize.label,
     lineHeight: lineHeight.label,
     color: colors.muted,
-    textAlign: 'right',
+    textAlign: 'center',
   },
   footnote: {
     fontFamily: font.regular,

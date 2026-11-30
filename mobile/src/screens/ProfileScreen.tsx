@@ -1,15 +1,19 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api, formatDate } from '../api/client';
 import type { AccessDenialReason, StudentProfile } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { isStudentSession } from '../auth/roles';
 import {
   AppButton,
   Badge,
   ConfirmDialog,
   ErrorBanner,
   IconButton,
+  normalizeProgress,
+  ProgressBar,
+  ProgressRing,
   SegmentedControl,
 } from '../components/ui';
 import { Icon } from '../components/Icon';
@@ -17,8 +21,8 @@ import { Sphere } from '../components/art/GeometricShapes';
 import { AchievementList } from '../components/ui/Achievements';
 import { CompletionHistory } from '../components/ui/CompletionHistory';
 import { AnimatedCounter } from '../components/ui/LearningArtwork';
-import { ProgressBar, ProgressRing } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
+import { ltrViewProps, rtlViewProps } from '../webRtl';
 import {
   colors,
   font,
@@ -67,6 +71,7 @@ const localStyles = StyleSheet.create({
     backgroundColor: colors.deep,
     padding: space.lg,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     alignItems: 'center',
     gap: space.md,
   },
@@ -84,7 +89,7 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  heroCopy: { flex: 1, gap: space.xs },
+  heroCopy: { flex: 1, flexBasis: 160, minWidth: 0, gap: space.xs },
   heroName: {
     fontFamily: font.bold,
     fontSize: fontSize.card,
@@ -117,6 +122,7 @@ const localStyles = StyleSheet.create({
     color: colors.deep,
     textAlign: 'right',
   },
+  codeRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   codeWrap: {
     alignSelf: 'flex-start',
     backgroundColor: colors.selected,
@@ -133,8 +139,22 @@ const localStyles = StyleSheet.create({
     textAlign: 'left',
     writingDirection: 'ltr',
   },
-  infoRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md },
+  codeToggle: { paddingHorizontal: space.md },
+  codeToggleText: {
+    fontFamily: font.medium,
+    fontSize: fontSize.label,
+    lineHeight: lineHeight.label,
+    fontWeight: '500',
+  },
+  infoRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: space.xs,
+  },
   infoValue: {
+    flexShrink: 1,
     fontFamily: font.regular,
     fontSize: fontSize.label,
     lineHeight: lineHeight.label,
@@ -142,7 +162,17 @@ const localStyles = StyleSheet.create({
     textAlign: 'right',
   },
   ltr: { textAlign: 'left', writingDirection: 'ltr' },
-  learningOverview: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md, backgroundColor: colors.deep, padding: space.lg, borderRadius: radius.hero },
+  learningOverview: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: space.md,
+    backgroundColor: colors.deep,
+    padding: space.lg,
+    borderRadius: radius.hero,
+  },
+  overviewCopy: { flexGrow: 1, flexBasis: 160, minWidth: 0, gap: space.sm },
+  badgeRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
   insightGrid: { gap: space.md },
   insightGridWide: { flexDirection: 'row', alignItems: 'flex-start' },
   historyColumn: { flex: 2, minWidth: 0 },
@@ -157,7 +187,6 @@ const localStyles = StyleSheet.create({
     borderRadius: radius.md,
     padding: space.md,
     gap: space.xs,
-
   },
   statPrimary: { flexBasis: '100%', backgroundColor: colors.selected },
   statValue: {
@@ -168,9 +197,16 @@ const localStyles = StyleSheet.create({
     color: colors.primary,
     textAlign: 'right',
   },
-  timelineRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, paddingVertical: space.md, borderBottomWidth: 1, borderColor: colors.neutral },
+  timelineRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: space.md,
+    paddingVertical: space.md,
+    borderBottomWidth: 1,
+    borderColor: colors.neutral,
+  },
   timelineDot: { width: 10, height: 10, marginTop: 8, borderRadius: radius.pill, backgroundColor: colors.primary },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  rowBetween: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   sectionTabs: { minWidth: 560 },
   logout: { width: '100%' },
 });
@@ -181,7 +217,7 @@ function status(value: string): string {
 
 function InfoRow({ label, value, selectable = false, ltr = false }: { label: string; value: string; selectable?: boolean; ltr?: boolean }) {
   return (
-    <View style={localStyles.infoRow}>
+    <View {...rtlViewProps} style={localStyles.infoRow}>
       <Text style={theme.muted}>{label}</Text>
       <Text style={[localStyles.infoValue, ltr && localStyles.ltr]} selectable={selectable}>
         {value}
@@ -210,7 +246,7 @@ export function ProfileScreen() {
   const { me, session, logout } = useAuth();
   const { width, fontScale } = useWindowDimensions();
   const wide = width >= 700 && fontScale <= 1.35;
-  const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
+  const isStudent = isStudentSession(me, session);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(isStudent);
   const [refreshing, setRefreshing] = useState(false);
@@ -218,6 +254,38 @@ export function ProfileScreen() {
   const [section, setSection] = useState<ProfileSection>('overview');
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [codeRevealed, setCodeRevealed] = useState(false);
+
+  const identity = me ?? session?.user;
+  const globalRoles = me?.globalRoles?.length
+    ? me.globalRoles
+    : session?.user.globalRoles?.length
+      ? session.user.globalRoles
+      : identity?.globalRole
+        ? [identity.globalRole]
+        : [];
+  // Staff roles are the source of truth; a student membership must not relabel an owner.
+  const staffRole = globalRoles.find((role) => role.startsWith('PLATFORM_') && role !== 'NONE');
+  const roleLabel = staffRole
+    ? ROLE_LABELS[staffRole]
+    : isStudent
+      ? 'طالب'
+      : ROLE_LABELS[identity?.schoolRole ?? ''] ?? ROLE_LABELS[identity?.globalRole ?? ''] ?? 'عضو المدرسة';
+
+  const hasProgress = useMemo(
+    () => Boolean(profile?.courses.some((course) => normalizeProgress(course.progress?.pct) !== null)),
+    [profile],
+  );
+  const studentCode = profile?.identity.studentCode ?? null;
+  const codeLabel = !studentCode
+    ? '—'
+    : codeRevealed
+      ? studentCode
+      : '•'.repeat(Math.min(Math.max(studentCode.length, 6), 10));
+
+  useEffect(() => {
+    setCodeRevealed(false);
+  }, [profile?.identity.membershipId]);
 
   const load = useCallback(
     async (refresh = false) => {
@@ -262,7 +330,7 @@ export function ProfileScreen() {
       }
       keyboardShouldPersistTaps="handled"
     >
-      <View style={localStyles.heroCard}>
+      <View {...rtlViewProps} style={localStyles.heroCard}>
         <View
           style={localStyles.heroArt}
           accessible={false}
@@ -279,9 +347,7 @@ export function ProfileScreen() {
           <Text style={localStyles.heroEmail} selectable>
             {me?.email ?? session?.user.email}
           </Text>
-          <Text style={localStyles.heroRole}>
-            {isStudent ? 'طالب' : ROLE_LABELS[session?.user.schoolRole ?? me?.globalRole ?? ''] ?? 'عضو المدرسة'}
-          </Text>
+          <Text style={localStyles.heroRole}>{roleLabel}</Text>
         </View>
         {isStudent ? (
           <IconButton
@@ -303,32 +369,57 @@ export function ProfileScreen() {
 
           {profile ? (
             <>
-              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-                <SegmentedControl
-                  accessibilityLabel="أقسام الملف الشخصي"
-                  value={section}
-                  onChange={setSection}
-                  options={SECTIONS.map((item) => ({ value: item.key, label: item.label }))}
-                  style={localStyles.sectionTabs}
-                />
-              </ScrollView>
+              <View {...rtlViewProps}>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                  <SegmentedControl
+                    accessibilityLabel="أقسام الملف الشخصي"
+                    value={section}
+                    onChange={setSection}
+                    options={SECTIONS.map((item) => ({ value: item.key, label: item.label }))}
+                    style={localStyles.sectionTabs}
+                  />
+                </ScrollView>
+              </View>
 
               {section === 'overview' ? (
                 <>
-                  <View style={localStyles.learningOverview}>
-                    <View style={{ flex: 1, minWidth: 120, gap: space.sm }}>
+                  <View {...rtlViewProps} style={localStyles.learningOverview}>
+                    <View style={localStyles.overviewCopy}>
                       <Text style={localStyles.heroName}>رحلتك التعليمية</Text>
-                      <Text style={localStyles.heroEmail}>{profile.summary.assignedCourses} دورات مسندة · {profile.summary.accessibleCourses} متاحة</Text>
-                      {!profile.courses.some(c => c.progress !== null) ? <Text style={localStyles.heroEmail}>لا توجد بيانات تقدّم بعد</Text> : null}
+                      <View {...rtlViewProps} style={localStyles.badgeRow}>
+                        <Badge label={`${profile.summary.assignedCourses} دورات مسندة`} tone="primary" />
+                        <Badge label={`${profile.summary.accessibleCourses} متاحة`} tone="success" />
+                      </View>
+                      {hasProgress ? (
+                        <ProgressBar value={profile.summary.averageProgress} label="متوسط التقدّم" />
+                      ) : (
+                        <Text style={localStyles.heroEmail}>لا توجد بيانات تقدّم بعد</Text>
+                      )}
                     </View>
-                    {profile.courses.some(c => c.progress !== null) ? <ProgressRing value={profile.summary.averageProgress} dark label="متوسط التقدّم" /> : null}
+                    {hasProgress ? (
+                      <ProgressRing value={profile.summary.averageProgress} dark label="متوسط التقدّم" />
+                    ) : null}
                   </View>
                   <View style={theme.card}>
                     <Text style={localStyles.cardTitle}>بياناتي الدراسية</Text>
-                    <View style={localStyles.codeWrap}>
-                      <Text style={localStyles.codeText} selectable>
-                        {profile.identity.studentCode ?? '—'}
-                      </Text>
+                    <View {...rtlViewProps} style={localStyles.codeRow}>
+                      <View {...ltrViewProps} style={localStyles.codeWrap}>
+                        <Text
+                          style={localStyles.codeText}
+                          selectable={codeRevealed && Boolean(studentCode)}
+                          accessibilityLabel={codeRevealed ? `رمز الدخول ${studentCode ?? '—'}` : 'رمز الدخول مخفي'}
+                        >
+                          {codeLabel}
+                        </Text>
+                      </View>
+                      <AppButton
+                        label={codeRevealed ? 'إخفاء الرمز' : 'إظهار الرمز'}
+                        icon={codeRevealed ? 'check' : 'lock'}
+                        variant="quiet"
+                        onPress={() => setCodeRevealed((value) => !value)}
+                        style={localStyles.codeToggle}
+                        textStyle={localStyles.codeToggleText}
+                      />
                     </View>
                     <Text style={theme.tiny}>رمز الدخول — يُستخدم لتسجيل الدخول فقط</Text>
                     <View style={theme.divider} />
@@ -344,7 +435,7 @@ export function ProfileScreen() {
                     </View>
                     <View style={localStyles.achievementColumn}>
                       {profile.achievements ? <AchievementList achievements={profile.achievements} /> : null}
-                      <View style={localStyles.statGrid}>
+                      <View {...rtlViewProps} style={localStyles.statGrid}>
                         <Stat label="بنود تقييم مسجّلة" value={profile.summary.quizAttempts} />
                         <Stat label="تسليمات" value={profile.summary.submissions} />
                         <Stat label="الحضور ضمن آخر ٢٠ لقاءً" value={profile.summary.attendedSessions} primary />
@@ -362,7 +453,7 @@ export function ProfileScreen() {
                   ) : (
                     profile.courses.map((course) => (
                       <View key={course.courseId} style={theme.listItem}>
-                        <View style={localStyles.rowBetween}>
+                        <View {...rtlViewProps} style={localStyles.rowBetween}>
                           <Text style={theme.text}>{course.title}</Text>
                           <AccessBadge access={course.access} />
                         </View>
@@ -390,7 +481,7 @@ export function ProfileScreen() {
                   ) : (
                     profile.submissions.map((submission) => (
                       <View key={submission.id} style={theme.listItem}>
-                        <View style={localStyles.rowBetween}>
+                        <View {...rtlViewProps} style={localStyles.rowBetween}>
                           <Text style={theme.text}>{submission.lessonTitle}</Text>
                           <Badge status={submission.status} />
                         </View>
@@ -414,7 +505,7 @@ export function ProfileScreen() {
                   ) : (
                     profile.liveSessions.map((sessionItem) => (
                       <View key={sessionItem.id} style={theme.listItem}>
-                        <View style={localStyles.rowBetween}>
+                        <View {...rtlViewProps} style={localStyles.rowBetween}>
                           <Text style={theme.text}>{sessionItem.course.title}</Text>
                           <Badge status={sessionItem.status} icon />
                         </View>
@@ -445,7 +536,7 @@ export function ProfileScreen() {
                     <Text style={theme.muted}>لا يوجد نشاط مسجّل بعد.</Text>
                   ) : (
                     profile.activity.map((item, index) => (
-                      <View key={`${item.type}-${index}`} style={localStyles.timelineRow}>
+                      <View {...rtlViewProps} key={`${item.type}-${index}`} style={localStyles.timelineRow}>
                         <View style={localStyles.timelineDot} />
                         <View style={{ flex: 1, gap: space.xs }}>
                           <Text style={theme.text}>{item.label}</Text>
@@ -464,7 +555,7 @@ export function ProfileScreen() {
           <Text style={localStyles.cardTitle}>المدارس</Text>
           {me?.memberships.length ? (
             me.memberships.map((membership) => (
-              <View key={membership.schoolId} style={{ marginBottom: space.sm }}>
+              <View {...rtlViewProps} key={membership.schoolId} style={{ marginBottom: space.sm }}>
                 <Text style={theme.text}>
                   {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
                 </Text>

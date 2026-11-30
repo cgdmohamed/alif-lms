@@ -1,31 +1,30 @@
-import { useCallback, useEffect, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View, type NativeSyntheticEvent, type NativeScrollEvent } from 'react-native';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  View,
+  type NativeSyntheticEvent,
+  type NativeScrollEvent,
+} from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api, getLiveSessionToken } from '../api/client';
 import type { LiveSession, Paginated, RtcToken } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { SessionCard } from '../components/SessionCard';
+import { SessionCard } from '../components/live/SessionCard';
+import { useSessionStatusChange } from '../components/live/useSessionStatusChange';
+import { byScheduledTime, canManageSession, classifySessions } from '../components/schedule/sessionModel';
+import { useScheduleNow } from '../components/schedule/useScheduleNow';
 import {
   AppButton,
   CollapsibleSection,
-  ConfirmDialog,
   EmptyState,
   ErrorBanner,
 } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
-import {
-  colors,
-  font,
-  fontSize,
-  lineHeight,
-  radius,
-  space,
-  styles,
-} from '../theme';
+import { colors, font, fontSize, lineHeight, space, styles } from '../theme';
 
 const PAGE_SIZE = 10;
-
-type StatusAction = { session: LiveSession; action: 'start' | 'end' };
 
 export function LiveScreen({
   onJoin,
@@ -42,8 +41,7 @@ export function LiveScreen({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [confirming, setConfirming] = useState<StatusAction | null>(null);
-  const [busy, setBusy] = useState(false);
+  const now = useScheduleNow();
 
   const load = useCallback(
     async (mode: 'initial' | 'more' | 'refresh' = 'initial') => {
@@ -77,23 +75,15 @@ export function LiveScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const applyStatus = async () => {
-    if (!confirming) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await api(`/live/sessions/${confirming.session.id}/${confirming.action}`, { method: 'POST' });
-      setConfirming(null);
-      await load('refresh');
-    } catch (err) {
-      setError(err);
-      setConfirming(null);
-    } finally {
-      setBusy(false);
-    }
-  };
+  const reload = useCallback(() => load('refresh'), [load]);
+  const status = useSessionStatusChange({
+    onApplied: reload,
+    onError: setError,
+    onClearError: () => setError(null),
+  });
 
   const join = async (session: LiveSession) => {
+    // The token endpoint stamps attendance; issue it only on an explicit press.
     setError(null);
     try {
       const token = await getLiveSessionToken(session.id);
@@ -104,24 +94,22 @@ export function LiveScreen({
   };
 
   const initial = loading && sessions.length === 0;
-  const now = Date.now();
-  const current = sessions.filter(
-    (session) => session.status === 'LIVE' || new Date(session.scheduledAt).getTime() >= now,
-  );
-  const past = sessions.filter(
-    (session) => session.status !== 'LIVE' && new Date(session.scheduledAt).getTime() < now,
-  );
+  const grouped = useMemo(() => classifySessions(sessions, now), [sessions, now]);
+  const current = useMemo(() => {
+    const rank = (session: LiveSession) => (session.status === 'LIVE' ? 0 : 1);
+    return [...grouped.live, ...grouped.upcoming].sort(
+      (a, b) => rank(a) - rank(b) || byScheduledTime(a, b),
+    );
+  }, [grouped]);
+  const past = grouped.past;
 
   const renderCard = (session: LiveSession) => (
     <SessionCard
       key={session.id}
       session={session}
-      canManage={
-        me?.id === session.instructorId ||
-        me?.schoolRole === 'SCHOOL_ADMIN' ||
-        me?.globalRole === 'PLATFORM_OWNER'
-      }
-      onChangeStatus={(item, action) => setConfirming({ session: item, action })}
+      now={now}
+      canManage={canManageSession(me, session)}
+      onChangeStatus={status.request}
       onJoin={(item) => void join(item)}
     />
   );
@@ -159,12 +147,7 @@ export function LiveScreen({
       ) : null}
 
       {past.length > 0 || initial ? (
-        <CollapsibleSection
-          key={current.length === 0 ? 'past-open' : 'past-closed'}
-          title="اللقاءات السابقة"
-          count={past.length}
-          defaultExpanded={current.length === 0}
-        >
+        <CollapsibleSection title="اللقاءات السابقة" count={past.length} defaultExpanded={initial}>
           {past.length === 0 ? (
             <EmptyState icon="clock" title="لا توجد لقاءات سابقة" reason="ستظهر اللقاءات المنتهية هنا بعد انعقادها." />
           ) : (
@@ -182,36 +165,12 @@ export function LiveScreen({
         />
       ) : null}
 
-      <ConfirmDialog
-        visible={Boolean(confirming)}
-        title={confirming?.action === 'end' ? 'إنهاء اللقاء؟' : 'بدء اللقاء؟'}
-        message={
-          confirming?.action === 'end'
-            ? 'سيتوقف اللقاء فوراً ولن يتمكن الطلاب من الانضمام إليه.'
-            : 'سيبدأ اللقاء الآن ويصبح متاحاً للطلاب للانضمام.'
-        }
-        consequence={`اللقاء: ${confirming?.session.course?.title ?? 'لقاء مباشر'}`}
-        destructive={confirming?.action === 'end'}
-        confirmLabel={confirming?.action === 'end' ? 'إنهاء اللقاء' : 'بدء اللقاء'}
-        busy={busy}
-        onConfirm={() => void applyStatus()}
-        onCancel={() => setConfirming(null)}
-      />
+      {status.dialog}
     </ScrollView>
   );
 }
 
 const localStyles = StyleSheet.create({
-  intro: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  introIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.md,
-    backgroundColor: colors.selected,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  introCopy: { flex: 1, gap: space.xs },
   section: { gap: space.sm },
   sectionTitle: {
     fontFamily: font.bold,

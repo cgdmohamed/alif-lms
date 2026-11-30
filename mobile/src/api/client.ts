@@ -16,13 +16,16 @@ const configuredUrl =
   (Constants.expoConfig?.extra?.apiUrl as string | undefined) ??
   'http://localhost:4000/api/v1';
 export const API_URL = configuredUrl.replace(/\/$/, '');
-/** Turns the server's safe video URL into a playable absolute URL. */
-export function resolveVideoUrl(videoUrl?: string | null): string | null {
-  if (!videoUrl) return null;
-  if (/^https?:\/\//i.test(videoUrl)) return videoUrl;
-  if (!/^\/media\//.test(videoUrl)) return null;
-  return `${API_URL.replace(/\/api\/v1\/?$/, '')}${videoUrl}`;
+/** Turns a server-issued media path (`/media/...`) into an absolute URL. */
+export function resolveMediaUrl(mediaUrl?: string | null): string | null {
+  if (!mediaUrl) return null;
+  if (/^https?:\/\//i.test(mediaUrl)) return mediaUrl;
+  if (!/^\/media\//.test(mediaUrl)) return null;
+  return `${API_URL.replace(/\/api\/v1\/?$/, '')}${mediaUrl}`;
 }
+
+/** The lesson player uses the same resolver; both covers and videos live under /media. */
+export const resolveVideoUrl = resolveMediaUrl;
 
 const SESSION_KEY = 'alif.mobile.session';
 type Listener = () => void;

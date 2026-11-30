@@ -3,7 +3,8 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
-import { colors, elevation, fontSize, font, minTouch, radius, space } from '../../theme';
+import { colors, elevation, fontSize, font, layout, minTouch, radius, space } from '../../theme';
+import { rtlViewProps } from '../../webRtl';
 
 /**
  * Shared V2 row for real student learning lists (quizzes and assignments).
@@ -31,6 +32,7 @@ export function LearningListCard({
 }) {
   return (
     <Pressable
+      {...rtlViewProps}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? title}
       accessibilityHint={accessibilityHint ?? actionLabel}
@@ -77,8 +79,8 @@ const localStyles = StyleSheet.create({
   },
   pressed: { transform: [{ scale: 0.98 }] },
   iconWrap: {
-    width: 44,
-    height: 44,
+    width: layout.cardIconSize,
+    height: layout.cardIconSize,
     borderRadius: radius.md,
     backgroundColor: colors.selected,
     alignItems: 'center',

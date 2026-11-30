@@ -10,55 +10,20 @@ import {
   View,
 } from 'react-native';
 import { Text } from '../components/ui/Typography';
-import { api } from '../api/client';
+import { api, resolveMediaUrl } from '../api/client';
 import type { Course, Paginated, StudentProfile } from '../api/types';
-import { Arch, Capsule, Sphere } from '../components/art/GeometricShapes';
 import { useAuth } from '../auth/AuthProvider';
-import { ProgressBar, ProgressRing } from '../components/ui/Progress';
+import { normalizeProgress, ProgressBar } from '../components/ui/Progress';
 import { Icon } from '../components/Icon';
-import { AppButton, ErrorBanner } from '../components/ui';
-import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { AppButton, EmptyState, ErrorBanner } from '../components/ui';
+import { DetailSkeleton } from '../components/ui/Skeleton';
+import { WelcomeCard } from '../components/WelcomeCard';
+import { UpcomingMeetings } from '../components/UpcomingMeetings';
+import { colors, font, fontSize, layout, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { rtlViewProps } from '../webRtl';
 import type { MobileTabKey } from '../components/TabBar';
 
 const PAGE_SIZE = 10;
-
-function LoadingRows() {
-  return (
-    <View
-      style={localStyles.loading}
-      accessible
-      accessibilityLabel="جارٍ التحميل"
-      accessibilityLiveRegion="polite"
-    >
-      <View style={[styles.skeleton, localStyles.loadingTitle]} />
-      {[0, 1, 2, 3].map((row) => (
-        <View key={row} style={[styles.skeleton, { height: 12, width: row % 2 ? '84%' : '96%' }]} />
-      ))}
-    </View>
-  );
-}
-
-function EmptyCourses({ onRefresh }: { onRefresh: () => void }) {
-  return (
-    <View style={localStyles.empty}>
-      <View style={localStyles.emptyArt} pointerEvents="none" accessible={false}>
-        <Arch size={116} opacity={0.9} />
-        <Sphere size={44} style={localStyles.emptySphere} />
-      </View>
-      <Text style={localStyles.emptyTitle}>لا توجد دورات متاحة لك بعد</Text>
-      <Text style={localStyles.emptyBody}>ستظهر هنا الدورات المسندة إليك.</Text>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="تحديث القائمة"
-        onPress={onRefresh}
-        style={localStyles.textAction}
-        hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-      >
-        <Text style={localStyles.textActionLabel}>تحديث القائمة</Text>
-      </Pressable>
-    </View>
-  );
-}
 
 export function CoursesScreen(props: {
   onSelect: (courseId: string) => void;
@@ -83,7 +48,6 @@ export function CoursesScreen(props: {
   const refresh = () => { setProfileRefresh(v => v + 1); void load('refresh'); };
   const [courses, setCourses] = useState<Course[]>([]);
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState(0);
   const [hasMore, setHasMore] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
@@ -103,7 +67,6 @@ export function CoursesScreen(props: {
         );
         setCourses((current) => (mode === 'more' ? [...current, ...result.items] : result.items));
         setPage(result.page);
-        setTotal(result.total);
         setHasMore(result.page < result.totalPages);
         setError(null);
       } catch (err) {
@@ -123,7 +86,8 @@ export function CoursesScreen(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const initial = loading && courses.length === 0;
+  const initial = loading && courses.length === 0 && !error;
+  const studentProfile = isStudent ? profile : null;
 
   return (
     <ScrollView
@@ -134,48 +98,46 @@ export function CoursesScreen(props: {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
       keyboardShouldPersistTaps="handled"
     >
-      {initial ? <LoadingRows /> : null}
+      {initial ? <DetailSkeleton rows={4} /> : null}
 
       <ErrorBanner error={error} fallback="تعذر تحميل الدورات" onRetry={() => void load('initial')} />
 
+      <WelcomeCard
+        name={me?.name}
+        schoolName={me?.memberships.find((membership) => membership.role === 'STUDENT')?.school.name
+          ?? me?.memberships[0]?.school.name}
+        details={studentProfile
+          ? [
+            `${studentProfile.summary.accessibleCourses} دورات متاحة`,
+            `${studentProfile.summary.attendedSessions} لقاءات حضرتها`,
+          ]
+          : undefined}
+        progress={studentProfile?.summary.averageProgress}
+        onOpenProfile={() => props.onQuickNavigate?.('profile')}
+      />
+
       {isStudent && profileFailed ? <Text style={styles.muted}>تعذر تحميل التقدّم. اسحب للتحديث.</Text> : null}
-      {isStudent && profile ? (
-        <View style={localStyles.learningHero}>
-          <View style={localStyles.learningCopy}>
-            <Text style={localStyles.learningTitle}>رحلتك التعليمية</Text>
-            <Text style={localStyles.learningText}>{profile.summary.accessibleCourses} دورات متاحة</Text>
-            <Text style={localStyles.learningText}>{profile.summary.attendedSessions} لقاءات حضرتها</Text>
-          </View>
-          {profile.courses.some(c => c.progress !== null) ? <ProgressRing value={profile.summary.averageProgress} dark label="متوسط التقدّم" /> : <Text style={localStyles.learningText}>لا توجد بيانات تقدّم بعد</Text>}
-        </View>
-      ) : null}
-      {!initial && courses.length > 0 && !(isStudent && profile) ? (
-        <View style={localStyles.summary}>
-          <View style={localStyles.summaryCopy}>
-            <Text style={localStyles.summaryLabel}>دوراتك المتاحة</Text>
-            <Text style={localStyles.summaryValue}>
-              {total} {total === 1 ? 'دورة' : 'دورات'}
-            </Text>
-          </View>
-          <Capsule size={76} opacity={0.9} />
-        </View>
-      ) : null}
+
+      <UpcomingMeetings onOpenSchedule={() => props.onQuickNavigate?.('schedule')} />
 
       {courses.map((course, index) => {
         const modules = course._count?.modules ?? 0;
         const progress = isStudent ? profile?.courses.find(c => c.courseId === course.id)?.progress : null;
+        const pct = normalizeProgress(progress?.pct);
+        const cover = resolveMediaUrl(course.coverUrl);
         return (
           <Pressable
             key={course.id}
+            {...rtlViewProps}
             accessibilityRole="button"
-            accessibilityLabel={`${course.title}، ${modules} وحدات${progress ? `، التقدم ${progress.pct}%` : ''}`}
+            accessibilityLabel={`${course.title}، ${modules} وحدات${pct !== null ? `، التقدم ${Math.round(pct)}%` : ''}`}
             accessibilityHint="افتح الدورة"
             onPress={() => onSelect(course.id)}
             style={({ pressed }) => [localStyles.courseRow, pressed && localStyles.coursePressed]}
             hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
           >
-            {course.coverUrl ? (
-              <Image source={{ uri: course.coverUrl }} style={localStyles.cover} />
+            {cover ? (
+              <Image source={{ uri: cover }} style={localStyles.cover} />
             ) : (
               <View style={localStyles.index}>
                 <Text style={localStyles.indexText}>{String(index + 1).padStart(2, '0')}</Text>
@@ -189,9 +151,9 @@ export function CoursesScreen(props: {
                 </Text>
               ) : null}
               <Text style={localStyles.courseMeta}>{modules} وحدات</Text>
-              {progress ? <>
-                <Text style={localStyles.courseMeta}>{progress.completedLessons} / {progress.totalLessons} مكتمل · {Math.round(progress.pct)}%</Text>
-                <ProgressBar value={progress.pct} />
+              {progress && pct !== null ? <>
+                <Text style={localStyles.courseMeta}>{progress.completedLessons} / {progress.totalLessons} مكتمل · {Math.round(pct)}%</Text>
+                <ProgressBar value={pct} />
               </> : isStudent && profile ? <Text style={styles.tiny}>لا توجد بيانات تقدّم</Text> : null}
             </View>
             <Icon name="forward" size={18} color={colors.muted} />
@@ -200,7 +162,13 @@ export function CoursesScreen(props: {
       })}
 
       {!initial && courses.length === 0 && !error ? (
-        <EmptyCourses onRefresh={() => void load('refresh')} />
+        <EmptyState
+          icon="course"
+          title="لا توجد دورات متاحة لك بعد"
+          reason="ستظهر هنا الدورات المسندة إليك."
+          actionLabel="تحديث القائمة"
+          onAction={() => void load('refresh')}
+        />
       ) : null}
 
       {hasMore ? (
@@ -218,48 +186,13 @@ export function CoursesScreen(props: {
 
 const localStyles = StyleSheet.create({
   content: {
-    paddingHorizontal: space.lg,
+    paddingHorizontal: layout.screenPadding,
     paddingTop: space.md,
     paddingBottom: space.xl,
     gap: space.sm,
   },
-  loading: { gap: space.md, paddingVertical: space.lg },
-  loadingTitle: { height: 20, width: '60%' },
-  summary: {
-    minHeight: 132,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: space.md,
-    borderRadius: radius.hero,
-    backgroundColor: colors.selected,
-    paddingHorizontal: space.lg,
-    paddingVertical: space.lg,
-    overflow: 'hidden',
-    marginBottom: space.sm,
-  },
-  learningHero: { backgroundColor: colors.deep, borderRadius: radius.hero, padding: space.lg, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
-  learningCopy: { flex: 1, minWidth: 120, gap: space.sm },
-  learningTitle: { color: colors.surface, fontSize: fontSize.section, fontWeight: '700', textAlign: 'right' },
-  learningText: { color: colors.neutral, fontSize: fontSize.label, textAlign: 'right' },
-  summaryCopy: { gap: space.xs },
-  summaryLabel: {
-    fontFamily: font.medium,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    color: colors.primary,
-    textAlign: 'right',
-  },
-  summaryValue: {
-    fontFamily: font.black,
-    fontSize: fontSize.title,
-    lineHeight: lineHeight.title,
-    fontWeight: '900',
-    color: colors.deep,
-    textAlign: 'right',
-  },
   courseRow: {
-    minHeight: minTouch + 52,
+    minHeight: minTouch + layout.cardIconSize,
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.md,
@@ -270,10 +203,15 @@ const localStyles = StyleSheet.create({
     borderRadius: radius.sm,
   },
   coursePressed: { backgroundColor: colors.activeSurface },
-  cover: { width: 52, height: 52, borderRadius: radius.sm, resizeMode: 'cover' },
+  cover: {
+    width: layout.cardIconSize,
+    height: layout.cardIconSize,
+    borderRadius: radius.sm,
+    resizeMode: 'cover',
+  },
   index: {
-    width: 52,
-    height: 52,
+    width: layout.cardIconSize,
+    height: layout.cardIconSize,
     borderRadius: radius.sm,
     backgroundColor: colors.soft,
     alignItems: 'center',
@@ -309,37 +247,6 @@ const localStyles = StyleSheet.create({
     lineHeight: lineHeight.tiny,
     color: colors.primary,
     textAlign: 'right',
-  },
-  empty: {
-    alignItems: 'center',
-    gap: space.sm,
-    paddingVertical: space.xxl,
-  },
-  emptyArt: { position: 'relative', marginBottom: space.md },
-  emptySphere: { position: 'absolute', top: -4, left: -16 },
-  emptyTitle: {
-    fontFamily: font.bold,
-    fontSize: fontSize.bodyLarge,
-    lineHeight: lineHeight.bodyLarge,
-    fontWeight: '700',
-    color: colors.deep,
-    textAlign: 'center',
-  },
-  emptyBody: {
-    fontFamily: font.regular,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    color: colors.muted,
-    textAlign: 'center',
-  },
-  textAction: { minHeight: minTouch, justifyContent: 'center', paddingHorizontal: space.md },
-  textActionLabel: {
-    fontFamily: font.bold,
-    fontSize: fontSize.label,
-    lineHeight: lineHeight.label,
-    color: colors.primary,
-    textDecorationLine: 'underline',
-    textAlign: 'center',
   },
   more: { marginTop: space.md },
 });

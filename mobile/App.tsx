@@ -4,14 +4,13 @@ import {
   Animated,
   findNodeHandle,
   I18nManager,
+  KeyboardAvoidingView,
   Platform,
   StatusBar,
   StyleSheet,
   View,
-  type TextInstance,
-  type NativeSyntheticEvent,
-  type NativeScrollEvent,
   useWindowDimensions,
+  type TextInstance,
 } from 'react-native';
 import { Text } from './src/components/ui/Typography';
 import {
@@ -21,7 +20,6 @@ import {
 } from 'react-native-safe-area-context';
 import {
   api,
-  getLiveSessionToken,
   getUnreadCount,
   markNotificationRead,
 } from './src/api/client';
@@ -33,9 +31,10 @@ import type {
   Session,
 } from './src/api/types';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
+import { isStudentSession } from './src/auth/roles';
 import { AmbientBackground } from './src/components/AmbientBackground';
-import { ErrorBoundary, IconButton } from './src/components/ui';
-import { useReducedMotion, useScreenEntry } from './src/components/ui/motion';
+import { ErrorBoundary, ScreenHeader } from './src/components/ui';
+import { useScreenEntry } from './src/components/ui/motion';
 import { TabBar, tabBarHeight, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
 import { forwardLiveActivityEvent } from './src/live/liveActivityEvents';
 import {
@@ -55,12 +54,10 @@ import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { QuizzesScreen } from './src/screens/QuizzesScreen';
 import { LiveRoomScreen } from './src/screens/LiveRoomScreen';
 import { LiveScreen } from './src/screens/LiveScreen';
-import { DesignLab } from './src/screens/DesignLab';
-import { AppButton } from './src/components/ui/AppButton';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { ScheduleScreen } from './src/screens/ScheduleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
-import { colors, fontSize, lineHeight, radius, space, styles } from './src/theme';
+import { colors, layout, space, styles } from './src/theme';
 import { loadAlifFonts } from './src/theme/fonts';
 import { rtlViewProps } from './src/webRtl';
 
@@ -91,11 +88,22 @@ function isStackRoute(route: Route): boolean {
   return route.key === 'course' || route.key === 'lesson' || route.key === 'room';
 }
 
-/** Student login is code-only; staff links are kept ready for a staff session. */
-function isStudentSession(me: Me | null, session: Session | null): boolean {
+function BootSplash() {
+  const insets = useSafeAreaInsets();
   return (
-    session?.user.schoolRole === 'STUDENT' ||
-    Boolean(me?.memberships.some((membership) => membership.role === 'STUDENT'))
+    <View
+      style={[
+        styles.screen,
+        styles.centered,
+        {
+          backgroundColor: colors.surface,
+          paddingTop: insets.top,
+          paddingBottom: insets.bottom,
+        },
+      ]}
+    >
+      <Text style={styles.muted}>جارٍ تحميل التطبيق...</Text>
+    </View>
   );
 }
 
@@ -107,10 +115,10 @@ function visibleMobileRoutes(me: Me | null, session: Session | null): MobileTabK
   return ['courses', 'schedule', 'live', 'notifications', 'profile'];
 }
 
-/** Bottom pill excludes schedule and notifications; they live in the header now. */
+/** Bottom pill excludes profile and notifications; they live in the header now. */
 function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey[] {
   return visibleMobileRoutes(me, session).filter(
-    (key) => key !== 'schedule' && key !== 'notifications',
+    (key) => key !== 'profile' && key !== 'notifications',
   );
 }
 
@@ -118,13 +126,10 @@ function Navigator() {
   const { session, me, ready } = useAuth();
   const insets = useSafeAreaInsets();
   const { fontScale } = useWindowDimensions();
-  // Keep the full scaled display line plus the original vertical breathing room.
-  const expandedTitleHeight = Math.ceil(lineHeight.display * Math.max(1, fontScale)) + space.md;
   // A real stack: every entry keeps its own back target. Switching tabs resets
   // the stack so a deep link can never leave a stale previous screen behind.
   const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
   const route = stack[stack.length - 1];
-  const reducedMotion = useReducedMotion();
   const screenEntry = useScreenEntry(
     route.key === 'lesson' ? route.lessonId : route.key === 'course' ? route.courseId : route.key,
     route.key === 'room' || !session,
@@ -137,11 +142,6 @@ function Navigator() {
     data: Record<string, unknown>;
   } | null>(null);
   const headerRef = useRef<TextInstance>(null);
-  const scrollY = useRef(new Animated.Value(0)).current;
-  const onHeaderScroll = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
-    scrollY.setValue(Math.max(0, event.nativeEvent.contentOffset.y));
-  }, [scrollY]);
-  useEffect(() => { scrollY.setValue(0); }, [route.key, scrollY]);
 
   const pushRoute = useCallback((next: Route) => {
     setStack((current) => [...current, next]);
@@ -185,15 +185,10 @@ function Navigator() {
         }
         return;
       }
-      // Live hints carry only an id: load the session and token, then fall back
-      // to the live tab if the user cannot join it.
-      const id = encodeURIComponent(target.sessionId);
-      void Promise.all([
-        api<LiveSession>(`/live/sessions/${id}`),
-        getLiveSessionToken(target.sessionId),
-      ])
-        .then(([live, token]) => openLinkedRoute({ key: 'room', session: live, token }, 'live'))
-        .catch(() => switchTab('live'));
+      // Live payloads carry only an id and no status/expiry. Token issuance stamps
+      // attendance, so never preflight it from a notification: open the live tab
+      // and let its existing availability rules decide whether joining is valid.
+      switchTab('live');
     },
     [me, session, openLinkedRoute, switchTab],
   );
@@ -281,28 +276,19 @@ function Navigator() {
       : route.key === 'room'
         ? route.session.course?.title ?? TITLES.room
         : TITLES[route.key];
+  // Home keeps its greeting; the inbox header owns its own unread/action row.
+  const showHeaderTitle = route.key !== 'courses' && route.key !== 'notifications';
 
-  // Move screen-reader focus to the new header after every navigation.
+  // Move screen-reader focus to the visible header after every navigation.
   useEffect(() => {
-    if (Platform.OS !== 'web') {
+    if (Platform.OS !== 'web' && showHeaderTitle && route.key !== 'room') {
       const handle = findNodeHandle(headerRef.current);
       if (handle) AccessibilityInfo.setAccessibilityFocus(handle);
     }
     AccessibilityInfo.announceForAccessibility(headerTitle);
-  }, [route.key, headerTitle]);
+  }, [route.key, headerTitle, showHeaderTitle]);
 
-  if (!ready) {
-    return (
-      <View
-        style={[styles.screen, styles.centered]}
-        accessible
-        accessibilityLiveRegion="polite"
-        accessibilityLabel="جارٍ تحميل التطبيق..."
-      >
-        <Text style={styles.muted}>جارٍ تحميل التطبيق...</Text>
-      </View>
-    );
-  }
+  if (!ready) return <BootSplash />;
   if (!session) return <LoginScreen />;
 
   const tabs = visibleMobileTabs(me, session);
@@ -325,63 +311,52 @@ function Navigator() {
     back();
   };
   const stacked = isStackRoute(route);
-  const expanded = !reducedMotion && (route.key === 'courses' || route.key === 'live');
-  const collapse = scrollY.interpolate({ inputRange: [0, 88], outputRange: [1, 0], extrapolate: 'clamp' });
-  const compact = scrollY.interpolate({ inputRange: [0, 88], outputRange: [0, 1], extrapolate: 'clamp' });
 
   return (
     <View {...rtlViewProps} style={[styles.screen, { backgroundColor: colors.surface }]}>
       <AmbientBackground />
       <StatusBar barStyle={inRoom ? 'light-content' : 'dark-content'} />
       {!inRoom ? (
-        <Animated.View {...rtlViewProps} style={[localStyles.headerShell, { paddingTop: insets.top,
-          backgroundColor: expanded ? scrollY.interpolate({
-            inputRange: [0, 88], outputRange: ['rgba(255,255,255,0)', colors.surface], extrapolate: 'clamp',
-          }) : colors.surface,
-        }]}>
-          <View style={localStyles.headerRow}>
-            {stacked ? (
-              <IconButton icon="back" label="رجوع" onPress={back} style={localStyles.action} tone="muted" />
-            ) : null}
-            <Animated.View style={[localStyles.titleSlot, expanded && { opacity: compact }]}>
-              <Text ref={headerRef} accessibilityRole="header" numberOfLines={2}
-                style={[localStyles.compactTitle, stacked && localStyles.focusTitle]}>
-                {headerTitle}
-              </Text>
-            </Animated.View>
-            {!stacked ? (
-              <View style={localStyles.headerActions}>
-                {route.key !== 'schedule' ? (
-                  <IconButton icon="schedule" label="الجدول" onPress={() => switchTab('schedule')} style={localStyles.action} />
-                ) : null}
-                {route.key !== 'notifications' ? (
-                  <View style={localStyles.actionWrap}>
-                    <IconButton icon="notifications"
-                      label={unread > 0 ? `الإشعارات، ${unread} إشعارات غير مقروءة` : 'الإشعارات'}
-                      onPress={() => switchTab('notifications')} style={localStyles.action} />
-                    {unread > 0 ? <View pointerEvents="none" style={localStyles.badge}><Text style={localStyles.badgeText}>{unread > 99 ? '99+' : String(unread)}</Text></View> : null}
-                  </View>
-                ) : null}
-              </View>
-            ) : null}
-          </View>
-          {expanded ? (
-            <Animated.View style={{ height: scrollY.interpolate({ inputRange: [0, 88], outputRange: [expandedTitleHeight, 0], extrapolate: 'clamp' }), opacity: collapse, overflow: 'hidden' }}>
-              <Text style={localStyles.largeTitle} accessible={false} importantForAccessibility="no">{headerTitle}</Text>
-            </Animated.View>
-          ) : null}
-        </Animated.View>
+        <View {...rtlViewProps} style={[localStyles.headerShell, { paddingTop: insets.top }]}>
+          <ScreenHeader
+            ref={headerRef}
+            title={showHeaderTitle ? headerTitle : undefined}
+            back={stacked}
+            onBack={back}
+            onProfile={
+              !stacked && route.key !== 'profile' && route.key !== 'notifications'
+                ? () => switchTab('profile')
+                : undefined
+            }
+            onNotifications={
+              !stacked && route.key !== 'notifications' ? () => switchTab('notifications') : undefined
+            }
+            unreadCount={unread}
+          />
+        </View>
       ) : null}
 
-      <Animated.View
-        style={[{
-          flex: 1,
-          // Reserve space so the floating pill never covers content or sticky actions.
-          paddingBottom: inRoom ? 0 : stacked ? insets.bottom : tabBarHeight(fontScale) + 24 + insets.bottom,
-        }, !inRoom && screenEntry]}
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        keyboardVerticalOffset={insets.top}
       >
+        <Animated.View
+          style={[{
+            flex: 1,
+            // Reserve exactly the floating pill's occupied area plus breathing room.
+            paddingBottom: inRoom
+              ? 0
+              : stacked
+                ? insets.bottom
+                : tabBarHeight(fontScale) + layout.tabBottomGap + insets.bottom + space.sm,
+          }, !inRoom && screenEntry]}
+        >
         {route.key === 'courses' && (
-          <CoursesScreen onScroll={onHeaderScroll} onSelect={(courseId) => pushRoute({ key: 'course', courseId })} />
+          <CoursesScreen
+            onSelect={(courseId) => pushRoute({ key: 'course', courseId })}
+            onQuickNavigate={(key) => switchTab(key)}
+          />
         )}
         {route.key === 'quizzes' && (
           <QuizzesScreen
@@ -416,11 +391,13 @@ function Navigator() {
           />
         )}
         {route.key === 'live' && (
-          <LiveScreen onScroll={onHeaderScroll} onJoin={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })} />
+          <LiveScreen onJoin={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })} />
         )}
         {route.key === 'schedule' && (
           <ScheduleScreen
             onJoin={(liveSession, token) => pushRoute({ key: 'room', session: liveSession, token })}
+            onOpenCourse={(courseId) => pushRoute({ key: 'course', courseId })}
+            onOpenLesson={(courseId, lessonId) => pushRoute({ key: 'lesson', courseId, lessonId })}
           />
         )}
         {route.key === 'room' && (
@@ -432,11 +409,14 @@ function Navigator() {
             unreadCount={unread}
             pushAccess={pushAccess}
             onUnreadChange={setUnread}
+            onUnreadRefresh={() => void refreshUnread()}
             onOpen={(notification) => applyNotification(resolveNotificationTarget(notification.payload))}
+            onNavigateProfile={() => switchTab('profile')}
           />
         )}
         {route.key === 'profile' && <ProfileScreen />}
-      </Animated.View>
+        </Animated.View>
+      </KeyboardAvoidingView>
 
       {!inRoom && !stacked ? (
         <TabBar
@@ -452,7 +432,6 @@ function Navigator() {
 
 export default function App() {
   const [fontsReady, setFontsReady] = useState(false);
-  const [labOpen, setLabOpen] = useState(false);
 
   useEffect(() => {
     // V2 keyboard affordance: web only, and only for keyboard-visible focus.
@@ -484,47 +463,25 @@ export default function App() {
     void loadAlifFonts().finally(() => setFontsReady(true));
   }, []);
 
-  if (!fontsReady) {
-    return (
-      <View style={[styles.screen, styles.centered, { backgroundColor: colors.surface }]}>
-        <Text style={styles.muted}>جارٍ تحميل التطبيق...</Text>
-      </View>
-    );
-  }
-
   return (
     <ErrorBoundary>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
-        <AuthProvider>
-          {__DEV__ && labOpen ? <DesignLab onClose={() => setLabOpen(false)} /> : <Navigator />}
-          {__DEV__ && !labOpen ? <View style={{ position: 'absolute', bottom: 110, left: 8 }}><AppButton label="Dev Lab" variant="quiet" onPress={() => setLabOpen(true)} /></View> : null}
-        </AuthProvider>
+        {fontsReady ? (
+          <AuthProvider>
+            <Navigator />
+          </AuthProvider>
+        ) : (
+          <BootSplash />
+        )}
       </SafeAreaProvider>
     </ErrorBoundary>
   );
 }
 
 const localStyles = StyleSheet.create({
-  headerShell: { paddingHorizontal: space.lg, paddingBottom: space.xs },
-  headerRow: { minHeight: 56, flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  titleSlot: { flex: 1, minWidth: 0 },
-  compactTitle: { fontSize: fontSize.bodyLarge, lineHeight: lineHeight.bodyLarge, fontWeight: '700', color: colors.deep, textAlign: 'right' },
-  focusTitle: { textAlign: 'center' },
-  largeTitle: { fontSize: fontSize.display, lineHeight: lineHeight.display, fontWeight: '900', color: colors.deep, textAlign: 'right' },
-  headerActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  actionWrap: { position: 'relative' },
-  action: { backgroundColor: colors.surface, borderWidth: 0, borderRadius: radius.pill },
-  badge: {
-    position: 'absolute',
-    top: 2,
-    left: 2,
-    minWidth: 18,
-    minHeight: 18,
-    borderRadius: radius.pill,
-    backgroundColor: colors.coral,
-    paddingHorizontal: space.xs,
-    alignItems: 'center',
-    justifyContent: 'center',
+  headerShell: {
+    paddingHorizontal: layout.screenPadding,
+    paddingBottom: space.xs,
+    backgroundColor: 'transparent',
   },
-  badgeText: { color: colors.deep, fontSize: fontSize.tiny, fontWeight: '700' },
 });
