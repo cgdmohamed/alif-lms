@@ -14,7 +14,42 @@ definitions:
       name: Install Android SDK components
       script: |
         set -euo pipefail
-        sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" \
+        sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/Library/Android/sdk}}"
+        mkdir -p "$sdk"
+        sdk="$(cd "$sdk" && pwd -P)"
+        export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+        printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$CM_ENV"
+
+        sdkmanager=""
+        for candidate in "$sdk/cmdline-tools/latest/bin/sdkmanager" "$sdk"/cmdline-tools/*/bin/sdkmanager; do
+          if [[ -x "$candidate" ]]; then
+            sdkmanager="$candidate"
+            break
+          fi
+        done
+        if [[ -z "$sdkmanager" ]]; then
+          sdkmanager="$(command -v sdkmanager || true)"
+        fi
+        if [[ -z "$sdkmanager" ]]; then
+          echo "Installing Android command-line tools 19.0"
+          temp="$(mktemp -d)"
+          trap 'rm -rf "$temp"' EXIT
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/commandlinetools-mac-13114758_latest.zip \
+            --output "$temp/cmdline-tools.zip"
+          printf '%s  %s\n' c3e06a1959762e89167d1cbaa988605f6f7c1d24 "$temp/cmdline-tools.zip" |
+            shasum -a 1 -c -
+          unzip -q "$temp/cmdline-tools.zip" -d "$temp"
+          mkdir -p "$sdk/cmdline-tools/19.0"
+          cp -R "$temp/cmdline-tools/." "$sdk/cmdline-tools/19.0/"
+          sdkmanager="$sdk/cmdline-tools/19.0/bin/sdkmanager"
+        fi
+
+        echo "Using sdkmanager: $sdkmanager"
+        # sdkmanager owns the exit status; yes normally gets SIGPIPE when it finishes.
+        (set +o pipefail; yes | "$sdkmanager" --sdk_root="$sdk" --licenses >/dev/null)
+        "$sdkmanager" --sdk_root="$sdk" \
+          "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" \
           "ndk;27.1.12297006" "cmake;3.22.1"
     - &install
       name: Install and check mobile dependencies
