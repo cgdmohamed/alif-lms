@@ -4,7 +4,8 @@ import {
   Modal, Platform, Pressable, ScrollView, StyleSheet, View, type TextInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, fontSize, motion, space } from '../../theme';
+import { colors, fontSize, layout, motion, space } from '../../theme';
+import { useResponsive } from '../../hooks/useResponsive';
 import { rtlViewProps } from '../../webRtl';
 import { IconButton } from './IconButton';
 import { useReducedMotion } from './motion';
@@ -28,6 +29,8 @@ export function BottomSheet({
   backdropColor?: string;
 }) {
   const insets = useSafeAreaInsets();
+  const { compact, width, height } = useResponsive();
+  const landscape = width > height;
   const reduced = useReducedMotion();
   const entry = useRef(new Animated.Value(1)).current;
   const heading = useRef<TextInstance>(null);
@@ -46,7 +49,8 @@ export function BottomSheet({
 
   const headingFocusProps = Platform.OS === 'web' ? { tabIndex: -1 as const } : {};
 
-  return <Modal visible={visible} transparent onRequestClose={close} statusBarTranslucent
+  return <Modal visible={visible} transparent onRequestClose={close} statusBarTranslucent navigationBarTranslucent
+    supportedOrientations={['portrait', 'landscape-left', 'landscape-right']}
     onShow={() => {
       if (Platform.OS === 'web') {
         (heading.current as unknown as { focus?: () => void })?.focus?.();
@@ -56,11 +60,15 @@ export function BottomSheet({
       }
     }}
   >
-    <KeyboardAvoidingView style={[styles.overlay, backdropColor && { backgroundColor: backdropColor }]}
+    <KeyboardAvoidingView style={[styles.overlay, backdropColor && { backgroundColor: backdropColor }, {
+      paddingLeft: insets.left + (compact ? 0 : space.lg),
+      paddingRight: insets.right + (compact ? 0 : space.lg),
+      paddingTop: insets.top,
+    }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={StyleSheet.absoluteFill} accessible={false} focusable={false} onPress={close} />
       <Animated.View {...rtlViewProps} accessibilityViewIsModal aria-modal accessibilityRole="dialog"
-        accessibilityLabel={title} style={[styles.sheet, { paddingBottom: insets.bottom + space.lg,
+        accessibilityLabel={title} style={[styles.sheet, landscape && styles.landscapeSheet, { paddingBottom: insets.bottom + space.lg,
           opacity: entry, transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [motion.translate.sheet, 0] }) }],
         }]}>
         <View style={styles.handle} accessible={false} />
@@ -86,13 +94,14 @@ export function BottomSheet({
 
 const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(5,4,94,0.35)' },
-  sheet: { width: '100%', maxWidth: 680, maxHeight: '88%', alignSelf: 'center', backgroundColor: colors.surface,
+  sheet: { width: '100%', maxWidth: layout.sheetMaxWidth, maxHeight: '88%', alignSelf: 'center', backgroundColor: colors.surface,
     borderTopStartRadius: 28, borderTopEndRadius: 28, paddingHorizontal: space.lg },
+  landscapeSheet: { maxHeight: '100%' },
   handle: { alignSelf: 'center', width: 44, height: 4, borderRadius: 2, backgroundColor: colors.border, marginTop: space.sm },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.sm },
   headerCentered: { position: 'relative' },
   titleSlot: { flex: 1 },
-  titleSlotCentered: { position: 'absolute', left: 0, right: 0, alignItems: 'center' },
+  titleSlotCentered: { marginStart: 48, alignItems: 'center' },
   title: { color: colors.deep, fontSize: fontSize.card, fontWeight: '700', textAlign: 'right' },
   titleCentered: { textAlign: 'center' },
   ghostClose: { borderColor: 'transparent', backgroundColor: 'transparent' },

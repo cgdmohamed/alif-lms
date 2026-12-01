@@ -1,6 +1,8 @@
 import { forwardRef } from 'react';
 import {
   StyleSheet,
+  I18nManager,
+  Platform,
   Text as NativeText,
   TextInput as NativeTextInput,
   type StyleProp,
@@ -33,23 +35,29 @@ const WEIGHT_FAMILY: Record<string, string> = {
  * fontFamily always wins, so intentional exceptions (for example technical
  * monospace details) are preserved.
  */
-function withFont(style?: StyleProp<TextStyle>): StyleProp<TextStyle> {
+function withFont(style?: StyleProp<TextStyle>, paragraph = false): StyleProp<TextStyle> {
   const flat = (StyleSheet.flatten(style) ?? {}) as TextStyle;
+  // Fabric interprets Android paragraph alignment as leading/trailing in RTL.
+  // Our styles specify physical edges so Latin IDs and Arabic headings stay aligned.
+  const textAlign = paragraph && Platform.OS === 'android' && I18nManager.isRTL
+    ? flat.textAlign === 'right' ? 'left' : flat.textAlign === 'left' ? 'right' : undefined
+    : undefined;
+  const alignment: TextStyle | undefined = textAlign ? { textAlign } : undefined;
   if (flat.fontFamily) {
     return Object.values(font).some(family => family === flat.fontFamily)
-      ? [style, { fontWeight: 'normal' }]
-      : style;
+      ? [style, { fontWeight: 'normal' }, alignment]
+      : [style, alignment];
   }
   const weight = flat.fontWeight == null ? '400' : String(flat.fontWeight);
   // Each Tajarib asset already contains its intended weight.
-  return [style, { fontFamily: WEIGHT_FAMILY[weight] ?? font.regular, fontWeight: 'normal' }];
+  return [style, { fontFamily: WEIGHT_FAMILY[weight] ?? font.regular, fontWeight: 'normal' }, alignment];
 }
 
 export const Text = forwardRef<TextInstance, TextProps>(function AlifText(
   { style, ...props },
   ref,
 ) {
-  return <NativeText {...props} ref={ref} style={withFont(style)} />;
+  return <NativeText {...props} ref={ref} style={withFont(style, true)} />;
 });
 
 export const TextInput = forwardRef<TextInputInstance, TextInputProps>(function AlifTextInput(

@@ -6,10 +6,12 @@ import {
   Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   View,
   type ViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from './Typography';
 import { Icon } from '../Icon';
 import { colors, fontSize, radius, space } from '../../theme';
@@ -45,6 +47,7 @@ export function ConfirmDialog({
 }) {
   const reduced = useReducedMotion();
   const entrance = useModalEntrance(visible);
+  const insets = useSafeAreaInsets();
   const safeRef = useRef<ViewInstance>(null);
 
   useEffect(() => {
@@ -63,8 +66,15 @@ export function ConfirmDialog({
       onRequestClose={onCancel}
       accessibilityViewIsModal
       statusBarTranslucent
+      navigationBarTranslucent
+      supportedOrientations={['portrait', 'landscape-left', 'landscape-right']}
     >
-      <View style={localStyles.backdrop}>
+      <View style={[localStyles.backdrop, {
+        paddingTop: insets.top + space.lg,
+        paddingBottom: insets.bottom + space.lg,
+        paddingLeft: insets.left + space.lg,
+        paddingRight: insets.right + space.lg,
+      }]}>
         <Pressable
           accessible={false}
           focusable={false}
@@ -76,23 +86,25 @@ export function ConfirmDialog({
           accessibilityRole="alertdialog"
           accessibilityLabel={title}
         >
-          <View style={localStyles.heading}>
-            <Icon name={destructive ? 'warning' : 'info'} size={22} color={destructive ? colors.danger : colors.primary} />
-            <Text style={localStyles.title}>{title}</Text>
-          </View>
-          <Text style={localStyles.message}>{message}</Text>
-          {consequence ? <Text style={localStyles.consequence}>{consequence}</Text> : null}
-          <View style={localStyles.actions}>
-            <View ref={safeRef} collapsable={false}>
-              <AppButton label={cancelLabel} variant="secondary" onPress={onCancel} disabled={busy} />
+          <ScrollView contentContainerStyle={localStyles.cardContent} bounces={false}>
+            <View style={localStyles.heading}>
+              <Icon name={destructive ? 'warning' : 'info'} size={22} color={destructive ? colors.danger : colors.primary} />
+              <Text style={localStyles.title}>{title}</Text>
             </View>
-            <AppButton
-              label={confirmLabel}
-              variant={destructive ? 'danger' : 'primary'}
-              onPress={onConfirm}
-              busy={busy}
-            />
-          </View>
+            <Text style={localStyles.message}>{message}</Text>
+            {consequence ? <Text style={localStyles.consequence}>{consequence}</Text> : null}
+            <View style={localStyles.actions}>
+              <View ref={safeRef} collapsable={false}>
+                <AppButton label={cancelLabel} variant="secondary" onPress={onCancel} disabled={busy} />
+              </View>
+              <AppButton
+                label={confirmLabel}
+                variant={destructive ? 'danger' : 'primary'}
+                onPress={onConfirm}
+                busy={busy}
+              />
+            </View>
+          </ScrollView>
         </Animated.View>
       </View>
     </Modal>
@@ -111,15 +123,15 @@ const localStyles = StyleSheet.create({
   card: {
     width: '100%',
     maxWidth: 420,
+    maxHeight: '100%',
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
-    padding: space.lg + 2,
-    gap: space.md,
     zIndex: 1,
   },
+  cardContent: { padding: space.lg + 2, gap: space.md },
   heading: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   title: { color: colors.text, fontSize: fontSize.section, fontWeight: 'bold', textAlign: 'right', flex: 1 },
   message: { color: colors.text, fontSize: fontSize.body, textAlign: 'right', lineHeight: 22 },
   consequence: { color: colors.muted, fontSize: fontSize.tiny, textAlign: 'right' },
-  actions: { flexDirection: 'row', gap: space.sm, justifyContent: 'space-between', marginTop: space.sm },
+  actions: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, justifyContent: 'space-between', marginTop: space.sm },
 });

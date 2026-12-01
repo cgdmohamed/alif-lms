@@ -3,7 +3,7 @@ import { Text } from './Typography';
 import { Ring, Sphere } from '../art/GeometricShapes';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
-import { colors, fontSize, radius, space } from '../../theme';
+import { colors, fontSize, lineHeight, radius, space } from '../../theme';
 import { AppButton } from './AppButton';
 
 /** Empty states always say why there is nothing and offer a contextual next step. */
@@ -51,6 +51,13 @@ const localStyles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  title: { color: colors.text, fontSize: fontSize.bodyLarge, fontWeight: 'bold', textAlign: 'center' },
-  reason: { color: colors.muted, fontSize: fontSize.tiny + 1, textAlign: 'center', lineHeight: 18 },
+  title: {
+    alignSelf: 'stretch',
+    color: colors.text,
+    fontSize: fontSize.bodyLarge,
+    lineHeight: lineHeight.bodyLarge,
+    fontWeight: 'bold',
+    textAlign: 'center',
+  },
+  reason: { alignSelf: 'stretch', color: colors.muted, fontSize: fontSize.tiny + 1, textAlign: 'center', lineHeight: 18 },
 });

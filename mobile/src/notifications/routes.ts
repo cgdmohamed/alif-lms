@@ -13,6 +13,28 @@ export type NotificationTarget =
 
 const INBOX: NotificationTarget = { kind: 'tab', tab: 'notifications' };
 
+/** Native entry points share the role checks and back targets of notification routes. */
+export function resolveAppLink(url: string): NotificationTarget | null {
+  const match = /^alif:\/\/([a-z]+)(?:\/([a-zA-Z0-9_-]+)(?:\/lesson\/([a-zA-Z0-9_-]+))?)?\/?$/.exec(url);
+  if (!match) return null;
+  const [, destination, id, lessonId] = match;
+  if (destination === 'course' && id) return courseTarget(id, lessonId ?? null);
+  if (destination === 'live' && id && !lessonId) return { kind: 'live', sessionId: id };
+  if (id) return null;
+  switch (destination) {
+    case 'courses':
+    case 'quizzes':
+    case 'assignments':
+    case 'schedule':
+    case 'live':
+    case 'notifications':
+    case 'profile':
+      return { kind: 'tab', tab: destination };
+    default:
+      return null;
+  }
+}
+
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)

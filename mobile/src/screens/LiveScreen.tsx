@@ -23,6 +23,7 @@ import {
 } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { colors, font, fontSize, lineHeight, space, styles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 
 const PAGE_SIZE = 10;
 
@@ -34,6 +35,7 @@ export function LiveScreen({
   onScroll?: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
 }) {
   const { me } = useAuth();
+  const r = useResponsive();
   const [sessions, setSessions] = useState<LiveSession[]>([]);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(false);
@@ -117,7 +119,7 @@ export function LiveScreen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[styles.container, r.content, !r.compact && centeredContent(820)]}
       onScroll={onScroll}
       scrollEventThrottle={16}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load('refresh')} />}

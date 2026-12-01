@@ -19,6 +19,8 @@ import { useSessionStatusChange } from '../components/live/useSessionStatusChang
 import { EmptyState, ErrorBanner } from '../components/ui';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { colors, font, fontSize, lineHeight, space, styles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
+import { rtlViewProps } from '../webRtl';
 
 /** Month timetable with a selected day and always-visible upcoming/past lists. */
 export function ScheduleScreen({
@@ -31,6 +33,7 @@ export function ScheduleScreen({
   onOpenLesson: (courseId: string, lessonId: string) => void;
 }) {
   const { me } = useAuth();
+  const r = useResponsive();
   const [sessions, setSessions] = useState<LiveSession[]>([]);
   const [recordingLessons, setRecordingLessons] = useState<Record<string, string>>({});
   const [error, setError] = useState<unknown>(null);
@@ -150,7 +153,7 @@ export function ScheduleScreen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={[styles.container, localStyles.contentWidth]}
+      contentContainerStyle={[styles.container, r.content, !r.compact && centeredContent(r.split ? 1120 : 760)]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >
@@ -158,6 +161,8 @@ export function ScheduleScreen({
 
       {initial ? <DetailSkeleton rows={3} /> : null}
 
+      <View {...rtlViewProps} style={r.split ? localStyles.calendarSplit : localStyles.calendarStack}>
+      <View style={r.split && localStyles.calendarColumn}>
       <MonthCalendar
         anchor={anchor}
         selectedDay={selectedDay}
@@ -167,9 +172,10 @@ export function ScheduleScreen({
         onNextMonth={() => shiftMonth(1)}
         onToday={goToday}
       />
+      </View>
 
       {!initial ? (
-        <View style={localStyles.section}>
+        <View style={[localStyles.section, r.split && localStyles.calendarColumn]}>
           <Text style={localStyles.sectionTitle} accessibilityRole="header">
             لقاءات يوم {dayLabel(selectedDay)} ({selectedSessions.length})
           </Text>
@@ -187,6 +193,7 @@ export function ScheduleScreen({
           />
         </View>
       ) : null}
+      </View>
 
       <View style={localStyles.section}>
         <Text style={localStyles.sectionTitle} accessibilityRole="header">
@@ -214,7 +221,9 @@ export function ScheduleScreen({
 }
 
 const localStyles = StyleSheet.create({
-  contentWidth: { width: '100%' },
+  calendarSplit: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xl },
+  calendarStack: { gap: space.xl },
+  calendarColumn: { flex: 1, minWidth: 0 },
   section: { gap: space.sm },
   sectionTitle: {
     fontFamily: font.bold,

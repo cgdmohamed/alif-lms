@@ -14,3 +14,7 @@ __pycache__/
 .DS_Store
 docker-data
 server/uploads/
+/mobile/android/
+/mobile/ios/
+/mobile/google-services.json
+/mobile/maestro-results/

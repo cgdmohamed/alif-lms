@@ -1,7 +1,7 @@
 import RenderHtml from '@native-html/render';
+import { useState } from 'react';
 import {
   StyleSheet,
-  useWindowDimensions,
   View,
   type StyleProp,
   type ViewStyle,
@@ -19,14 +19,15 @@ export function LessonContent({
   html?: string | null;
   style?: StyleProp<ViewStyle>;
 }) {
-  const { width } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
 
   if (!html?.trim()) return null;
 
   return (
     <View style={[localStyles.surface, style]}>
-      <RenderHtml
-        contentWidth={Math.max(width - 60, 120)}
+      <View onLayout={event => setWidth(event.nativeEvent.layout.width)}>
+      {width > 0 ? <RenderHtml
+        contentWidth={width}
         systemFonts={[font.light, font.regular, font.medium, font.bold, font.black]}
         source={{ html }}
         baseStyle={{
@@ -59,7 +60,8 @@ export function LessonContent({
           code: { fontFamily: font.regular, backgroundColor: colors.primaryLight, color: colors.primary },
           pre: { fontFamily: font.regular, backgroundColor: colors.primaryLight, padding: 8, borderRadius: 6 },
         }}
-      />
+      /> : null}
+      </View>
     </View>
   );
 }

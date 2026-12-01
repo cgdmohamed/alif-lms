@@ -28,7 +28,7 @@ export function NotificationHeader({
           onPress={onMarkAll}
           disabled={unreadCount === 0}
           busy={busy}
-          style={{ paddingHorizontal: space.md, flexShrink: 0 }}
+          style={{ paddingHorizontal: space.md, flexShrink: 1 }}
           textStyle={{ fontSize: fontSize.tiny, lineHeight: lineHeight.tiny, color: colors.primary }}
         />
       }

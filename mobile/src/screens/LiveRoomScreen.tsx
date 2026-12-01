@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from 'react';
 import {
   AccessibilityInfo,
+  BackHandler,
   Pressable,
   ScrollView,
   StyleSheet,
-  useWindowDimensions,
   View,
   type TextStyle,
 } from 'react-native';
@@ -23,6 +23,8 @@ import { useAuth } from '../auth/AuthProvider';
 import { ActivityPlayer } from '../components/ActivityPlayer';
 import { Icon } from '../components/Icon';
 import { LiveInteractionPanel } from '../components/LiveInteractionPanel';
+import { IconButton } from '../components/ui/IconButton';
+import { useResponsive } from '../hooks/useResponsive';
 import { AppButton } from '../components/ui';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { subscribeLiveActivity } from '../live/liveActivityEvents';
@@ -39,7 +41,7 @@ type Credentials = {
   canPublish: boolean;
 };
 
-type Sheet = 'none' | 'questions' | 'participants' | 'info' | 'recording' | 'activity';
+type Sheet = 'none' | 'questions' | 'dockedQuestions' | 'participants' | 'info' | 'recording' | 'activity';
 
 const QUALITY_TEXT: Record<RtcQuality, string> = {
   excellent: 'ممتاز',
@@ -96,6 +98,11 @@ function waitingText(status: RtcStatus, canPublish: boolean): string {
 
 const localStyles = StyleSheet.create({
   room: { flex: 1, backgroundColor: '#080b10' },
+  roomSplit: { flexDirection: 'row' },
+  dock: { width: '36%', maxWidth: 440, backgroundColor: colors.surface, paddingHorizontal: space.lg },
+  dockStack: { width: '100%', maxWidth: undefined, flex: 1 },
+  dockHeading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: space.sm },
+  dockTitle: { flex: 1, color: colors.deep, fontFamily: font.bold, fontSize: fontSize.card },
   stage: { flex: 1, backgroundColor: '#080b10' },
   stageVideo: { position: 'absolute', inset: 0 },
   stageTap: { position: 'absolute', inset: 0 },
@@ -370,7 +377,7 @@ export function LiveRoomScreen({
 }) {
   const insets = useSafeAreaInsets();
   const { me } = useAuth();
-  const { width, height, fontScale } = useWindowDimensions();
+  const { width, height, fontScale, compact, split } = useResponsive();
   const landscape = width > height;
 
   const [credentials, setCredentials] = useState(() => credentialsFrom(token));
@@ -560,6 +567,16 @@ export function LiveRoomScreen({
   );
 
   const closeSheet = useCallback(() => setSheet('none'), []);
+  const docked = sheet === 'dockedQuestions';
+  useEffect(() => {
+    if (!docked && !chromeHidden) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (chromeHidden) setChromeHidden(false);
+      else closeSheet();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [chromeHidden, closeSheet, docked]);
   const leave = useCallback(() => {
     onLeave?.();
   }, [onLeave]);
@@ -605,7 +622,7 @@ export function LiveRoomScreen({
 
   const canModerate = participantRole !== 'LEARNER' || me?.globalRole === 'PLATFORM_OWNER';
   const liveNow = !sessionEnded && (sessionState.status === 'LIVE' || rtc.status === 'connected');
-  const pipStyle = landscape
+  const pipStyle = landscape || !compact
     ? { width: 160, height: 92, bottom: insets.bottom + 90 }
     : { width: 116, height: 84, bottom: insets.bottom + 90 };
   const topPadding = insets.top + space.sm;
@@ -613,7 +630,7 @@ export function LiveRoomScreen({
   const shadeHeight = topPadding + (compactChrome ? 160 : 110);
 
   return (
-    <View style={localStyles.room}>
+    <View {...rtlViewProps} style={[localStyles.room, docked && !chromeHidden && split && localStyles.roomSplit]}>
       <Text accessible accessibilityLiveRegion="polite" style={localStyles.announcement}>
         {announcement}
       </Text>
@@ -653,7 +670,8 @@ export function LiveRoomScreen({
             </View>
           </View>
         ) : stageTrack ? (
-          <RtcVideoView track={stageTrack} style={localStyles.stageVideo} />
+          <RtcVideoView track={stageTrack} style={localStyles.stageVideo}
+            fit={compact && !rtc.screenShareTrack ? 'cover' : 'contain'} />
         ) : (
           <View style={localStyles.waiting}>
             <View style={localStyles.waitingIcon}>
@@ -679,12 +697,10 @@ export function LiveRoomScreen({
           </View>
         )}
 
-        <Pressable
-          accessible={false}
-          importantForAccessibility="no-hide-descendants"
-          style={localStyles.stageTap}
-          onPress={() => chromeHidden && setChromeHidden(false)}
-        />
+        {chromeHidden ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="إظهار أدوات اللقاء"
+            style={localStyles.stageTap} onPress={() => setChromeHidden(false)} />
+        ) : null}
 
         {showLocalPip && rtc.localVideoTrack ? (
           <View style={[localStyles.pip, pipStyle]}>
@@ -787,7 +803,8 @@ export function LiveRoomScreen({
                   <Control
                     icon="question"
                     label="الأسئلة"
-                    onPress={() => setSheet('questions')}
+                    active={docked || sheet === 'questions'}
+                    onPress={() => setSheet(docked ? 'none' : split ? 'dockedQuestions' : 'questions')}
                   />
                   <Control
                     icon="users"
@@ -807,7 +824,24 @@ export function LiveRoomScreen({
         ) : null}
       </View>
 
-      <BottomSheet visible={sheet !== 'none'} close={closeSheet}
+      {docked ? (
+        <View {...rtlViewProps} style={[
+          localStyles.dock,
+          !split && localStyles.dockStack,
+          chromeHidden && { display: 'none' },
+          { paddingTop: split ? insets.top : 0, paddingBottom: insets.bottom },
+        ]}>
+          <View style={localStyles.dockHeading}>
+            <Text accessibilityRole="header" style={localStyles.dockTitle}>الأسئلة والمشاركة</Text>
+            <IconButton icon="close" label="إغلاق" onPress={closeSheet} />
+          </View>
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <LiveInteractionPanel sessionId={session.id} canModerate={canModerate} onRemoved={leave} embedded />
+          </ScrollView>
+        </View>
+      ) : null}
+
+      <BottomSheet visible={sheet !== 'none' && !docked} close={closeSheet}
         title={sheet === 'questions' ? 'الأسئلة والمشاركة'
           : sheet === 'participants' ? 'المشاركون'
           : sheet === 'recording' ? 'تسجيل اللقاء'

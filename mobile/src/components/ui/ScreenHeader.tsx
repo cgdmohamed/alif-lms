@@ -7,6 +7,7 @@ import {
   type TextStyle,
   type ViewStyle,
 } from 'react-native';
+import { useResponsive } from '../../hooks/useResponsive';
 import { colors, font, fontSize, layout, lineHeight, radius, space } from '../../theme';
 import { rtlViewProps } from '../../webRtl';
 import { Text } from './Typography';
@@ -47,8 +48,10 @@ export const ScreenHeader = forwardRef<TextInstance, ScreenHeaderProps>(function
   ref,
 ) {
   const showActions = Boolean(actions || onProfile || onNotifications);
+  const { compact, fontScale } = useResponsive();
+  const wrapActions = compact && Boolean(actions) && fontScale > 1.25;
   return (
-    <View {...rtlViewProps} style={[localStyles.row, style]}>
+    <View {...rtlViewProps} style={[localStyles.row, wrapActions && localStyles.wrappedRow, style]}>
       {back && onBack ? (
         <IconButton icon="back" label="رجوع" onPress={onBack} tone="muted" style={localStyles.action} />
       ) : null}
@@ -57,7 +60,7 @@ export const ScreenHeader = forwardRef<TextInstance, ScreenHeaderProps>(function
           <Text
             ref={ref}
             accessibilityRole="header"
-            numberOfLines={2}
+            numberOfLines={fontScale > 1.25 ? undefined : 2}
             style={[localStyles.title, titleStyle]}
           >
             {title}
@@ -73,7 +76,7 @@ export const ScreenHeader = forwardRef<TextInstance, ScreenHeaderProps>(function
         ) : null}
       </View>
       {showActions ? (
-        <View {...rtlViewProps} style={localStyles.actions}>
+        <View {...rtlViewProps} style={[localStyles.actions, wrapActions && localStyles.wrappedActions]}>
           {actions}
           {onProfile ? (
             <IconButton icon="profile" label="حسابي" onPress={onProfile} style={localStyles.action} />
@@ -106,7 +109,8 @@ const localStyles = StyleSheet.create({
     gap: space.sm,
     minHeight: layout.headerContentHeight,
   },
-  copy: { flex: 1, gap: space.xs },
+  wrappedRow: { flexWrap: 'wrap' },
+  copy: { flex: 1, minWidth: 0, gap: space.xs },
   title: {
     fontFamily: font.bold,
     fontSize: fontSize.bodyLarge,
@@ -123,6 +127,7 @@ const localStyles = StyleSheet.create({
     textAlign: 'right',
   },
   actions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  wrappedActions: { width: '100%', flexWrap: 'wrap' },
   action: { backgroundColor: colors.surface, borderWidth: 0, borderRadius: radius.pill },
   badgeWrap: { position: 'relative' },
   badge: {

@@ -83,6 +83,7 @@ export function AccessCodeInput({
       accessibilityRole="group" accessibilityLabel="رمز الدخول بصيغة ALF-XXXX-XXXX">
       <TextInput
         ref={inputRef}
+        testID="student-access-code"
         style={fieldStyle}
         value={text}
         placeholder="ALF-XXXX-XXXX"

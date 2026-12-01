@@ -6,8 +6,9 @@ import {
   ScrollView,
   StyleSheet,
   View,
-  useWindowDimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResponsive } from '../hooks/useResponsive';
 import { useReducedMotion } from './ui/motion';
 import { Text } from './ui/Typography';
 import { Icon } from './Icon';
@@ -57,11 +58,13 @@ export function TabBar({
   onChange: (key: MobileTabKey) => void;
   bottomInset?: number;
 }) {
-  const { width, fontScale } = useWindowDimensions();
+  const { width, fontScale, compact } = useResponsive();
+  const insets = useSafeAreaInsets();
+  const maxWidth = compact ? layout.tabMaxWidth : 560;
   const height = tabBarHeight(fontScale);
   const available = Math.max(
     MIN_TAB_WIDTH,
-    Math.min(width - layout.tabScreenInset * 2, layout.tabMaxWidth) - layout.tabInnerPadding * 2,
+    Math.min(width - insets.left - insets.right - layout.tabScreenInset * 2, maxWidth) - layout.tabInnerPadding * 2,
   );
   const tabWidth = Math.max(MIN_TAB_WIDTH, 40 * Math.max(1, fontScale), available / tabs.length);
   const contentWidth = tabWidth * tabs.length;
@@ -136,7 +139,7 @@ export function TabBar({
 
   return (
     <View style={[styles.outer, { bottom: layout.tabBottomGap + bottomInset }]}>
-      <View style={[styles.pill, { height }]}>
+      <View style={[styles.pill, { height, maxWidth }]}>
         {scrollable ? (
           <ScrollView
             {...rtlViewProps}
@@ -165,7 +168,6 @@ const styles = StyleSheet.create({
   },
   pill: {
     width: '100%',
-    maxWidth: layout.tabMaxWidth,
     paddingHorizontal: layout.tabInnerPadding,
     borderRadius: radius.pill,
     backgroundColor: colors.surface,

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { dateKey, dayLabel, MONTHS, monthDays, WEEKDAYS } from '../../api/schedule';
 import { rtlViewProps } from '../../webRtl';
 import { Text } from '../ui/Typography';
@@ -50,6 +50,8 @@ export function MonthCalendar({
         </View>
       </View>
 
+      <ScrollView {...rtlViewProps} horizontal contentContainerStyle={localStyles.calendar}>
+      <View style={localStyles.days}>
       <View
         {...rtlViewProps}
         style={localStyles.weekdays}
@@ -57,7 +59,7 @@ export function MonthCalendar({
         importantForAccessibility="no-hide-descendants"
       >
         {WEEKDAYS.map((weekday) => (
-          <Text key={weekday} style={localStyles.weekday}>{weekday}</Text>
+          <Text key={weekday} style={[localStyles.column, localStyles.weekday]}>{weekday}</Text>
         ))}
       </View>
 
@@ -83,9 +85,9 @@ export function MonthCalendar({
                 accessibilityHint="اختر هذا اليوم لعرض لقاءاته"
                 accessibilityState={{ selected }}
                 aria-selected={selected}
-                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
                 onPress={() => onSelectDay(key)}
                 style={({ pressed }) => [
+                  localStyles.column,
                   localStyles.cell,
                   outside && localStyles.outside,
                   booked && !selected && localStyles.booked,
@@ -107,6 +109,8 @@ export function MonthCalendar({
           })}
         </View>
       ))}
+      </View>
+      </ScrollView>
     </View>
   );
 }
@@ -141,9 +145,11 @@ const localStyles = StyleSheet.create({
     paddingHorizontal: space.xs,
   },
   nav: { backgroundColor: colors.soft, borderColor: colors.soft },
+  calendar: { flexGrow: 1 },
+  days: { flexGrow: 1, minWidth: minTouch * 7, gap: space.sm },
   weekdays: { flexDirection: 'row', marginTop: space.xs },
+  column: { width: `${100 / 7}%` },
   weekday: {
-    flex: 1,
     fontFamily: font.medium,
     fontSize: fontSize.tiny,
     lineHeight: lineHeight.tiny,
@@ -152,9 +158,7 @@ const localStyles = StyleSheet.create({
   },
   week: { flexDirection: 'row' },
   cell: {
-    flex: 1,
-    // Compact visually; hitSlop raises the accessible target past 48dp.
-    minHeight: minTouch - 4,
+    minHeight: minTouch,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 2,

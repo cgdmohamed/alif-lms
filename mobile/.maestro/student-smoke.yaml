@@ -1,0 +1,51 @@
+appId: com.alif.platform
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible:
+      id: student-access-code
+    timeout: 20000
+- takeScreenshot: 01-login
+- tapOn:
+    id: student-access-code
+- inputText: ${STUDENT_CODE}
+- hideKeyboard
+- tapOn: "دخول"
+- extendedWaitUntil:
+    visible: "الدورات"
+    timeout: 30000
+- takeScreenshot: 02-home
+- scrollUntilVisible:
+    element:
+      id: student-course-${COURSE_ID}
+    direction: DOWN
+- tapOn:
+    id: student-course-${COURSE_ID}
+- extendedWaitUntil:
+    visible: "رحلة التعلم"
+    timeout: 20000
+- takeScreenshot: 03-curriculum
+- back
+- assertVisible: "الدورات"
+- tapOn: "اختبارات"
+- takeScreenshot: 04-quizzes
+- tapOn: "تكليفات"
+- takeScreenshot: 05-assignments
+- tapOn: "الجدول"
+- takeScreenshot: 06-schedule
+- openLink: "alif://course/${COURSE_ID}/lesson/${LESSON_ID}"
+- extendedWaitUntil:
+    visible: ${LESSON_TITLE}
+    timeout: 20000
+- takeScreenshot: 07-lesson-deep-link
+- back
+- assertVisible: "الإشعارات"
+- takeScreenshot: 08-notifications
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: "الدورات"
+    timeout: 20000
+- assertNotVisible:
+    id: student-access-code

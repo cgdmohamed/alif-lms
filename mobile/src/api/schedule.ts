@@ -2,6 +2,10 @@
 
 export const WEEKDAYS = ['السبت', 'الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة'];
 
+export function weekdayLabel(date: Date): string {
+  return WEEKDAYS[(date.getDay() + 1) % WEEKDAYS.length];
+}
+
 export const MONTHS = [
   'يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو',
   'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر',
@@ -17,7 +21,7 @@ export function dateKey(date: Date): string {
 export function dayLabel(key: string): string {
   const [year, month, day] = key.split('-').map(Number);
   const date = new Date(year, month - 1, day);
-  return `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
+  return `${weekdayLabel(date)} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
 }
 
 /** Day number and Arabic month for the compact schedule-date badge. */

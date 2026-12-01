@@ -65,6 +65,7 @@ import { ProgressBar } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { VideoPlayer } from '../video/VideoPlayer';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 import { statusInfo } from '../theme/status';
 type PickedFile = { uri: string; name: string; size: number; type?: string | null };
 type QueuedAchievements = {
@@ -119,6 +120,7 @@ export function LessonScreen({
   onNavigateLesson?: (lessonId: string) => void;
 }) {
   const reducedMotion = useReducedMotion();
+  const r = useResponsive();
   const [completionSaved, setCompletionSaved] = useState(false);
   const [lessonCompletionSaved, setLessonCompletionSaved] = useState(false);
   const [completionBusy, setCompletionBusy] = useState(false);
@@ -499,7 +501,7 @@ export function LessonScreen({
   if (loading && !detail) {
     return (
       <View style={styles.screen}>
-        <View style={styles.container}>
+        <View style={[styles.container, r.content, !r.compact && centeredContent(800)]}>
           <DetailSkeleton rows={5} />
         </View>
       </View>
@@ -563,7 +565,7 @@ export function LessonScreen({
       <ScrollView
         ref={scrollRef}
         style={styles.screen}
-        contentContainerStyle={localStyles.content}
+        contentContainerStyle={[localStyles.content, r.content, !r.compact && centeredContent(800)]}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

@@ -17,6 +17,7 @@ import {
   type AssignmentItem,
 } from '../components/assignment';
 import { space, styles as sharedStyles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 import { rtlViewProps } from '../webRtl';
 
 type FeedbackState = { item: AssignmentItem; submission: Submission | null };
@@ -26,6 +27,7 @@ export function AssignmentsScreen({
 }: {
   onOpenAssignment: (courseId: string, lessonId?: string) => void;
 }) {
+  const r = useResponsive();
   const [assignments, setAssignments] = useState<AssignmentItem[]>([]);
   const [filter, setFilter] = useState<AssignmentFilter>('all');
   const [submissions, setSubmissions] = useState<Record<string, Submission | null>>({});
@@ -144,7 +146,12 @@ export function AssignmentsScreen({
     <ScrollView
       {...rtlViewProps}
       style={sharedStyles.screen}
-      contentContainerStyle={[sharedStyles.container, localStyles.content]}
+      contentContainerStyle={[
+        sharedStyles.container,
+        localStyles.content,
+        r.content,
+        !r.compact && centeredContent(780),
+      ]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >

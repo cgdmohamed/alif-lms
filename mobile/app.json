@@ -1,9 +1,10 @@
 {
   "expo": {
-    "name": "ألف",
+    "name": "الف المستقبل",
     "slug": "alif",
     "scheme": "alif",
     "orientation": "portrait",
+    "icon": "./assets/images/icon.png",
     "userInterfaceStyle": "light",
     "platforms": [
       "ios",
@@ -23,6 +24,11 @@
     },
     "android": {
       "package": "com.alif.platform",
+      "softwareKeyboardLayoutMode": "resize",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/adaptive-icon.png",
+        "backgroundColor": "#FFFFFF"
+      },
       "permissions": [
         "CAMERA",
         "RECORD_AUDIO",
@@ -37,14 +43,13 @@
       "bundler": "metro"
     },
     "extra": {
-      "apiUrl": "http://localhost:4000/api/v1",
-      "eas": {
-        "projectId": "REPLACE_WITH_EXPO_EAS_PROJECT_ID"
-      }
+      "apiUrl": "http://localhost:4000/api/v1"
     },
     "plugins": [
       "expo-status-bar",
-      "expo-dev-client",
+      ["expo-dev-client", {
+        "android": { "skipOnboarding": true, "showMenuAtLaunch": false }
+      }],
       "expo-notifications",
       "@livekit/react-native-expo-plugin",
       "@config-plugins/react-native-webrtc",
@@ -56,7 +61,12 @@
           }
         }
       ],
-      "expo-video"
+      "expo-video",
+      ["expo-splash-screen", {
+        "image": "./assets/images/alif-logo.png",
+        "imageWidth": 160,
+        "backgroundColor": "#FFFFFF"
+      }]
     ]
   }
 }

@@ -26,6 +26,7 @@ import {
   UnitHeader,
 } from '../components/course/CourseDetailParts';
 import { colors, font, fontSize, layout, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 import { statusInfo } from '../theme/status';
 import { rtlViewProps } from '../webRtl';
 
@@ -41,6 +42,7 @@ export function CourseDetailScreen({
   onJoinLive?: (session: LiveSession, token: RtcToken) => void;
 }) {
   const { me, session } = useAuth();
+  const r = useResponsive();
   const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [allowed, setAllowed] = useState(true);
@@ -127,7 +129,7 @@ export function CourseDetailScreen({
   if (loading && !detail) {
     return (
       <View style={styles.screen}>
-        <View style={styles.container}>
+        <View style={[styles.container, r.content, !r.compact && centeredContent(840)]}>
           <DetailSkeleton rows={6} />
         </View>
       </View>
@@ -169,7 +171,7 @@ export function CourseDetailScreen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={localStyles.content}
+      contentContainerStyle={[localStyles.content, r.content, !r.compact && centeredContent(r.split ? 1120 : 840)]}
       refreshControl={
         <RefreshControl
           refreshing={refreshing}
@@ -212,8 +214,9 @@ export function CourseDetailScreen({
             />
           ) : null}
 
+          <View {...rtlViewProps} style={[localStyles.detailStack, r.split && localStyles.detailSplit]}>
           {upcomingSessions.length > 0 || recordedSessions.length > 0 ? (
-            <View style={localStyles.section}>
+            <View style={[localStyles.section, r.split && localStyles.sessionPane]}>
               <SectionHeading icon="live" title="اللقاءات والتسجيلات" />
               {upcomingSessions.map((item) => (
                 <View key={item.id} {...rtlViewProps} style={localStyles.sessionRow}>
@@ -289,6 +292,7 @@ export function CourseDetailScreen({
             </View>
           ) : null}
 
+          <View style={r.split && localStyles.curriculumPane}>
           {detail.modules.length === 0 ? (
             <EmptyState
               icon="course"
@@ -353,6 +357,8 @@ export function CourseDetailScreen({
               })}
             </CurriculumSection>
           )}
+          </View>
+          </View>
         </>
       ) : null}
     </ScrollView>
@@ -360,6 +366,10 @@ export function CourseDetailScreen({
 }
 
 const localStyles = StyleSheet.create({
+  detailStack: { gap: space.md },
+  detailSplit: { flexDirection: 'row', gap: space.xl, alignItems: 'flex-start' },
+  sessionPane: { flex: 1, minWidth: 0 },
+  curriculumPane: { flex: 1.4, minWidth: 0 },
   content: {
     paddingHorizontal: space.lg,
     paddingTop: space.md,

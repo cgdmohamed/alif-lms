@@ -1050,7 +1050,6 @@ export async function getLatestQuizResult(lessonId: string, ctx: DbContext) {
       include: { module: { include: { course: { select: { id: true, status: true } } } } },
     });
     if (!lesson) throw notFound('الدرس غير موجود');
-    if (lesson.kind !== LessonKind.QUIZ) throw badRequest('هذا العنصر ليس اختباراً');
     if (!ctx.isPlatform && lesson.module.course.status !== CourseStatus.PUBLISHED) {
       throw forbidden('هذا الدرس غير متاح');
     }
@@ -1064,8 +1063,13 @@ export async function getLatestQuizResult(lessonId: string, ctx: DbContext) {
       take: 1,
     });
     const run = runs[0];
-    if (!run) return null;
+    if (!run) {
+      if (lesson.kind !== LessonKind.QUIZ) throw badRequest('هذا العنصر ليس اختباراً');
+      return null;
+    }
 
+    // Legacy lessons could accept quiz submissions without an explicit QUIZ kind.
+    // A stored run in this learner's scope is the source of truth for reopening its review.
     const ordered = await tx.attemptRun.findMany({
       where: scope,
       orderBy: [{ startedAt: 'asc' }, { completedAt: 'asc' }, { id: 'asc' }],

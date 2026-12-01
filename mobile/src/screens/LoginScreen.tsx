@@ -23,8 +23,11 @@ import {
   space,
   styles,
 } from '../theme';
+import { useResponsive } from '../hooks/useResponsive';
+import { rtlViewProps } from '../webRtl';
 
 export function LoginScreen() {
+  const r = useResponsive();
   const { login } = useAuth();
   const insets = useSafeAreaInsets();
   const [code, setCode] = useState('');
@@ -52,30 +55,35 @@ export function LoginScreen() {
       <AmbientBackground />
       <KeyboardAvoidingView
         style={styles.screen}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={insets.top}
       >
         <ScrollView
+          {...rtlViewProps}
           contentContainerStyle={[
             localStyles.content,
+            !r.compact && localStyles.tabletContent,
+            r.split && localStyles.splitContent,
             {
               paddingTop: insets.top,
               paddingBottom: insets.bottom + space.xl,
+              paddingLeft: insets.left + (r.compact ? space.lg : space.xxl),
+              paddingRight: insets.right + (r.compact ? space.lg : space.xxl),
             },
           ]}
           keyboardShouldPersistTaps="handled"
         >
-          <View style={localStyles.brand}>
+          <View style={[localStyles.brand, r.split && localStyles.splitBrand]}>
             <Image
               source={require('../../assets/images/alif-logo.png')}
-              style={localStyles.logo}
+              style={[localStyles.logo, !r.compact && localStyles.tabletLogo]}
               resizeMode="contain"
               accessible
-              accessibilityLabel="شعار ألف"
+              accessibilityLabel="شعار الف المستقبل"
             />
           </View>
 
-          <View style={localStyles.form}>
+          <View style={[localStyles.form, !r.compact && localStyles.tabletForm, r.split && localStyles.splitForm]}>
             <Text style={localStyles.label} accessibilityRole="header">رمز الدخول</Text>
             <AccessCodeInput
               value={code}
@@ -121,8 +129,13 @@ const localStyles = StyleSheet.create({
   content: {
     flexGrow: 1,
     justifyContent: 'center',
-    paddingHorizontal: space.lg,
   },
+  tabletContent: { alignItems: 'center' },
+  splitContent: { flexDirection: 'row', gap: space.xxl },
+  splitBrand: { width: 220, marginBottom: 0 },
+  tabletLogo: { width: 144, height: 144 },
+  tabletForm: { maxWidth: 440 },
+  splitForm: { flex: 1, minWidth: 0 },
   brand: {
     width: '100%',
     alignItems: 'center',

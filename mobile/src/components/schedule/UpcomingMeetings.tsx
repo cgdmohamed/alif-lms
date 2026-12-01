@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { api } from '../../api/client';
-import { formatScheduleDateTime, formatScheduleTime, MONTHS, WEEKDAYS } from '../../api/schedule';
+import { formatScheduleDateTime, formatScheduleTime, MONTHS, weekdayLabel } from '../../api/schedule';
 import type { LiveSession, Paginated } from '../../api/types';
 import { statusInfo } from '../../theme/status';
 import { rtlViewProps } from '../../webRtl';
@@ -109,7 +109,7 @@ export function UpcomingMeetings({ onOpenSchedule }: { onOpenSchedule: () => voi
             <View style={localStyles.copy}>
               <Text style={localStyles.course} numberOfLines={1}>{session.course?.title ?? 'لقاء تعليمي'}</Text>
               <View {...rtlViewProps} style={localStyles.metaRow}>
-                <Text style={localStyles.meta}>{WEEKDAYS[date.getDay()]} · {formatScheduleTime(session.scheduledAt)}</Text>
+                <Text style={localStyles.meta}>{weekdayLabel(date)} · {formatScheduleTime(session.scheduledAt)}</Text>
                 <View style={[localStyles.status, session.status === 'LIVE' && localStyles.statusLive]}>
                   <Text style={[localStyles.statusText, session.status === 'LIVE' && localStyles.statusLiveText]}>
                     {status.label}

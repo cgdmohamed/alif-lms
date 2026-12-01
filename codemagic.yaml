@@ -1,0 +1,136 @@
+definitions:
+  android: &android
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    cache:
+      cache_paths:
+        - $HOME/.gradle/caches
+        - $HOME/.npm
+  tools: &tools
+    node: 24.19.0
+    java: 17
+  scripts:
+    - &sdk
+      name: Install Android SDK components
+      script: |
+        set -euo pipefail
+        sdkmanager "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" "build-tools;36.0.0" \
+          "ndk;27.1.12297006" "cmake;3.22.1"
+    - &install
+      name: Install and check mobile dependencies
+      working_directory: mobile
+      script: |
+        set -euo pipefail
+        npm ci
+        npm run typecheck
+        npx --yes expo-doctor
+    - &prebuild
+      name: Generate Android project with Expo
+      working_directory: mobile
+      script: |
+        set -euo pipefail
+        : "${EXPO_PUBLIC_API_URL:?Set the API URL in this workflow's environment group}"
+        if [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
+          printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
+          export GOOGLE_SERVICES_FILE=./google-services.json
+        fi
+        npx expo prebuild --platform android --no-install --clean
+        java -version
+        (cd android && ./gradlew --version)
+    - &signing
+      name: Configure release signing
+      working_directory: mobile/android
+      script: |
+        set -euo pipefail
+        : "${CM_KEYSTORE_PATH:?Upload the keystore in Codemagic}"
+        : "${CM_KEYSTORE_PASSWORD:?Missing keystore password}"
+        : "${CM_KEY_ALIAS:?Missing key alias}"
+        : "${CM_KEY_PASSWORD:?Missing key password}"
+        cat >> app/build.gradle <<'GRADLE'
+
+        android {
+            signingConfigs {
+                codemagic {
+                    storeFile file(System.getenv("CM_KEYSTORE_PATH"))
+                    storePassword System.getenv("CM_KEYSTORE_PASSWORD")
+                    keyAlias System.getenv("CM_KEY_ALIAS")
+                    keyPassword System.getenv("CM_KEY_PASSWORD")
+                }
+            }
+            buildTypes {
+                release {
+                    signingConfig signingConfigs.codemagic
+                }
+            }
+        }
+        GRADLE
+
+workflows:
+  android-development:
+    <<: *android
+    name: Android Development (Dev Client APK)
+    environment:
+      <<: *tools
+      groups: [alif_android_development]
+      vars:
+        APP_VARIANT: development
+    scripts:
+      - *sdk
+      - *install
+      - *prebuild
+      - name: Assemble debug APK
+        working_directory: mobile/android
+        script: ./gradlew :app:assembleDebug
+    artifacts:
+      - mobile/android/app/build/outputs/apk/debug/*.apk
+
+  android-preview:
+    <<: *android
+    name: Android Preview (signed standalone APK)
+    environment:
+      <<: *tools
+      groups: [alif_android_preview]
+      android_signing: [alif_android_preview]
+      vars:
+        APP_VARIANT: preview
+    scripts:
+      - *sdk
+      - *install
+      - *prebuild
+      - *signing
+      - name: Assemble release APK
+        working_directory: mobile/android
+        script: |
+          set -euo pipefail
+          ./gradlew :app:assembleRelease
+          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          signer="$(find "$sdk/build-tools" -name apksigner | sort | tail -1)"
+          "$signer" verify --print-certs app/build/outputs/apk/release/app-release.apk
+    artifacts:
+      - mobile/android/app/build/outputs/apk/release/*.apk
+      - mobile/android/app/build/outputs/mapping/release/mapping.txt
+
+  android-production:
+    <<: *android
+    name: Android Production (signed Google Play AAB)
+    environment:
+      <<: *tools
+      groups: [alif_android_production]
+      android_signing: [alif_android_production]
+      vars:
+        APP_VARIANT: production
+    scripts:
+      - *sdk
+      - *install
+      - *prebuild
+      - *signing
+      - name: Build release bundle
+        working_directory: mobile/android
+        script: |
+          set -euo pipefail
+          ./gradlew :app:bundleRelease
+          LC_ALL=C jarsigner -verify app/build/outputs/bundle/release/app-release.aab > aab-signature.txt
+          grep -F 'jar verified.' aab-signature.txt
+    artifacts:
+      - mobile/android/app/build/outputs/bundle/release/*.aab
+      - mobile/android/app/build/outputs/mapping/release/mapping.txt

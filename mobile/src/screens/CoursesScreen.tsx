@@ -20,6 +20,7 @@ import { DetailSkeleton } from '../components/ui/Skeleton';
 import { WelcomeCard } from '../components/WelcomeCard';
 import { UpcomingMeetings } from '../components/UpcomingMeetings';
 import { colors, font, fontSize, layout, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 import { rtlViewProps } from '../webRtl';
 import type { MobileTabKey } from '../components/TabBar';
 
@@ -32,6 +33,7 @@ export function CoursesScreen(props: {
 }) {
   const { onSelect } = props;
   const { me, session } = useAuth();
+  const r = useResponsive();
   const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [profileFailed, setProfileFailed] = useState(false);
@@ -92,7 +94,11 @@ export function CoursesScreen(props: {
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={localStyles.content}
+      contentContainerStyle={[
+        localStyles.content,
+        r.content,
+        !r.compact && centeredContent(1120),
+      ]}
       onScroll={props.onScroll}
       scrollEventThrottle={16}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} />}
@@ -102,6 +108,8 @@ export function CoursesScreen(props: {
 
       <ErrorBanner error={error} fallback="تعذر تحميل الدورات" onRetry={() => void load('initial')} />
 
+      <View {...rtlViewProps} style={r.split ? localStyles.dashboardSplit : localStyles.dashboard}>
+      <View style={r.split ? localStyles.dashboardColumn : undefined}>
       <WelcomeCard
         name={me?.name}
         schoolName={me?.memberships.find((membership) => membership.role === 'STUDENT')?.school.name
@@ -117,9 +125,13 @@ export function CoursesScreen(props: {
       />
 
       {isStudent && profileFailed ? <Text style={styles.muted}>تعذر تحميل التقدّم. اسحب للتحديث.</Text> : null}
-
+      </View>
+      <View style={r.split ? localStyles.dashboardColumn : undefined}>
       <UpcomingMeetings onOpenSchedule={() => props.onQuickNavigate?.('schedule')} />
+      </View>
+      </View>
 
+      <View {...rtlViewProps} style={r.grid ? localStyles.courseGrid : localStyles.dashboard}>
       {courses.map((course, index) => {
         const modules = course._count?.modules ?? 0;
         const progress = isStudent ? profile?.courses.find(c => c.courseId === course.id)?.progress : null;
@@ -128,12 +140,13 @@ export function CoursesScreen(props: {
         return (
           <Pressable
             key={course.id}
+            testID={`student-course-${course.id}`}
             {...rtlViewProps}
             accessibilityRole="button"
             accessibilityLabel={`${course.title}، ${modules} وحدات${pct !== null ? `، التقدم ${Math.round(pct)}%` : ''}`}
             accessibilityHint="افتح الدورة"
             onPress={() => onSelect(course.id)}
-            style={({ pressed }) => [localStyles.courseRow, pressed && localStyles.coursePressed]}
+            style={({ pressed }) => [localStyles.courseRow, r.grid && localStyles.courseTile, pressed && localStyles.coursePressed]}
             hitSlop={{ top: 2, bottom: 2, left: 2, right: 2 }}
           >
             {cover ? (
@@ -160,6 +173,7 @@ export function CoursesScreen(props: {
           </Pressable>
         );
       })}
+      </View>
 
       {!initial && courses.length === 0 && !error ? (
         <EmptyState
@@ -191,6 +205,11 @@ const localStyles = StyleSheet.create({
     paddingBottom: space.xl,
     gap: space.sm,
   },
+  dashboard: { gap: space.sm },
+  dashboardSplit: { flexDirection: 'row', alignItems: 'flex-start', gap: space.xl },
+  dashboardColumn: { flex: 1, minWidth: 0, gap: space.sm },
+  courseGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: space.md },
+  courseTile: { width: '49%', borderWidth: 1, borderColor: colors.neutral, paddingHorizontal: space.md, backgroundColor: colors.surface },
   courseRow: {
     minHeight: minTouch + layout.cardIconSize,
     flexDirection: 'row',

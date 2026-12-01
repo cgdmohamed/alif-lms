@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Text } from '../components/ui/Typography';
 import { api, formatDate } from '../api/client';
 import type { AccessDenialReason, StudentProfile } from '../api/types';
@@ -33,6 +33,7 @@ import {
   space,
   styles as theme,
 } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 import { statusInfo } from '../theme/status';
 
 const ROLE_LABELS: Record<string, string> = {
@@ -243,9 +244,9 @@ function AccessBadge({ access }: { access: StudentProfile['courses'][number]['ac
 }
 
 export function ProfileScreen() {
+  const r = useResponsive();
   const { me, session, logout } = useAuth();
-  const { width, fontScale } = useWindowDimensions();
-  const wide = width >= 700 && fontScale <= 1.35;
+  const wide = r.split;
   const isStudent = isStudentSession(me, session);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(isStudent);
@@ -324,7 +325,7 @@ export function ProfileScreen() {
   return (
     <ScrollView
       style={theme.screen}
-      contentContainerStyle={theme.container}
+       contentContainerStyle={[theme.container, r.content, !r.compact && centeredContent(1080)]}
       refreshControl={
         isStudent ? <RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} /> : undefined
       }

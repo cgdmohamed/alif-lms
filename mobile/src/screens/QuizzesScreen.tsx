@@ -13,6 +13,7 @@ import {
 import { useCrossfade } from '../components/ui/motion';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { space, styles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 import { rtlViewProps } from '../webRtl';
 
 type QuizFilter = 'all' | 'notStarted' | 'inProgress' | 'graded';
@@ -59,6 +60,7 @@ export function QuizzesScreen({
 }: {
   onOpenQuiz: (courseId: string, lessonId: string) => void;
 }) {
+  const r = useResponsive();
   const [quizzes, setQuizzes] = useState<MyQuiz[]>([]);
   const [filter, setFilter] = useState<QuizFilter>('all');
   const [error, setError] = useState<unknown>(null);
@@ -95,7 +97,12 @@ export function QuizzesScreen({
     <ScrollView
       {...rtlViewProps}
       style={styles.screen}
-      contentContainerStyle={[styles.container, localStyles.content]}
+      contentContainerStyle={[
+        styles.container,
+        localStyles.content,
+        r.content,
+        !r.compact && centeredContent(780),
+      ]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load(true)} />}
       keyboardShouldPersistTaps="handled"
     >

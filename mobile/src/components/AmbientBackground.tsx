@@ -1,4 +1,5 @@
-import { StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Defs, RadialGradient, Rect, Stop, Svg } from 'react-native-svg';
 import { colors } from '../theme';
 
@@ -9,14 +10,28 @@ import { colors } from '../theme';
  * areas. Decorative: never intercepts touches or appears in the a11y tree.
  */
 export function AmbientBackground() {
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const nativeSizing = Platform.OS === 'android';
   return (
     <View
       style={styles.fill}
       accessible={false}
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
+      onLayout={nativeSizing ? event => {
+        const { width, height } = event.nativeEvent.layout;
+        setViewport(previous => previous.width === width && previous.height === height
+          ? previous
+          : { width, height });
+      } : undefined}
     >
-      <Svg width="100%" height="100%" style={styles.fill}>
+      {(!nativeSizing || viewport.width > 0) && (
+      <Svg
+        key={nativeSizing ? `${viewport.width}:${viewport.height}` : 'ambient'}
+        width={nativeSizing ? viewport.width : '100%'}
+        height={nativeSizing ? viewport.height : '100%'}
+        style={styles.fill}
+      >
         <Defs>
           <RadialGradient id="alifMobileAmbient" cx="100%" cy="0%" r="100%">
             <Stop offset="0%" stopColor={colors.lavender} stopOpacity={0.2} />
@@ -26,6 +41,7 @@ export function AmbientBackground() {
         </Defs>
         <Rect x="0" y="0" width="100%" height="100%" fill="url(#alifMobileAmbient)" />
       </Svg>
+      )}
     </View>
   );
 }

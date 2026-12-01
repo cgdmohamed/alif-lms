@@ -6,11 +6,11 @@ import {
   findNodeHandle,
   I18nManager,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   StatusBar,
   StyleSheet,
   View,
-  useWindowDimensions,
   type TextInstance,
 } from 'react-native';
 import { Text } from './src/components/ui/Typography';
@@ -41,6 +41,7 @@ import { forwardLiveActivityEvent } from './src/live/liveActivityEvents';
 import {
   asRecord,
   notificationIdFromData,
+  resolveAppLink,
   resolveNotificationTarget,
   type NotificationTarget,
 } from './src/notifications/routes';
@@ -60,6 +61,7 @@ import { ScheduleScreen } from './src/screens/ScheduleScreen';
 import { ProfileScreen } from './src/screens/ProfileScreen';
 import { colors, layout, space, styles } from './src/theme';
 import { loadAlifFonts } from './src/theme/fonts';
+import { centeredContent, useResponsive } from './src/hooks/useResponsive';
 import { rtlViewProps } from './src/webRtl';
 
 // The whole app is Arabic RTL. A restart is required on first launch.
@@ -126,7 +128,7 @@ function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey
 function Navigator() {
   const { session, me, ready } = useAuth();
   const insets = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
+  const { fontScale, compact, content } = useResponsive();
   // A real stack: every entry keeps its own back target. Switching tabs resets
   // the stack so a deep link can never leave a stale previous screen behind.
   const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
@@ -166,6 +168,15 @@ function Navigator() {
     setTransition('pop');
     setStack((current) => (current.length > 1 ? current.slice(0, -1) : current));
   }, []);
+
+  const leaveRoom = useCallback(() => {
+    if (route.key === 'room') {
+      // Attendance is best-effort; leaving never waits on the network.
+      void api(`/live/sessions/${route.session.id}/attendance/leave`, { method: 'POST' })
+        .catch(() => undefined);
+    }
+    back();
+  }, [back, route]);
 
   const replaceLesson = useCallback((lessonId: string, courseId: string) => {
     setTransition('push');
@@ -259,6 +270,27 @@ function Navigator() {
   });
 
   useEffect(() => {
+    if (Platform.OS === 'web') return;
+    let active = true;
+    let receivedEvent = false;
+    const openLink = (url: string) => {
+      const target = resolveAppLink(url);
+      if (target) setPending({ target, data: {} });
+    };
+    const subscription = Linking.addEventListener('url', ({ url }) => {
+      receivedEvent = true;
+      openLink(url);
+    });
+    void Linking.getInitialURL().then(url => {
+      if (active && !receivedEvent && url) openLink(url);
+    }).catch(() => undefined);
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
     if (!session?.accessToken) {
       setUnread(0);
       return;
@@ -282,11 +314,12 @@ function Navigator() {
   useEffect(() => {
     if (Platform.OS !== 'android' || !isStackRoute(route)) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      back();
+      if (route.key === 'room') leaveRoom();
+      else back();
       return true;
     });
     return () => subscription.remove();
-  }, [back, route]);
+  }, [back, leaveRoom, route]);
 
   useEffect(() => {
     setCourseTitle('');
@@ -324,27 +357,21 @@ function Navigator() {
     ? (route.key as MobileTabKey)
     : null;
 
-  const leaveRoom = () => {
-    if (route.key === 'room') {
-      // Token issuance joined/heartbeatted attendance; leaving stamps leftAt.
-      // Best-effort: navigation must never wait on the network, and staff calls
-      // are harmless no-ops on the server.
-      void api(`/live/sessions/${route.session.id}/attendance/leave`, { method: 'POST' }).catch(
-        () => undefined,
-      );
-    }
-    back();
-  };
   const stacked = isStackRoute(route);
 
   return (
-    <View {...rtlViewProps} style={[styles.screen, { backgroundColor: colors.surface }]}>
+    <View {...rtlViewProps} style={[styles.screen, {
+      backgroundColor: inRoom ? '#080b10' : colors.surface,
+      paddingLeft: insets.left,
+      paddingRight: insets.right,
+    }]}>
       <AmbientBackground />
       <StatusBar barStyle={inRoom ? 'light-content' : 'dark-content'} />
       {!inRoom ? (
         <View {...rtlViewProps} style={[localStyles.headerShell, { paddingTop: insets.top }]}>
           <ScreenHeader
             ref={headerRef}
+            style={!compact && [centeredContent(1120), content]}
             title={showHeaderTitle ? headerTitle : undefined}
             back={stacked}
             onBack={back}

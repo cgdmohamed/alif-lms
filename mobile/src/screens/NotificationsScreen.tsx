@@ -38,6 +38,7 @@ import {
   type NotificationFilter,
 } from '../components/notification';
 import { colors, elevation, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
+import { centeredContent, useResponsive } from '../hooks/useResponsive';
 import { rtlViewProps } from '../webRtl';
 
 const PAGE_SIZE = 20;
@@ -148,6 +149,7 @@ export function NotificationsScreen({
   onNavigateProfile: () => void;
 }) {
   const reducedMotion = useReducedMotion();
+  const r = useResponsive();
   const [expandedActions, setExpandedActions] = useState<string | null>(null);
   const [items, setItems] = useState<NotificationDto[]>([]);
   const actionItem = items.find((item) => item.id === expandedActions);
@@ -381,7 +383,7 @@ export function NotificationsScreen({
       <ScrollView
         ref={scrollRef}
         style={styles.screen}
-        contentContainerStyle={[styles.container, { gap: space.md }]}
+        contentContainerStyle={[styles.container, { gap: space.md }, r.content, !r.compact && centeredContent(760)]}
         onScroll={(event) => {
           scrollOffset.current = event.nativeEvent.contentOffset.y;
         }}

@@ -9,10 +9,8 @@ import type {
   Session,
 } from './types';
 
-const env = (globalThis as unknown as { process?: { env?: Record<string, string | undefined> } })
-  .process?.env;
 const configuredUrl =
-  env?.EXPO_PUBLIC_API_URL ??
+  (process.env.EXPO_PUBLIC_API_URL?.trim() || undefined) ??
   (Constants.expoConfig?.extra?.apiUrl as string | undefined) ??
   'http://localhost:4000/api/v1';
 export const API_URL = configuredUrl.replace(/\/$/, '');
