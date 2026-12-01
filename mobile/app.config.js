@@ -1,30 +1,55 @@
-const { AndroidConfig, withAndroidManifest, withDangerousMod } = require('expo/config-plugins');
-const fs = require('node:fs/promises');
-const path = require('node:path');
+const { AndroidConfig, CodeGenerator, withAndroidManifest, withMainActivity } = require('expo/config-plugins');
 const { version } = require('./package.json');
 
 function withAndroidWindowPolicy(config) {
   config = withAndroidManifest(config, (config) => {
     const activity = AndroidConfig.Manifest.getMainActivityOrThrow(config.modResults);
-    activity.$['android:screenOrientation'] = '@integer/alif_screen_orientation';
+    activity.$['android:screenOrientation'] = 'unspecified';
     // Drop the earlier launcher-only setting when regenerating an existing Android project.
     const application = AndroidConfig.Manifest.getMainApplicationOrThrow(config.modResults);
     AndroidConfig.Manifest.removeMetaDataItemFromMainApplication(application, 'DEV_CLIENT_TRY_TO_LAUNCH_LAST_BUNDLE');
     return config;
   });
-  return withDangerousMod(config, ['android', async (config) => {
-    const res = path.join(config.modRequest.platformProjectRoot, 'app/src/main/res');
-    // Match the device's smallest width, so rotating a phone does not unlock it.
-    for (const [directory, orientation] of [['values', 1], ['values-sw600dp', -1]]) {
-      const destination = path.join(res, directory);
-      await fs.mkdir(destination, { recursive: true });
-      await fs.writeFile(
-        path.join(destination, 'alif_orientation.xml'),
-        `<resources><integer name="alif_screen_orientation">${orientation}</integer></resources>\n`,
-      );
+  return withMainActivity(config, (config) => {
+    if (config.modResults.language !== 'kt') {
+      throw new Error('The Android window policy requires a Kotlin MainActivity.');
     }
+    // Manifest attributes cannot reference resources that vary by screen width.
+    const { contents } = config.modResults;
+    const orientationPolicy = CodeGenerator.mergeContents({
+      src: contents,
+      tag: 'alif-android-window-policy',
+      anchor: /override fun onCreate\(/,
+      offset: 0,
+      comment: '//',
+      newSrc: `  private fun applyWindowOrientation(config: android.content.res.Configuration) {
+    // Smallest width stays stable during rotation and tracks foldable screen changes.
+    val orientation = if (config.smallestScreenWidthDp < 600) {
+      android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+    } else {
+      android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+    if (requestedOrientation != orientation) {
+      requestedOrientation = orientation
+    }
+  }
+
+  override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+    super.onConfigurationChanged(newConfig)
+    applyWindowOrientation(newConfig)
+  }
+`,
+    });
+    config.modResults.contents = CodeGenerator.mergeContents({
+      src: orientationPolicy.contents,
+      tag: 'alif-android-initial-orientation',
+      anchor: /super\.onCreate\(null\)/,
+      offset: 0,
+      comment: '//',
+      newSrc: '    applyWindowOrientation(resources.configuration)',
+    }).contents;
     return config;
-  }]);
+  });
 }
 
 module.exports = ({ config }) => {
