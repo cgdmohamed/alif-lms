@@ -9,13 +9,16 @@ Connect this repository and start these workflows manually. `codemagic.yaml` sup
 | Workflow | Codemagic environment group | Signing reference | Artifact |
 |---|---|---|---|
 | Android Development | `alif_android_development` | Android debug signing | Dev Client APK; use with Metro |
+| Android QA | None; public settings in `codemagic.yaml` | Expo's generated Android debug key | Standalone APK for internal testing |
 | Android Preview | None; public settings in `codemagic.yaml` | `alif_android_preview` | Signed standalone APK |
 | Android Production | `alif_android_production` | `alif_android_production` | Signed AAB |
 
-- Preview uses `https://api.aliffuture.com/api/v1` and version code `1` from `codemagic.yaml`. The Coolify API deployment must be reachable from the Android device for login and other backend features.
+- QA and Preview use `https://api.aliffuture.com/api/v1` and version code `1` from `codemagic.yaml`. The Coolify API deployment must be reachable from the Android device for login and other backend features.
+- QA needs neither a variable group nor a keystore upload. It builds Android's release variant, so it opens without Expo's launcher or Metro. It installs as `com.alif.platform.qa`; use it only for internal testing. The QA APK is not a Google Play release.
+- In Codemagic, start a new build on a branch containing the `android-qa` workflow, select **Android QA (standalone APK, no signing upload)**, and download `app-release.apk` from the build artifacts.
 - Development and Production still use their environment groups for `EXPO_PUBLIC_API_URL`. Production requires HTTPS and the `/api/v1` suffix. Development accepts a LAN or emulator URL; Metro can supply a device-specific override.
 - Increase Preview's version code in `codemagic.yaml` when needed for upgrades. Set `ANDROID_VERSION_CODE` in the Production group above the highest version code already uploaded to Play. `mobile/package.json` supplies the display version. The workflows do not require a Google Play service account.
-- Upload the appropriate release keystores to Codemagic. Production uses the registered Play upload key. All three variants use `com.alif.platform`: builds signed with different keys cannot replace each other. Use separate QA devices/profiles or uninstall first (uninstall clears app data). An AAB is not directly sideloadable; use `bundletool` with authorized test signing or a separately approved Play test track.
+- Upload the appropriate keystores for Preview and Production. Production uses the registered Play upload key. Development, Preview and Production use `com.alif.platform`: builds signed with different keys cannot replace each other. Use separate devices/profiles or uninstall first (uninstall clears app data). An AAB is not directly sideloadable; use `bundletool` with authorized test signing or a separately approved Play test track.
 - For push tests, provide `EXPO_PROJECT_ID` and `GOOGLE_SERVICES_JSON` for the matching Firebase Android package and configure the FCM v1 service account in the linked Expo Push project. Expo Push is independent of EAS Build. LiveKit, Redis/Egress and recording delivery credentials belong on the backend.
 - No iOS workflow exists in this repository's Codemagic configuration. No store publishing is configured.
 

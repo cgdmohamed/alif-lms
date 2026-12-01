@@ -66,7 +66,7 @@ definitions:
       working_directory: mobile
       script: |
         set -euo pipefail
-        : "${EXPO_PUBLIC_API_URL:?Set EXPO_PUBLIC_API_URL in the Codemagic environment group}"
+        : "${EXPO_PUBLIC_API_URL:?Set EXPO_PUBLIC_API_URL for this Codemagic workflow}"
         if [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
           printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
           export GOOGLE_SERVICES_FILE=./google-services.json
@@ -101,6 +101,14 @@ definitions:
             }
         }
         GRADLE
+    - &assemble_apk
+      name: Assemble release APK
+      working_directory: mobile/android
+      script: |
+        set -euo pipefail
+        ./gradlew :app:assembleRelease
+        "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs \
+          app/build/outputs/apk/release/app-release.apk
 
 workflows:
   android-development:
@@ -121,6 +129,24 @@ workflows:
     artifacts:
       - mobile/android/app/build/outputs/apk/debug/*.apk
 
+  android-qa:
+    <<: *android
+    name: Android QA (standalone APK, no signing upload)
+    environment:
+      <<: *tools
+      vars:
+        APP_VARIANT: qa
+        EXPO_PUBLIC_API_URL: "https://api.aliffuture.com/api/v1"
+        ANDROID_VERSION_CODE: "1"
+    scripts:
+      - *sdk
+      - *install
+      - *prebuild
+      # Expo Prebuild's release variant uses its debug keystore by default.
+      - *assemble_apk
+    artifacts:
+      - mobile/android/app/build/outputs/apk/release/*.apk
+
   android-preview:
     <<: *android
     name: Android Preview (signed standalone APK)
@@ -136,14 +162,7 @@ workflows:
       - *install
       - *prebuild
       - *signing
-      - name: Assemble release APK
-        working_directory: mobile/android
-        script: |
-          set -euo pipefail
-          ./gradlew :app:assembleRelease
-          sdk="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
-          signer="$(find "$sdk/build-tools" -name apksigner | sort | tail -1)"
-          "$signer" verify --print-certs app/build/outputs/apk/release/app-release.apk
+      - *assemble_apk
     artifacts:
       - mobile/android/app/build/outputs/apk/release/*.apk
       - mobile/android/app/build/outputs/mapping/release/mapping.txt

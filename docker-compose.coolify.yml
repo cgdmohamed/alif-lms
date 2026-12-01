@@ -1,0 +1,81 @@
+services:
+  postgres:
+    build:
+      context: .
+      dockerfile: deploy/coolify/Dockerfile
+      target: database
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: alif
+      POSTGRES_DB: alif_platform
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      # During initialization the temporary Postgres server listens only on a Unix socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "alif", "-d", "alif_platform"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+
+  migrate:
+    build:
+      context: .
+      dockerfile: deploy/coolify/Dockerfile
+      target: migration
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://alif:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/alif_platform?schema=public
+      APP_DATABASE_URL: &app_database postgresql://alif_app:${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD}@postgres:5432/alif_platform?schema=public
+      JWT_ACCESS_SECRET: &jwt_access ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET}
+      JWT_REFRESH_SECRET: &jwt_refresh ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET}
+      PLATFORM_OWNER_EMAIL: ${PLATFORM_OWNER_EMAIL:-}
+      PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:-}
+
+  api:
+    build:
+      context: .
+      dockerfile: deploy/coolify/Dockerfile
+      target: api
+    restart: unless-stopped
+    init: true
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      # The app validates both variables but uses only APP_DATABASE_URL.
+      # Both URLs in this container use the restricted role.
+      DATABASE_URL: *app_database
+      APP_DATABASE_URL: *app_database
+      JWT_ACCESS_SECRET: *jwt_access
+      JWT_REFRESH_SECRET: *jwt_refresh
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://api.aliffuture.com}
+      LIVEKIT_URL: ${LIVEKIT_URL:-wss://livekit.example.invalid}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-change-me-livekit-key}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-change-me-livekit-secret}
+      EGRESS_S3_BUCKET: ${EGRESS_S3_BUCKET:-change-me-recordings-bucket}
+      EGRESS_S3_REGION: ${EGRESS_S3_REGION:-us-east-1}
+      EGRESS_S3_ENDPOINT: ${EGRESS_S3_ENDPOINT:-}
+      EGRESS_S3_KEY_PREFIX: ${EGRESS_S3_KEY_PREFIX:-}
+      EGRESS_S3_ACCESS_KEY: ${EGRESS_S3_ACCESS_KEY:-}
+      EGRESS_S3_SECRET_ACCESS_KEY: ${EGRESS_S3_SECRET_ACCESS_KEY:-}
+      MEDIA_MAX_UPLOAD_MB: ${MEDIA_MAX_UPLOAD_MB:-500}
+    expose:
+      - "4000"
+    volumes:
+      - api_uploads:/app/server/uploads
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/health').then(r => { if (!r.ok) process.exitCode = 1 }).catch(() => { process.exitCode = 1 })"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  postgres_data:
+  api_uploads:

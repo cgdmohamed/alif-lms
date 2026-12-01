@@ -29,7 +29,7 @@ function withAndroidWindowPolicy(config) {
 
 module.exports = ({ config }) => {
   const variant = process.env.APP_VARIANT || 'development';
-  if (!['development', 'preview', 'production'].includes(variant)) {
+  if (!['development', 'qa', 'preview', 'production'].includes(variant)) {
     throw new Error(`Unknown APP_VARIANT: ${variant}`);
   }
   const standalone = variant !== 'development';
@@ -54,6 +54,7 @@ module.exports = ({ config }) => {
     version,
     android: {
       ...config.android,
+      ...(variant === 'qa' && { package: `${config.android.package}.qa` }),
       versionCode,
       ...(googleServicesFile && { googleServicesFile }),
     },

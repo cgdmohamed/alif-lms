@@ -1,82 +1,82 @@
-# منصة ألف — مكتبة دورات للمدارس
+# Alif LMS
 
-منصة تعليمية متعددة المستأجرين (Multi-tenant): مكتبة دورات مملوكة لمدير المنصة، مدارس تحصل على تراخيص، وطلاب يستهلكون المحتوى داخل نطاق مدرستهم.
+Alif is an Arabic, right-to-left learning platform for schools. It includes an Expo app for learners and instructors, a web dashboard for administrators, and a Node.js API backed by PostgreSQL. School data is isolated with PostgreSQL row-level security.
 
-## القرارات المعتمدة
+## Deploy the API with Coolify
 
-- تطبيق موبايل (React Native / Expo) للطلاب والمدرسين + لوحة ويب خفيفة لمدير المنصة وأدمن المدرسة.
-- Backend: Node + Express + TypeScript + PostgreSQL + Prisma + Row-Level Security.
-- ترخيص لكل دورة على حدة (مدرسة + مقاعد + مدة).
-- اللقاءات: LiveKit مستضاف ذاتياً مع تسجيل Egress إلى S3، ونمط تسليم محدد عند إنشاء المدرسة (`PLATFORM_ONLY` / `SCHOOL_ONLY` / `BOTH`) + استثناء لكل لقاء. الغرفة `roomName` وهوية المشارك `alif:<sessionId>:<userId>:<deviceId>` تُنشأ على السيرفر؛ توكن قصير (افتراضي 600 ثانية) يُجدَّد قبل `expiresAt`، ولا إدخال أو لصق يدوي لأي توكن أو معرّف. المضيف/المحاضر ينشر، وطاقم المدرسة والطلاب يشتركون فقط؛ الأسئلة через REST/قاعدة البيانات لا عبر قنوات LiveKit. الويب يستخدم عميل LiveKit web، والموبايل يحتاج بناءً أصلياً (لا Expo Go)، مع مشغّل Video.js كبديل للمشاهدة عبر قوالب CDN. المفاتيح وسر الـ webhook تبقى على السيرفر.
-- فيديو الدروس: رفع بالسحب والإفلات أو رابط خارجي، بلا حقول يدوية للمفاتيح. التخزين محلي تحت `MEDIA_DIR` ويُقدَّم عبر `/media/:key` بمفاتيح UUID غير قابلة للتخمين.
-- محتوى الدرس: محرّر نصوص منسَّقة عربي في لوحة الإدارة، يُنظَّف HTML على السيرفر ويُخزَّن في `Lesson.content` ويُعرض أصلياً في الموبايل.
-- عناصر المحتوى: الدروس والاختبارات والتكليفات عناصر من نفس المستوى داخل الوحدة (`Lesson.kind`) وتُرتَّب معاً بالسحب. الاختبار مجموعة أسئلة تُصحَّح على السيرفر، والتكليف تعليمات ونوع تسليم (نص/ملف/كلاهما) ودرجة قصوى مع تسليم الطالب وتقييم المعلم. ملفات التسليم خاصة ولا تُكشف مفاتيح تخزينها.
-- جدول اللقاءات: تقويم شهري في لوحة الإدارة وجدول أسبوعي في الموبايل، يجمّعان اللقاءات حسب اليوم والوقت من `LiveSession.scheduledAt` مع جدول أعمال اليوم المختار وقوائم اللقاءات القادمة والسابقة، كلها عربية RTL بأرقام لاتينية `0123456789`.
-- فوترة يدوية: اشتراك يبنيه مدير المنصة، فاتورة PDF بالـ SAR + ضريبة 15٪، تحويل بنكي، وتأكيد يدوي من مدير المنصة. دفعات جزئية متتبعة، ومفيش فترة سماح عند الانتهاء.
-- اللغة: عربي RTL.
+1. Point `api.aliffuture.com` at the Coolify server in DNS.
+2. In Coolify, add this Git repository as a **Docker Compose** application. Select `main`, use `/` as the base directory, and set the Compose location to `/docker-compose.coolify.yml`.
+3. Add these runtime environment variables in Coolify. Generate a different value for each with `openssl rand -hex 32`. Use hex values so the database passwords work directly in the connection URLs.
 
-## الإصدار
+   | Variable | Used for |
+   | --- | --- |
+   | `POSTGRES_PASSWORD` | PostgreSQL owner connection for migrations |
+   | `POSTGRES_APP_PASSWORD` | Restricted `alif_app` connection for the API |
+   | `JWT_ACCESS_SECRET` | Access tokens |
+   | `JWT_REFRESH_SECRET` | Refresh tokens |
 
-الإصدار الحالي: `0.1.0` — التفاصيل في `CHANGELOG.md`.
+   For a **new database**, also set `PLATFORM_OWNER_EMAIL` and `PLATFORM_OWNER_PASSWORD` to create the first administrator after migrations. Set both or leave both unset. Remove both from Coolify and redeploy after confirming that the owner can sign in. To allow browser clients, set `CORS_ORIGIN` to their comma-separated HTTPS origins.
+4. Assign **`https://api.aliffuture.com:4000`** to the `api` service. Coolify uses `4000` as the internal target port; clients use standard HTTPS. Leave `postgres` and `migrate` without public domains or ports.
+5. Deploy. The `migrate` service should exit successfully, then the API should become healthy. Check from outside the server:
 
-## الهيكل
+   ```bash
+   curl -fsS https://api.aliffuture.com/health
+   ```
 
-```
-mobile/       تطبيق الموبايل
-admin-web/    لوحة الويب
-server/       الـ API
-infra/        docker-compose
-docs/         التوثيق
-```
+   Expect HTTP 200 with `"status":"ok"` and `"db":"ok"`. The client API base URL is `https://api.aliffuture.com/api/v1`.
 
-## التشغيل السريع
+Back up the `postgres_data` and `api_uploads` volumes and run one API replica. Use a new production database volume. For a restored database, provision the restricted `alif_app` login with the matching password before deployment; PostgreSQL only runs initialization scripts on an empty volume. Updating Coolify variables alone does not change existing database passwords.
+
+The stack deploys the API and database. Host `admin-web/` separately as a static site: set `VITE_API_URL=https://api.aliffuture.com/api/v1` at build time, run `npm ci` and `npm run build` from `admin-web/`, and serve `admin-web/dist/` with a fallback to `index.html`. Include the dashboard origin in `CORS_ORIGIN`. For live classes and recordings, follow the separate [LiveKit and Egress guide](deploy/livekit/README.md).
+
+## Build an Android test APK with Codemagic
+
+Connect the repository in Codemagic, start a new build from `main`, and choose **Android QA (standalone APK, no signing upload)**. Download `app-release.apk` from the build artifacts. This workflow uses Expo's bundled debug key, needs no signing upload or variable group, and runs without Metro. It installs as `com.alif.platform.qa` and connects to the Coolify API above.
+
+Use the web dashboard to sign in as the platform owner, provision a school, and create a student access code for APK login. See the [Android guide](docs/ANDROID_TESTING.md) for the other workflows, signing, and device checks.
+
+## Run locally
+
+Prerequisites: Node.js 24, npm, and Docker with Compose. Use a fresh local database volume for `alif_platform`; never point these commands at the legacy `alif` database or reuse `infra_postgres_data`.
+
+From the repository root, start PostgreSQL and prepare the API:
 
 ```bash
-# 1) قاعدة البيانات
-docker compose -f infra/docker-compose.yml up -d
+docker compose -p alif-local -f infra/docker-compose.yml up -d --wait
+# Run once per fresh local database, before the first migration.
+docker compose -p alif-local -f infra/docker-compose.yml exec postgres psql -U alif -d alif_platform -v ON_ERROR_STOP=1 -c "CREATE ROLE alif_app LOGIN PASSWORD 'alif_app' NOSUPERUSER NOBYPASSRLS"
 
-# 2) السيرفر
+npm --prefix shared/activities ci
 cd server
 cp .env.example .env
-npm install
+npm ci
+npm run prisma:generate
 npx prisma migrate deploy
-npx prisma generate
 npm run prisma:seed
-npm run dev                 # http://localhost:4000/api/v1
+npm run dev
 ```
 
-> أنشئ مجلد `uploads/` (أو غيّر `MEDIA_DIR` في `.env`) واجعله قابلاً للكتابة؛ الدليل الافتراضي يُنشأ تلقائياً لكن يفضَّل مجلد مثبَّت في الإنتاج. راجع `server/.env.example` لإعدادات رفع الفيديو وقوالب مشاهدة اللقاءات.
+The local API is at `http://localhost:4000/api/v1`. The credentials in `server/.env.example` are for local use only.
+
+In separate terminals, from the repository root:
 
 ```bash
-# لوحة الويب (مدير المنصة / أدمن المدرسة)
+# Admin dashboard: http://localhost:5173
 cd admin-web
-npm install
 cp .env.example .env
-npm run dev                 # http://localhost:5173
-
-# تطبيق الموبايل (طالب / معلم)
-cd mobile
-npm install
-npx expo start --web --port 19006
-
-# بالنسبة للقاءات الأصلية: بناء dev client عبر Codemagic ثم npx expo start --dev-client
-npm run build:dev
+npm ci
+npm run dev
 ```
-
-> اللقاءات الأصلية لا تعمل داخل Expo Go؛ راجع [دليل Android](docs/ANDROID_TESTING.md) لإعداد Codemagic وبيانات التوقيع. بيانات RTC تُجلب من السيرفر تلقائياً ولا تُدخل يدوياً.
-
-مدير المنصة الافتراضي: `owner@alif.local` / `ChangeMe123!` — غيّر كلمة المرور بعد أول دخول.
-
-> تنبيه قاعدة البيانات: لا تشغّل migrations على قاعدة `alif` ولا على حجم `infra_postgres_data`. استخدم `alif_platform` (و`alif_platform_test` للاختبارات) في مثيل Postgres **منفصل بحجم مستقل**، وحدّد `DATABASE_URL` / `APP_DATABASE_URL` في بيئة أمر `migrate deploy` فقط. لا تستخدم `migrate reset` ولا `db push --force-reset`.
-
-## الفحص
 
 ```bash
-cd server && npm run typecheck && npm test
-cd admin-web && npm run typecheck && npm run build
-cd mobile && npm run typecheck && npx expo export --platform web
+# Learner web app: http://localhost:19006
+cd mobile
+npm ci
+npx expo start --web --port 19006
 ```
 
-> الاختبار الفعلي مع LiveKit وEgress اختياري ولا يدخل `npm test`: من `server/` شغّل `npm run test:livekit:preflight` ثم `$env:ALIF_LIVEKIT_E2E='1'; npm run test:livekit`. لا network mocks فيه، ولا أسرار في الواجهة أو السجلات؛ التفاصيل في `docs/LIVEKIT_TESTING.md`.
+## Reference
 
-راجع `docs/ARCHITECTURE.md` و`docs/API.md` للتفاصيل، وملفات `README.md` داخل `admin-web/` و`mobile/` لتعليمات كل واجهة، و`deploy/livekit/README.md` لنشر خادم LiveKit وRedis وعامل Egress وربطها بـ S3.
+- [API](docs/API.md) and [architecture](docs/ARCHITECTURE.md)
+- [LiveKit integration testing](docs/LIVEKIT_TESTING.md)
+- [Changelog](CHANGELOG.md)
