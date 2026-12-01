@@ -70,7 +70,7 @@ function ConnectionIndicator({ host }: { host: LiveHostState | null }) {
   const pending = Boolean(host && host.status !== 'connected' && host.active);
 
   return (
-    <Badge tone={tone} className="h-9 gap-2 px-3 text-sm">
+    <Badge tone={tone} aria-label={label} title={label} className="h-9 gap-2 px-3 text-sm">
       <span
         aria-hidden
         className={
@@ -147,7 +147,7 @@ export function LiveStudioToolbar({
           <ConnectionIndicator host={host} />
         </div>
 
-        <div className="flex items-center justify-center gap-1.5 overflow-x-auto">
+        <div className="flex min-w-0 items-center justify-center gap-1.5 overflow-x-auto">
           <ControlButton
             label={host?.micEnabled ? 'كتم المايك' : 'تشغيل المايك'}
             icon={host?.micEnabled ? Mic : MicOff}
@@ -205,7 +205,7 @@ export function LiveStudioStage({
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-3 lg:p-4">
       <section
         dir="rtl"
-        className="relative min-h-0 flex-1 overflow-hidden rounded-2xl bg-neutral-950 shadow-[0_18px_50px_rgba(0,0,0,0.35)] ring-1 ring-black/10"
+        className="relative min-h-0 flex-1 overflow-hidden rounded-xl bg-neutral-950 shadow-2xl ring-1 ring-white/10"
         aria-label={label}
       >
         {stageNotice}

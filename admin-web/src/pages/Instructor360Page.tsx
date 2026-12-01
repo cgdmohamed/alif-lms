@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Activity,
   BookOpen,
   CalendarClock,
   ClipboardCheck,
@@ -18,7 +17,6 @@ import {
   Empty,
   ErrorBanner,
   errorText,
-  InfoTile,
   PageBack,
   Pagination,
   ProgressBar,
@@ -30,6 +28,7 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { EmptyState, ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 
 const DAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -64,7 +63,7 @@ function SessionRows({ sessions, showAssignment }: { sessions: InstructorSession
                 {formatDate(session.scheduledAt)} · {formatTime(session.scheduledAt)}
               </TableCell>
               <TableCell><StatusBadge status={session.status} domain="live" /></TableCell>
-              <TableCell>{session.attendanceCount ?? '—'}</TableCell>
+              <TableCell dir="ltr" className="tabular-nums">{session.attendanceCount ?? '—'}</TableCell>
               {showAssignment && <TableCell>{formatDate(session.assignedAt)}</TableCell>}
             </TableRow>
           ))}
@@ -170,45 +169,33 @@ export function Instructor360Page({
 
   return (
     <div className="page-stack">
-      <PageBack label={backLabel} onClick={onBack} />
-      <div className="page-title">
-        <div>
-          <h1>ملف المحاضر 360</h1>
-          <p className="muted">{instructorName}</p>
-        </div>
-        <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void load()}>
-          <RefreshCw className="size-4" aria-hidden />
-          تحديث
-        </Button>
-      </div>
+      <PageHeader
+        back={<PageBack label={backLabel} onClick={onBack} />}
+        title="ملف المحاضر 360"
+        description={instructorName}
+        actions={
+          <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void load()}>
+            <RefreshCw className="size-4" aria-hidden />
+            تحديث
+          </Button>
+        }
+      />
 
       <ErrorBanner error={error} />
-      {loading && !profile ? <Empty>جارٍ تحميل ملف المحاضر...</Empty> : null}
+      {loading && !profile ? <LoadingState label="جارٍ تحميل ملف المحاضر..." /> : null}
 
       {profile && (
         <>
-          <Card title="الهوية والسياق" subtitle="بيانات الاعتماد وأوقات العمل الحالية">
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              <InfoTile label="الاسم" value={profile.identity.name} />
-              <InfoTile label="البريد الإلكتروني" value={profile.identity.email} dir="ltr" />
-              <InfoTile
-                label="الحالة"
-                value={
-                  <StatusBadge
-                    status={profile.identity.active ? 'ACTIVE' : 'INACTIVE'}
-                    domain="member"
-                  />
-                }
-              />
-              <InfoTile label="التخصصات" value={profile.identity.specializations.join('، ') || '—'} />
-              <InfoTile label="الأوقات المتاحة" value={availabilityText(profile)} />
-              <InfoTile
-                label="تواريخ الإجازة"
-                value={profile.identity.blackoutDates.join('، ') || '—'}
-                dir="ltr"
-              />
+          <PageSection title="الهوية والسياق" description="بيانات الاعتماد وأوقات العمل الحالية">
+            <div className="kv-list">
+              <div><span className="muted">الاسم</span><strong>{profile.identity.name}</strong></div>
+              <div><span className="muted">البريد الإلكتروني</span><strong dir="ltr">{profile.identity.email}</strong></div>
+              <div><span className="muted">الحالة</span><strong><StatusBadge status={profile.identity.active ? 'ACTIVE' : 'INACTIVE'} domain="member" /></strong></div>
+              <div><span className="muted">التخصصات</span><strong>{profile.identity.specializations.join('، ') || '—'}</strong></div>
+              <div><span className="muted">الأوقات المتاحة</span><strong>{availabilityText(profile)}</strong></div>
+              <div><span className="muted">تواريخ الإجازة</span><strong dir="ltr">{profile.identity.blackoutDates.join('، ') || '—'}</strong></div>
             </div>
-          </Card>
+          </PageSection>
 
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             <StatCard
@@ -249,8 +236,8 @@ export function Instructor360Page({
                     {profile.courses.map((course) => (
                       <TableRow key={course.courseId}>
                         <TableCell>{course.title || '—'}</TableCell>
-                        <TableCell>{course.sessions}</TableCell>
-                        <TableCell>{course.attendedLearners}</TableCell>
+                        <TableCell dir="ltr" className="tabular-nums">{course.sessions}</TableCell>
+                        <TableCell dir="ltr" className="tabular-nums">{course.attendedLearners}</TableCell>
                         <TableCell>{formatDate(course.lastScheduledAt ?? undefined)}</TableCell>
                       </TableRow>
                     ))}
@@ -279,7 +266,7 @@ export function Instructor360Page({
                     <TrendingUp className="size-4 text-muted-foreground" aria-hidden />
                     متوسط الدرجات
                   </span>
-                  <Badge tone="info">{profile.results.averageScorePercent}%</Badge>
+                  <Badge tone="info"><span dir="ltr" className="tabular-nums">{profile.results.averageScorePercent}%</span></Badge>
                 </div>
                 <ProgressBar
                   value={profile.results.averageScorePercent}
@@ -319,13 +306,10 @@ export function Instructor360Page({
         </>
       )}
 
-      {!loading && !profile && !error ? <Empty>تعذر تحميل الملف.</Empty> : null}
-      {error && !profile ? (
-        <p className="flex items-center gap-2 text-sm text-muted-foreground">
-          <Activity className="size-4" aria-hidden />
-          راجع الصلاحيات أو حاول التحديث.
-        </p>
+      {!loading && !profile && error ? (
+        <ErrorState message={error} onRetry={() => void load()} />
       ) : null}
+      {!loading && !profile && !error ? <EmptyState title="تعذر تحميل الملف." /> : null}
     </div>
   );
 }

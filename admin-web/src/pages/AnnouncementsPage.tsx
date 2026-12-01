@@ -16,12 +16,11 @@ import type {
 import { useSchoolOptions } from '../api/hooks';
 import { useAuth } from '../auth/AuthProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { managedSchool } from '../components/Layout';
+import { managedSchool, ROLE_LABELS } from '../components/Layout';
 import {
   Badge,
   Button,
   Card,
-  Empty,
   ErrorBanner,
   errorText,
   Field,
@@ -37,6 +36,7 @@ import {
   TableRow,
   Textarea,
 } from '../components/ui';
+import { EmptyState, ErrorState, LoadingState, PageHeader } from '../components/system';
 
 type ComposerState = {
   audience: AnnouncementAudience;
@@ -127,6 +127,7 @@ export function AnnouncementsPage() {
     totalPages: 1,
   });
   const [listError, setListError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState<
     { kind: 'cancel' | 'delete'; row: AnnouncementDto } | null
   >(null);
@@ -165,6 +166,7 @@ export function AnnouncementsPage() {
   }, [form.schoolId, form.audience]);
 
   const load = useCallback(async () => {
+    setLoading(true);
     try {
       const data = await announcementsApi.list({
         page,
@@ -177,6 +179,8 @@ export function AnnouncementsPage() {
       if (data.totalPages > 0 && page > data.totalPages) setPage(data.totalPages);
     } catch (err) {
       setListError(errorText(err));
+    } finally {
+      setLoading(false);
     }
   }, [page, pageSize, statusFilter, schoolFilter, isOwner]);
 
@@ -304,6 +308,10 @@ export function AnnouncementsPage() {
 
   return (
     <div className="space-y-5">
+      <PageHeader
+        title="الإعلانات"
+        description="إرسال إعلانات فورية أو مجدولة، ومتابعة التسليم والقراءة."
+      />
       <Card
         title={editingId ? 'تعديل إعلان مجدول' : 'إعلان جديد'}
         subtitle="يُرسل الإعلان فوراً أو يُجدَّل، ويُحفظ لكل مستلم إشعار واحد قابل للقراءة."
@@ -370,7 +378,7 @@ export function AnnouncementsPage() {
                   <option value="">اختر الدور</option>
                   {PLATFORM_ROLES.map((role) => (
                     <option key={role} value={role}>
-                      {role}
+                      {ROLE_LABELS[role] ?? role}
                     </option>
                   ))}
                 </NativeSelect>
@@ -460,47 +468,52 @@ export function AnnouncementsPage() {
         title="سجل الإعلانات"
         subtitle="التسليم والقراءة محسوبان من إشعارات المستلمين نفسها."
         actions={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-end gap-3">
             {isOwner && (
+              <Field label="تصفية المدرسة">
+                <NativeSelect
+                  className="w-auto"
+                  value={schoolFilter}
+                  onChange={(event) => {
+                    setSchoolFilter(event.target.value);
+                    setPage(1);
+                  }}
+                >
+                  <option value="">كل المدارس</option>
+                  {schools.map((school) => (
+                    <option key={school.id} value={school.id}>
+                      {school.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
+            <Field label="تصفية الحالة">
               <NativeSelect
-                aria-label="تصفية المدرسة"
                 className="w-auto"
-                value={schoolFilter}
+                value={statusFilter}
                 onChange={(event) => {
-                  setSchoolFilter(event.target.value);
+                  setStatusFilter(event.target.value as AnnouncementStatus | '');
                   setPage(1);
                 }}
               >
-                <option value="">كل المدارس</option>
-                {schools.map((school) => (
-                  <option key={school.id} value={school.id}>
-                    {school.name}
+                <option value="">كل الحالات</option>
+                {(Object.keys(STATUS_LABELS) as AnnouncementStatus[]).map((status) => (
+                  <option key={status} value={status}>
+                    {STATUS_LABELS[status]}
                   </option>
                 ))}
               </NativeSelect>
-            )}
-            <NativeSelect
-              aria-label="تصفية الحالة"
-              className="w-auto"
-              value={statusFilter}
-              onChange={(event) => {
-                setStatusFilter(event.target.value as AnnouncementStatus | '');
-                setPage(1);
-              }}
-            >
-              <option value="">كل الحالات</option>
-              {(Object.keys(STATUS_LABELS) as AnnouncementStatus[]).map((status) => (
-                <option key={status} value={status}>
-                  {STATUS_LABELS[status]}
-                </option>
-              ))}
-            </NativeSelect>
+            </Field>
           </div>
         }
       >
-        <ErrorBanner error={listError} />
-        {result.items.length === 0 ? (
-          <Empty>لا توجد إعلانات بعد.</Empty>
+        {loading ? (
+          <LoadingState label="جارٍ تحميل الإعلانات..." />
+        ) : listError ? (
+          <ErrorState message={listError} onRetry={() => void load()} />
+        ) : result.items.length === 0 ? (
+          <EmptyState title="لا توجد إعلانات بعد." />
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -559,7 +572,7 @@ export function AnnouncementsPage() {
                           {(row.status === 'SCHEDULED' || row.status === 'CANCELLED') && (
                             <Button
                               type="button"
-                              variant="ghost"
+                              variant="destructive"
                               size="icon"
                               aria-label="حذف الإعلان"
                               onClick={() => setPending({ kind: 'delete', row })}

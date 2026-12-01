@@ -85,7 +85,9 @@ export function LiveCalendar({
               onClick={() => onSelectDay(cell.key)}
               className={cn(
                 'h-14 min-w-0 flex-col gap-0.5 px-1',
-                !cell.inMonth && 'opacity-40',
+                // Out-of-month days use the muted foreground token instead of opacity
+                // so contrast stays predictable for assistive tech and dark mode.
+                !cell.inMonth && 'text-muted-foreground',
                 count > 0 && !selected && 'bg-primary/5',
               )}
             >

@@ -111,12 +111,12 @@ export function CourseRecordingsPanel({
               <div
                 key={session.id}
                 className={`flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3 transition ${
-                  selected ? 'border-primary/50 bg-primary/5' : 'border-border hover:border-primary/40'
+                  selected ? 'border-primary bg-primary/5 ring-1 ring-primary/30' : 'border-border hover:border-primary/40'
                 }`}
               >
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <strong className="truncate">{session.course?.title ?? 'لقاء مباشر'}</strong>
+                    <strong className="truncate" title={session.course?.title ?? 'لقاء مباشر'}>{session.course?.title ?? 'لقاء مباشر'}</strong>
                     <Badge tone="success">تسجيل متاح</Badge>
                   </div>
                   <p className="muted tiny">

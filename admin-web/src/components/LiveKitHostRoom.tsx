@@ -894,7 +894,7 @@ export function LiveKitHostRoom({
         />
       ) : null}
       {!screenEnabled && !cameraEnabled && !whiteboardEnabled && !activityEnabled && (
-        <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-white/70">
+        <div className="pointer-events-none absolute inset-0 grid place-items-center px-6 text-center text-sm text-white/90">
           لا توجد كاميرا أو مشاركة شاشة أو سبورة أو نشاط حالياً
         </div>
       )}

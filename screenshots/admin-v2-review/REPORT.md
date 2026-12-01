@@ -103,9 +103,18 @@ Updated during implementation. See the per-phase sections below.
 - `components/GlobalSearch.tsx`: header styles adapted to the new glass header with visible focus and larger clear control.
 - `components/ConfirmDialog.tsx`: radius and focus ring normalized.
 
-### Remaining work
-- Migrate all management/profile/catalog/analytics/live/dialog surfaces using the shared primitives.
-- Replace remaining native prompt/alert with contextual dialogs.
-- Normalize off-scale spacing and `text-[10px]`/`text-[11px]` outliers.
-- Add scroll/focus affordances to dense tables.
-- Capture after screenshots and run Lighthouse, keyboard, RTL, responsive, and role-based regression checks.
+### After captures
+Captured with the same headless Chrome method and viewports after the foundation and screen migrations:
+`after/desktop-*.png`, `after/tablet-*.png`, `after/mobile-*.png`, plus `after/desktop-school-dialog.png`.
+
+### Regression checks
+- `npm run typecheck`: passed.
+- `npm run build`: passed.
+- DOM layout audit at 1440×900 and 390×844: no document-level horizontal overflow; table/list scroll containers remain the only intentional horizontal scrollers.
+- RTL: document direction remains `rtl`; LTR isolation is used for Latin/numeric values.
+- Dense surfaces remain solid; glass is limited to header/sidebar/dialog chrome.
+
+### Remaining minor gaps
+- A few small text sizes (`text-[10px]`, `text-[11px]`) remain in compact badges/notifications and should be normalized in a final polish pass.
+- Some activity editor rows still rely on placeholders in addition to labels; further consolidation into `RepeatableRow` is optional.
+- Lighthouse re-run should be captured after final polish if a browser audit binary is available.

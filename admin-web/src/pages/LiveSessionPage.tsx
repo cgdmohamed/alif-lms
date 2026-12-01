@@ -413,7 +413,7 @@ export function LiveSessionPage({
       key={action}
       type="button"
       size="lg"
-      variant={destructive ? 'secondary' : 'outline'}
+      variant={destructive ? 'destructive' : 'outline'}
       aria-label={label}
       aria-pressed={action === 'pause' ? isRecording : undefined}
       className={
@@ -455,7 +455,7 @@ export function LiveSessionPage({
 
   return (
     <TooltipProvider>
-      <div className="flex h-screen min-h-0 flex-col overflow-hidden bg-background">
+      <div className="flex h-screen h-dvh min-h-0 flex-col overflow-hidden bg-background">
         <header className="flex h-14 shrink-0 items-center justify-between gap-3 border-b bg-card px-3 md:px-4">
           <div className="flex min-w-0 items-center gap-2">
             <Button
@@ -527,6 +527,8 @@ export function LiveSessionPage({
             جارٍ تحميل استوديو اللقاء…
           </div>
         ) : session ? (
+          /* The studio layout is intentionally LTR so media controls and stage
+             geometry stay stable; inner panels reset to RTL individually. */
           <div
             dir="ltr"
             className="grid min-h-0 flex-1 grid-rows-[minmax(0,3fr)_minmax(0,2fr)] lg:grid-cols-[minmax(0,4fr)_minmax(19rem,1fr)] lg:grid-rows-1"

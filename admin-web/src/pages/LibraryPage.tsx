@@ -23,6 +23,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
+import { PageHeader, PageSection } from '@/components/system';
 import { ActivityDefinitionEditor } from '../components/ActivityDefinitionEditor';
 import { ActivityBuilder } from '../components/activity-builder/ActivityBuilder';
 import { makeDefinition, validateDefinition, type ActivityDefinition } from '../components/activity-builder/definition';
@@ -760,29 +761,29 @@ export function LibraryPage({
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>{isCatalogOnly ? 'كتالوج الدورات' : 'مكتبة الدورات'}</h1>
-          <p className="muted">
-            {isCatalogOnly
-              ? 'استكشف الدورات المنشورة وتصنيفاتها وتفاصيلها.'
-              : 'دورات المنصة تُترخَّص للمدارس، وتظهر للطلاب عند النشر.'}
-          </p>
-        </div>
-        {isOwner && (
-          <Button type="button" onClick={() => open('course')}>
-            <Plus className="size-4" aria-hidden />
-            دورة جديدة
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={isCatalogOnly ? 'كتالوج الدورات' : 'مكتبة الدورات'}
+        description={
+          isCatalogOnly
+            ? 'استكشف الدورات المنشورة وتصنيفاتها وتفاصيلها.'
+            : 'دورات المنصة تُترخَّص للمدارس، وتظهر للطلاب عند النشر.'
+        }
+        actions={
+          isOwner ? (
+            <Button type="button" onClick={() => open('course')}>
+              <Plus className="size-4" aria-hidden />
+              دورة جديدة
+            </Button>
+          ) : undefined
+        }
+      />
 
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
 
       {isCatalogOnly ? (
         <div className="space-y-4">
-          <Card title="تصفية الكتالوج" subtitle="اختر تصنيفاً لعرض الدورات المرتبطة به">
+          <PageSection title="تصفية الكتالوج" description="اختر تصنيفاً لعرض الدورات المرتبطة به">
             <SearchableSelect
               options={categories.map((category) => ({
                 value: category.id,
@@ -800,19 +801,21 @@ export function LibraryPage({
               clearable
               label="التصنيف"
             />
-          </Card>
+          </PageSection>
           {courseResult.items.length === 0 ? (
             <Empty>لا توجد دورات مطابقة.</Empty>
           ) : (
-            <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
-              {courseResult.items.map((course) => (
-                <CourseCatalogCard
-                  key={course.id}
-                  course={course}
-                  onOpen={() => onOpenCourse(course.id)}
-                />
-              ))}
-            </div>
+            <PageSection title="الدورات" description={`${courseResult.total} دورة`}>
+              <div className="grid items-stretch gap-4 md:grid-cols-2 xl:grid-cols-3">
+                {courseResult.items.map((course) => (
+                  <CourseCatalogCard
+                    key={course.id}
+                    course={course}
+                    onOpen={() => onOpenCourse(course.id)}
+                  />
+                ))}
+              </div>
+            </PageSection>
           )}
           <Pagination
             {...courseResult}
@@ -825,7 +828,7 @@ export function LibraryPage({
         </div>
       ) : (
       <div className="two-column">
-        <Card title="الدورات" subtitle={`${courseResult.total} دورة`}>
+        <PageSection title="الدورات" description={`${courseResult.total} دورة`}>
           {courseResult.items.length === 0 ? (
             <Empty>لا توجد دورات بعد.</Empty>
           ) : (
@@ -889,11 +892,11 @@ export function LibraryPage({
               setCoursePage(1);
             }}
           />
-        </Card>
+        </PageSection>
 
-        <Card
+        <PageSection
           title={detail?.title ?? 'تفاصيل الدورة'}
-          subtitle={detail ? `${detail.modules.length} وحدات · اسحب الوحدات وعناصر المحتوى لتغيير الترتيب` : 'اختر دورة من القائمة'}
+          description={detail ? `${detail.modules.length} وحدات · اسحب الوحدات وعناصر المحتوى لتغيير الترتيب` : 'اختر دورة من القائمة'}
           actions={
             isOwner && detail ? (
               <>
@@ -932,7 +935,7 @@ export function LibraryPage({
               renderItem={(module, _index, handle) => {
                 const collapsed = collapsedModules.has(module.id);
                 return (
-                <div className="module-block">
+                <div className="space-y-3 border-b border-border/60 pb-4 last:border-b-0">
                   <div className="module-head">
                     <div className="flex min-w-0 items-center gap-2">
                       {handle}
@@ -998,12 +1001,18 @@ export function LibraryPage({
                                               ? 'لقاء مباشر'
                                               : 'فيديو'}
                                   {lesson.kind === 'LESSON' && lesson.durationSeconds
-                                    ? ` · ${lesson.durationSeconds} ث`
+                                    ? (
+                                       <>
+                                         {' · '}
+                                         <span dir="ltr" className="tabular-nums">{lesson.durationSeconds}</span>
+                                         {' ث'}
+                                       </>
+                                     )
                                     : ''}
                                 </small>
                               </div>
                             </div>
-                            <div className="row">
+                            <div className="flex flex-wrap items-center justify-end gap-2">
                               {lesson.kind === 'QUIZ' && (
                                 <Button
                                   type="button"
@@ -1125,7 +1134,7 @@ export function LibraryPage({
                                       <small className="muted block">{question.points} نقطة</small>
                                     </div>
                                     {isOwner ? (
-                                      <div className="row">
+                                      <div className="flex flex-wrap items-center justify-end gap-2">
                                         <Button
                                           type="button"
                                           variant="ghost"
@@ -1165,7 +1174,7 @@ export function LibraryPage({
               )}
             </>
           )}
-        </Card>
+        </PageSection>
       </div>
       )}
 
@@ -1565,7 +1574,7 @@ export function LibraryPage({
                           {formatFileSize(attachment.sizeBytes)} · {formatDate(attachment.createdAt)}
                         </small>
                       </div>
-                      <div className="row">
+                      <div className="flex flex-wrap items-center justify-end gap-2">
                         <Button
                           type="button"
                           variant="ghost"
@@ -1781,7 +1790,7 @@ export function LibraryPage({
                       <strong>{submission.student?.name ?? 'طالب'}</strong>
                       <small className="muted block" dir="ltr">{submission.student?.email}</small>
                     </div>
-                    <div className="row">
+                    <div className="flex flex-wrap items-center justify-end gap-2">
                       <StatusBadge status={submission.status} domain="submission" />
                       {submission.fileName && (
                         <Button
@@ -1907,17 +1916,19 @@ function CourseCatalogCard({
         className="block h-full w-full rounded-lg text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Card
-          className="h-full transition-colors hover:border-primary/40"
-          title={course.title}
-          subtitle={course.targetAudience || 'الجمهور المستهدف غير محدد'}
+          className="h-full overflow-hidden border-primary/30 transition-colors hover:border-primary/60 focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <div className="space-y-3">
-            <CourseCover
-              title={course.title}
-              coverUrl={course.coverUrl}
-              coverType={course.coverType}
-              className="border-primary/10"
-            />
+          <CourseCover
+            title={course.title}
+            coverUrl={course.coverUrl}
+            coverType={course.coverType}
+            className="rounded-none border-0 border-b border-primary/20"
+          />
+          <div className="space-y-3 p-4">
+            <div>
+              <h3 className="text-base font-semibold leading-snug">{course.title}</h3>
+              <p className="muted tiny">{course.targetAudience || 'الجمهور المستهدف غير محدد'}</p>
+            </div>
             {(course.categories?.length ?? 0) > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {course.categories?.map((category) => (

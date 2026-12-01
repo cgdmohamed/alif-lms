@@ -216,13 +216,13 @@ export function NotificationBell({ onDeepLink }: { onDeepLink: (route: unknown) 
           size="icon-sm"
           title="الإشعارات"
           aria-label={unreadCount > 0 ? `الإشعارات، ${unreadCount} غير مقروء` : 'الإشعارات'}
-          className="relative text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground"
+          className="relative text-foreground hover:bg-primary/10 hover:text-primary"
         >
           <Bell className="size-4" aria-hidden />
           {unreadCount > 0 && (
             <span
               aria-hidden
-              className="absolute -end-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-4 text-destructive-foreground"
+              className="absolute -end-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-4 text-white"
             >
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>

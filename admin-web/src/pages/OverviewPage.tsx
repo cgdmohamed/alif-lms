@@ -10,7 +10,8 @@ import type {
   School,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { Badge, Button, Card } from '../components/ui';
+import { Badge, Button, StatCard } from '../components/ui';
+import { PageHeader, PageSection, StatGrid, LoadingState, ErrorState } from '@/components/system';
 import { ROLE_LABELS, type TabKey } from '../components/Layout';
 
 type MetricKey = 'schools' | 'courses' | 'invoices' | 'liveNow';
@@ -131,54 +132,48 @@ export function OverviewPage({
 
   return (
     <div className="flex flex-col gap-5">
-      <div>
-        <h1 className="text-2xl font-semibold">مرحباً، {me?.name ?? 'أهلاً بك'}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          من هنا يمكنك إدارة المدارس والمكتبة والفوترة واللقاءات.
-        </p>
-        {managedSchool && (
-          <Button
-            type="button"
-            className="mt-3"
-            onClick={() =>
-              onManageSchool(managedSchool.schoolId, managedSchool.school.name, 'members')
-            }
-          >
-            <SchoolIcon className="size-4" aria-hidden />
-            إدارة مدرستي
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={`مرحباً، ${me?.name ?? 'أهلاً بك'}`}
+        description="من هنا يمكنك إدارة المدارس والمكتبة والفوترة واللقاءات."
+        actions={
+          managedSchool ? (
+            <Button
+              type="button"
+              onClick={() =>
+                onManageSchool(managedSchool.schoolId, managedSchool.school.name, 'members')
+              }
+            >
+              <SchoolIcon className="size-4" aria-hidden />
+              إدارة مدرستي
+            </Button>
+          ) : undefined
+        }
+      />
 
-      <div className="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-4">
+      <StatGrid>
         {tiles.map((tile) => {
           const state = stats[tile.key];
           const failed = state.status === 'failed';
           return (
-            <div
-              key={tile.key}
-              aria-busy={state.status === 'loading'}
-              className="flex flex-col rounded-xl border transition hover:border-primary/40"
-            >
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-auto flex-1 flex-col items-start gap-1 rounded-xl p-4 text-right"
-                onClick={() => onNavigate(tile.tab)}
-              >
-                <span className="flex items-center gap-2 text-sm text-muted-foreground">
-                  <tile.icon className="size-4 text-primary" aria-hidden />
-                  {tile.label}
-                </span>
-                <strong className="text-3xl text-primary" aria-live="polite">
-                  {failed ? '—' : state.status === 'loading' ? '...' : state.value}
-                </strong>
-              </Button>
-              {failed ? (
-                <div className="mx-3 mb-3 flex items-center justify-between gap-2 rounded-md bg-destructive/5 px-2 py-1.5">
-                  <span role="alert" className="text-xs font-medium text-destructive">
-                    تعذر التحميل
-                  </span>
+            <div key={tile.key} className="flex flex-col gap-2" aria-busy={state.status === 'loading'}>
+              <StatCard
+                label={tile.label}
+                value={
+                  failed ? '—' : state.status === 'loading' ? '...' : state.value
+                }
+                icon={<tile.icon className="size-4" aria-hidden />}
+              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="min-w-0 flex-1 justify-start"
+                  onClick={() => onNavigate(tile.tab)}
+                >
+                  فتح
+                </Button>
+                {failed ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -187,28 +182,26 @@ export function OverviewPage({
                   >
                     إعادة المحاولة
                   </Button>
-                </div>
-              ) : null}
+                ) : null}
+              </div>
             </div>
           );
         })}
-      </div>
+      </StatGrid>
 
       {isOwner && (
-        <Card
+        <PageSection
           title="الحالة التشغيلية"
-          subtitle={
+          description={
             monitoring
               ? `آخر تحديث: ${new Date(monitoring.timestamp).toLocaleTimeString('ar')} · فحص الجدولة كل ${Math.round(monitoring.scheduler.intervalMs / 1000)} ثانية`
               : undefined
           }
         >
           {monitoringError ? (
-            <p role="alert" className="text-sm text-destructive">
-              تعذر قراءة حالة الخدمة.
-            </p>
+            <ErrorState message="تعذر قراءة حالة الخدمة." />
           ) : !monitoring ? (
-            <p className="text-sm text-muted-foreground">جارٍ التحميل...</p>
+            <LoadingState label="جارٍ التحميل..." />
           ) : (
             <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
               <div className="flex flex-col gap-1">
@@ -237,10 +230,10 @@ export function OverviewPage({
               </div>
             </div>
           )}
-        </Card>
+        </PageSection>
       )}
 
-      <Card title="حسابك">
+      <PageSection title="حسابك">
         <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
           <div className="flex flex-col gap-1">
             <span className="text-sm text-muted-foreground">الدور</span>
@@ -265,7 +258,7 @@ export function OverviewPage({
             </div>
           </div>
         </div>
-      </Card>
+      </PageSection>
     </div>
   );
 }

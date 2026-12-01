@@ -4,7 +4,8 @@ import { api, apiDownload } from '../api/client';
 import type { LiveDeliveryMode, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { Badge, Button, ErrorBanner, errorText, Field, Input, Modal, Pagination, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { PageHeader, PageSection, BusyButton, EmptyState } from '@/components/system';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
   PLATFORM_ONLY: 'مدرسو المنصة فقط',
@@ -111,31 +112,31 @@ export function SchoolsPage({
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>المدارس</h1>
-          <p className="muted">كل مدرسة مستأجر مستقل بصلاحيات ومستخدمين منفصلين.</p>
-        </div>
-        <div className="row">
-          <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
-            <Download className="size-4" aria-hidden />
-            تصدير CSV
-          </Button>
-          {isOwner && (
-            <Button type="button" onClick={() => setShowForm(true)}>
-              <Plus className="size-4" aria-hidden />
-              مدرسة جديدة
+      <PageHeader
+        title="المدارس"
+        description="كل مدرسة مستأجر مستقل بصلاحيات ومستخدمين منفصلين."
+        actions={
+          <div className="row">
+            <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
+              <Download className="size-4" aria-hidden />
+              تصدير CSV
             </Button>
-          )}
-        </div>
-      </div>
+            {isOwner && (
+              <Button type="button" onClick={() => setShowForm(true)}>
+                <Plus className="size-4" aria-hidden />
+                مدرسة جديدة
+              </Button>
+            )}
+          </div>
+        }
+      />
 
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
 
-      <Card title="قائمة المدارس" subtitle={`${result.total} مدرسة`}>
+      <PageSection title="قائمة المدارس" description={`${result.total} مدرسة`}>
         {result.items.length === 0 ? (
-          <Empty>لا توجد مدارس لعرضها.</Empty>
+          <EmptyState title="لا توجد مدارس لعرضها." />
         ) : (
           <div className="table-wrap">
             <Table>
@@ -195,7 +196,7 @@ export function SchoolsPage({
             setPage(1);
           }}
         />
-      </Card>
+      </PageSection>
 
       {showForm && (
         <Modal title="إنشاء مدرسة" onClose={() => setShowForm(false)}>
@@ -219,24 +220,22 @@ export function SchoolsPage({
               <Input value={form.address} onChange={(e) => set('address', e.target.value)} />
             </Field>
             <Field label="نمط تسليم اللقاءات" hint="يمكن تعديله لاحقاً من صفحة المدرسة">
-              <NativeSelect
+              <SegmentedToggle
                 value={form.liveDeliveryMode}
-                onChange={(e) => set('liveDeliveryMode', e.target.value as LiveDeliveryMode)}
-              >
-                {(Object.keys(MODE_LABELS) as LiveDeliveryMode[]).map((mode) => (
-                  <option key={mode} value={mode}>
-                    {MODE_LABELS[mode]}
-                  </option>
-                ))}
-              </NativeSelect>
+                onChange={(value) => set('liveDeliveryMode', value as LiveDeliveryMode)}
+                options={(Object.keys(MODE_LABELS) as LiveDeliveryMode[]).map((mode) => ({
+                  value: mode,
+                  label: MODE_LABELS[mode],
+                }))}
+              />
             </Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setShowForm(false)}>
                 إلغاء
               </Button>
-              <Button type="submit"  disabled={busy}>
-                {busy ? 'جارٍ الإنشاء...' : 'إنشاء'}
-              </Button>
+              <BusyButton type="submit" busy={busy} busyLabel="جارٍ الإنشاء...">
+                إنشاء
+              </BusyButton>
             </div>
           </form>
         </Modal>

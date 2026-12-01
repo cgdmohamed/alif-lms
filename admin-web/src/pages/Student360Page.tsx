@@ -18,7 +18,6 @@ import {
   Empty,
   ErrorBanner,
   errorText,
-  InfoTile,
   PageBack,
   ProgressBar,
   StatCard,
@@ -33,6 +32,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '../components/ui';
+import { ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 import { StatusBadge } from '../components/StatusBadge';
 import { statusLabel } from '../i18n/status';
 
@@ -89,28 +89,26 @@ export function Student360Page({
 
   return (
     <div className="page-stack">
-      <div>
-        <PageBack label={backLabel} onClick={onBack} />
-        <div className="page-title">
-          <div>
-            <h1>{profile?.identity.name ?? 'ملف الطالب'}</h1>
-            <p className="muted">نظرة شاملة على الهوية والوصول والتقدّم والتسليمات والنشاط.</p>
-          </div>
-          {membershipId && (
+      <PageHeader
+        back={<PageBack label={backLabel} onClick={onBack} />}
+        title={profile?.identity.name ?? 'ملف الطالب'}
+        description="نظرة شاملة على الهوية والوصول والتقدّم والتسليمات والنشاط."
+        actions={
+          membershipId ? (
             <Button type="button" variant="ghost" onClick={load} disabled={loading}>
               <RefreshCw className="size-4" aria-hidden />
               تحديث
             </Button>
-          )}
-        </div>
-      </div>
+          ) : undefined
+        }
+      />
 
       <ErrorBanner error={error} />
 
       {!schoolId || !membershipId ? (
         <Empty>افتح ملف طالب من قائمة الأعضاء أو من ملف المدرسة.</Empty>
       ) : loading && !profile ? (
-        <Empty>جارٍ تحميل الملف...</Empty>
+        <LoadingState label="جارٍ تحميل الملف..." />
       ) : profile ? (
         <Tabs defaultValue="overview">
           <TabsList>
@@ -121,26 +119,18 @@ export function Student360Page({
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
-            <Card title="الهوية والدخول" subtitle="بيانات الطالب ورمز دخوله">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <InfoTile label="الاسم" value={profile.identity.name} />
-                <InfoTile label="الإيميل" value={profile.identity.email} dir="ltr" />
-                <InfoTile
-                  label="رمز الدخول"
-                  value={profile.identity.studentCode ?? '—'}
-                  dir="ltr"
-                  mono
-                />
-                <InfoTile label="المدرسة" value={profile.identity.school.name} />
-                <InfoTile label="الصف" value={profile.identity.classGroup?.name ?? '—'} />
-                <InfoTile
-                  label="الحالة"
-                  value={statusLabel(profile.identity.status, 'member')}
-                />
-                <InfoTile label="تاريخ الانضمام" value={formatDate(profile.identity.joinedAt)} />
-                <InfoTile label="الدور" value={ROLE_LABELS.STUDENT} />
+            <PageSection title="الهوية والدخول" description="بيانات الطالب ورمز دخوله">
+              <div className="kv-list">
+                <div><span className="muted">الاسم</span><strong>{profile.identity.name}</strong></div>
+                <div><span className="muted">الإيميل</span><strong dir="ltr">{profile.identity.email}</strong></div>
+                <div><span className="muted">رمز الدخول</span><strong dir="ltr" className="font-mono tabular-nums">{profile.identity.studentCode ?? '—'}</strong></div>
+                <div><span className="muted">المدرسة</span><strong>{profile.identity.school.name}</strong></div>
+                <div><span className="muted">الصف</span><strong>{profile.identity.classGroup?.name ?? '—'}</strong></div>
+                <div><span className="muted">الحالة</span><strong>{statusLabel(profile.identity.status, 'member')}</strong></div>
+                <div><span className="muted">تاريخ الانضمام</span><strong>{formatDate(profile.identity.joinedAt)}</strong></div>
+                <div><span className="muted">الدور</span><strong>{ROLE_LABELS.STUDENT}</strong></div>
               </div>
-            </Card>
+            </PageSection>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
               <StatCard label="دورات مُسندة" value={profile.summary.assignedCourses} icon={<BookOpenCheck className="size-4" aria-hidden />} />
               <StatCard label="دورات متاحة" value={profile.summary.accessibleCourses} icon={<BookOpen className="size-4" aria-hidden />} />
@@ -336,7 +326,7 @@ export function Student360Page({
           </TabsContent>
         </Tabs>
       ) : (
-        <Empty>تعذر تحميل الملف.</Empty>
+        <ErrorState message={error ?? 'تعذر تحميل الملف.'} onRetry={() => void load()} />
       )}
     </div>
   );

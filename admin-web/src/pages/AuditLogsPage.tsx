@@ -6,13 +6,11 @@ import { useAuth } from '../auth/AuthProvider';
 import {
   Badge,
   Button,
-  Card,
-  Empty,
   ErrorBanner,
   Field,
   Input,
-  NativeSelect,
   Pagination,
+  SearchableSelect,
   Table,
   TableBody,
   TableCell,
@@ -20,6 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { PageHeader, PageSection, LoadingState, EmptyState, BusyButton } from '@/components/system';
 
 const EMPTY: Paginated<AuditLogDto> = { items: [], total: 0, page: 1, pageSize: 10, totalPages: 1 };
 
@@ -94,18 +93,16 @@ export function AuditLogsPage() {
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>سجل التدقيق</h1>
-          <p className="muted">
-            {isOwner
-              ? 'جميع الإجراءات المسجلة على مستوى المنصة.'
-              : 'الإجراءات المسجلة داخل مدرستك فقط.'}
-          </p>
-        </div>
-      </div>
+      <PageHeader
+        title="سجل التدقيق"
+        description={
+          isOwner
+            ? 'جميع الإجراءات المسجلة على مستوى المنصة.'
+            : 'الإجراءات المسجلة داخل مدرستك فقط.'
+        }
+      />
 
-      <Card title="البحث في السجل">
+      <PageSection title="البحث في السجل">
         <form className="filter-bar" onSubmit={apply}>
           <Field label="من تاريخ">
             <Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
@@ -145,20 +142,26 @@ export function AuditLogsPage() {
           </Field>
           {isOwner && (
             <Field label="المدرسة">
-              <NativeSelect value={schoolId} onChange={(e) => setSchoolId(e.target.value)}>
-                <option value="">كل المدارس</option>
-                {schools.map((school) => (
-                  <option key={school.id} value={school.id}>
-                    {school.name}
-                  </option>
-                ))}
-              </NativeSelect>
+              <SearchableSelect
+                clearable
+                label="المدرسة"
+                placeholder="كل المدارس"
+                clearLabel="كل المدارس"
+                searchPlaceholder="ابحث عن مدرسة"
+                emptyMessage="لا توجد مدارس"
+                value={schoolId}
+                onValueChange={setSchoolId}
+                options={schools.map((school) => ({
+                  value: school.id,
+                  label: school.name,
+                }))}
+              />
             </Field>
           )}
           <div className="flex items-end gap-2">
-            <Button type="submit" disabled={loading}>
+            <BusyButton type="submit" busy={loading} busyLabel="جارٍ البحث...">
               بحث
-            </Button>
+            </BusyButton>
             <Button
               type="button"
               variant="outline"
@@ -178,12 +181,14 @@ export function AuditLogsPage() {
             </Button>
           </div>
         </form>
-      </Card>
+      </PageSection>
 
-      <Card title="النتائج" subtitle={`${result.total} إجراء مسجل`}>
+      <PageSection title="النتائج" description={`${result.total} إجراء مسجل`}>
         <ErrorBanner error={error} />
-        {result.items.length === 0 ? (
-          <Empty>لا توجد إجراءات مطابقة.</Empty>
+        {loading ? (
+          <LoadingState label="جارٍ تحميل السجل..." />
+        ) : result.items.length === 0 ? (
+          <EmptyState title="لا توجد إجراءات مطابقة." />
         ) : (
           <>
             <div className="overflow-x-auto">
@@ -238,7 +243,7 @@ export function AuditLogsPage() {
             />
           </>
         )}
-      </Card>
+      </PageSection>
     </div>
   );
 }

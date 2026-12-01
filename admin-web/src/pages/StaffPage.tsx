@@ -16,8 +16,6 @@ import { StatusBadge } from '../components/StatusBadge';
 import {
   Badge,
   Button,
-  Card,
-  Empty,
   ErrorBanner,
   errorText,
   Field,
@@ -33,6 +31,7 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { PageHeader, PageSection, LoadingState, EmptyState, BusyButton } from '@/components/system';
 
 /** NONE is a server-side fallback role and is never assignable in the form. */
 const ASSIGNABLE_ROLES: GlobalRole[] = [
@@ -221,7 +220,7 @@ export function StaffPage() {
   if (!canRead) {
     return (
       <div className="page-stack">
-        <div className="page-title"><h1>فريق المنصة</h1></div>
+        <PageHeader title="فريق المنصة" />
         <ErrorBanner error="لا تملك صلاحية عرض فريق المنصة." />
       </div>
     );
@@ -229,22 +228,22 @@ export function StaffPage() {
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>فريق المنصة</h1>
-          <p className="muted">إدارة مستخدمي المنصة وأدوارهم على مستوى المنصة ككل.</p>
-        </div>
-        <div className="row">
-          <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
-            <Download className="size-4" aria-hidden />
-            تصدير CSV
-          </Button>
-          <Button type="button" disabled={!canCreate} onClick={openCreate}>
-            <Plus className="size-4" aria-hidden />
-            عضو جديد
-          </Button>
-        </div>
-      </div>
+      <PageHeader
+        title="فريق المنصة"
+        description="إدارة مستخدمي المنصة وأدوارهم على مستوى المنصة ككل."
+        actions={
+          <div className="row">
+            <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
+              <Download className="size-4" aria-hidden />
+              تصدير CSV
+            </Button>
+            <Button type="button" disabled={!canCreate} onClick={openCreate}>
+              <Plus className="size-4" aria-hidden />
+              عضو جديد
+            </Button>
+          </div>
+        }
+      />
 
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
@@ -304,11 +303,11 @@ export function StaffPage() {
         </div>
       </form>
 
-      <Card title="أعضاء الفريق" subtitle={`${result.total} عضو`}>
+      <PageSection title="أعضاء الفريق" description={`${result.total} عضو`}>
         {loading ? (
-          <Empty>جارٍ تحميل الفريق...</Empty>
+          <LoadingState label="جارٍ تحميل الفريق..." />
         ) : result.items.length === 0 ? (
-          <Empty>لا يوجد أعضاء يطابقون الفلاتر الحالية.</Empty>
+          <EmptyState title="لا يوجد أعضاء يطابقون الفلاتر الحالية." />
         ) : (
           <div className="table-wrap">
             <Table>
@@ -359,7 +358,7 @@ export function StaffPage() {
                         <Button
                           type="button"
                           size="sm"
-                          variant="ghost"
+                          variant="destructive"
                           disabled={!canDeactivate || !staff.active || busy}
                           onClick={() => setPendingDeactivate(staff)}
                         >
@@ -381,7 +380,7 @@ export function StaffPage() {
             setPage(1);
           }}
         />
-      </Card>
+      </PageSection>
 
       {showForm && (
         <Modal
@@ -440,9 +439,9 @@ export function StaffPage() {
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setShowForm(false)}>
                 إلغاء
               </Button>
-              <Button type="submit" disabled={busy}>
-                {busy ? 'جارٍ الحفظ...' : 'حفظ'}
-              </Button>
+              <BusyButton type="submit" busy={busy} busyLabel="جارٍ الحفظ...">
+                حفظ
+              </BusyButton>
             </div>
           </form>
         </Modal>

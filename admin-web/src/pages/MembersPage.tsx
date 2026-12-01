@@ -20,7 +20,8 @@ import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { Badge, Button, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { PageHeader, PageSection, EmptyState, BusyButton } from '@/components/system';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
 type ClassFilter = { id: string; name: string };
@@ -538,12 +539,10 @@ export function MembersPage({
   return (
     <div className={embedded ? 'space-y-4' : 'page-stack'}>
       {!embedded && (
-        <div className="page-title">
-          <div>
-            <h1>الأعضاء والصفوف</h1>
-            <p className="muted">أضف الطلاب والمعلمين يدوياً أو استوردهم من ملف CSV.</p>
-          </div>
-        </div>
+        <PageHeader
+          title="الأعضاء والصفوف"
+          description="أضف الطلاب والمعلمين يدوياً أو استوردهم من ملف CSV."
+        />
       )}
 
       {!embedded && (
@@ -587,12 +586,12 @@ export function MembersPage({
       )}
 
       {!schoolId ? (
-        <Empty>اختر مدرسة لعرض صفوفها وأعضائها.</Empty>
+        <EmptyState title="اختر مدرسة لعرض صفوفها وأعضائها." />
       ) : (
         <div className="space-y-4">
-          <Card
+          <PageSection
             title="الصفوف"
-            subtitle={`${classResult.total} صف${classSearch ? ' · نتائج البحث' : ''}`}
+            description={`${classResult.total} صف${classSearch ? ' · نتائج البحث' : ''}`}
             actions={
               <div className="row">
                 <Button type="button" variant="outline" onClick={() => void downloadCsv('classes')}>
@@ -629,7 +628,7 @@ export function MembersPage({
               </div>
             </form>
             {classResult.items.length === 0 ? (
-              <Empty>{classSearch ? 'لا توجد صفوف تطابق البحث.' : 'لا توجد صفوف.'}</Empty>
+              <EmptyState title={classSearch ? 'لا توجد صفوف تطابق البحث.' : 'لا توجد صفوف.'} />
             ) : (
               <div className="table-wrap">
                 <Table>
@@ -686,9 +685,8 @@ export function MembersPage({
                                 </Button>
                                 <Button
                                   type="button"
-                                  variant="ghost"
+                                  variant="destructive"
                                   size="sm"
-                                  className="text-destructive"
                                   onClick={() => setPendingClassDeletion(item)}
                                   aria-label={`حذف ${item.name}`}
                                 >
@@ -714,11 +712,11 @@ export function MembersPage({
                 setClassPage(1);
               }}
             />
-          </Card>
+          </PageSection>
 
-          <Card
+          <PageSection
             title={effectiveMemberRole === 'STUDENT' ? 'الطلاب' : 'الأعضاء'}
-            subtitle={`${memberResult.total} ${effectiveMemberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
+            description={`${memberResult.total} ${effectiveMemberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
             actions={
               <div className="row">
                 <Button type="button" variant="outline" onClick={() => void downloadCsv('members')}>
@@ -771,7 +769,7 @@ export function MembersPage({
               </div>
             )}
             {memberResult.items.length === 0 ? (
-              <Empty>لا توجد أعضاء.</Empty>
+              <EmptyState title="لا توجد أعضاء." />
             ) : (
               <div className="table-wrap">
                 <Table>
@@ -846,7 +844,7 @@ export function MembersPage({
                               {member.role === 'STUDENT' && (
                                 <Button
                                   type="button"
-                                  variant="ghost"
+                                  variant={member.status === 'ACTIVE' ? 'destructive' : 'default'}
                                   size="sm"
                                   disabled={busy}
                                   onClick={() => void changeMemberStatus(member)}
@@ -881,7 +879,7 @@ export function MembersPage({
                 setMemberPage(1);
               }}
             />
-          </Card>
+          </PageSection>
         </div>
       )}
 
@@ -898,7 +896,7 @@ export function MembersPage({
             <Field label="المرحلة (اختياري)"><Input value={classForm.grade} onChange={(e) => setClassForm({ ...classForm, grade: e.target.value })} /></Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
-              <Button type="submit" disabled={busy}>{editingClassId ? 'حفظ التعديلات' : 'حفظ'}</Button>
+              <BusyButton type="submit" busy={busy}>{editingClassId ? 'حفظ التعديلات' : 'حفظ'}</BusyButton>
             </div>
           </form>
         </Modal>
@@ -938,12 +936,12 @@ export function MembersPage({
               </Field>
             ) : (
               <Field label="رمز الدخول" hint="يُولَّد تلقائياً للطالب ويظهر في جدول الأعضاء؛ الإيميل للمراسلة فقط">
-                <Input value="سيُولَّد بعد الحفظ" disabled readOnly />
+                <span className="text-sm text-muted-foreground">سيُولَّد بعد الحفظ</span>
               </Field>
             )}
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
-              <Button type="submit" disabled={busy}>حفظ</Button>
+              <BusyButton type="submit" busy={busy}>حفظ</BusyButton>
             </div>
           </form>
         </Modal>
@@ -953,14 +951,22 @@ export function MembersPage({
         <Modal title="استيراد طلاب من CSV" onClose={closeModal} wide>
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="ملف CSV" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري). تظهر رموز الدخول في جدول الأعضاء بعد الاستيراد.">
-              <Input type="file" accept=".csv,text/csv" onChange={(e) => void readFile(e.target.files?.[0])} />
+              <FileDropzone
+                label="اختر ملف CSV"
+                hint="ملف CSV بصيغة UTF-8"
+                accept=".csv,text/csv"
+                value={null}
+                onChange={(file) => {
+                  if (file) void readFile(file);
+                }}
+              />
             </Field>
             <Field label="أو الصق محتوى الملف">
               <Textarea dir="ltr" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="احمد,ahmad@example.com,أول متوسط" />
             </Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
-              <Button type="submit" disabled={busy || !csv.trim()}>استيراد</Button>
+              <BusyButton type="submit" busy={busy} disabled={!csv.trim()}>استيراد</BusyButton>
             </div>
           </form>
         </Modal>
@@ -1016,13 +1022,14 @@ export function MembersPage({
               </Field>
             )}
             <Field label="معاينة قبل التنفيذ" hint="تتحقق المعاينة من كل صف دون تعديل أي بيانات.">
-              <NativeSelect
+              <SegmentedToggle
                 value={bulkForm.dryRun ? 'yes' : 'no'}
-                onChange={(event) => setBulkForm({ ...bulkForm, dryRun: event.target.value === 'yes' })}
-              >
-                <option value="yes">نعم — معاينة فقط</option>
-                <option value="no">لا — تنفيذ مباشر</option>
-              </NativeSelect>
+                onChange={(value) => setBulkForm({ ...bulkForm, dryRun: value === 'yes' })}
+                options={[
+                  { value: 'yes', label: 'نعم — معاينة فقط' },
+                  { value: 'no', label: 'لا — تنفيذ مباشر' },
+                ]}
+              />
             </Field>
             {bulkResult && (
               <div className="list">
@@ -1042,9 +1049,9 @@ export function MembersPage({
             )}
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
-              <Button type="submit" disabled={busy || selectedMemberIds.length === 0}>
+              <BusyButton type="submit" busy={busy} disabled={selectedMemberIds.length === 0}>
                 {bulkForm.dryRun ? 'معاينة' : 'تنفيذ'}
-              </Button>
+              </BusyButton>
             </div>
           </form>
         </Modal>
@@ -1079,7 +1086,7 @@ export function MembersPage({
             <Field label="السبب (اختياري)"><Textarea rows={2} value={promotionForm.reason} onChange={(event) => setPromotionForm({ ...promotionForm, reason: event.target.value })} /></Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
-              <Button type="submit" disabled={busy}>ترقية</Button>
+              <BusyButton type="submit" busy={busy}>ترقية</BusyButton>
             </div>
           </form>
         </Modal>
@@ -1094,7 +1101,7 @@ export function MembersPage({
             <Field label="السبب (اختياري)"><Textarea rows={2} value={classPromotionForm.reason} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, reason: event.target.value })} /></Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setPromotingClass(null)}>إلغاء</Button>
-              <Button type="submit" disabled={busy}>ترقية الصف</Button>
+              <BusyButton type="submit" busy={busy}>ترقية الصف</BusyButton>
             </div>
           </form>
         </Modal>

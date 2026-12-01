@@ -22,6 +22,7 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { ErrorState, LoadingState, PageHeader } from '../components/system';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LOGIN_METHOD_LABELS } from '../i18n/status';
 
@@ -32,6 +33,7 @@ const emptyPasswordForm = { currentPassword: '', newPassword: '', confirmPasswor
 export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: () => void }) {
   const { refreshMe } = useAuth();
   const [profile, setProfile] = useState<AccountProfile | null>(null);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -46,10 +48,15 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
   } | null>(null);
 
   const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
       setProfile(await api<AccountProfile>('/auth/profile'));
     } catch (err) {
+      setProfile(null);
       setError(errorText(err));
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -177,19 +184,21 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
 
   return (
     <div className="page-stack">
-      <PageBack label={backLabel} onClick={onBack} />
-      <div className="page-title">
-        <div>
-          <h1>حسابي</h1>
-          <p className="muted">بيانات الدخول والأمان وجلساتك وسجل الدخول.</p>
-        </div>
-      </div>
+      <PageHeader
+        back={<PageBack label={backLabel} onClick={onBack} />}
+        title="حسابي"
+        description="بيانات الدخول والأمان وجلساتك وسجل الدخول."
+      />
 
       <SuccessBanner message={modal ? null : notice} />
       <ErrorBanner error={modal ? null : error} />
 
-      {!profile ? (
-        <Empty>جارٍ تحميل الحساب...</Empty>
+      {loading && !profile ? (
+        <LoadingState label="جارٍ تحميل الحساب..." />
+      ) : error && !profile ? (
+        <ErrorState message={error} onRetry={() => void load()} />
+      ) : !profile ? (
+        <Empty>تعذر تحميل الحساب.</Empty>
       ) : (
         <>
           <Card
@@ -290,7 +299,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
             actions={
               <Button
                 type="button"
-                variant="outline"
+                variant="destructive"
                 size="sm"
                 disabled={busy || profile.sessions.length <= 1}
                 onClick={() =>
@@ -325,7 +334,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
                         <TableCell>
                           <Button
                             type="button"
-                            variant="ghost"
+                            variant="destructive"
                             size="sm"
                             disabled={busy || session.current}
                             onClick={() =>

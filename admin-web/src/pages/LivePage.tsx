@@ -481,7 +481,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
         {sessions.length === 0 ? (
           <Empty>لا توجد لقاءات.</Empty>
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap overflow-x-auto" tabIndex={0} role="region" aria-label="جدول اللقاءات">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -607,21 +607,21 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
           </Card>
           <Pagination {...calendarResult} onPageChange={setCalendarPage} />
 
-          <Card title="اللقاءات القادمة" subtitle="مرتّبة حسب الموعد">
+          <Card title="اللقاءات القادمة" subtitle="مرتّبة حسب الموعد" size="sm">
             {upcomingSessions.length === 0 ? (
               <Empty>لا توجد لقاءات قادمة.</Empty>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {upcomingSessions.map((session) => <div key={session.id}>{scheduleRow(session, true)}</div>)}
               </div>
             )}
           </Card>
 
-          <Card title="اللقاءات السابقة" subtitle="الأحدث أولاً">
+          <Card title="اللقاءات السابقة" subtitle="الأحدث أولاً" size="sm">
             {pastSessions.length === 0 ? (
               <Empty>لا توجد لقاءات سابقة.</Empty>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {pastSessions.map((session) => <div key={session.id}>{scheduleRow(session, true)}</div>)}
               </div>
             )}
@@ -836,6 +836,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                   <Input
                     required
                     type="datetime-local"
+                    className="min-w-[16rem] flex-1"
                     aria-label={`الموعد ${index + 1}`}
                     value={slot}
                     onChange={(e) => {

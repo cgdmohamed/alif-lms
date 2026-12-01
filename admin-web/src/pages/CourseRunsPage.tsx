@@ -13,10 +13,10 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
+import { PageHeader, PageSection } from '@/components/system';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   Button,
-  Card,
   Empty,
   ErrorBanner,
   errorText,
@@ -106,7 +106,7 @@ function SelectionChips({
           {item.label}
           <button
             type="button"
-            className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+            className="flex min-h-6 min-w-6 items-center justify-center rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`إزالة ${item.label}`}
             onClick={() => onRemove(item.id)}
           >
@@ -437,9 +437,9 @@ export function CourseRunsPage({
   );
 
   const content = (
-    <Card
+    <PageSection
       title="المجموعات التدريبية"
-      subtitle="تجميد عضوية الطلاب وربط المحاضرين واللقاءات بمجموعة تدريبية واحدة"
+      description="تجميد عضوية الطلاب وربط المحاضرين واللقاءات بمجموعة تدريبية واحدة"
       actions={
         canManage ? (
           <Button type="button" size="sm" onClick={openCreate}>
@@ -449,7 +449,7 @@ export function CourseRunsPage({
         ) : undefined
       }
     >
-      <div className="mb-4 grid gap-3 md:grid-cols-4">
+      <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Field label="بحث">
           <form
             onSubmit={(event) => {
@@ -515,7 +515,7 @@ export function CourseRunsPage({
       {result.items.length === 0 ? (
         <Empty>{loading ? 'جارٍ تحميل المجموعات...' : 'لا توجد مجموعات تدريبية مطابقة.'}</Empty>
       ) : (
-        <div className="table-wrap">
+        <div className="table-wrap overflow-x-auto">
           <Table>
             <TableHeader>
               <TableRow>
@@ -536,10 +536,10 @@ export function CourseRunsPage({
                   <TableCell><strong>{run.name}</strong></TableCell>
                   <TableCell>{run.course.title}</TableCell>
                   <TableCell>{run.leadInstructor.name}</TableCell>
-                  <TableCell dir="ltr">{run.period ?? '—'}</TableCell>
+                  <TableCell dir="ltr" className="tabular-nums">{run.period ?? '—'}</TableCell>
                   <TableCell><StatusBadge status={run.status} domain="courseRun" /></TableCell>
-                  <TableCell dir="ltr">{run.memberCount}</TableCell>
-                  <TableCell dir="ltr">{run.instructorCount}</TableCell>
+                  <TableCell dir="ltr" className="tabular-nums">{run.memberCount}</TableCell>
+                  <TableCell dir="ltr" className="tabular-nums">{run.instructorCount}</TableCell>
                   <TableCell>{formatDate(run.updatedAt)}</TableCell>
                   <TableCell>
                     <Button
@@ -570,31 +570,31 @@ export function CourseRunsPage({
           setPage(1);
         }}
       />
-    </Card>
+    </PageSection>
   );
 
   return (
     <div className={embedded ? 'space-y-4' : 'page-stack'}>
       {!embedded && (
-        <div className="page-title">
-          <div>
-            <h1>المجموعات التدريبية</h1>
-            <p className="muted">إدارة المجموعات المرتبطة بالمدرسة والدورات والمحاضرين.</p>
-          </div>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={loading}
-            onClick={() => {
-              void load();
-              void loadOptions();
-            }}
-          >
-            <RefreshCw className="size-4" aria-hidden />
-            تحديث
-          </Button>
-        </div>
+        <PageHeader
+          title="المجموعات التدريبية"
+          description="إدارة المجموعات المرتبطة بالمدرسة والدورات والمحاضرين."
+          actions={
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={loading}
+              onClick={() => {
+                void load();
+                void loadOptions();
+              }}
+            >
+              <RefreshCw className="size-4" aria-hidden />
+              تحديث
+            </Button>
+          }
+        />
       )}
       <ErrorBanner error={error} />
       <SuccessBanner message={notice} />
@@ -777,11 +777,15 @@ export function CourseRunsPage({
 
           {modal === 'edit' && detail && (
             <div className="mt-5 space-y-4 border-t pt-4">
-              <Card title="الأعضاء المجمدون" subtitle={`${detail.members.length} عضو`}>
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-semibold">الأعضاء المجمدون</h3>
+                  <span className="muted tiny tabular-nums" dir="ltr">{detail.members.length} عضو</span>
+                </div>
                 {detail.members.length === 0 ? (
                   <Empty>لا يوجد أعضاء في هذه المجموعة.</Empty>
                 ) : (
-                  <div className="table-wrap">
+                  <div className="table-wrap overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -882,13 +886,17 @@ export function CourseRunsPage({
                     </div>
                   </div>
                 )}
-              </Card>
+              </section>
 
-              <Card title="المحاضرون الإضافيون" subtitle={`${detail.instructors.length} محاضر`}>
+              <section className="space-y-3 border-t pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-base font-semibold">المحاضرون الإضافيون</h3>
+                  <span className="muted tiny tabular-nums" dir="ltr">{detail.instructors.length} محاضر</span>
+                </div>
                 {detail.instructors.length === 0 ? (
                   <Empty>لا يوجد محاضرون إضافيون.</Empty>
                 ) : (
-                  <div className="table-wrap">
+                  <div className="table-wrap overflow-x-auto">
                     <Table>
                       <TableHeader>
                         <TableRow>
@@ -965,7 +973,7 @@ export function CourseRunsPage({
                     </div>
                   </div>
                 )}
-              </Card>
+              </section>
             </div>
           )}
         </Modal>

@@ -77,12 +77,15 @@ function TabButton({
           className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 py-0 text-xs leading-none"
         >
           <Icon className="size-5 shrink-0" aria-hidden />
-          <span className="max-w-full truncate">{label}</span>
+          <span className="max-w-full break-words text-center text-[11px] leading-tight">
+            {label}
+          </span>
           {count > 0 && (
             <Badge
               tone={tone as 'neutral' | 'success' | 'info' | 'warning' | 'danger'}
               aria-hidden
-              className="absolute end-1 top-1 h-4 min-w-4 justify-center px-0.5 text-[10px] leading-none"
+              dir="ltr"
+               className="absolute end-1 top-1 h-4 min-w-4 justify-center px-0.5 text-[10px] leading-none tabular-nums"
             >
               {count > 99 ? '99+' : count}
             </Badge>
@@ -202,7 +205,7 @@ export function LiveStudioSidebar({
                     <p className="truncate text-sm font-medium">{entry.name}</p>
                     <p className="truncate text-xs text-muted-foreground">
                       {ROLE_LABELS[entry.role] ?? entry.role} · {formatTime(entry.joinedAt)} ·{' '}
-                      {entry.intervals.length} اتصال
+                      <span dir="ltr" className="tabular-nums">{entry.intervals.length}</span> اتصال
                     </p>
                   </div>
                   <Badge
@@ -450,6 +453,8 @@ export function LiveStudioSidebar({
                 <Button
                   type="button"
                   size="sm"
+                  variant="outline"
+                  aria-label={`إطلاق نشاط ${lesson.title}`}
                   disabled={activityBusy || !onLaunchActivity}
                   onClick={() =>
                     onLaunchActivity?.(

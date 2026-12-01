@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { EditorContent, useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Placeholder from '@tiptap/extension-placeholder';
@@ -13,7 +13,7 @@ import {
   Underline as UnderlineIcon,
 } from 'lucide-react';
 import { cn } from 'cn';
-import { Button } from './ui';
+import { Button, Field, Input, Modal } from './ui';
 
 type Props = {
   value: string;
@@ -89,24 +89,33 @@ export function RichTextEditor({
 
   if (!editor) return <div className="rich-text-editor" />;
 
-  const setLink = () => {
-    const previous = (editor.getAttributes('link').href as string | undefined) ?? 'https://';
-    const input = window.prompt('رابط الموقع (https://)', previous);
-    if (input === null) return;
-    const href = input.trim();
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [linkValue, setLinkValue] = useState('https://');
+  const [linkError, setLinkError] = useState<string | null>(null);
+
+  const openLinkDialog = () => {
+    setLinkValue((editor.getAttributes('link').href as string | undefined) ?? 'https://');
+    setLinkError(null);
+    setLinkOpen(true);
+  };
+
+  const applyLink = () => {
+    const href = linkValue.trim();
     if (!href) {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();
+      setLinkOpen(false);
       return;
     }
     if (!/^https?:\/\//i.test(href) && !/^mailto:/i.test(href)) {
-      window.alert('استخدم رابطاً يبدأ بـ https:// أو http:// أو mailto:');
+      setLinkError('استخدم رابطاً يبدأ بـ https:// أو http:// أو mailto:');
       return;
     }
     editor.chain().focus().extendMarkRange('link').setLink({ href }).run();
+    setLinkOpen(false);
   };
 
   return (
-    <div className={cn('rich-text-editor', disabled && 'opacity-60')}>
+    <div className={cn('rich-text-editor', disabled && 'cursor-not-allowed border-input bg-muted text-muted-foreground')}>
       <div className="rich-text-toolbar" role="toolbar" aria-label="أدوات تنسيق النص">
         <ToolButton
           label="عريض"
@@ -168,12 +177,29 @@ export function RichTextEditor({
           label="رابط"
           active={editor.isActive('link')}
           disabled={disabled}
-          onClick={setLink}
+          onClick={openLinkDialog}
         >
           <LinkIcon />
         </ToolButton>
       </div>
       <EditorContent editor={editor} />
+      {linkOpen && (
+        <Modal title="إضافة رابط" onClose={() => setLinkOpen(false)} footer={
+          <>
+            <Button type="button" variant="ghost" onClick={() => setLinkOpen(false)}>إلغاء</Button>
+            <Button type="button" onClick={applyLink}>تطبيق</Button>
+          </>
+        }>
+          <Field label="رابط الموقع" error={linkError ?? undefined} hint="يجب أن يبدأ بـ https:// أو http:// أو mailto:">
+            <Input
+              type="url"
+              value={linkValue}
+              onChange={(event) => setLinkValue(event.target.value)}
+              dir="ltr"
+            />
+          </Field>
+        </Modal>
+      )}
     </div>
   );
 }

@@ -8,13 +8,13 @@ import { CourseRecordingsPanel } from '../components/CourseRecordingsPanel';
 import {
   Badge,
   Button,
-  Card,
   Empty,
   ErrorBanner,
   errorText,
   PageBack,
   SuccessBanner,
 } from '../components/ui';
+import { PageHeader, PageSection, LoadingState } from '@/components/system';
 
 const ACCESS_LABELS: Record<string, string> = {
   NO_LICENSE: 'لا يوجد ترخيص لهذه الدورة',
@@ -107,36 +107,36 @@ export function CourseDetailsPage({
 
   return (
     <div className="page-stack">
-      <PageBack label={backLabel} onClick={onBack} />
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
 
       {loading && !course ? (
-        <Empty>جارٍ تحميل تفاصيل الدورة...</Empty>
+        <LoadingState label="جارٍ تحميل تفاصيل الدورة..." />
       ) : !course ? (
         <Empty>تعذر تحميل تفاصيل الدورة.</Empty>
       ) : (
         <>
-          <div className="page-title">
-            <div>
-              <h1>{course.title}</h1>
-              <p className="muted">معلومات الدورة المنشورة وطلب الوصول إليها.</p>
-            </div>
-            {canRequest && (
-              <Button
-                type="button"
-                disabled={hasAccess || pending || busy || loading}
-                onClick={() => void requestAccess()}
-              >
-                <ActionIcon className="size-4" aria-hidden />
-                {busy ? 'جارٍ الإرسال...' : actionLabel}
-              </Button>
-            )}
-          </div>
+          <PageHeader
+            title={course.title}
+            description="معلومات الدورة المنشورة وطلب الوصول إليها."
+            back={<PageBack label={backLabel} onClick={onBack} />}
+            actions={
+              canRequest ? (
+                <Button
+                  type="button"
+                  disabled={hasAccess || pending || busy || loading}
+                  onClick={() => void requestAccess()}
+                >
+                  <ActionIcon className="size-4" aria-hidden />
+                  {busy ? 'جارٍ الإرسال...' : actionLabel}
+                </Button>
+              ) : undefined
+            }
+          />
 
-          <Card
+          <PageSection
             title="نظرة عامة"
-            subtitle="تظهر هنا بيانات الكتالوج فقط، بينما تُعرض محتويات الدورة بعد منح الترخيص."
+            description="تظهر هنا بيانات الكتالوج فقط، بينما تُعرض محتويات الدورة بعد منح الترخيص."
           >
             <div className="space-y-4">
               <CourseCover
@@ -180,11 +180,11 @@ export function CourseDetailsPage({
                 </div>
               </dl>
             </div>
-          </Card>
+          </PageSection>
 
           <CourseRecordingsPanel courseId={courseId} onOpenSession={onOpenSession} />
 
-          <Card title="حالة الوصول" subtitle="تُحدَّث الحالة بعد مراجعة مدير المنصة للطلب">
+          <PageSection title="حالة الوصول" description="تُحدَّث الحالة بعد مراجعة مدير المنصة للطلب" className="p-3">
             {hasAccess ? (
               <p className="text-sm">مدرستك تملك ترخيصاً فعّالاً لهذه الدورة.</p>
             ) : pending ? (
@@ -199,7 +199,7 @@ export function CourseDetailsPage({
                 آخر تحديث للطلب: {formatDate(requests.find((r) => r.courseId === courseId)?.updatedAt)}
               </p>
             )}
-          </Card>
+          </PageSection>
         </>
       )}
     </div>

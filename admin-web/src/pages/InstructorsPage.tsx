@@ -15,8 +15,6 @@ import { StatusBadge } from '../components/StatusBadge';
 import {
   Badge,
   Button,
-  Card,
-  Empty,
   ErrorBanner,
   errorText,
   Field,
@@ -32,6 +30,7 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { PageHeader, PageSection, LoadingState, EmptyState, BusyButton } from '@/components/system';
 
 const DAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -215,7 +214,7 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
   if (!canRead) {
     return (
       <div className="page-stack">
-        <div className="page-title"><h1>المحاضرون</h1></div>
+        <PageHeader title="المحاضرون" />
         <ErrorBanner error="لا تملك صلاحية عرض دليل المحاضرين." />
       </div>
     );
@@ -223,16 +222,16 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>المحاضرون</h1>
-          <p className="muted">دليل محاضري المنصة وتخصصاتهم وأوقات متاحهم وسجل تعييناتهم.</p>
-        </div>
-        <Button type="button" disabled={!canCreate} onClick={openCreate}>
-          <Plus className="size-4" aria-hidden />
-          محاضر جديد
-        </Button>
-      </div>
+      <PageHeader
+        title="المحاضرون"
+        description="دليل محاضري المنصة وتخصصاتهم وأوقات متاحهم وسجل تعييناتهم."
+        actions={
+          <Button type="button" disabled={!canCreate} onClick={openCreate}>
+            <Plus className="size-4" aria-hidden />
+            محاضر جديد
+          </Button>
+        }
+      />
 
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
@@ -288,11 +287,11 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
         </div>
       </form>
 
-      <Card title="دليل المحاضرين" subtitle={`${result.total} محاضر`}>
+      <PageSection title="دليل المحاضرين" description={`${result.total} محاضر`}>
         {loading ? (
-          <Empty>جارٍ تحميل المحاضرين...</Empty>
+          <LoadingState label="جارٍ تحميل المحاضرين..." />
         ) : result.items.length === 0 ? (
-          <Empty>لا يوجد محاضرون يطابقون الفلاتر الحالية.</Empty>
+          <EmptyState title="لا يوجد محاضرون يطابقون الفلاتر الحالية." />
         ) : (
           <div className="table-wrap">
             <Table>
@@ -361,7 +360,7 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
                         <Button
                           type="button"
                           size="sm"
-                          variant="ghost"
+                          variant="destructive"
                           disabled={!canDeactivate || !instructor.active || busy}
                           onClick={() => setPendingDeactivate(instructor)}
                         >
@@ -383,7 +382,7 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
             setPage(1);
           }}
         />
-      </Card>
+      </PageSection>
 
       {showForm && (
         <Modal
@@ -507,9 +506,9 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
               <Button type="button" variant="ghost" disabled={busy} onClick={() => setShowForm(false)}>
                 إلغاء
               </Button>
-              <Button type="submit" disabled={busy}>
-                {busy ? 'جارٍ الحفظ...' : 'حفظ'}
-              </Button>
+              <BusyButton type="submit" busy={busy} busyLabel="جارٍ الحفظ...">
+                حفظ
+              </BusyButton>
             </div>
           </form>
         </Modal>

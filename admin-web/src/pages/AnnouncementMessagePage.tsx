@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { announcementsApi, formatDate } from '../api/client';
 import type { AnnouncementMessage } from '../api/types';
-import { Button, Card, Empty, ErrorBanner, errorText, PageBack } from '../components/ui';
+import { Button, Card, ErrorBanner, errorText, PageBack } from '../components/ui';
+import { ErrorState, LoadingState } from '../components/system';
 
 /** Recipient view: the server authorizes access from the user's notification receipt. */
 export function AnnouncementMessagePage({
@@ -43,13 +44,13 @@ export function AnnouncementMessagePage({
       >
         <ErrorBanner error={error} />
         {loading && !message ? (
-          <Empty>جارٍ تحميل الإعلان...</Empty>
+          <LoadingState label="جارٍ تحميل الإعلان..." />
         ) : message ? (
           <article className="whitespace-pre-wrap text-sm leading-7" dir="auto">
             {message.body}
           </article>
         ) : (
-          <Empty>تعذر عرض هذا الإعلان.</Empty>
+          <ErrorState message={error ?? 'تعذر عرض هذا الإعلان.'} onRetry={() => void load()} />
         )}
         <div className="mt-4">
           <Button type="button" variant="outline" onClick={onBack}>

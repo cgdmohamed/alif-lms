@@ -311,9 +311,10 @@ export function SearchableSelect<T extends string>({
           aria-invalid={Boolean(error) || undefined}
           aria-required={required || undefined}
           className={cn(
-            'flex min-h-10 w-full min-w-[12rem] items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-start text-sm',
+            'flex min-h-10 w-full min-w-[12rem] items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-start text-sm shadow-sm',
+            'hover:border-primary/50',
             'focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring',
-            'data-[state=open]:border-ring data-[state=open]:ring-2 data-[state=open]:ring-ring',
+            'data-[state=open]:border-primary data-[state=open]:ring-2 data-[state=open]:ring-primary/30',
             error && 'border-destructive aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-destructive',
             'disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
             className,
@@ -353,7 +354,7 @@ export function SearchableSelect<T extends string>({
                     ? `${listId}-${activeValue}`
                     : undefined
               }
-              className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:border-0 focus-visible:ring-0"
+              className="h-10 border-0 bg-transparent px-0 shadow-none outline-none focus-visible:border-0 focus-visible:ring-0"
             />
           </div>
           <div id={listId} role="listbox" aria-label={label} className="max-h-56 overflow-y-auto">
@@ -865,22 +866,27 @@ export function Card({
   actions,
   children,
   className,
+  size = 'default',
 }: {
-  title: string;
+  title?: string;
   subtitle?: string;
   actions?: ReactNode;
   children: ReactNode;
   className?: string;
+  size?: 'default' | 'sm';
 }) {
+  const hasHeader = Boolean(title || subtitle || actions);
   return (
-    <ShadcnCard className={className}>
-      <CardHeader>
-        <div>
-          <CardTitle>{title}</CardTitle>
-          {subtitle && <CardDescription>{subtitle}</CardDescription>}
-        </div>
-        {actions && <CardAction className="flex flex-wrap items-center gap-2">{actions}</CardAction>}
-      </CardHeader>
+    <ShadcnCard size={size} className={className}>
+      {hasHeader && (
+        <CardHeader>
+          <div>
+            {title ? <CardTitle>{title}</CardTitle> : null}
+            {subtitle && <CardDescription>{subtitle}</CardDescription>}
+          </div>
+          {actions && <CardAction className="flex flex-wrap items-center gap-2">{actions}</CardAction>}
+        </CardHeader>
+      )}
       <CardContent>{children}</CardContent>
     </ShadcnCard>
   );

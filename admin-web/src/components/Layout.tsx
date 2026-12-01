@@ -312,7 +312,7 @@ export function Layout({
               type="button"
               variant="ghost"
               size="sm"
-              className="min-w-9 justify-start gap-2 px-2 text-foreground hover:bg-primary/10 hover:text-primary"
+              className="min-h-9 justify-start gap-2 rounded-md px-3 py-2 text-foreground hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
               onClick={onOpenProfile}
               aria-label="فتح حسابي"
             >

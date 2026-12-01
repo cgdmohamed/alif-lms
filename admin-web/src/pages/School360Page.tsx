@@ -38,7 +38,6 @@ import {
   ErrorBanner,
   errorText,
   Field,
-  InfoTile,
   Input,
   Modal,
   NativeSelect,
@@ -59,6 +58,7 @@ import {
   TabsList,
   TabsTrigger,
 } from '../components/ui';
+import { ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 import { StatusBadge } from '../components/StatusBadge';
 import { statusLabel } from '../i18n/status';
 
@@ -445,16 +445,12 @@ export function School360Page({
 
   return (
     <div className="page-stack">
-      <div>
-        <PageBack label={backLabel} onClick={onBack} />
-        <div className="page-title">
-          <div>
-            <h1>{profile?.school.name ?? 'المدرسة'}</h1>
-            <p className="muted">
-              نظرة شاملة على الأعضاء والتراخيص والفوترة واللقاءات والنشاط.
-            </p>
-          </div>
-          <div className="row">
+      <PageHeader
+        back={<PageBack label={backLabel} onClick={onBack} />}
+        title={profile?.school.name ?? 'المدرسة'}
+        description="نظرة شاملة على الأعضاء والتراخيص والفوترة واللقاءات والنشاط."
+        actions={
+          <>
             {canEdit && profile && (
               <Button type="button" variant="outline" onClick={openEdit}>
                 <Pencil className="size-4" aria-hidden />
@@ -475,9 +471,9 @@ export function School360Page({
                 تحديث
               </Button>
             )}
-          </div>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       <ErrorBanner error={error ?? memberError} />
       <SuccessBanner message={notice} />
@@ -485,7 +481,7 @@ export function School360Page({
       {!schoolId ? (
         <Empty>اختر مدرسة لعرض ملفها الشامل.</Empty>
       ) : loading && !profile ? (
-        <Empty>جارٍ تحميل الملف...</Empty>
+        <LoadingState label="جارٍ تحميل الملف..." />
       ) : profile ? (
         <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList>
@@ -499,20 +495,20 @@ export function School360Page({
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
-            <Card title="بيانات المدرسة" subtitle="معلومات المستأجر وإعداداته">
-              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                <InfoTile label="الاسم" value={profile.school.name} />
-                <InfoTile label="الكود" value={profile.school.code} dir="ltr" mono />
-                <InfoTile label="الرقم الضريبي" value={profile.school.vatNumber ?? '—'} dir="ltr" mono />
-                <InfoTile label="العنوان" value={profile.school.address ?? '—'} />
-                <InfoTile label="اسم جهة الاتصال" value={profile.school.contactName ?? '—'} />
-                <InfoTile label="هاتف التواصل" value={profile.school.contactPhone ?? '—'} dir="ltr" mono />
-                <InfoTile label="إيميل التواصل" value={profile.school.contactEmail ?? '—'} dir="ltr" />
-                <InfoTile label="نمط اللقاءات" value={MODE_LABELS[profile.school.liveDeliveryMode]} />
-                <InfoTile label="الحالة" value={statusLabel(profile.school.status, 'school')} />
-                <InfoTile label="تاريخ الإنشاء" value={formatDate(profile.school.createdAt)} />
+            <PageSection title="بيانات المدرسة" description="معلومات المستأجر وإعداداته">
+              <div className="kv-list">
+                <div><span className="muted">الاسم</span><strong>{profile.school.name}</strong></div>
+                <div><span className="muted">الكود</span><strong dir="ltr" className="font-mono tabular-nums">{profile.school.code}</strong></div>
+                <div><span className="muted">الرقم الضريبي</span><strong dir="ltr" className="font-mono tabular-nums">{profile.school.vatNumber ?? '—'}</strong></div>
+                <div><span className="muted">العنوان</span><strong>{profile.school.address ?? '—'}</strong></div>
+                <div><span className="muted">اسم جهة الاتصال</span><strong>{profile.school.contactName ?? '—'}</strong></div>
+                <div><span className="muted">هاتف التواصل</span><strong dir="ltr" className="font-mono tabular-nums">{profile.school.contactPhone ?? '—'}</strong></div>
+                <div><span className="muted">إيميل التواصل</span><strong dir="ltr">{profile.school.contactEmail ?? '—'}</strong></div>
+                <div><span className="muted">نمط اللقاءات</span><strong>{MODE_LABELS[profile.school.liveDeliveryMode]}</strong></div>
+                <div><span className="muted">الحالة</span><strong>{statusLabel(profile.school.status, 'school')}</strong></div>
+                <div><span className="muted">تاريخ الإنشاء</span><strong>{formatDate(profile.school.createdAt)}</strong></div>
               </div>
-            </Card>
+            </PageSection>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
               <StatCard label="الطلاب" value={profile.stats.students} hint={`${profile.stats.activeStudents} نشط`} icon={<UsersRound className="size-4" aria-hidden />} />
               <StatCard label="الفريق" value={profile.stats.staff} icon={<UserCog className="size-4" aria-hidden />} />
@@ -521,9 +517,9 @@ export function School360Page({
               <StatCard label="المقاعد المستخدمة" value={`${profile.stats.seatsUsed}/${profile.stats.seats}`} icon={<Armchair className="size-4" aria-hidden />} />
             </div>
             <div className="grid gap-3 sm:grid-cols-3">
-              <StatCard label="إجمالي المفوتر" value={formatSar(profile.stats.totalInvoicedHalalas)} icon={<ReceiptText className="size-4" aria-hidden />} />
-              <StatCard label="المدفوع" value={formatSar(profile.stats.totalPaidHalalas)} icon={<Wallet className="size-4" aria-hidden />} />
-              <StatCard label="المتبقي" value={formatSar(profile.stats.outstandingHalalas)} icon={<Banknote className="size-4" aria-hidden />} />
+              <StatCard label="إجمالي المفوتر" value={<span dir="ltr">{formatSar(profile.stats.totalInvoicedHalalas)}</span>} icon={<ReceiptText className="size-4" aria-hidden />} />
+              <StatCard label="المدفوع" value={<span dir="ltr">{formatSar(profile.stats.totalPaidHalalas)}</span>} icon={<Wallet className="size-4" aria-hidden />} />
+              <StatCard label="المتبقي" value={<span dir="ltr">{formatSar(profile.stats.outstandingHalalas)}</span>} icon={<Banknote className="size-4" aria-hidden />} />
             </div>
             <SchoolOperations
               schoolId={schoolId}
@@ -756,7 +752,7 @@ export function School360Page({
           </TabsContent>
         </Tabs>
       ) : (
-        <Empty>تعذر تحميل الملف.</Empty>
+        <ErrorState message={error ?? 'تعذر تحميل الملف.'} onRetry={() => { void load(); void loadMembers(); }} />
       )}
 
       {showEdit && profile && (

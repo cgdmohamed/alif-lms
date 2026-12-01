@@ -63,9 +63,9 @@ function SettingRow({
   ltr?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-3 border-b border-border/60 py-2.5 text-sm last:border-0">
+    <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 py-2.5 text-sm last:border-0">
       <span className="shrink-0 text-muted-foreground">{label}</span>
-      <span dir={ltr ? 'ltr' : undefined} className="min-w-0 truncate text-end font-medium">
+      <span dir={ltr ? 'ltr' : undefined} className="min-w-0 flex-1 break-words text-end font-medium">
         {value}
       </span>
     </div>
@@ -76,7 +76,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="space-y-2">
       <h3 className="text-sm font-semibold text-muted-foreground">{title}</h3>
-      <div className="rounded-xl bg-muted/30 px-3">{children}</div>
+      <div className="px-1">{children}</div>
     </section>
   );
 }
