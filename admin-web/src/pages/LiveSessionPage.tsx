@@ -417,7 +417,7 @@ export function LiveSessionPage({
       aria-label={label}
       aria-pressed={action === 'pause' ? isRecording : undefined}
       className={
-        'h-16 flex-col gap-1 px-2 text-[11px] leading-none ' +
+        'h-16 flex-col gap-1 px-2 text-xs leading-none ' +
         (destructive ? 'text-destructive' : '')
       }
       disabled={forceDisabled || !canManage || session?.status !== 'LIVE' || busy !== null}
@@ -471,7 +471,7 @@ export function LiveSessionPage({
               <h1 className="truncate text-sm font-semibold">
                 {session?.course?.title ?? 'لقاء مباشر'}
               </h1>
-              <p className="truncate text-[11px] text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 {session ? formatDate(session.scheduledAt) : 'جارٍ التحميل…'}
               </p>
             </div>

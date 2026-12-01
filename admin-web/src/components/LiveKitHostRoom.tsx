@@ -903,7 +903,7 @@ export function LiveKitHostRoom({
           {remoteTiles.map((tile, index) => (
             <div key={tile.id} className="w-28 shrink-0 space-y-1">
               <RemoteVideoTile track={tile.track} />
-              <span className="block text-center text-[11px] text-white/80">
+              <span className="block text-center text-xs text-white/80">
                 مشارك {index + 1}
               </span>
             </div>

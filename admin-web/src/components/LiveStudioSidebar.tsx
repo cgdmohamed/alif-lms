@@ -77,7 +77,7 @@ function TabButton({
           className="relative flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 rounded-md px-1 py-0 text-xs leading-none"
         >
           <Icon className="size-5 shrink-0" aria-hidden />
-          <span className="max-w-full break-words text-center text-[11px] leading-tight">
+          <span className="max-w-full break-words text-center text-xs leading-tight">
             {label}
           </span>
           {count > 0 && (
@@ -85,7 +85,7 @@ function TabButton({
               tone={tone as 'neutral' | 'success' | 'info' | 'warning' | 'danger'}
               aria-hidden
               dir="ltr"
-               className="absolute end-1 top-1 h-4 min-w-4 justify-center px-0.5 text-[10px] leading-none tabular-nums"
+               className="absolute end-1 top-1 h-4 min-w-4 justify-center px-0.5 text-xs leading-none tabular-nums"
             >
               {count > 99 ? '99+' : count}
             </Badge>

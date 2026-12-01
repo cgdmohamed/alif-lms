@@ -44,7 +44,7 @@ function ControlButton({
           aria-pressed={on}
           disabled={disabled}
           className={
-            'h-16 flex-col gap-1 px-2 text-[11px] leading-none ' +
+            'h-16 flex-col gap-1 px-2 text-xs leading-none ' +
             (muted ? 'text-destructive hover:text-destructive' : '')
           }
           onClick={onClick}

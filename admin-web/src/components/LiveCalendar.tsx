@@ -92,7 +92,7 @@ export function LiveCalendar({
               )}
             >
               <span className="text-sm leading-none">{cell.day}</span>
-              {count > 0 && <span className="text-[10px] leading-none opacity-80">{count} لقاء</span>}
+              {count > 0 && <span className="text-xs leading-none opacity-80">{count} لقاء</span>}
             </Button>
           );
         })}

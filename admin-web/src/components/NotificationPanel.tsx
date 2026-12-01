@@ -108,7 +108,7 @@ export function NotificationPanel({
                 <span className="line-clamp-2 text-xs text-muted-foreground" dir="auto">
                   {item.body}
                 </span>
-                <span className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                <span className="flex items-center gap-2 text-xs text-muted-foreground">
                   <Badge tone="neutral" className="shrink-0 px-1.5 py-0">
                     {CATEGORY_LABELS[item.category] ?? item.category}
                   </Badge>
@@ -186,11 +186,11 @@ export function NotificationPanel({
               تفعيل الإشعارات
             </Button>
           )}
-          <small className="text-[11px] text-muted-foreground">
+          <small className="text-xs text-muted-foreground">
             {wsConnected ? 'تحديث مباشر' : 'تحديث دوري'}
           </small>
         </div>
-        {pushMessage && <p className="text-[11px] text-muted-foreground">{pushMessage}</p>}
+        {pushMessage && <p className="text-xs text-muted-foreground">{pushMessage}</p>}
       </div>
     </Popover.Content>
   );
@@ -222,7 +222,7 @@ export function NotificationBell({ onDeepLink }: { onDeepLink: (route: unknown) 
           {unreadCount > 0 && (
             <span
               aria-hidden
-              className="absolute -end-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-[10px] font-bold leading-4 text-white"
+              className="absolute -end-0.5 -top-0.5 grid min-w-4 place-items-center rounded-full bg-destructive px-1 text-xs font-bold leading-4 text-white"
             >
               {unreadCount > 9 ? '9+' : unreadCount}
             </span>
