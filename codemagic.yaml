@@ -56,7 +56,9 @@ definitions:
       working_directory: mobile
       script: |
         set -euo pipefail
-        npm ci
+        # The local file dependency runs its own prepare script during npm ci.
+        npm --prefix ../shared/activities ci --include=dev
+        npm ci --include=dev
         npm run typecheck
         npx --yes expo-doctor
     - &prebuild
