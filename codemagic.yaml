@@ -126,10 +126,11 @@ workflows:
     name: Android Preview (signed standalone APK)
     environment:
       <<: *tools
-      groups: [alif_android_preview]
       android_signing: [alif_android_preview]
       vars:
         APP_VARIANT: preview
+        EXPO_PUBLIC_API_URL: "https://api.aliffuture.com/api/v1"
+        ANDROID_VERSION_CODE: "1"
     scripts:
       - *sdk
       - *install
