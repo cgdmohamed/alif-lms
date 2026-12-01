@@ -66,7 +66,7 @@ definitions:
       working_directory: mobile
       script: |
         set -euo pipefail
-        : "${EXPO_PUBLIC_API_URL:?Set the API URL in this workflow's environment group}"
+        : "${EXPO_PUBLIC_API_URL:?Set EXPO_PUBLIC_API_URL in the Codemagic environment group}"
         if [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
           printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
           export GOOGLE_SERVICES_FILE=./google-services.json
