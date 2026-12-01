@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  Animated,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -7,7 +8,7 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
-import { useReducedMotion } from '../components/ui/motion';
+import { useCrossfade, useReducedMotion } from '../components/ui/motion';
 import { BottomSheet } from '../components/ui/BottomSheet';
 import { Text } from '../components/ui/Typography';
 import {
@@ -72,6 +73,7 @@ const localStyles = StyleSheet.create({
     color: '#ffffff',
   },
   filterRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: -space.sm },
+  list: { gap: space.md },
   unreadToggle: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -155,6 +157,7 @@ export function NotificationsScreen({
   const [hasMore, setHasMore] = useState(false);
   const [typeFilter, setTypeFilter] = useState<NotificationFilter>('all');
   const [unreadOnly, setUnreadOnly] = useState(false);
+  const crossfade = useCrossfade(`${typeFilter}:${unreadOnly ? 'unread' : 'all'}`);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -456,15 +459,17 @@ export function NotificationsScreen({
           />
         ) : null}
 
-        {visibleItems.map((item) => (
-          <NotificationCard
-            key={item.id}
-            notification={item}
-            onOpen={open}
-            onManage={(notification) => setExpandedActions(notification.id)}
-            busy={busyId === item.id || busyId === 'all'}
-          />
-        ))}
+        <Animated.View style={[localStyles.list, { opacity: crossfade.opacity }]}>
+          {visibleItems.map((item) => (
+            <NotificationCard
+              key={item.id}
+              notification={item}
+              onOpen={open}
+              onManage={(notification) => setExpandedActions(notification.id)}
+              busy={busyId === item.id || busyId === 'all'}
+            />
+          ))}
+        </Animated.View>
 
         {hasMore && visibleItems.length > 0 ? (
           <AppButton

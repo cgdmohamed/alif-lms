@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react';
-import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 import type { Achievement } from '../../api/types';
 import {
   colors,
@@ -92,10 +92,9 @@ function useCelebrationEntrance(visible: boolean) {
       return;
     }
     progress.setValue(0);
-    const run = Animated.timing(progress, {
+    const run = Animated.spring(progress, {
       toValue: 1,
-      duration: motionTokens.standard,
-      easing: Easing.out(Easing.cubic),
+      ...motionTokens.spring.modal,
       useNativeDriver: Platform.OS !== 'web',
     });
     run.start();
@@ -104,7 +103,7 @@ function useCelebrationEntrance(visible: boolean) {
 
   return {
     opacity: progress,
-    translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [10, 0] }),
+    translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [motionTokens.translate.modal, 0] }),
   };
 }
 

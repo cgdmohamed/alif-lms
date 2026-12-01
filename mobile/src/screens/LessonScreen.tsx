@@ -54,18 +54,24 @@ import {
   EmptyState,
   ErrorBanner,
   IconButton,
+  QuizResultSheet,
   SelectableOption,
   type AchievementEvent,
 } from '../components/ui';
 import { SectionHeading } from '../components/ui/SectionHeading';
 import type { StatusArtworkState } from '../components/ui/StatusArtwork';
-import { LearningPosition, ResultSummary } from '../components/ui/LearningFeedback';
+import { LearningPosition } from '../components/ui/LearningFeedback';
 import { ProgressBar } from '../components/ui/Progress';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { VideoPlayer } from '../video/VideoPlayer';
 import { colors, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../theme';
 import { statusInfo } from '../theme/status';
 type PickedFile = { uri: string; name: string; size: number; type?: string | null };
+type QueuedAchievements = {
+  items: Achievement[];
+  event: AchievementEvent;
+  status: StatusArtworkState;
+};
 type ScrollViewRef = ElementRef<typeof ScrollView>;
 
 const ALLOWED_FILE_TYPES = [
@@ -131,6 +137,9 @@ export function LessonScreen({
   const [recordingLoading, setRecordingLoading] = useState(false);
   const [answers, setAnswers] = useState<Record<string, number | ActivityAnswer>>({});
   const [result, setResult] = useState<QuizResult | null>(null);
+  const [resultOpen, setResultOpen] = useState(false);
+  const [quizRevision, setQuizRevision] = useState(0);
+  const [queuedAchievements, setQueuedAchievements] = useState<QueuedAchievements | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pendingQuiz, setPendingQuiz] = useState<CourseLesson | null>(null);
   const [pendingResubmit, setPendingResubmit] = useState<CourseLesson | null>(null);
@@ -205,6 +214,9 @@ export function LessonScreen({
   useEffect(() => {
     setAnswers({});
     setResult(null);
+    setResultOpen(false);
+    setQuizRevision(0);
+    setQueuedAchievements(null);
     setCompletionSaved(false);
     setLessonCompletionSaved(false);
     setNewAchievements([]);
@@ -227,6 +239,20 @@ export function LessonScreen({
       quizStartedAtRef.current[lesson.id] = new Date().toISOString();
     }
   }, [lesson]);
+
+  // A submitted quiz stays submitted after the sheet closes or the lesson reopens.
+  useEffect(() => {
+    if (!lesson || lesson.kind !== 'QUIZ' || lesson.activityKind) return;
+    let active = true;
+    void api<QuizResult | null>(`/library/lessons/${lesson.id}/quiz/result`)
+      .then((latest) => {
+        if (active && latest) setResult(latest);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [lesson?.id, lesson?.kind, lesson?.activityKind]);
 
   useEffect(() => {
     if (!lesson || lesson.kind !== 'ASSIGNMENT') return;
@@ -299,7 +325,7 @@ export function LessonScreen({
   };
 
   const submitQuiz = async (force = false) => {
-    if (!lesson) return;
+    if (!lesson || submitting || result) return;
     const answered = lesson.questions.filter((question) => isCompleteAnswer(answers[question.id], question.activityKind ? question.activityConfig as ActivityConfig : null, question.options.length)).length;
     if (!force && answered < lesson.questions.length) {
       setPendingQuiz(lesson);
@@ -325,14 +351,19 @@ export function LessonScreen({
         },
       });
       setResult(graded);
+      setResultOpen(true);
       setCompletionSaved(true);
-      announceAchievements(
-        graded.achievements ?? [],
-        'quiz',
-        graded.resultStatus === 'PENDING' ? 'pending'
-          : graded.resultStatus === 'GRADED' ? 'passed'
-            : graded.resultStatus === 'UNANSWERED' || graded.resultStatus === 'INVALID' ? 'retry'
-              : 'success',
+      setQueuedAchievements(
+        graded.achievements?.length
+          ? {
+              items: graded.achievements,
+              event: 'quiz',
+              status: graded.resultStatus === 'PENDING' ? 'pending'
+                : graded.resultStatus === 'GRADED' ? 'passed'
+                  : graded.resultStatus === 'UNANSWERED' || graded.resultStatus === 'INVALID' ? 'retry'
+                    : 'success',
+            }
+          : null,
       );
       setPendingQuiz(null);
     } catch (err) {
@@ -340,6 +371,35 @@ export function LessonScreen({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const closeQuizResult = () => {
+    setResultOpen(false);
+    if (queuedAchievements) {
+      announceAchievements(queuedAchievements.items, queuedAchievements.event, queuedAchievements.status);
+      setQueuedAchievements(null);
+    }
+  };
+
+  const continueLearning = () => {
+    closeQuizResult();
+    if (lessonPosition > 0 && lessonPosition < orderedLessons.length) {
+      onNavigateLesson?.(orderedLessons[lessonPosition].id);
+    }
+  };
+
+  const retryQuiz = () => {
+    if (!lesson) return;
+    setResult(null);
+    setResultOpen(false);
+    setQueuedAchievements(null);
+    setAnswers({});
+    setSubmitting(false);
+    setPendingQuiz(null);
+    setError(null);
+    setSuccess('');
+    quizStartedAtRef.current[lesson.id] = new Date().toISOString();
+    setQuizRevision((value) => value + 1);
   };
 
   const pickFile = async () => {
@@ -452,6 +512,8 @@ export function LessonScreen({
     : undefined;
   const recordingSource = lesson?.liveSessionId ? playback[lesson.liveSessionId] : undefined;
   const answered = lesson?.questions.filter((question) => isCompleteAnswer(answers[question.id], question.activityKind ? question.activityConfig as ActivityConfig : null, question.options.length)).length ?? 0;
+  const quizSubmitted = Boolean(result);
+  const quizAttemptNumber = result?.attemptNumber ?? 1;
   const hasSubmission = Boolean(submissionText.trim()) || Boolean(submissionFile);
   const isEmptyLesson =
     lesson?.kind === 'LESSON' &&
@@ -477,6 +539,21 @@ export function LessonScreen({
     lesson && lesson.kind === 'LESSON' && !lesson.activityKind &&
     (lessonCompletionSaved || learning?.completedLessonIds.includes(lesson.id)),
   );
+  const quizResultTone =
+    result?.resultStatus === 'PENDING' || result?.resultStatus === 'POLL'
+      ? 'info'
+      : result?.resultStatus === 'UNANSWERED' || result?.resultStatus === 'INVALID'
+        ? 'warning'
+        : 'success';
+  const quizResultMessage = !result
+    ? ''
+    : result.resultStatus === 'PENDING'
+      ? `تم تسجيل المحاولة رقم ${quizAttemptNumber} — في انتظار التصحيح`
+      : result.resultStatus === 'POLL'
+        ? `تم تسجيل مشاركتك في المحاولة رقم ${quizAttemptNumber}`
+        : result.resultStatus === 'UNANSWERED' || result.resultStatus === 'INVALID'
+          ? `سُجِّلت المحاولة رقم ${quizAttemptNumber} دون درجة نهائية`
+          : `تم تسجيل المحاولة رقم ${quizAttemptNumber} — ${result.scorePercent}%`;
 
   return (
     <KeyboardAvoidingView
@@ -695,45 +772,67 @@ export function LessonScreen({
                     reason="لم يضف المعلم أسئلة إلى هذا الاختبار بعد."
                   />
                 ) : null}
-                {lesson.questions.map((question, index) => (
-                  <View
-                    key={question.id}
-                    style={[
-                      localStyles.questionBlock,
-                      index === lesson.questions.length - 1 && localStyles.questionLast,
-                    ]}
-                  >
-                    <Text style={localStyles.questionPrompt}>
-                      {index + 1}. {question.prompt}
-                    </Text>
-                    {question.activityKind && question.activityConfig ? (
-                      <ActivityPlayer
-                        question={question}
-                        initialAnswer={
-                          typeof answers[question.id] === 'object'
-                            ? (answers[question.id] as ActivityAnswer)
-                            : undefined
-                        }
-                        onAnswerChange={(answer) =>
-                          setAnswers((current) => ({ ...current, [question.id]: answer }))
-                        }
-                      />
-                    ) : (
-                      question.options.map((option, optionIndex) => (
-                        <SelectableOption
-                          key={optionIndex}
-                          label={option}
-                          selected={answers[question.id] === optionIndex}
-                          onPress={() =>
-                            setAnswers((current) => ({ ...current, [question.id]: optionIndex }))
+                {lesson.questions.map((question, index) => {
+                  const review = result?.questionResults?.[index];
+                  const selected = answers[question.id];
+                  const correctIndex = review?.correctIndex ?? null;
+                  return (
+                    <View
+                      key={question.id}
+                      style={[
+                        localStyles.questionBlock,
+                        index === lesson.questions.length - 1 && localStyles.questionLast,
+                      ]}
+                    >
+                      <Text style={localStyles.questionPrompt}>
+                        {index + 1}. {question.prompt}
+                      </Text>
+                      {question.activityKind && question.activityConfig ? (
+                        <ActivityPlayer
+                          key={`${question.id}-${quizRevision}`}
+                          question={question}
+                          initialAnswer={
+                            typeof selected === 'object'
+                              ? (selected as ActivityAnswer)
+                              : undefined
                           }
-                          role="radio"
-                          hint={`الخيار ${optionIndex + 1} من السؤال ${index + 1}`}
+                          locked={quizSubmitted}
+                          onAnswerChange={(answer) =>
+                            setAnswers((current) => ({ ...current, [question.id]: answer }))
+                          }
                         />
-                      ))
-                    )}
-                  </View>
-                ))}
+                      ) : (
+                        question.options.map((option, optionIndex) => {
+                          const isSelected = selected === optionIndex;
+                          const optionState: 'correct' | 'incorrect' | 'muted' | undefined =
+                            quizSubmitted
+                              ? isSelected
+                                ? review
+                                  ? review.correct ? 'correct' : 'incorrect'
+                                  : result?.results[index] ? 'correct' : 'incorrect'
+                                : correctIndex === optionIndex
+                                  ? 'correct'
+                                  : 'muted'
+                              : undefined;
+                          return (
+                            <SelectableOption
+                              key={optionIndex}
+                              label={option}
+                              selected={isSelected}
+                              disabled={quizSubmitted}
+                              answerState={optionState}
+                              onPress={() =>
+                                setAnswers((current) => ({ ...current, [question.id]: optionIndex }))
+                              }
+                              role="radio"
+                              hint={`الخيار ${optionIndex + 1} من السؤال ${index + 1}`}
+                            />
+                          );
+                        })
+                      )}
+                    </View>
+                  );
+                })}
                 {lesson.questions.length > 0 ? (
                   <>
                     <ProgressBar value={answered / lesson.questions.length * 100} label="الأسئلة التي تمت الإجابة عنها" />
@@ -742,18 +841,34 @@ export function LessonScreen({
                       {answered < lesson.questions.length ? ' — تبقى أسئلة دون إجابة' : ''}
                     </Text>
                     <AppButton
-                      label="إرسال الإجابات"
-                      icon="send"
+                      label={quizSubmitted ? 'تم إرسال الإجابات' : 'إرسال الإجابات'}
+                      icon={quizSubmitted ? 'check' : 'send'}
+                      variant={quizSubmitted ? 'success' : 'primary'}
                       busy={submitting}
+                      disabled={quizSubmitted}
+                      hint={quizSubmitted ? `المحاولة رقم ${quizAttemptNumber} مسجّلة` : undefined}
                       onPress={() => void submitQuiz()}
                     />
+                    {quizSubmitted ? (
+                      <>
+                        <Banner tone={quizResultTone} message={quizResultMessage} />
+                        <View style={localStyles.quizActions}>
+                          <AppButton
+                            label="عرض النتيجة"
+                            icon="info"
+                            variant="secondary"
+                            onPress={() => setResultOpen(true)}
+                          />
+                          <AppButton
+                            label="إعادة المحاولة"
+                            icon="refresh"
+                            onPress={retryQuiz}
+                            hint="تبدأ محاولة جديدة قابلة للإرسال"
+                          />
+                        </View>
+                      </>
+                    ) : null}
                   </>
-                ) : null}
-                {result ? (
-                  result.resultStatus === 'GRADED' || result.resultStatus == null ? (
-                    <ResultSummary percent={result.scorePercent} earned={result.earnedPoints}
-                      possible={result.totalPoints} correct={result.correctAnswers} total={result.totalQuestions} />
-                  ) : <Banner tone="info" message={result.resultStatus === 'PENDING' ? 'تم الإرسال — في انتظار التصحيح' : result.resultStatus === 'POLL' ? 'تم تسجيل رأيك' : 'لا توجد درجة نهائية لهذه المحاولة'} />
                 ) : null}
               </ContentSection>
             ) : null}
@@ -908,6 +1023,16 @@ export function LessonScreen({
         event={achievementEvent}
         status={achievementStatus}
         onClose={() => setAchievementsOpen(false)}
+      />
+
+      <QuizResultSheet
+        visible={resultOpen}
+        result={result}
+        onClose={closeQuizResult}
+        onRetry={retryQuiz}
+        onContinue={onNavigateLesson && lessonPosition > 0 && lessonPosition < orderedLessons.length
+          ? continueLearning
+          : undefined}
       />
 
       <ConfirmDialog
@@ -1100,6 +1225,11 @@ const localStyles = StyleSheet.create({
     lineHeight: lineHeight.label,
     color: colors.primary,
     textAlign: 'right',
+  },
+  quizActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: space.sm,
   },
   metaLine: {
     flexDirection: 'row',

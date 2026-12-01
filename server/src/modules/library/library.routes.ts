@@ -48,6 +48,7 @@ import {
   deleteQuestion,
   getCatalogCourse,
   getCourse,
+  getLatestQuizResult,
   getQuestionDefinition,
   listCategories,
   listCourses,
@@ -180,7 +181,15 @@ libraryRouter.post(
   }),
 );
 
-/** Graded on the server; the client never receives correctIndex. */
+/** Latest submitted attempt, including the post-submission answer review. */
+libraryRouter.get(
+  '/lessons/:id/quiz/result',
+  asyncHandler(async (req, res) => {
+    res.json(await getLatestQuizResult(req.params.id, dbContext(req)));
+  }),
+);
+
+/** Graded on the server; correct answers are disclosed only in this response. */
 libraryRouter.post(
   '/lessons/:id/quiz/submit',
   validate(submitQuizSchema),

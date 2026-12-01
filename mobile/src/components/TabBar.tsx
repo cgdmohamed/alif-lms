@@ -1,7 +1,6 @@
 import { useEffect, useRef } from 'react';
 import {
   Animated,
-  Easing,
   Platform,
   Pressable,
   ScrollView,
@@ -73,15 +72,15 @@ export function TabBar({
 
   useEffect(() => {
     if (activeIndex < 0) return;
-    const animation = Animated.timing(indicator, {
+    if (reduceMotion) { indicator.setValue(activeIndex * tabWidth); return; }
+    const animation = Animated.spring(indicator, {
       toValue: activeIndex * tabWidth,
-      duration: reduceMotion ? 0 : motion.navigation,
-      easing: Easing.bezier(0.2, 0.8, 0.2, 1),
+      ...motion.spring.navigation,
       useNativeDriver: Platform.OS !== 'web',
     });
     animation.start();
     return () => animation.stop();
-  }, [activeIndex, tabWidth, indicator, reduceMotion]);
+  }, [activeIndex, indicator, reduceMotion, tabWidth]);
 
   const content = (
     <View

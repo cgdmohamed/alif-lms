@@ -1,4 +1,4 @@
-import { Platform, type ViewProps, type ViewStyle } from 'react-native';
+import { I18nManager, Platform, type ViewProps, type ViewStyle } from 'react-native';
 
 /**
  * React Native Web ignores I18nManager.forceRTL and needs an explicit `dir`
@@ -7,6 +7,9 @@ import { Platform, type ViewProps, type ViewStyle } from 'react-native';
  */
 export const rtlViewProps: ViewProps =
   Platform.OS === 'web' ? ({ dir: 'rtl' } as unknown as ViewProps) : {};
+
+/** RN Web ignores forceRTL, but this app is Arabic RTL on every platform. */
+export const appIsRTL = Platform.OS === 'web' || I18nManager.isRTL;
 
 /** Keep codes, puzzle coordinates and time axes LTR inside the RTL app shell. */
 export const ltrViewProps: ViewProps =

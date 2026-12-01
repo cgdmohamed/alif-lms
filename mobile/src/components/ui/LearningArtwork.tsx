@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Animated, Platform, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
-import { useReducedMotion } from './motion';
+import { standardEasing, useReducedMotion } from './motion';
 import { Arch, Capsule, Sphere, Ring, SoftCube, Triangle } from '../art/GeometricShapes';
 import { Icon } from '../Icon';
 import { colors, motion, space } from '../../theme';
@@ -18,7 +18,7 @@ export function AnimatedCounter({ value, style }: { value: number; style?: Compo
   }, [animated]);
   useEffect(() => {
     if (reduced) { animated.setValue(target); setShown(target); return; }
-    const run = Animated.timing(animated, { toValue: target, duration: motion.expressive, easing: Easing.out(Easing.cubic), useNativeDriver: false });
+    const run = Animated.timing(animated, { toValue: target, duration: motion.standard, easing: standardEasing, useNativeDriver: false });
     run.start();
     return () => run.stop();
   }, [animated, reduced, target]);
@@ -31,8 +31,8 @@ export function AchievementArtwork({ celebrate }: { celebrate: boolean }) {
   const scale = useRef(new Animated.Value(1)).current;
   useEffect(() => {
     if (reduced || !celebrate) { scale.setValue(1); return; }
-    scale.setValue(0.85);
-    const run = Animated.timing(scale, { toValue: 1, duration: motion.expressive, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' });
+    scale.setValue(motion.scale.celebrate);
+    const run = Animated.spring(scale, { toValue: 1, ...motion.spring.status, useNativeDriver: Platform.OS !== 'web' });
     run.start();
     return () => run.stop();
   }, [celebrate, reduced, scale]);

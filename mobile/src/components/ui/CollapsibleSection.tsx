@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from './Typography';
+import { Collapse } from './Collapse';
 import { Icon } from '../Icon';
 import { colors, elevation, font, fontSize, lineHeight, minTouch, radius, space } from '../../theme';
 
@@ -33,7 +34,7 @@ export function CollapsibleSection({
         </Text>
         <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={20} color={colors.primary} />
       </Pressable>
-      {expanded ? children : null}
+      <Collapse expanded={expanded}>{children}</Collapse>
     </View>
   );
 }

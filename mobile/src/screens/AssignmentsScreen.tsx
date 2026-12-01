@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
+import { Animated, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import type { MyAssignment, MyCourseAssignment, Submission } from '../api/types';
 import { EmptyState, ErrorBanner } from '../components/ui';
+import { useCrossfade } from '../components/ui/motion';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import {
   AssignmentCard,
@@ -134,6 +135,7 @@ export function AssignmentsScreen({
 
   const sorted = useMemo(() => sortAssignments(assignments), [assignments]);
   const visible = useMemo(() => sorted.filter((item) => matchesFilter(item, filter)), [sorted, filter]);
+  const crossfade = useCrossfade(filter);
   const initial = loading && assignments.length === 0;
   const empty = !initial && !error && assignments.length === 0;
   const filteredEmpty = !initial && assignments.length > 0 && visible.length === 0;
@@ -174,16 +176,18 @@ export function AssignmentsScreen({
         />
       ) : null}
 
-      {visible.map((item) => (
-        <AssignmentCard
-          key={item.key}
-          item={item}
-          submission={submissions[item.key]}
-          now={now}
-          busy={pendingKey === item.key}
-          onPress={() => void handleCardPress(item)}
-        />
-      ))}
+      <Animated.View style={[localStyles.list, { opacity: crossfade.opacity }]}>
+        {visible.map((item) => (
+          <AssignmentCard
+            key={item.key}
+            item={item}
+            submission={submissions[item.key]}
+            now={now}
+            busy={pendingKey === item.key}
+            onPress={() => void handleCardPress(item)}
+          />
+        ))}
+      </Animated.View>
 
       <LearningFeedbackSheet
         visible={feedback !== null}
@@ -200,4 +204,5 @@ export function AssignmentsScreen({
 
 const localStyles = StyleSheet.create({
   content: { gap: space.md, paddingTop: space.sm },
+  list: { gap: space.md },
 });

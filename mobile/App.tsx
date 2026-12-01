@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
+  BackHandler,
   findNodeHandle,
   I18nManager,
   KeyboardAvoidingView,
@@ -34,7 +35,7 @@ import { AuthProvider, useAuth } from './src/auth/AuthProvider';
 import { isStudentSession } from './src/auth/roles';
 import { AmbientBackground } from './src/components/AmbientBackground';
 import { ErrorBoundary, ScreenHeader } from './src/components/ui';
-import { useScreenEntry } from './src/components/ui/motion';
+import { useScreenEntry, type ScreenEntryMode } from './src/components/ui/motion';
 import { TabBar, tabBarHeight, MOBILE_TAB_TITLES, type MobileTabKey } from './src/components/TabBar';
 import { forwardLiveActivityEvent } from './src/live/liveActivityEvents';
 import {
@@ -115,10 +116,10 @@ function visibleMobileRoutes(me: Me | null, session: Session | null): MobileTabK
   return ['courses', 'schedule', 'live', 'notifications', 'profile'];
 }
 
-/** Bottom pill excludes profile and notifications; they live in the header now. */
+/** Bottom pill excludes profile/notifications (header) and the standalone live page. */
 function visibleMobileTabs(me: Me | null, session: Session | null): MobileTabKey[] {
   return visibleMobileRoutes(me, session).filter(
-    (key) => key !== 'profile' && key !== 'notifications',
+    (key) => key !== 'profile' && key !== 'notifications' && key !== 'live',
   );
 }
 
@@ -129,10 +130,12 @@ function Navigator() {
   // A real stack: every entry keeps its own back target. Switching tabs resets
   // the stack so a deep link can never leave a stale previous screen behind.
   const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
+  const [transition, setTransition] = useState<ScreenEntryMode>('tab');
   const route = stack[stack.length - 1];
   const screenEntry = useScreenEntry(
     route.key === 'lesson' ? route.lessonId : route.key === 'course' ? route.courseId : route.key,
     route.key === 'room' || !session,
+    transition,
   );
   const [courseTitle, setCourseTitle] = useState('');
   const [unread, setUnread] = useState(0);
@@ -144,16 +147,29 @@ function Navigator() {
   const headerRef = useRef<TextInstance>(null);
 
   const pushRoute = useCallback((next: Route) => {
+    setTransition('push');
     setStack((current) => [...current, next]);
   }, []);
 
   const switchTab = useCallback((key: MobileTabKey) => {
+    setTransition('tab');
     setStack([{ key }]);
   }, []);
 
   /** Deep links enter on top of their logical back target, never on a stale route. */
   const openLinkedRoute = useCallback((next: Route, backTarget: MobileTabKey) => {
+    setTransition('push');
     setStack([{ key: backTarget }, next]);
+  }, []);
+
+  const back = useCallback(() => {
+    setTransition('pop');
+    setStack((current) => (current.length > 1 ? current.slice(0, -1) : current));
+  }, []);
+
+  const replaceLesson = useCallback((lessonId: string, courseId: string) => {
+    setTransition('push');
+    setStack((current) => [...current.slice(0, -1), { key: 'lesson', courseId, lessonId }]);
   }, []);
 
   const refreshUnread = useCallback(async () => {
@@ -262,6 +278,16 @@ function Navigator() {
     if (!routes.includes(route.key as MobileTabKey)) setStack([{ key: visibleMobileTabs(me, session)[0] }]);
   }, [ready, session, me, route.key]);
 
+  // Android hardware back joins the same stack behavior as the header button.
+  useEffect(() => {
+    if (Platform.OS !== 'android' || !isStackRoute(route)) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      back();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [back, route]);
+
   useEffect(() => {
     setCourseTitle('');
   }, [
@@ -298,7 +324,6 @@ function Navigator() {
     ? (route.key as MobileTabKey)
     : null;
 
-  const back = () => setStack((current) => (current.length > 1 ? current.slice(0, -1) : current));
   const leaveRoom = () => {
     if (route.key === 'room') {
       // Token issuance joined/heartbeatted attendance; leaving stamps leftAt.
@@ -337,7 +362,7 @@ function Navigator() {
       ) : null}
 
       <KeyboardAvoidingView
-        style={{ flex: 1 }}
+        style={localStyles.stage}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={insets.top}
       >
@@ -383,7 +408,7 @@ function Navigator() {
         {route.key === 'lesson' && (
           <LessonScreen
             key={`${route.courseId}:${route.lessonId}`}
-            onNavigateLesson={lessonId => setStack(current => [...current.slice(0, -1), { key: 'lesson', courseId: route.courseId, lessonId }])}
+            onNavigateLesson={lessonId => replaceLesson(lessonId, route.courseId)}
             courseId={route.courseId}
             lessonId={route.lessonId}
             onTitleChange={setCourseTitle}
@@ -484,4 +509,5 @@ const localStyles = StyleSheet.create({
     paddingBottom: space.xs,
     backgroundColor: 'transparent',
   },
+  stage: { flex: 1, overflow: 'hidden' },
 });

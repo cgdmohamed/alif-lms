@@ -13,7 +13,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { Icon } from '../components/Icon';
-import { AppButton, Badge, Banner, DetailSkeleton, EmptyState, ErrorBanner } from '../components/ui';
+import { AppButton, Badge, Banner, Collapse, DetailSkeleton, EmptyState, ErrorBanner } from '../components/ui';
 import { SectionHeading } from '../components/ui/SectionHeading';
 import { CountdownText } from '../components/course/CountdownText';
 import { lessonIcon, lessonKindLabel } from '../components/course/lessonMeta';
@@ -312,7 +312,7 @@ export function CourseDetailScreen({
                       expanded={expanded}
                       onPress={() => toggleModule(module.id)}
                     />
-                    {expanded ? (
+                    <Collapse expanded={expanded}>
                       <UnitContentCard>
                         {module.lessons.map((lesson, lessonIndex) => {
                           const isCompleted = Boolean(completedIds?.includes(lesson.id));
@@ -347,7 +347,7 @@ export function CourseDetailScreen({
                           );
                         })}
                       </UnitContentCard>
-                    ) : null}
+                    </Collapse>
                   </View>
                 );
               })}

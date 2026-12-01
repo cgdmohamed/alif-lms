@@ -122,6 +122,10 @@ export const layout = {
   sheetMaxWidth: 680,
 } as const;
 
+/**
+ * Motion tokens. Durations stay flat for existing call sites; the nested
+ * tokens give new shared animation helpers one consistent vocabulary.
+ */
 export const motion = {
   instant: 80,
   fast: 150,
@@ -131,6 +135,40 @@ export const motion = {
   expressive: 650,
   celebration: 1000,
   ambient: 4000,
+
+  easing: {
+    standard: [0.2, 0.8, 0.2, 1],
+    out: [0.16, 1, 0.3, 1],
+    inOut: [0.65, 0, 0.35, 1],
+  },
+
+  spring: {
+    navigation: { damping: 28, stiffness: 320, mass: 0.8 },
+    sheet: { damping: 24, stiffness: 260, mass: 0.9 },
+    modal: { damping: 22, stiffness: 280, mass: 0.85 },
+    status: { damping: 18, stiffness: 340, mass: 0.7 },
+  },
+
+  scale: {
+    press: 0.96,
+    modal: 0.96,
+    status: 0.82,
+    celebrate: 0.86,
+  },
+
+  translate: {
+    tab: 8,
+    section: 6,
+    modal: 12,
+    sheet: 32,
+    status: 4,
+  },
+
+  opacity: {
+    dimmed: 0.55,
+    subtle: 0.82,
+    visible: 1,
+  },
 } as const;
 
 export const elevation = {

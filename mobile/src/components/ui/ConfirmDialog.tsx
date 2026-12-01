@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import {
   AccessibilityInfo,
+  Animated,
   findNodeHandle,
   Modal,
   Platform,
@@ -12,7 +13,7 @@ import {
 import { Text } from './Typography';
 import { Icon } from '../Icon';
 import { colors, fontSize, radius, space } from '../../theme';
-import { useReducedMotion } from './motion';
+import { useModalEntrance, useReducedMotion } from './motion';
 import { AppButton } from './AppButton';
 
 /**
@@ -43,6 +44,7 @@ export function ConfirmDialog({
   onCancel: () => void;
 }) {
   const reduced = useReducedMotion();
+  const entrance = useModalEntrance(visible);
   const safeRef = useRef<ViewInstance>(null);
 
   useEffect(() => {
@@ -69,8 +71,8 @@ export function ConfirmDialog({
           onPress={onCancel}
           style={localStyles.backdropPress}
         />
-        <View
-          style={localStyles.card}
+        <Animated.View
+          style={[localStyles.card, entrance]}
           accessibilityRole="alertdialog"
           accessibilityLabel={title}
         >
@@ -91,7 +93,7 @@ export function ConfirmDialog({
               busy={busy}
             />
           </View>
-        </View>
+        </Animated.View>
       </View>
     </Modal>
   );

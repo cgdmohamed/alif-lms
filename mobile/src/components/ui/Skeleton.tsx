@@ -1,23 +1,28 @@
-import { StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 import { Text } from './Typography';
 import { colors, radius, space } from '../../theme';
+import { useSkeletonPulse } from './motion';
 
 /** Initial-load placeholder. Refresh uses only the native spinner, never this. */
 export function DetailSkeleton({ rows = 4 }: { rows?: number }) {
+  const pulse = useSkeletonPulse();
   return (
-    <View
+    <Animated.View
       style={localStyles.card}
       accessible
       accessibilityLabel="جارٍ التحميل"
       accessibilityLiveRegion="polite"
     >
-      <View style={[localStyles.bar, { width: '65%', height: 18 }]} />
-      <View style={[localStyles.bar, { width: '90%' }]} />
+      <Animated.View style={[localStyles.bar, { width: '65%', height: 18, opacity: pulse }]} />
+      <Animated.View style={[localStyles.bar, { width: '90%', opacity: pulse }]} />
       {Array.from({ length: rows }).map((_, index) => (
-        <View key={index} style={[localStyles.bar, { width: index % 2 ? '78%' : '94%' }]} />
+        <Animated.View
+          key={index}
+          style={[localStyles.bar, { width: index % 2 ? '78%' : '94%', opacity: pulse }]}
+        />
       ))}
       <Text style={localStyles.label}>جارٍ تحميل البيانات...</Text>
-    </View>
+    </Animated.View>
   );
 }
 

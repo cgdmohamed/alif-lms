@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { RefreshControl, ScrollView, StyleSheet } from 'react-native';
+import { Animated, RefreshControl, ScrollView, StyleSheet } from 'react-native';
 import { api } from '../api/client';
 import type { MyQuiz } from '../api/types';
 import {
@@ -10,6 +10,7 @@ import {
   LearningListCard,
   type FilterChipOption,
 } from '../components/ui';
+import { useCrossfade } from '../components/ui/motion';
 import { DetailSkeleton } from '../components/ui/Skeleton';
 import { space, styles } from '../theme';
 import { rtlViewProps } from '../webRtl';
@@ -88,6 +89,7 @@ export function QuizzesScreen({
     () => (filter === 'all' ? quizzes : quizzes.filter((quiz) => quizBucket(quiz) === filter)),
     [quizzes, filter],
   );
+  const crossfade = useCrossfade(filter);
 
   return (
     <ScrollView
@@ -130,31 +132,34 @@ export function QuizzesScreen({
         />
       ) : null}
 
-      {visible.map((quiz) => (
-        <LearningListCard
-          key={quiz.id}
-          icon={quiz.activityKind ? 'list' : 'quiz'}
-          title={quiz.title}
-          lines={[quiz.courseTitle, quiz.moduleTitle, resultLine(quiz)]}
-          badges={
-            <>
-              <Badge label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`} />
-              <Badge {...quizStatus(quiz)} icon />
-            </>
-          }
-          actionLabel={quiz.activityKind ? 'افتح النشاط' : 'افتح الاختبار'}
-          accessibilityHint={
-            quiz.activityKind
-              ? 'افتح النشاط التفاعلي للإجابة عن أسئلته'
-              : 'افتح الاختبار للإجابة عن أسئلته'
-          }
-          onPress={() => onOpenQuiz(quiz.courseId, quiz.id)}
-        />
-      ))}
+      <Animated.View style={[localStyles.list, { opacity: crossfade.opacity }]}>
+        {visible.map((quiz) => (
+          <LearningListCard
+            key={quiz.id}
+            icon={quiz.activityKind ? 'list' : 'quiz'}
+            title={quiz.title}
+            lines={[quiz.courseTitle, quiz.moduleTitle, resultLine(quiz)]}
+            badges={
+              <>
+                <Badge label={quiz.activityKind ? 'نشاط تفاعلي' : `${quiz.questionCount} أسئلة`} />
+                <Badge {...quizStatus(quiz)} icon />
+              </>
+            }
+            actionLabel={quiz.activityKind ? 'افتح النشاط' : 'افتح الاختبار'}
+            accessibilityHint={
+              quiz.activityKind
+                ? 'افتح النشاط التفاعلي للإجابة عن أسئلته'
+                : 'افتح الاختبار للإجابة عن أسئلته'
+            }
+            onPress={() => onOpenQuiz(quiz.courseId, quiz.id)}
+          />
+        ))}
+      </Animated.View>
     </ScrollView>
   );
 }
 
 const localStyles = StyleSheet.create({
   content: { gap: space.md, paddingTop: space.sm },
+  list: { gap: space.md },
 });

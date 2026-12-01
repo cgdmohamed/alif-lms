@@ -243,11 +243,25 @@ export type ActivityResult = {
   completedAt?: string;
 };
 
+export type QuizResultItem = {
+  ordinal: number;
+  prompt: string | null;
+  correct: boolean;
+  selectedAnswer: string | null;
+  correctAnswer: string | null;
+  selectedIndex: number | null;
+  correctIndex: number | null;
+  pointsEarned: number;
+  pointsPossible: number;
+  status: string;
+};
+
 export type QuizResult = {
   achievements?: Achievement[];
   runId?: string;
   mode?: 'QUIZ' | 'PRACTICE' | 'LIVE';
   resultStatus?: 'GRADED' | 'PENDING' | 'POLL' | 'UNANSWERED' | 'INVALID';
+  attemptNumber?: number;
   completedAt?: string;
   totalQuestions: number;
   correctAnswers: number;
@@ -255,6 +269,7 @@ export type QuizResult = {
   earnedPoints: number;
   scorePercent: number;
   results: boolean[];
+  questionResults?: QuizResultItem[];
 };
 
 export type CourseAccess = { allowed: boolean; license: null | { expiresAt: string; seats: number } };

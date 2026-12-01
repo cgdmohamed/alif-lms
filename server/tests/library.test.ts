@@ -6,6 +6,7 @@ import { gradeActivityRun } from '../src/modules/library/attempt-run.service.js'
 import {
   activityContextKey,
   createQuestion,
+  getLatestQuizResult,
   reorderLessons,
   reorderModules,
   submitQuiz,
@@ -95,7 +96,7 @@ describe('lesson quizzes', () => {
     await expect(submitQuiz(lessonId, { answers: [1, 0] }, studentAuth())).rejects.toThrow();
   });
 
-  it('grades answers on the server without exposing correctIndex', async () => {
+  it('grades on the server and discloses the review only with the submitted result', async () => {
     await withSystem(async (tx) => {
       await tx.license.create({
         data: {
@@ -125,7 +126,13 @@ describe('lesson quizzes', () => {
     expect(result.results).toEqual([true, false]);
     expect(result.runId).toBeTruthy();
     expect(result.mode).toBe('PRACTICE');
-    expect(JSON.stringify(result)).not.toContain('correctIndex');
+    expect(result.attemptNumber).toBeGreaterThan(0);
+    expect(result.questionResults?.map((item) => item.correctAnswer)).toEqual(['ب', 'أ']);
+    expect(JSON.stringify(result)).not.toContain('answerSpec');
+
+    const reopened = await getLatestQuizResult(lessonId, studentAuth());
+    expect(reopened?.runId).toBe(result.runId);
+    expect(reopened?.questionResults?.map((item) => item.selectedAnswer)).toEqual(['ب', 'ب']);
   });
 
   it('freezes private answer specs on one run and per-answer results on Attempt rows', async () => {

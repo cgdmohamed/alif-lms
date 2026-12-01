@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { Animated, Easing, StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet, View } from 'react-native';
 import { Svg, Circle } from 'react-native-svg';
 import { Text } from './Typography';
 import { decorativeSvgProps } from '../svgAccessibility';
 import { colors, motion, radius, space } from '../../theme';
-import { useReducedMotion } from './motion';
+import { standardEasing, useReducedMotion } from './motion';
 
 export function normalizeProgress(value: number | null | undefined): number | null {
   return typeof value === 'number' && Number.isFinite(value)
@@ -22,7 +22,7 @@ function useAnimatedProgress(value: number) {
   useEffect(() => {
     if (reduced) { animation.setValue(value); setDisplay(value); return; }
     const run = Animated.timing(animation, {
-      toValue: value, duration: motion.expressive, easing: Easing.out(Easing.cubic),
+      toValue: value, duration: motion.standard, easing: standardEasing,
       useNativeDriver: false,
     });
     run.start();
@@ -58,18 +58,26 @@ export function ProgressRing({ value, label = 'التقدّم', dark = false }: 
   return pct === null ? null : <RingValue value={pct} label={label} dark={dark} />;
 }
 
-function BarValue({ value, label }: { value: number; label: string }) {
+function BarValue({ value, label, fillColor }: { value: number; label: string; fillColor: string }) {
   const displayed = useAnimatedProgress(value);
   return <View accessible accessibilityRole="progressbar" accessibilityLabel={label}
     accessibilityValue={{ min: 0, max: 100, now: Math.round(value), text: `${Math.round(value)}%` }}
     style={styles.track}>
-    <View style={[styles.fill, { width: `${Math.max(0, Math.min(100, displayed))}%` }]} />
+    <View style={[styles.fill, { backgroundColor: fillColor, width: `${Math.max(0, Math.min(100, displayed))}%` }]} />
   </View>;
 }
 
-export function ProgressBar({ value, label = 'نسبة التقدّم' }: { value: number | null | undefined; label?: string }) {
+export function ProgressBar({
+  value,
+  label = 'نسبة التقدّم',
+  fillColor = colors.primary,
+}: {
+  value: number | null | undefined;
+  label?: string;
+  fillColor?: string;
+}) {
   const pct = normalizeProgress(value);
-  return pct === null ? null : <BarValue value={pct} label={label} />;
+  return pct === null ? null : <BarValue value={pct} label={label} fillColor={fillColor} />;
 }
 
 const styles = StyleSheet.create({

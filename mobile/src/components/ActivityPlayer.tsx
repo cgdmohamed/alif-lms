@@ -73,6 +73,7 @@ export function ActivityPlayer({
   initialAnswer,
   onAnswerChange,
   onSubmitted,
+  locked = false,
 }: {
   lesson?: Lesson;
   liveLaunch?: LiveActivityLaunchView;
@@ -82,6 +83,8 @@ export function ActivityPlayer({
   initialAnswer?: ActivityAnswer;
   onAnswerChange?: (answer: ActivityAnswer) => void;
   onSubmitted?: () => void;
+  /** Submitted quizzes stay visible but stop accepting input until retry. */
+  locked?: boolean;
 }): ReactElement | null {
   const config = (liveLaunch?.config ?? question?.activityConfig ?? lesson?.activityConfig) as
     | ActivityConfig
@@ -131,6 +134,7 @@ export function ActivityPlayer({
   if (!config) return null;
 
   function patch(patchValue: Partial<ActivityAnswer>) {
+    if (locked) return;
     answerTouchedRef.current = true;
     setAnswer((current) => updateAnswer(current, patchValue));
   }
@@ -287,14 +291,19 @@ export function ActivityPlayer({
           </View>
         ) : null}
       </View>
-      <ScrollView nestedScrollEnabled keyboardShouldPersistTaps="handled" style={localStyles.fields}>
+      <ScrollView
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        pointerEvents={locked ? 'none' : 'auto'}
+        style={[localStyles.fields, locked && localStyles.lockedFields]}
+      >
         {result ? null : fields}
       </ScrollView>
       {error ? <Banner tone="error" message={error} /> : null}
       {result && !question && result.resultStatus === 'GRADED' && result.scorePercent != null ? (
         <ResultSummary percent={result.scorePercent} earned={result.score} possible={result.maxScore} correct={result.correctItems} total={result.totalItems} />
       ) : statusMessage && !question ? <Banner tone="info" message={statusMessage} /> : null}
-      {question || result ? null : (
+      {question || result || locked ? null : (
         <AppButton label="إرسال" icon="send" busy={busy} onPress={() => void submit()} />
       )}
       {result && !question ? (
@@ -385,6 +394,7 @@ const localStyles = StyleSheet.create({
     color: colors.primary,
   },
   fields: { maxHeight: 320, gap: space.xs },
+  lockedFields: { opacity: 0.72 },
   field: { gap: space.xs, marginBottom: space.sm },
   label: {
     fontFamily: font.medium,

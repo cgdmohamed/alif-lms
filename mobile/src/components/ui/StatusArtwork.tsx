@@ -2,18 +2,24 @@ import { Circle, Defs, Ellipse, G, LinearGradient, Path, RadialGradient, Rect, S
 
 export type StatusArtworkState = 'success' | 'pending' | 'failed' | 'passed' | 'retry';
 
+type ArtworkProps = { width?: number; height?: number };
+
 /** Artwork supplied as success/pending/failed/passed/retry SVGs, inlined for web + native. */
-export function StatusArtwork({ status = 'success' }: { status?: StatusArtworkState }) {
-  if (status === 'pending') return <PendingArtwork />;
-  if (status === 'failed') return <FailedArtwork />;
-  if (status === 'passed') return <PassedArtwork />;
-  if (status === 'retry') return <RetryArtwork />;
-  return <SuccessArtwork />;
+export function StatusArtwork({
+  status = 'success',
+  width,
+  height,
+}: { status?: StatusArtworkState } & ArtworkProps) {
+  if (status === 'pending') return <PendingArtwork width={width} height={height} />;
+  if (status === 'failed') return <FailedArtwork width={width} height={height} />;
+  if (status === 'passed') return <PassedArtwork width={width} height={height} />;
+  if (status === 'retry') return <RetryArtwork width={width} height={height} />;
+  return <SuccessArtwork width={width} height={height} />;
 }
 
-function SuccessArtwork() {
+function SuccessArtwork({ width = 240, height = 150 }: ArtworkProps) {
   return (
-    <Svg width={240} height={150} viewBox="0 0 240 150">
+    <Svg width={width} height={height} viewBox="0 0 240 150">
       <Defs>
         <RadialGradient id="alifSuccessGlow">
           <Stop stopColor="#e3dfff" stopOpacity={1} />
@@ -45,9 +51,9 @@ function SuccessArtwork() {
   );
 }
 
-function PendingArtwork() {
+function PendingArtwork({ width = 144, height = 112.5 }: ArtworkProps) {
   return (
-    <Svg width={144} height={112.5} viewBox="0 0 160 125">
+    <Svg width={width} height={height} viewBox="0 0 160 125">
       <Circle cx={80} cy={62} r={54} fill="#f0edff" />
       <Circle cx={80} cy={62} r={42} fill="#e4dfff" />
       <Rect x={49} y={23} width={60} height={80} rx={10} fill="#9385ff" />
@@ -63,9 +69,9 @@ function PendingArtwork() {
   );
 }
 
-function FailedArtwork() {
+function FailedArtwork({ width = 144, height = 112.5 }: ArtworkProps) {
   return (
-    <Svg width={144} height={112.5} viewBox="0 0 160 125">
+    <Svg width={width} height={height} viewBox="0 0 160 125">
       <Circle cx={80} cy={62} r={54} fill="#fff4f2" />
       <Circle cx={80} cy={62} r={42} fill="#ffe6e2" />
       <Rect x={47} y={27} width={63} height={75} rx={10} fill="#f1b5af" />
@@ -80,9 +86,9 @@ function FailedArtwork() {
   );
 }
 
-function PassedArtwork() {
+function PassedArtwork({ width = 144, height = 112.5 }: ArtworkProps) {
   return (
-    <Svg width={144} height={112.5} viewBox="0 0 160 125">
+    <Svg width={width} height={height} viewBox="0 0 160 125">
       <Circle cx={80} cy={62} r={54} fill="#eefaf4" />
       <Circle cx={80} cy={62} r={43} fill="#dbf4e6" />
       <Path d="M58 79L51 113L73 101L82 113L87 79M83 79L94 113L104 100L121 108L107 77" fill="#77cba0" />
@@ -99,9 +105,9 @@ function PassedArtwork() {
   );
 }
 
-function RetryArtwork() {
+function RetryArtwork({ width = 144, height = 112.5 }: ArtworkProps) {
   return (
-    <Svg width={144} height={112.5} viewBox="0 0 160 125">
+    <Svg width={width} height={height} viewBox="0 0 160 125">
       <Circle cx={80} cy={62} r={54} fill="#fff7eb" />
       <Circle cx={80} cy={62} r={42} fill="#ffecd0" />
       <Path d="M45 33Q64 25 80 38Q96 25 115 33V88Q96 82 80 94Q64 82 45 88Z" fill="#efb96d" />

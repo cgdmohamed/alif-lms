@@ -482,10 +482,285 @@ type QuizQuestionResult = {
   correct: boolean;
   points: number;
   status: ActivityResultStatus;
-  /** Public config and private spec are frozen in the run, never returned to clients. */
+  /** Public config and private spec are frozen in the run, never returned before grading. */
   config?: ActivityConfig;
   spec?: ActivityAnswerSpec;
 };
+
+type QuizReviewItem = {
+  ordinal: number;
+  prompt: string | null;
+  correct: boolean;
+  selectedAnswer: string | null;
+  correctAnswer: string | null;
+  /** Only used by the mobile UI to recolour legacy choice options after grading. */
+  selectedIndex: number | null;
+  correctIndex: number | null;
+  pointsEarned: number;
+  pointsPossible: number;
+  status: ActivityResultStatus;
+};
+
+type StoredQuizRun = {
+  id: string;
+  mode: ExecutionMode;
+  resultStatus: ActivityResultStatus;
+  score: number;
+  maxScore: number;
+  scorePercent: number | null;
+  startedAt: Date;
+  completedAt: Date | null;
+  definitionSnapshot: Prisma.JsonValue;
+  answerSpecSnapshot: Prisma.JsonValue;
+  answerSnapshot: Prisma.JsonValue | null;
+  attempts: Array<{
+    ordinal: number | null;
+    answer: Prisma.JsonValue | null;
+    answerIndex: number;
+    isCorrect: boolean;
+    pointsEarned: number | null;
+    pointsPossible: number | null;
+    resultStatus: ActivityResultStatus;
+  }>;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function asList(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [];
+}
+
+function asStringList(value: unknown): string[] {
+  return asList(value).filter((item): item is string => typeof item === 'string');
+}
+
+function asNumberOrNull(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function joinLabels(values: Array<string | null>): string | null {
+  const labels = values.filter((value): value is string => Boolean(value?.trim()));
+  return labels.length ? labels.join('، ') : null;
+}
+
+function optionLabel(options: unknown, index: number | null): string | null {
+  if (index == null || index < 0) return null;
+  const labels = asStringList(options);
+  return labels[index] ?? null;
+}
+
+/**
+ * Builds the learner-facing review from the frozen spec only after grading.
+ * The public lesson response never calls this, so correct answers stay private
+ * until a submission has actually been recorded.
+ */
+function describeQuizAnswer(input: {
+  options: unknown;
+  config: unknown;
+  spec: unknown;
+  answer: unknown;
+  answerIndex: number;
+  /** Legacy choice questions keep the key on the question, not in an answer spec. */
+  legacyCorrectIndex?: number;
+}): Pick<QuizReviewItem, 'selectedAnswer' | 'correctAnswer' | 'selectedIndex' | 'correctIndex'> {
+  const answer = asRecord(input.answer) ?? {};
+  const spec = asRecord(input.spec);
+  const config = asRecord(input.config);
+  const kind =
+    typeof spec?.kind === 'string' ? spec.kind
+      : typeof config?.kind === 'string' ? config.kind
+        : null;
+  const selectedIndex = input.answerIndex >= 0 ? input.answerIndex : null;
+  const options = spec?.options ?? config?.options ?? input.options;
+  const correctIndex = asNumberOrNull(spec?.correctIndex) ?? input.legacyCorrectIndex ?? null;
+
+  // Legacy choice questions and single-choice activities share the same shape.
+  if (!kind || kind === 'SINGLE_CHOICE' || kind === 'POLL') {
+    return {
+      selectedAnswer: optionLabel(options, selectedIndex),
+      correctAnswer:
+        kind === 'POLL' ? null : optionLabel(options, correctIndex),
+      selectedIndex,
+      correctIndex: kind === 'POLL' ? null : correctIndex,
+    };
+  }
+
+  if (kind === 'MULTIPLE_CHOICE') {
+    const indexes = asList(answer.choiceIndexes).filter(
+      (value): value is number => typeof value === 'number',
+    );
+    const correct = asList(spec?.correctIndexes).filter(
+      (value): value is number => typeof value === 'number',
+    );
+    return {
+      selectedAnswer: joinLabels(indexes.map((index) => optionLabel(options, index))),
+      correctAnswer: joinLabels(correct.map((index) => optionLabel(options, index))),
+      selectedIndex: null,
+      correctIndex: null,
+    };
+  }
+
+  if (kind === 'TRUE_FALSE') {
+    const value = typeof answer.value === 'boolean' ? answer.value : null;
+    const correct = typeof spec?.correctValue === 'boolean' ? spec.correctValue : null;
+    return {
+      selectedAnswer: value == null ? null : value ? 'صح' : 'خطأ',
+      correctAnswer: correct == null ? null : correct ? 'صح' : 'خطأ',
+      selectedIndex: null,
+      correctIndex: null,
+    };
+  }
+
+  if (kind === 'CROSSWORD') {
+    const entries = Object.values(asRecord(spec?.entries) ?? {});
+    const typed = Object.values(asRecord(answer.entries) ?? {});
+    return {
+      selectedAnswer: joinLabels(typed.map((entry) => optionLabel([entry], 0))),
+      correctAnswer: joinLabels(
+        entries.map((entry) => {
+          const value = asRecord(entry)?.answer;
+          return typeof value === 'string' ? value : null;
+        }),
+      ),
+      selectedIndex: null,
+      correctIndex: null,
+    };
+  }
+
+  if (kind === 'WORD_SEARCH') {
+    const words = asList(spec?.words).map((word) => {
+      const item = asRecord(word);
+      const value = item?.value ?? item?.label;
+      return typeof value === 'string' ? value : null;
+    });
+    const paths = asList(answer.paths).length;
+    return {
+      selectedAnswer: paths ? `تم تحديد ${paths} مسار` : null,
+      correctAnswer: joinLabels(words),
+      selectedIndex: null,
+      correctIndex: null,
+    };
+  }
+
+  if (kind === 'MATCHING') {
+    const pairs = asRecord(answer.pairs) ?? {};
+    const correctPairs = asRecord(spec?.correctPairs) ?? {};
+    return {
+      selectedAnswer: joinLabels(
+        Object.entries(pairs).map(([left, right]) =>
+          typeof right === 'string' ? `${left} ← ${right}` : null,
+        ),
+      ),
+      correctAnswer: joinLabels(
+        Object.entries(correctPairs).map(([left, right]) =>
+          typeof right === 'string' ? `${left} ← ${right}` : null,
+        ),
+      ),
+      selectedIndex: null,
+      correctIndex: null,
+    };
+  }
+
+  if (kind === 'ORDERING') {
+    const items = asStringList(config?.items);
+    const selected = asList(answer.orderedIds)
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => items.find((item) => item === value) ?? value);
+    const correct = asList(spec?.correctOrderIds)
+      .filter((value): value is string => typeof value === 'string')
+      .map((value) => items.find((item) => item === value) ?? value);
+    return {
+      selectedAnswer: joinLabels(selected),
+      correctAnswer: joinLabels(correct),
+      selectedIndex: null,
+      correctIndex: null,
+    };
+  }
+
+  if (kind === 'FILL_IN_THE_BLANKS') {
+    const blanks = asList(spec?.blanks).map((blank) => asRecord(blank));
+    const values = asRecord(answer.blanks) ?? {};
+    const correct = blanks.map((blank) => asStringList(blank?.acceptedAnswers)[0] ?? null);
+    const selected = blanks.map((blank) => {
+      const id = blank?.id;
+      const value = typeof id === 'string' ? values[id] : null;
+      return typeof value === 'string' && value.trim() ? `${id}: ${value}` : null;
+    });
+    return {
+      selectedAnswer: joinLabels(selected),
+      correctAnswer: joinLabels(correct),
+      selectedIndex: null,
+      correctIndex: null,
+    };
+  }
+
+  return {
+    selectedAnswer: typeof answer.text === 'string' && answer.text.trim() ? answer.text : null,
+    correctAnswer: typeof spec?.guidance === 'string' ? spec.guidance : null,
+    selectedIndex: null,
+    correctIndex: null,
+  };
+}
+
+function storedQuizReview(run: StoredQuizRun): QuizReviewItem[] {
+  const definition = asRecord(run.definitionSnapshot);
+  const spec = asRecord(run.answerSpecSnapshot);
+  const questions = asList(definition?.questions).map((item) => asRecord(item));
+  const specQuestions = asList(spec?.questions).map((item) => asRecord(item));
+  const answers = asRecord(run.answerSnapshot);
+  const answerValues = asList(answers?.answers);
+
+  return run.attempts.map((attempt, index) => {
+    const question = questions[index] ?? {};
+    const questionSpec = specQuestions[index] ?? {};
+    const rawAnswer = answerValues[index] ?? attempt.answer;
+    const answerIndex =
+      typeof attempt.answerIndex === 'number' && attempt.answerIndex >= 0
+        ? attempt.answerIndex
+        : typeof rawAnswer === 'number'
+          ? rawAnswer
+          : -1;
+    const description = describeQuizAnswer({
+      options: question.options,
+      config: question.config,
+      spec: Object.keys(questionSpec).length ? questionSpec : question.answerSpec,
+      answer: rawAnswer,
+      answerIndex,
+    });
+    return {
+      ordinal: attempt.ordinal ?? index,
+      prompt: typeof question.prompt === 'string' ? question.prompt : null,
+      correct: attempt.isCorrect,
+      ...description,
+      pointsEarned: attempt.pointsEarned ?? 0,
+      pointsPossible:
+        attempt.pointsPossible ?? asNumberOrNull(question.points) ?? 0,
+      status: attempt.resultStatus,
+    };
+  });
+}
+
+function toQuizResult(run: StoredQuizRun, attemptNumber: number, achievements?: unknown[]) {
+  return {
+    ...(achievements?.length ? { achievements } : {}),
+    runId: run.id,
+    mode: run.mode,
+    attemptNumber,
+    totalQuestions: run.attempts.length,
+    correctAnswers: run.attempts.filter((attempt) => attempt.isCorrect).length,
+    totalPoints: run.maxScore,
+    earnedPoints: run.score,
+    scorePercent: run.scorePercent ?? 0,
+    results: run.attempts.map((attempt) => attempt.isCorrect),
+    questionResults: storedQuizReview(run),
+    resultStatus: run.resultStatus,
+    startedAt: run.startedAt,
+    completedAt: run.completedAt,
+  };
+}
 
 function quizRunStatus(statuses: ActivityResultStatus[]): ActivityResultStatus {
   if (statuses.includes(ActivityResultStatus.PENDING)) return ActivityResultStatus.PENDING;
@@ -534,20 +809,19 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
       include: { attempts: { orderBy: { ordinal: 'asc' } } },
     });
     if (existing) {
-      return {
-        runId: existing.id,
-        mode: existing.mode,
-        totalQuestions: existing.attempts.length,
-        correctAnswers: existing.attempts.filter((attempt) => attempt.isCorrect).length,
-        totalPoints: existing.maxScore,
-        earnedPoints: existing.score,
-        scorePercent: existing.scorePercent ?? 0,
-        results: existing.attempts.map((attempt) => attempt.isCorrect),
-        resultStatus: existing.resultStatus,
-        startedAt: existing.startedAt,
-        completedAt: existing.completedAt,
-      };
+      // Idempotent replays return the original attempt number, not a new count.
+      const attemptNumber = await tx.attemptRun.count({
+        where: {
+          schoolId,
+          studentId,
+          contextKey,
+          completedAt: { lte: existing.completedAt ?? new Date(0) },
+        },
+      });
+      return toQuizResult(existing, attemptNumber);
     }
+
+    const attemptNumber = await tx.attemptRun.count({ where: { schoolId, studentId, contextKey } }) + 1;
 
     // Run attribution comes from the frozen run membership, never from an
     // unchecked client id, so historical results stay tenant- and run-scoped.
@@ -667,6 +941,25 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
 
     const totalPoints = results.reduce((sum, result) => sum + result.question.points, 0);
     const earnedPoints = results.reduce((sum, result) => sum + result.points, 0);
+    const questionResults: QuizReviewItem[] = results.map((result, ordinal) => {
+      const description = describeQuizAnswer({
+        options: result.question.options,
+        config: result.config,
+        spec: result.spec,
+        answer: result.answer,
+        answerIndex: result.answerIndex,
+        legacyCorrectIndex: result.question.correctIndex,
+      });
+      return {
+        ordinal,
+        prompt: result.question.prompt,
+        correct: result.correct,
+        ...description,
+        pointsEarned: result.points,
+        pointsPossible: result.question.points,
+        status: result.status,
+      };
+    });
     const resultStatus = quizRunStatus(results.map((result) => result.status));
     const completedAt = new Date();
     const startedAt = input.startedAt ? new Date(input.startedAt) : completedAt;
@@ -725,16 +1018,61 @@ export async function submitQuiz(lessonId: string, input: SubmitQuizInput, ctx: 
       ...(achievements.length ? { achievements } : {}),
       runId: run.id,
       mode,
+      attemptNumber,
       totalQuestions: results.length,
       correctAnswers: results.filter((result) => result.correct).length,
       totalPoints,
       earnedPoints,
       scorePercent: totalPoints === 0 ? 100 : Math.round((earnedPoints / totalPoints) * 100),
       results: results.map((result) => result.correct),
+      questionResults,
       resultStatus,
       startedAt,
       completedAt,
     };
+  });
+}
+
+/**
+ * Reopens the learner's latest submitted quiz attempt. The review answers are
+ * safe here because an AttemptRun only exists after a submission was graded.
+ */
+export async function getLatestQuizResult(lessonId: string, ctx: DbContext) {
+  if (!ctx.userId || !ctx.schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
+  const schoolId = ctx.schoolId;
+  const studentId = ctx.userId;
+  const mode = ExecutionMode.PRACTICE;
+  const contextKey = activityContextKey({ lessonId, mode });
+
+  return withDb(ctx, async (tx) => {
+    const lesson = await tx.lesson.findUnique({
+      where: { id: lessonId },
+      include: { module: { include: { course: { select: { id: true, status: true } } } } },
+    });
+    if (!lesson) throw notFound('الدرس غير موجود');
+    if (lesson.kind !== LessonKind.QUIZ) throw badRequest('هذا العنصر ليس اختباراً');
+    if (!ctx.isPlatform && lesson.module.course.status !== CourseStatus.PUBLISHED) {
+      throw forbidden('هذا الدرس غير متاح');
+    }
+    await assertCourseContentAccess(tx, ctx, lesson.module.course.id);
+
+    const scope = { schoolId, studentId, lessonId, contextKey };
+    const runs = await tx.attemptRun.findMany({
+      where: scope,
+      orderBy: [{ startedAt: 'desc' }, { completedAt: 'desc' }, { id: 'desc' }],
+      include: { attempts: { orderBy: { ordinal: 'asc' } } },
+      take: 1,
+    });
+    const run = runs[0];
+    if (!run) return null;
+
+    const ordered = await tx.attemptRun.findMany({
+      where: scope,
+      orderBy: [{ startedAt: 'asc' }, { completedAt: 'asc' }, { id: 'asc' }],
+      select: { id: true },
+    });
+    const attemptNumber = Math.max(1, ordered.findIndex((item) => item.id === run.id) + 1);
+    return toQuizResult(run, attemptNumber);
   });
 }
 

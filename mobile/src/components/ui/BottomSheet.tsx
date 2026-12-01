@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, Animated, Easing, findNodeHandle, KeyboardAvoidingView,
+  AccessibilityInfo, Animated, findNodeHandle, KeyboardAvoidingView,
   Modal, Platform, Pressable, ScrollView, StyleSheet, View, type TextInstance,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -35,8 +35,9 @@ export function BottomSheet({
   useEffect(() => {
     if (!visible || reduced) { entry.setValue(1); return; }
     entry.setValue(0);
-    const animation = Animated.timing(entry, {
-      toValue: 1, duration: motion.moderate, easing: Easing.out(Easing.cubic),
+    const animation = Animated.spring(entry, {
+      toValue: 1,
+      ...motion.spring.sheet,
       useNativeDriver: Platform.OS !== 'web',
     });
     animation.start();
@@ -60,7 +61,7 @@ export function BottomSheet({
       <Pressable style={StyleSheet.absoluteFill} accessible={false} focusable={false} onPress={close} />
       <Animated.View {...rtlViewProps} accessibilityViewIsModal aria-modal accessibilityRole="dialog"
         accessibilityLabel={title} style={[styles.sheet, { paddingBottom: insets.bottom + space.lg,
-          opacity: entry, transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [32, 0] }) }],
+          opacity: entry, transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [motion.translate.sheet, 0] }) }],
         }]}>
         <View style={styles.handle} accessible={false} />
         <View style={[styles.header, centerTitle && styles.headerCentered]}>

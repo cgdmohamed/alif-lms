@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Image, Pressable, StyleSheet, View } from 'react-native';
 import { resolveMediaUrl } from '../../api/client';
 import {
   colors,
@@ -13,6 +13,7 @@ import {
 } from '../../theme';
 import { Icon } from '../Icon';
 import type { IconName } from '../icons';
+import { useStatusPulse } from '../ui/motion';
 import { normalizeProgress, ProgressBar } from '../ui/Progress';
 import { Text } from '../ui/Typography';
 
@@ -179,14 +180,16 @@ export function LearningStatusIndicator({
       : status === 'inProgress'
         ? colors.primary
         : colors.muted;
+  const pulse = useStatusPulse(status === 'completed' || status === 'inProgress');
   return (
     <View style={localStyles.status}>
-      <View
+      <Animated.View
         style={[
           localStyles.statusDot,
           status === 'completed' && localStyles.statusCompleted,
           status === 'inProgress' && localStyles.statusInProgress,
           status === 'locked' && localStyles.statusLocked,
+          { transform: [{ scale: pulse }] },
         ]}
       >
         {status === 'completed' ? (
@@ -196,7 +199,7 @@ export function LearningStatusIndicator({
         ) : status === 'locked' ? (
           <Icon name="lock" size={11} color={colors.muted} />
         ) : null}
-      </View>
+      </Animated.View>
       <Text style={[localStyles.statusLabel, { color }]}>{label}</Text>
     </View>
   );

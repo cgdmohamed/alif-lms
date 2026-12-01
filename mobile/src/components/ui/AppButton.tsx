@@ -86,8 +86,8 @@ export function AppButton({
       ]}
     >
       <Animated.View style={[localStyles.content, { transform: [{ scale: feedback.scale }] }]}>
-      {icon ? <Icon name={icon} size={18} color={textColor} /> : null}
-      <Text style={[localStyles.text, { color: textColor }, textStyle]}>{label}</Text>
+        {icon ? <Icon name={icon} size={18} color={textColor} /> : null}
+        <Text style={[localStyles.text, { color: textColor }, textStyle]}>{label}</Text>
       </Animated.View>
     </Pressable>
   );
