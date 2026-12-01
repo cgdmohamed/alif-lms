@@ -200,7 +200,7 @@ export function GlobalSearch({
     <div ref={wrapperRef} className="relative w-full">
       <div className="relative">
         <Search
-          className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-primary-foreground/60"
+          className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
         <input
@@ -220,14 +220,14 @@ export function GlobalSearch({
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={showResults && active >= 0 ? flat[active]?.id : undefined}
-          className="h-9 w-full rounded-md border border-primary-foreground/20 bg-primary-foreground/10 ps-8 pe-8 text-sm text-primary-foreground outline-none placeholder:text-primary-foreground/60 focus:ring-2 focus:ring-primary-foreground/40 [&::-webkit-search-cancel-button]:hidden"
+          className="h-10 w-full rounded-md border border-border bg-card/90 ps-9 pe-9 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
         />
         {query && (
           <button
             type="button"
             onClick={clear}
             aria-label="مسح البحث"
-            className="absolute end-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-primary-foreground/70 hover:text-primary-foreground"
+            className="absolute end-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="size-4" aria-hidden />
           </button>
@@ -256,7 +256,7 @@ export function GlobalSearch({
               if (items.length === 0) return null;
               return (
                 <div key={key} className="mb-2 last:mb-0" role="group" aria-label={label}>
-                  <p className="px-2 pb-1 text-[11px] font-semibold text-muted-foreground">{label}</p>
+                  <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">{label}</p>
                   {items.map((item, index) => {
                     const selection = { group: key, item } as SearchSelection;
                     const flatIndex = flat.findIndex(
@@ -279,7 +279,7 @@ export function GlobalSearch({
                           tabIndex={-1}
                           onMouseEnter={() => setActive(flatIndex)}
                           onClick={() => choose(selection)}
-                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start focus:outline-none"
+                          className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-2 text-start focus-visible:ring-2 focus-visible:ring-ring"
                         >
                           <span className="min-w-0 flex-1">
                             <strong className="block truncate text-sm">{info.title}</strong>

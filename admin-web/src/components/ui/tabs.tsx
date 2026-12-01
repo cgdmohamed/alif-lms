@@ -4,14 +4,12 @@ import { cn } from "cn"
 
 function Tabs({
   className,
-  dir = "rtl",
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Root>) {
   return (
     <TabsPrimitive.Root
-      dir={dir}
       data-slot="tabs"
-      className={cn("flex w-full flex-col gap-3", className)}
+      className={cn("flex min-w-0 w-full flex-col gap-4", className)}
       {...props}
     />
   )
@@ -22,7 +20,7 @@ function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimi
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "inline-flex w-fit max-w-full flex-wrap items-center justify-start gap-1 rounded-lg bg-muted p-1 text-muted-foreground",
+        "inline-flex w-fit max-w-full flex-wrap items-center justify-start gap-2 rounded-lg bg-muted p-1 text-muted-foreground",
         className
       )}
       {...props}
@@ -35,9 +33,9 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
     <TabsPrimitive.Trigger
       data-slot="tabs-trigger"
       className={cn(
-        "inline-flex items-center justify-center gap-1.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap transition-all outline-none",
-        "hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50",
-        "data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm",
+        "inline-flex min-h-9 items-center justify-center gap-2 rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap transition-[background-color,color,box-shadow] duration-[120ms]",
+        "hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:text-muted-foreground",
+        "data-[state=active]:bg-card data-[state=active]:text-foreground data-[state=active]:shadow-sm",
         className
       )}
       {...props}

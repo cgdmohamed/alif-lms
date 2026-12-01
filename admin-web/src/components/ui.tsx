@@ -11,7 +11,7 @@ import {
   type ReactElement,
   type ReactNode,
 } from 'react';
-import { ChevronDown, ChevronLeft, ChevronRight, GripVertical, MoreHorizontal, Plus, Search, UploadCloud, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, GripVertical, Inbox, MoreHorizontal, Plus, Search, UploadCloud, X } from 'lucide-react';
 import { DropdownMenu, Popover } from 'radix-ui';
 import { cn } from 'cn';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -53,12 +53,12 @@ export function NativeSelect({
   return (
     <select
       data-slot="select-native"
-      className={
-        'h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm ' +
-        'outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 ' +
-        'disabled:cursor-not-allowed disabled:opacity-50' +
-        (className ? ` ${className}` : '')
-      }
+      className={cn(
+        'h-10 w-full min-w-0 rounded-md border border-input bg-card px-3 text-sm transition-[border-color,box-shadow] duration-[120ms]',
+        'focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring',
+        'disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
+        className,
+      )}
       {...props}
     >
       {children}
@@ -84,7 +84,7 @@ export function SegmentedToggle<T extends string>({
     <div
       role="group"
       aria-label={label}
-      className="flex w-full gap-1 rounded-lg border border-input bg-muted/40 p-1"
+      className="segmented-control"
     >
       {options.map((option) => (
         <ShadcnButton
@@ -170,6 +170,10 @@ export function SearchableSelect<T extends string>({
   clearable = false,
   onCreate,
   className,
+  id,
+  error,
+  'aria-labelledby': ariaLabelledBy,
+  'aria-describedby': ariaDescribedBy,
 }: {
   options: Array<SearchableSelectOption<T>>;
   value: T | '';
@@ -185,6 +189,10 @@ export function SearchableSelect<T extends string>({
   /** Enables a single search field to both choose an option and create a new one. */
   onCreate?: (label: string) => Promise<T | ''>;
   className?: string;
+  id?: string;
+  error?: string;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
 }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -193,6 +201,7 @@ export function SearchableSelect<T extends string>({
   const [activeIsCreate, setActiveIsCreate] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const errorId = `${listId}-error`;
 
   const trimmedQuery = query.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
@@ -256,7 +265,15 @@ export function SearchableSelect<T extends string>({
     }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
+      setOpen(true);
       moveActive(event.key === 'ArrowDown' ? 1 : -1);
+      return;
+    }
+    if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      setOpen(true);
+      setActiveIsCreate(event.key === 'End' && showCreate);
+      setActiveValue(event.key === 'Home' ? selectable[0]?.value ?? null : null);
       return;
     }
     if (event.key === 'Enter') {
@@ -286,14 +303,19 @@ export function SearchableSelect<T extends string>({
       <Popover.Trigger asChild>
         <button
           type="button"
+          id={id}
           disabled={disabled}
           aria-label={label}
-          aria-required={required}
+          aria-labelledby={ariaLabelledBy}
+          aria-describedby={ariaDescribedBy}
+          aria-invalid={Boolean(error) || undefined}
+          aria-required={required || undefined}
           className={cn(
-            'flex h-8 w-full min-w-[12rem] items-center justify-between gap-2 rounded-lg border border-input bg-transparent px-2.5 py-1 text-start text-sm outline-none',
-            'focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50',
-            'data-[state=open]:border-ring data-[state=open]:ring-3 data-[state=open]:ring-ring/50',
-            'disabled:cursor-not-allowed disabled:opacity-50',
+            'flex min-h-10 w-full min-w-[12rem] items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-start text-sm',
+            'focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring',
+            'data-[state=open]:border-ring data-[state=open]:ring-2 data-[state=open]:ring-ring',
+            error && 'border-destructive aria-[invalid=true]:ring-2 aria-[invalid=true]:ring-destructive',
+            'disabled:cursor-not-allowed disabled:bg-muted disabled:text-muted-foreground',
             className,
           )}
         >
@@ -315,12 +337,15 @@ export function SearchableSelect<T extends string>({
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
+              onFocus={() => setOpen(true)}
               onKeyDown={handleSearchKeyDown}
               placeholder={searchPlaceholder}
               aria-label={searchPlaceholder}
               role="combobox"
               aria-expanded
               aria-controls={listId}
+              aria-autocomplete="list"
+              aria-describedby={error || createError ? errorId : undefined}
               aria-activedescendant={
                 activeIsCreate
                   ? `${listId}-create`
@@ -328,7 +353,7 @@ export function SearchableSelect<T extends string>({
                     ? `${listId}-${activeValue}`
                     : undefined
               }
-              className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:border-0 focus-visible:ring-0"
+              className="h-10 border-0 bg-transparent px-0 shadow-none focus-visible:border-0 focus-visible:ring-0"
             />
           </div>
           <div id={listId} role="listbox" aria-label={label} className="max-h-56 overflow-y-auto">
@@ -354,9 +379,10 @@ export function SearchableSelect<T extends string>({
                     }}
                     onClick={() => choose(option)}
                     className={cn(
-                      'flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none',
+                      'flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-3 text-start text-sm',
+                      'focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
                       active && 'bg-accent',
-                      option.disabled && 'cursor-not-allowed opacity-50',
+                      option.disabled && 'cursor-not-allowed text-muted-foreground',
                     )}
                   >
                     <span className="min-w-0 truncate">{option.label}</span>
@@ -382,9 +408,10 @@ export function SearchableSelect<T extends string>({
                 }}
                 onClick={() => void runCreate()}
                 className={cn(
-                  'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none',
+                  'flex min-h-9 w-full items-center gap-2 rounded-md px-3 text-start text-sm',
+                  'focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
                   activeIsCreate && 'bg-accent',
-                  creating && 'cursor-not-allowed opacity-50',
+                  creating && 'cursor-not-allowed text-muted-foreground',
                 )}
               >
                 <Plus className="size-4 shrink-0" aria-hidden />
@@ -393,7 +420,11 @@ export function SearchableSelect<T extends string>({
                 </span>
               </button>
             )}
-            {createError && <p className="px-2 pb-1 text-xs text-destructive">{createError}</p>}
+            {(error || createError) && (
+              <p id={errorId} role="alert" className="px-3 pb-2 text-xs font-medium text-destructive">
+                {error ?? createError}
+              </p>
+            )}
           </div>
           {clearable && value && !disabled && (
             <div className="mt-1 border-t pt-1">
@@ -405,7 +436,7 @@ export function SearchableSelect<T extends string>({
                   setActiveValue(null);
                   setOpen(false);
                 }}
-                className="w-full rounded-md px-2 py-1.5 text-start text-xs text-muted-foreground outline-none hover:bg-accent hover:text-foreground"
+                className="min-h-9 w-full rounded-md px-3 text-start text-xs text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
               >
                 {clearLabel}
               </button>
@@ -859,30 +890,54 @@ export function Field({
   label,
   children,
   hint,
+  error,
+  required = false,
+  disabled = false,
+  className,
 }: {
   label: string;
   children: ReactNode;
   hint?: string;
+  error?: string;
+  required?: boolean;
+  disabled?: boolean;
+  className?: string;
 }) {
   const generatedId = useId();
   const labelId = `field-${generatedId}`;
   const hintId = `${labelId}-hint`;
+  const errorId = `${labelId}-error`;
+  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
   const controls = isValidElement(children) && children.type !== Fragment
-    ? cloneElement(children as ReactElement<{ 'aria-labelledby'?: string; 'aria-describedby'?: string }>, {
+    ? cloneElement(children as ReactElement<Record<string, unknown>>, {
         'aria-labelledby': labelId,
-        ...(hint ? { 'aria-describedby': hintId } : {}),
-      })
+        ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+        ...(error ? { 'aria-invalid': true } : {}),
+        ...(required ? { 'aria-required': true } : {}),
+        ...(disabled ? { 'aria-disabled': true } : {}),
+      } as Record<string, unknown>)
     : children;
 
   return (
-    <div role="group" aria-labelledby={labelId} className="mb-3 flex flex-col items-start gap-1.5 text-start">
+    <div
+      role="group"
+      aria-labelledby={labelId}
+      className={cn('integrated-field', className)}
+      data-disabled={disabled || undefined}
+    >
       <Label id={labelId} className="text-sm font-medium leading-none">
         {label}
+        {required ? <span className="text-destructive" aria-hidden> *</span> : null}
       </Label>
       {controls}
       {hint && (
-        <span id={hintId} className="text-xs text-muted-foreground">
+        <span id={hintId} data-field-hint>
           {hint}
+        </span>
+      )}
+      {error && (
+        <span id={errorId} data-field-error role="alert">
+          {error}
         </span>
       )}
     </div>
@@ -929,11 +984,27 @@ export function Modal({
   );
 }
 
-export function ErrorBanner({ error }: { error: string | null }) {
+export function ErrorBanner({
+  error,
+  onRetry,
+  retryLabel = 'إعادة المحاولة',
+}: {
+  error: string | null;
+  onRetry?: () => void;
+  retryLabel?: string;
+}) {
   if (!error) return null;
   return (
     <Alert variant="destructive" className="mb-4">
-      <AlertDescription>{error}</AlertDescription>
+      <AlertCircle aria-hidden />
+      <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+        <span>{error}</span>
+        {onRetry ? (
+          <ShadcnButton type="button" size="sm" variant="outline" onClick={onRetry}>
+            {retryLabel}
+          </ShadcnButton>
+        ) : null}
+      </AlertDescription>
     </Alert>
   );
 }
@@ -941,8 +1012,9 @@ export function ErrorBanner({ error }: { error: string | null }) {
 export function SuccessBanner({ message }: { message: string | null }) {
   if (!message) return null;
   return (
-    <Alert className="mb-4 border-primary/30 bg-primary/5 text-primary">
-      <AlertDescription>{message}</AlertDescription>
+    <Alert className="mb-4 border-status-success/30 bg-status-success/10 text-status-success">
+      <CheckCircle2 aria-hidden />
+      <AlertDescription className="text-status-success">{message}</AlertDescription>
     </Alert>
   );
 }
@@ -960,8 +1032,8 @@ export function Badge({
   className,
   children,
   ...props
-}: ComponentProps<typeof ShadcnBadge> & { tone?: string }) {
-  const variant = BADGE_VARIANTS[tone as keyof typeof BADGE_VARIANTS] ?? 'neutral';
+}: ComponentProps<typeof ShadcnBadge> & { tone?: 'neutral' | 'success' | 'info' | 'warning' | 'danger' }) {
+  const variant = BADGE_VARIANTS[tone] ?? 'neutral';
   return (
     <ShadcnBadge variant={variant} className={className} {...props}>
       {children}
@@ -969,8 +1041,28 @@ export function Badge({
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
-  return <p className="py-6 text-center text-sm text-muted-foreground">{children}</p>;
+export function Empty({
+  children,
+  title,
+  description,
+  action,
+}: {
+  children?: ReactNode;
+  title?: ReactNode;
+  description?: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <div className="state-panel" data-tone="empty" role="status">
+      <div className="flex max-w-md flex-col items-center gap-2">
+        <Inbox className="size-6 text-muted-foreground" aria-hidden />
+        {title ? <p className="font-medium">{title}</p> : null}
+        {description ? <p className="muted">{description}</p> : null}
+        {children ? <p className="muted">{children}</p> : null}
+        {action ? <div className="page-actions mt-2 justify-center">{action}</div> : null}
+      </div>
+    </div>
+  );
 }
 
 /** Reusable back link for drill-down pages; the arrow is RTL-aware. */

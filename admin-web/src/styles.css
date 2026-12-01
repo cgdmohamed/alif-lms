@@ -7,19 +7,20 @@
 /*
  * Tajarib web faces, converted from the owner-supplied OTFs in
  * `mobile/assets/fonts/` after the owner confirmed web embedding/conversion.
- * No substitute font is fetched.
+ * No substitute font is fetched. Inter/system-ui is kept ahead of Arabic
+ * fallbacks for Latin text so the typography follows the V2 humanist stack.
  */
 @font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Light.woff2') format('woff2'); font-weight: 300; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Regular.woff2') format('woff2'); font-weight: 400; font-style: normal; font-display: swap; }
 @font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Medium.woff2') format('woff2'); font-weight: 500; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Bold.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Black.woff2') format('woff2'); font-weight: 900; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Bold.woff2') format('woff2'); font-weight: 600; font-style: normal; font-display: swap; }
+@font-face { font-family: 'Tajarib'; src: url('/fonts/Tajarib-Black.woff2') format('woff2'); font-weight: 700; font-style: normal; font-display: swap; }
 
 @theme inline {
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 12px;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -28,6 +29,8 @@
   --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
+  --color-primary-strong: var(--ds-primary-strong);
+  --color-primary-soft: var(--ds-primary-soft);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
@@ -57,84 +60,113 @@
   --color-status-info: var(--status-info);
   --color-status-warning: var(--status-warning);
   --color-status-danger: var(--status-danger);
-  --font-sans: 'Tajarib', 'Noto Sans Arabic', Tahoma, 'Segoe UI', Arial, sans-serif;
-  --font-heading: var(--font-sans);
+  --font-sans: var(--font-ui-sans);
+  --font-heading: var(--font-ui-sans);
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 @layer base {
   :root {
-    /* Approved Alif Design System V2 palette; no legacy green toning. */
-    --background: #F8FAFC;
-    --foreground: #05045E;
-    --card: #FFFFFF;
-    --card-foreground: #05045E;
-    --popover: #FFFFFF;
-    --popover-foreground: #05045E;
-    --primary: #4338F2;
-    --primary-foreground: #FFFFFF;
-    --secondary: #F5F4FF;
-    --secondary-foreground: #05045E;
-    --muted: #F1F5F9;
-    --muted-foreground: #64748B;
-    --accent: #E6E5FE;
-    --accent-foreground: #05045E;
-    --destructive: #DC2626;
-    --destructive-foreground: #FFFFFF;
-    --border: #E2E8F0;
-    --input: #E2E8F0;
-    --ring: #4338F2;
-    --chart-1: #05045E;
-    --chart-2: #4338F2;
-    --chart-3: #807FF9;
-    --chart-4: #3FA9F5;
-    --chart-5: #E2E8F0;
-    /* Darker steps are the readable foregrounds paired with semantic tints. */
-    --status-neutral: #64748B;
-    --status-success: #15803D;
-    --status-info: #17649E;
-    --status-warning: #B45309;
-    --status-danger: #DC2626;
-    --radius: 0.75rem;
-    --sidebar: #FFFFFF;
-    --sidebar-foreground: #05045E;
-    --sidebar-primary: #4338F2;
-    --sidebar-primary-foreground: #FFFFFF;
-    --sidebar-accent: #F5F4FF;
-    --sidebar-accent-foreground: #05045E;
-    --sidebar-border: #E2E8F0;
-    --sidebar-ring: #4338F2;
+    /*
+     * Approved Alif Design System V2 source tokens. Semantic variables below
+     * derive from these values so components never scatter raw palette codes.
+     */
+    --ds-primary: #4f46e5;
+    --ds-primary-strong: #312e81;
+    --ds-primary-soft: #c7d2fe;
+    --ds-surface: #eef2ff;
+    --ds-text: #1e1b4b;
+    --ds-border: #3730a3;
+    --ds-success: #16a34a;
+    --ds-warning: #d97706;
+    --ds-danger: #dc2626;
+
+    --font-ui-sans: Inter, 'Tajarib', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+
+    --background: color-mix(in srgb, var(--ds-surface) 58%, white);
+    --foreground: var(--ds-text);
+    --card: #ffffff;
+    --card-foreground: var(--ds-text);
+    --popover: #ffffff;
+    --popover-foreground: var(--ds-text);
+    --primary: var(--ds-primary);
+    --primary-foreground: #ffffff;
+    --secondary: var(--ds-surface);
+    --secondary-foreground: var(--ds-text);
+    --muted: color-mix(in srgb, var(--ds-surface) 68%, white);
+    --muted-foreground: color-mix(in srgb, var(--ds-text) 62%, var(--ds-surface));
+    --accent: var(--ds-primary-soft);
+    --accent-foreground: var(--ds-text);
+    --destructive: var(--ds-danger);
+    --destructive-foreground: #ffffff;
+    --border: color-mix(in srgb, var(--ds-border) 18%, var(--ds-surface));
+    --input: color-mix(in srgb, var(--ds-border) 22%, white);
+    --ring: var(--ds-primary);
+    --chart-1: var(--ds-primary-strong);
+    --chart-2: var(--ds-primary);
+    --chart-3: var(--ds-primary-soft);
+    --chart-4: #3fa9f5;
+    --chart-5: color-mix(in srgb, var(--ds-border) 14%, white);
+    --status-neutral: color-mix(in srgb, var(--ds-text) 64%, var(--ds-surface));
+    --status-success: color-mix(in srgb, var(--ds-success) 82%, var(--ds-primary-strong));
+    --status-info: #17649e;
+    --status-warning: color-mix(in srgb, var(--ds-warning) 84%, var(--ds-primary-strong));
+    --status-danger: var(--ds-danger);
+    --radius: 8px;
+    --sidebar: color-mix(in srgb, white 88%, var(--ds-surface));
+    --sidebar-foreground: var(--ds-text);
+    --sidebar-primary: var(--ds-primary);
+    --sidebar-primary-foreground: #ffffff;
+    --sidebar-accent: var(--ds-surface);
+    --sidebar-accent-foreground: var(--ds-text);
+    --sidebar-border: color-mix(in srgb, var(--ds-border) 14%, white);
+    --sidebar-ring: var(--ds-primary);
+    --glass-tint: color-mix(in srgb, white 76%, var(--ds-surface));
+    --glass-rim: color-mix(in srgb, var(--ds-primary-soft) 70%, transparent);
+    --glass-shadow: 0 18px 48px -28px color-mix(in srgb, var(--ds-primary-strong) 70%, transparent);
   }
 
   .dark {
-    /* Studio surfaces from the approved gradient set; lavender ink for AA. */
-    --background: #090829;
-    --foreground: #F8FAFC;
-    --card: #14123D;
-    --card-foreground: #F8FAFC;
-    --popover: #14123D;
-    --popover-foreground: #F8FAFC;
-    --primary: #807FF9;
-    --primary-foreground: #05045E;
-    --secondary: #242052;
-    --secondary-foreground: #F8FAFC;
+    --background: #0b0a24;
+    --foreground: #eef2ff;
+    --card: #1e1b4b;
+    --card-foreground: #eef2ff;
+    --popover: #1e1b4b;
+    --popover-foreground: #eef2ff;
+    --primary: #a5b4fc;
+    --primary-foreground: #1e1b4b;
+    --secondary: #312e81;
+    --secondary-foreground: #eef2ff;
     --muted: #242052;
-    --muted-foreground: #C7C6FF;
-    --accent: #242052;
-    --accent-foreground: #F8FAFC;
-    --destructive: #F87171;
-    --border: #FFFFFF1F;
-    --input: #FFFFFF29;
-    --ring: #807FF9;
-    --chart-1: #F8FAFC;
-    --chart-2: #807FF9;
-    --chart-3: #A5A4FB;
-    --chart-4: #3FA9F5;
-    --chart-5: #C7C6FF;
-    --status-neutral: #E2E8F0;
-    --status-success: #6EE7B7;
-    --status-info: #7DD3FC;
-    --status-warning: #FCD34D;
-    --status-danger: #FCA5A5;
+    --muted-foreground: #c7d2fe;
+    --accent: #312e81;
+    --accent-foreground: #eef2ff;
+    --destructive: #fca5a5;
+    --destructive-foreground: #1e1b4b;
+    --border: color-mix(in srgb, #c7d2fe 22%, transparent);
+    --input: color-mix(in srgb, #c7d2fe 28%, transparent);
+    --ring: #a5b4fc;
+    --chart-1: #eef2ff;
+    --chart-2: #a5b4fc;
+    --chart-3: #818cf8;
+    --chart-4: #7dd3fc;
+    --chart-5: #c7d2fe;
+    --status-neutral: #c7d2fe;
+    --status-success: #86efac;
+    --status-info: #7dd3fc;
+    --status-warning: #fcd34d;
+    --status-danger: #fca5a5;
+    --sidebar: #14123d;
+    --sidebar-foreground: #eef2ff;
+    --sidebar-primary: #a5b4fc;
+    --sidebar-primary-foreground: #1e1b4b;
+    --sidebar-accent: #312e81;
+    --sidebar-accent-foreground: #eef2ff;
+    --sidebar-border: color-mix(in srgb, #c7d2fe 18%, transparent);
+    --sidebar-ring: #a5b4fc;
+    --glass-tint: color-mix(in srgb, #312e81 74%, transparent);
+    --glass-rim: color-mix(in srgb, #c7d2fe 38%, transparent);
+    --glass-shadow: 0 18px 48px -28px rgba(0, 0, 0, 0.8);
   }
 
   * {
@@ -142,35 +174,119 @@
   }
 
   html {
-    @apply font-sans;
-    /* Tajarib ships real weights; never synthesize missing ones. */
+    @apply font-sans antialiased;
     font-synthesis: none;
   }
 
   body {
-    @apply min-h-screen bg-background text-foreground;
+    @apply min-h-screen text-foreground;
+    background-color: var(--background);
+    background-image:
+      radial-gradient(circle at 12% -8%, color-mix(in srgb, var(--ds-primary-soft) 62%, transparent), transparent 34rem),
+      radial-gradient(circle at 92% 4%, color-mix(in srgb, var(--ds-primary) 12%, transparent), transparent 30rem),
+      linear-gradient(180deg, color-mix(in srgb, var(--ds-surface) 24%, white), var(--background));
+    background-attachment: fixed;
+  }
+
+  ::selection {
+    background-color: var(--ds-primary-soft);
+    color: var(--ds-text);
+    text-shadow: 0 0 12px var(--ds-primary);
+  }
+
+  :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
   }
 
   h1 {
     @apply text-2xl font-semibold;
+    letter-spacing: 0;
   }
 
   h2 {
     @apply text-lg font-medium;
+    letter-spacing: 0;
   }
 
   h3 {
     @apply mt-4 font-medium;
+    letter-spacing: 0;
   }
 }
 
 @layer components {
+  /* Application chrome: one strong glass surface, never nested glass. */
+  .app-shell {
+    @apply min-h-screen;
+  }
+
+  .app-header {
+    @apply sticky top-0 z-40 border-b;
+    background-color: var(--glass-tint);
+    border-color: var(--glass-rim);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 color-mix(in srgb, white 62%, transparent);
+    backdrop-filter: blur(18px) saturate(145%);
+  }
+
+  .app-nav {
+    @apply min-w-0 border-b bg-card/95 p-3 md:border-b-0 md:border-e md:p-4;
+    backdrop-filter: blur(12px);
+  }
+
+  .app-main {
+    @apply min-w-0 px-4 py-4 md:px-6 md:py-6 lg:px-8;
+  }
+
+  .app-container {
+    @apply mx-auto w-full min-w-0 max-w-[1600px];
+  }
+
+  .glass-surface {
+    background-color: var(--glass-tint);
+    border: 1px solid var(--glass-rim);
+    box-shadow: var(--glass-shadow), inset 0 1px 0 color-mix(in srgb, white 55%, transparent);
+    backdrop-filter: blur(16px) saturate(140%);
+  }
+
+  .solid-surface {
+    @apply rounded-lg border bg-card;
+    border-color: var(--border);
+  }
+
+  .page-frame {
+    @apply mx-auto w-full min-w-0 max-w-[1600px];
+  }
+
   .page-stack {
-    @apply flex flex-col gap-4;
+    @apply flex flex-col gap-4 md:gap-6;
   }
 
   .page-title {
     @apply flex flex-wrap items-start justify-between gap-4;
+  }
+
+  .page-title h1 {
+    @apply text-2xl font-semibold;
+    line-height: 1.3;
+  }
+
+  .page-actions {
+    @apply flex flex-wrap items-center justify-start gap-2 md:justify-end;
+  }
+
+  .page-section {
+    @apply min-w-0 rounded-lg border bg-card p-4 md:p-6;
+    border-color: var(--border);
+  }
+
+  .section-heading {
+    @apply mb-4 flex flex-wrap items-start justify-between gap-3;
+  }
+
+  .section-heading h2,
+  .section-heading h3 {
+    @apply m-0 text-base font-semibold;
   }
 
   .muted {
@@ -194,43 +310,59 @@
   }
 
   .row {
-    @apply flex items-center gap-2;
+    @apply flex flex-wrap items-center gap-2;
   }
 
   .row.wrap {
     @apply flex-wrap;
   }
 
+  .ltr-value {
+    direction: ltr;
+    unicode-bidi: isolate;
+    text-align: start;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Table owns its scroll container; this wrapper only constrains width. */
   .table-wrap {
-    @apply w-full overflow-x-auto;
+    @apply w-full min-w-0;
+  }
+
+  .wrap-cell {
+    @apply min-w-0 whitespace-normal;
   }
 
   .filter-bar {
-    @apply flex flex-wrap items-end gap-4;
+    @apply grid grid-cols-1 items-end gap-4 sm:grid-cols-2 lg:flex lg:flex-wrap;
   }
 
   .form-grid {
-    @apply grid grid-cols-1 gap-4;
+    @apply grid grid-cols-1 gap-4 md:grid-cols-2;
   }
 
   .form-actions {
-    @apply mt-1 flex flex-wrap justify-end gap-2 border-t pt-4;
+    @apply mt-4 flex flex-wrap justify-end gap-2;
   }
 
   .two-column {
-    @apply grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)];
+    @apply grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] lg:gap-6;
   }
 
   .list {
-    @apply flex flex-col;
+    @apply flex min-w-0 flex-col;
   }
 
   .list-item {
-    @apply flex items-center justify-between gap-3 border-b px-2 py-2;
+    @apply flex min-w-0 flex-wrap items-center justify-between gap-3 border-b px-2 py-3;
+  }
+
+  .list-item:last-child {
+    @apply border-b-0;
   }
 
   .list-item.selected {
-    @apply rounded-lg bg-primary/5;
+    @apply rounded-lg bg-primary/10;
   }
 
   .accordion {
@@ -238,15 +370,15 @@
   }
 
   .module-block {
-    @apply rounded-lg border p-3;
+    @apply min-w-0 rounded-lg bg-muted/40 p-3 md:p-4;
   }
 
   .module-head {
-    @apply mb-2 flex items-center justify-between gap-2;
+    @apply mb-3 flex flex-wrap items-center justify-between gap-2;
   }
 
   .lesson-row {
-    @apply flex items-center justify-between gap-2 border-t py-2;
+    @apply flex flex-wrap items-center justify-between gap-2 border-t pt-3;
   }
 
   .rich-text-editor {
@@ -254,7 +386,7 @@
   }
 
   .rich-text-toolbar {
-    @apply flex flex-wrap items-center gap-1 border-b border-input bg-muted/30 p-1.5;
+    @apply flex flex-wrap items-center gap-1 border-b border-input bg-muted/30 p-2;
   }
 
   .rich-text-content {
@@ -266,11 +398,11 @@
   }
 
   .rich-text-content h2 {
-    @apply text-lg font-bold;
+    @apply text-lg font-semibold;
   }
 
   .rich-text-content h3 {
-    @apply text-base font-bold;
+    @apply mt-3 text-base font-semibold;
   }
 
   .rich-text-content ul {
@@ -299,23 +431,73 @@
   }
 
   .kv-list {
-    @apply grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3;
+    @apply grid min-w-0 grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4;
   }
 
   .kv-list > div {
-    @apply flex flex-col gap-0.5;
+    @apply flex min-w-0 flex-col gap-1;
   }
 
   .items-editor {
-    @apply rounded-lg border p-3;
+    @apply min-w-0 rounded-lg bg-muted/40 p-3 md:p-4;
   }
 
   .items-head {
-    @apply mb-2 flex items-center justify-between;
+    @apply mb-3 flex flex-wrap items-center justify-between gap-2;
   }
 
   .item-row {
     @apply mb-2 grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,0.7fr)_minmax(0,0.7fr)_minmax(0,0.9fr)_auto];
+  }
+
+  .state-panel {
+    @apply grid min-h-32 w-full min-w-0 place-items-center rounded-lg border border-dashed px-4 py-6 text-center;
+  }
+
+  .state-panel[data-tone='error'] {
+    @apply border-destructive/30 bg-destructive/5;
+  }
+
+  .state-panel[data-tone='success'] {
+    @apply border-status-success/30 bg-status-success/5;
+  }
+
+  .state-panel[data-tone='loading'] {
+    @apply border-border/70 bg-muted/30;
+  }
+
+  .selection-card {
+    @apply flex min-w-0 flex-col gap-2 rounded-lg border border-input bg-card p-4 text-start transition-[border-color,background-color,box-shadow] duration-[120ms];
+  }
+
+  .selection-card:hover {
+    @apply border-primary/50 bg-primary/5;
+  }
+
+  .selection-card[aria-checked='true'],
+  .selection-card[aria-pressed='true'] {
+    @apply border-primary bg-primary/10;
+    box-shadow: inset 0 0 0 1px var(--primary);
+  }
+
+  .segmented-control {
+    @apply flex w-full min-w-0 flex-wrap gap-1 rounded-lg border border-input bg-muted/40 p-1;
+  }
+
+  .integrated-field {
+    @apply flex min-w-0 flex-col gap-2;
+  }
+
+  .integrated-field label {
+    @apply text-sm font-medium;
+  }
+
+  .integrated-field [data-field-hint] {
+    @apply text-xs text-muted-foreground;
+  }
+
+  .integrated-field [data-field-error] {
+    @apply text-xs font-medium text-destructive;
   }
 
   .loading-screen {
@@ -331,5 +513,11 @@
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .app-header,
+  .glass-surface,
+  .app-nav {
+    backdrop-filter: none;
   }
 }

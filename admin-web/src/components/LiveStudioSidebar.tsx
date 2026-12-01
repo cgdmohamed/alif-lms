@@ -80,7 +80,7 @@ function TabButton({
           <span className="max-w-full truncate">{label}</span>
           {count > 0 && (
             <Badge
-              tone={tone}
+              tone={tone as 'neutral' | 'success' | 'info' | 'warning' | 'danger'}
               aria-hidden
               className="absolute end-1 top-1 h-4 min-w-4 justify-center px-0.5 text-[10px] leading-none"
             >

@@ -524,7 +524,7 @@ export function AnnouncementsPage() {
                       </TableCell>
                       <TableCell>{row.audienceLabel}</TableCell>
                       <TableCell>
-                        <Badge tone={STATUS_TONES[row.status]}>{STATUS_LABELS[row.status]}</Badge>
+                        <Badge tone={STATUS_TONES[row.status] as 'neutral' | 'success' | 'info' | 'warning' | 'danger'}>{STATUS_LABELS[row.status]}</Badge>
                       </TableCell>
                       <TableCell>
                         {row.stats.delivered} / {row.stats.read} ({row.stats.readRate}%)

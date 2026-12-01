@@ -41,7 +41,7 @@ export function ConfirmDialog({
       <AlertDialogPrimitive.Portal>
         <AlertDialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/30 data-open:animate-in data-open:fade-in-0 data-closed:animate-out data-closed:fade-out-0" />
         <AlertDialogPrimitive.Content
-          className="fixed top-1/2 start-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-2xl border bg-popover p-5 text-sm text-popover-foreground shadow-xl outline-none"
+          className="fixed top-1/2 start-1/2 z-50 flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 rtl:translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl border border-border bg-popover p-5 text-sm text-popover-foreground shadow-xl outline-none focus-visible:ring-2 focus-visible:ring-ring"
           onEscapeKeyDown={(event) => {
             if (busy) event.preventDefault();
           }}

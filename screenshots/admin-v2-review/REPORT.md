@@ -41,3 +41,71 @@ The contrast and accessible-name failures are in scope for this remediation.
 ## Compliance report
 
 Updated during implementation. See the per-phase sections below.
+
+## Consolidated audit findings
+
+### Shell, tokens, and global style (audit of `Layout.tsx`, `styles.css`, primitives)
+- Token conflict: the app’s previous “V2” palette (`#4338F2`, `#05045E`, `#E2E8F0`, `#F8FAFC`) contradicted the approved `DESIGN.md` palette (`#4f46e5`, `#312e81`, `#c7d2fe`, `#eef2ff`, `#1e1b4b`, `#3730a3`, `#16A34A`, `#D97706`, `#DC2626`).
+- Typography conflict: Tajarib weights `700/900` were loaded while the approved weights are `300/400/500/600`.
+- Focus rings were too weak: `ring-ring/50` on matching primary surfaces and translucent rings, plus `outline-none` without a visible replacement.
+- Card rims/borders were low-contrast (`ring-1 ring-foreground/10`, `#E2E8F0`).
+- Legacy utility classes (`.block`, `.mt`, `.full`, `.row`, `.tiny`) and duplicate table wrappers were present.
+- Mobile header and nav needed stronger containment and scroll/focus handling.
+
+### Shared components (`components/ui.tsx`, `components/ui/*`)
+- `Field` lacked error, required, disabled, and `aria-invalid` support.
+- `Empty` was a one-line paragraph without next-action guidance.
+- `SuccessBanner` used primary indigo instead of the success token.
+- `Badge` tone was too permissive (`string`).
+- `SearchableSelect` lacked `aria-autocomplete`, `Home`/`End`, and visible error handling.
+- `GlobalSearch` used primary-foreground text on the old solid header and had a sub-24px clear button.
+- Primitive radius/spacing/focus values were inconsistent across `button`, `input`, `textarea`, `select`, `dialog`, `tabs`, and `card`.
+- `CardTitle` was a `div`, weakening heading semantics.
+
+### Management and profile screens
+- Overview nested metric tiles and card/border overload.
+- Schools/Members/Staff/Instructors/Audit used `Empty` as loading and mixed error/empty states.
+- Members: dry-run boolean used a select; disabled `Input` used as static text; raw CSV file input.
+- Staff/Instructors: destructive deactivate actions were styled as ghost actions.
+- Billing: inline reason inputs in table rows and absolutely positioned `AlertAction`.
+- School360/Instructor360/Student360: bordered `InfoTile` grids and repeated cards.
+- Account: loading error could leave stale profile state.
+- Announcements: missing `h1`, visible filter labels, loading state, and role labels.
+
+### Catalog, analytics, and live/focused workspaces
+- Library catalog: uniform card grid; nested recording panel heading competition; unexpanded lesson rows and action groups could clip.
+- CourseDetails: flat equal-weight cards; numeric LTR/tabular values preserved.
+- CourseRuns: wide filters/table and nested modal cards; small chip remove targets.
+- LivePage: flat calendar/upcoming/past cards; nine-column table without scroll affordance; bulk slot rows.
+- LiveSessionPage: mobile `h-screen` clipping; destructive recording controls; player aspect ratio.
+- Reports: single solid card appropriate for dense data; filters need grouping; scroll affordance.
+- LiveStudioStage/Sidebar/Settings: clipping, repeated shells, many equal-weight CTAs, truncated settings rows.
+- RichTextEditor: native `window.prompt`/`window.alert`; disabled opacity only.
+
+### Nested dialogs and feature components
+- Activity editors: repeated `aria-label`-only inputs, off-scale spacing, non-live validation notices.
+- AssignmentsPanel: row-level destructive buttons, Latin-number date isolation, validation.
+- SchoolOperations: raw file input, lifecycle modal, replacement-admin select.
+- CourseRecordingsPanel: selected-state contrast, truncated titles.
+- LiveKitHostRoom: dark empty-stage contrast, remote tile coverage.
+- Activity preview: single-choice uses `aria-pressed` instead of radio semantics.
+
+## Phase status
+
+### Phase 0 — Foundation (implemented in this commit)
+- `styles.css`: approved V2 token mapping, Inter/Tajarib weight correction, radius/spacing normalization, focus and material utility classes, reduced-motion fallback.
+- `index.html`: theme color and description updated to approved palette.
+- `App.tsx`: loading state now has `role="status"` and `aria-live`.
+- `Layout.tsx`: app shell, glass header, responsive nav, containment, and focus-friendly action grouping rebuilt without changing routes or permissions.
+- `components/ui/*`: button, input, textarea, select, tabs, card, dialog, and badge primitives updated for tokens, focus, density, and semantics.
+- `components/ui.tsx`: `Field`, `ErrorBanner`, `SuccessBanner`, `Badge`, `Empty`, `NativeSelect`, `SegmentedToggle`, and `SearchableSelect` strengthened.
+- `components/system.tsx`: reusable page/state/layout primitives added (`PageFrame`, `PageHeader`, `PageSection`, `StatGrid`, `StatePanel`, `EmptyState`, `ErrorState`, `BusyButton`, `SelectionCard`).
+- `components/GlobalSearch.tsx`: header styles adapted to the new glass header with visible focus and larger clear control.
+- `components/ConfirmDialog.tsx`: radius and focus ring normalized.
+
+### Remaining work
+- Migrate all management/profile/catalog/analytics/live/dialog surfaces using the shared primitives.
+- Replace remaining native prompt/alert with contextual dialogs.
+- Normalize off-scale spacing and `text-[10px]`/`text-[11px]` outliers.
+- Add scroll/focus affordances to dense tables.
+- Capture after screenshots and run Lighthouse, keyboard, RTL, responsive, and role-based regression checks.

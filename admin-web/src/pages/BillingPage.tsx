@@ -974,7 +974,7 @@ export function BillingPage({
                       <TableCell>{row.dueAt ? formatDate(row.dueAt) : '—'}</TableCell>
                       <TableCell>
                         <div className="row wrap">
-                          <Badge tone={approvalTones[row.approvalStatus]}>
+                          <Badge tone={approvalTones[row.approvalStatus] as 'neutral' | 'success' | 'info' | 'warning' | 'danger'}>
                             {approvalLabels[row.approvalStatus]}
                           </Badge>
                           {row.rejectionReason && (

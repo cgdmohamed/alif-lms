@@ -117,7 +117,13 @@ export default function App() {
     setTab('overview');
   }, [sessionUserId]);
 
-  if (checking) return <div className="loading-screen">جارٍ تحميل الجلسة...</div>;
+  if (checking) {
+    return (
+      <div className="loading-screen" role="status" aria-live="polite">
+        جارٍ تحميل الجلسة...
+      </div>
+    );
+  }
   if (!session) return <LoginPage />;
 
   const allowed = visibleTabs(me, session);

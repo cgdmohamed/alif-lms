@@ -261,86 +261,89 @@ export function Layout({
     : (ROLE_LABELS[globalRole ?? ''] ?? 'مستخدم');
 
   return (
-    <div className="min-h-screen bg-background">
-      <header className="flex min-h-[4rem] flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-primary px-4 py-2 text-primary-foreground md:h-16 md:flex-nowrap md:px-6 md:py-0">
-        <div className="flex items-center gap-3">
-          <span className="grid size-9 place-items-center rounded-lg bg-primary-foreground text-lg font-bold text-primary">
-            أ
-          </span>
-          <div className="leading-tight">
-            <strong className="block text-sm">منصة ألف</strong>
-            <small className="block text-xs text-primary-foreground/70">لوحة الإدارة</small>
-          </div>
-        </div>
-
-        <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-auto md:flex-1 md:justify-start">
-          <div className="min-w-0 flex-1 md:max-w-[240px] lg:max-w-sm">
-            <GlobalSearch onResult={onSearchResult} />
-          </div>
-        </div>
-
-        <div className="order-2 flex shrink-0 items-center gap-2 md:order-none">
-          {actions.length > 0 && (
-            <div
-              role="group"
-              aria-label="إجراءات سريعة"
-              className="flex shrink-0 items-center gap-0.5"
-            >
-              {actions.map((action) => {
-                const Icon = ACTION_ICONS[action];
-                return (
-                  <Button
-                    key={action}
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    title={ACTION_ITEMS[action]}
-                    aria-label={ACTION_ITEMS[action]}
-                    onClick={() => onAction(action)}
-                    className="text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground"
-                  >
-                    <Icon className="size-4" aria-hidden />
-                  </Button>
-                );
-              })}
-            </div>
-          )}
-          <NotificationBell onDeepLink={onNotificationDeepLink} />
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="justify-start gap-2 text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
-            onClick={onOpenProfile}
-            aria-label="فتح حسابي"
-          >
-            <UserRound className="size-4" aria-hidden />
-            <span className="hidden leading-tight text-start sm:block">
-              <strong className="block text-sm">{me?.name ?? session?.user.name}</strong>
-              <small className="block text-xs text-primary-foreground/70">{contextLabel}</small>
+    <div className="app-shell flex min-h-screen flex-col">
+      <header className="app-header text-foreground">
+        <div className="app-container flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 md:flex-nowrap md:px-6 md:py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span className="glass-surface grid size-10 shrink-0 place-items-center rounded-lg text-base font-semibold text-primary">
+              أ
             </span>
-            <span className="sm:hidden">حسابي</span>
-          </Button>
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="text-primary-foreground hover:bg-primary-foreground/10 hover:text-primary-foreground"
-            onClick={() => void logout()}
-            aria-label="تسجيل الخروج"
-          >
-            <LogOut className="size-4" aria-hidden />
-            خروج
-          </Button>
+            <div className="min-w-0 leading-tight">
+              <strong className="block truncate text-sm">منصة ألف</strong>
+              <small className="block truncate text-xs text-muted-foreground">لوحة الإدارة</small>
+            </div>
+          </div>
+
+          <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-auto md:flex-1 md:justify-start">
+            <div className="min-w-0 flex-1 md:max-w-xs lg:max-w-md">
+              <GlobalSearch onResult={onSearchResult} />
+            </div>
+          </div>
+
+          <div className="order-2 flex min-w-0 flex-wrap items-center justify-start gap-2 md:order-none md:justify-end">
+            {actions.length > 0 && (
+              <div
+                role="group"
+                aria-label="إجراءات سريعة"
+                className="flex min-w-0 flex-wrap items-center gap-1"
+              >
+                {actions.map((action) => {
+                  const Icon = ACTION_ICONS[action];
+                  return (
+                    <Button
+                      key={action}
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      title={ACTION_ITEMS[action]}
+                      aria-label={ACTION_ITEMS[action]}
+                      onClick={() => onAction(action)}
+                      className="min-w-9 gap-2 px-2 text-foreground hover:bg-primary/10 hover:text-primary"
+                    >
+                      <Icon className="size-4" aria-hidden />
+                      <span className="hidden xl:inline">{ACTION_ITEMS[action]}</span>
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+            <NotificationBell onDeepLink={onNotificationDeepLink} />
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-w-9 justify-start gap-2 px-2 text-foreground hover:bg-primary/10 hover:text-primary"
+              onClick={onOpenProfile}
+              aria-label="فتح حسابي"
+            >
+              <UserRound className="size-4" aria-hidden />
+              <span className="hidden leading-tight text-start lg:block">
+                <strong className="block truncate text-sm">{me?.name ?? session?.user.name}</strong>
+                <small className="block truncate text-xs text-muted-foreground">{contextLabel}</small>
+              </span>
+              <span className="lg:hidden">حسابي</span>
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-w-9 gap-2 px-2 text-foreground hover:bg-destructive/10 hover:text-destructive"
+              onClick={() => void logout()}
+              aria-label="تسجيل الخروج"
+            >
+              <LogOut className="size-4" aria-hidden />
+              خروج
+            </Button>
+          </div>
         </div>
       </header>
 
-      <div className="grid min-h-[calc(100vh-7rem)] grid-cols-1 md:min-h-[calc(100vh-4rem)] md:grid-cols-[220px_minmax(0,1fr)]">
+      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
         <nav
           aria-label="القائمة الرئيسية"
-          className="flex gap-1 overflow-x-auto border-b bg-card p-3 md:flex-col md:overflow-visible md:border-b-0 md:border-e"
+          className="app-nav flex snap-x snap-mandatory gap-2 overflow-x-auto md:sticky md:top-16 md:h-[calc(100vh-4rem)] md:flex-col md:overflow-visible md:overflow-y-auto"
         >
-          <Badge tone="info" className="hidden max-w-full truncate md:inline-flex">
+          <Badge tone="info" className="hidden max-w-full shrink-0 truncate md:inline-flex">
             {contextLabel}
           </Badge>
 
@@ -350,31 +353,37 @@ export function Layout({
             );
             if (sectionTabs.length === 0) return null;
             return (
-              <div key={section.label} className="flex shrink-0 items-center gap-1 md:block">
-                <p className="hidden px-2 pb-1 pt-3 text-[11px] font-semibold text-muted-foreground md:block">
+              <div key={section.label} className="flex shrink-0 snap-start items-center gap-2 md:block">
+                <p className="hidden px-2 pb-2 pt-4 text-xs font-medium text-muted-foreground md:block">
                   {section.label}
                 </p>
-                {sectionTabs.map((tab) => (
-                  <Button
-                    key={tab.key}
-                    type="button"
-                    variant={active === tab.key ? 'secondary' : 'ghost'}
-                    className={
-                      'w-full shrink-0 justify-start text-start ' +
-                      (active === tab.key ? 'border-s-2 border-primary bg-primary/10 text-primary' : '')
-                    }
-                    aria-current={active === tab.key ? 'page' : undefined}
-                    onClick={() => onChange(tab.key)}
-                  >
-                    <tab.icon className="size-4 shrink-0" aria-hidden />
-                    {tab.label}
-                  </Button>
-                ))}
+                <div className="flex items-center gap-2 md:flex-col md:items-stretch">
+                  {sectionTabs.map((tab) => (
+                    <Button
+                      key={tab.key}
+                      type="button"
+                      variant={active === tab.key ? 'secondary' : 'ghost'}
+                      className={
+                        'min-w-max shrink-0 justify-start text-start md:w-full ' +
+                        (active === tab.key
+                          ? 'border-s-2 border-primary bg-primary/10 text-primary'
+                          : '')
+                      }
+                      aria-current={active === tab.key ? 'page' : undefined}
+                      onClick={() => onChange(tab.key)}
+                    >
+                      <tab.icon className="size-4 shrink-0" aria-hidden />
+                      {tab.label}
+                    </Button>
+                  ))}
+                </div>
               </div>
             );
           })}
         </nav>
-        <main className="min-w-0 p-4 md:p-6">{children}</main>
+        <main className="app-main" id="main-content">
+          <div className="app-container">{children}</div>
+        </main>
       </div>
     </div>
   );
