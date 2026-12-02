@@ -14,6 +14,7 @@ __pycache__/
 .DS_Store
 docker-data
 server/uploads/
+/deploy/runtime/
 /mobile/android/
 /mobile/ios/
 /mobile/google-services.json

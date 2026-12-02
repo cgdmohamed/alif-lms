@@ -16,6 +16,22 @@ This guide takes you from DNS and credentials to logging in on Android, hosting 
 
 You can use one VPS with two stacks if it has capacity for a live class and a recording. Use the existing HTTPS proxy for both hostnames when sharing a VPS. With two VPSs, put Coolify/API/PostgreSQL on one and LiveKit/Redis/Egress on the other; each points to the other's public hostname, and Redis and PostgreSQL stay private. If you already run LiveKit and Egress, reuse them and apply the settings below to that deployment.
 
+### Quick path: one server, one script
+
+`deploy/deploy.sh` deploys the full stack on a single Linux server with Docker Compose: PostgreSQL + migrations + API (the same images as the Coolify path), the admin dashboard as an nginx container, LiveKit + Redis + Egress, and Caddy for automatic HTTPS on the three public hostnames. The script creates `deploy/.env` from [`deploy/.env.prod.example`](deploy/.env.prod.example) with generated secrets, renders the LiveKit webhook and Egress S3 settings into `deploy/runtime/`, builds, starts, and verifies the public endpoints.
+
+Prerequisites: Docker with Compose v2, `openssl`, `curl`; DNS A records for the API, dashboard, and LiveKit hostnames pointing at the server (DNS-only for LiveKit); firewall open on TCP 80/443/7881 and UDP 50000–60000. Nothing else may use ports 80/443 on the server — if a proxy already runs there (for example Coolify's Traefik), use a clean server or stop it.
+
+```bash
+bash deploy/deploy.sh     # creates deploy/.env with generated secrets, then edit it
+nano deploy/.env          # domains, ACME email, S3 bucket + keys, first owner account
+bash deploy/deploy.sh     # deploys and verifies
+```
+
+Re-running is safe: existing `deploy/.env`, data volumes, and certificates are kept, and only changed images and containers are rebuilt. Prefer a host with ≥4 GB RAM; one room-composite recording needs ~2 GB of headroom. Manual follow-ups remain: apply the bucket CORS rule with `https://<ADMIN_DOMAIN>` as an allowed origin ([`deploy/livekit/s3-cors.example.json`](deploy/livekit/s3-cors.example.json), plus the lifecycle policy), and rebuild the Android APK with `EXPO_PUBLIC_API_URL` pointing at the new API.
+
+The numbered sections below describe the component-by-component alternative (Coolify for the API and a separate media host for LiveKit/Egress).
+
 ### 1. Set up DNS and network access
 
 - Point `api.aliffuture.com` to Coolify, `livekit.aliffuture.com` to your media host, and the dashboard hostname to your static host. Use public TLS certificates for the API, dashboard, and LiveKit signaling.
