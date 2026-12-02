@@ -1,9 +1,11 @@
 import {
   cloneElement,
+  createContext,
   Fragment,
   isValidElement,
   useId,
   useEffect,
+  useContext,
   useRef,
   useState,
   type ComponentProps,
@@ -37,6 +39,7 @@ import { Input as ShadcnInput } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea as ShadcnTextarea } from '@/components/ui/textarea';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { ConfirmDialog } from './ConfirmDialog';
 
 export { Tabs, TabsList, TabsTrigger, TabsContent };
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './ui/tooltip';
@@ -117,22 +120,27 @@ export function RadioGroup<T extends string>({
   label,
   title,
   disabled = false,
+  cards = false,
+  'aria-labelledby': labelledBy,
 }: {
   name: string;
   value: T;
   onValueChange: (value: T) => void;
-  options: Array<{ value: T; label: string }>;
+  options: Array<{ value: T; label: string; description?: string }>;
   label?: string;
   title?: string;
   disabled?: boolean;
+  cards?: boolean;
+  'aria-labelledby'?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} title={title} className="flex flex-wrap items-center gap-x-5 gap-y-2">
+    <div role="radiogroup" aria-label={label} aria-labelledby={labelledBy} title={title} className={cards ? 'grid w-full min-w-0 gap-3 sm:grid-cols-2' : 'flex flex-wrap items-center gap-x-5 gap-y-2'}>
       {options.map((option) => (
         <label
           key={option.value}
           className={cn(
-            'flex min-w-0 items-center gap-2 text-sm',
+            'flex min-w-0 items-start gap-3 text-sm',
+            cards && 'rounded-lg border border-input bg-card p-4 transition-colors has-[:checked]:border-primary has-[:checked]:bg-accent has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring',
             disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
           )}
         >
@@ -143,9 +151,12 @@ export function RadioGroup<T extends string>({
             checked={value === option.value}
             disabled={disabled}
             onChange={() => onValueChange(option.value)}
-            className="size-4 shrink-0 accent-primary"
+            className="mt-0.5 size-4 shrink-0 accent-primary"
           />
-          <span>{option.label}</span>
+          <span className="min-w-0">
+            <span className="block font-medium">{option.label}</span>
+            {option.description && <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{option.description}</span>}
+          </span>
         </label>
       ))}
     </div>
@@ -981,30 +992,60 @@ export function Field({
   );
 }
 
+const ModalCloseContext = createContext<(() => void) | null>(null);
+
+/** Explicit cancel uses the same busy/unsaved guard as Escape and the close icon. */
+export function ModalCancel({ children = 'إلغاء', ...props }: Omit<ComponentProps<typeof ShadcnButton>, 'onClick'>) {
+  const requestClose = useContext(ModalCloseContext);
+  return <ShadcnButton type="button" variant="ghost" {...props} onClick={() => requestClose?.()}>{children}</ShadcnButton>;
+}
+
 export function Modal({
   title,
   onClose,
   children,
   footer,
   wide = false,
+  dirty = false,
+  busy = false,
 }: {
   title: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  dirty?: boolean;
+  busy?: boolean;
 }) {
   const [returnFocus] = useState(() => document.activeElement);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const requestClose = () => {
+    if (busy) return;
+    if (dirty) setConfirmDiscard(true);
+    else onClose();
+  };
+  useEffect(() => {
+    if (!dirty && !busy) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty, busy]);
   return (
+    <ModalCloseContext.Provider value={requestClose}>
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) requestClose();
       }}
     >
       <DialogContent
         className={wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}
         aria-describedby={undefined}
+        closeButtonDisabled={busy}
+        onEscapeKeyDown={(event) => {
+          if (busy || confirmDiscard) event.preventDefault();
+          else if (dirty) { event.preventDefault(); requestClose(); }
+        }}
         onPointerDownOutside={(event) => event.preventDefault()}
         onCloseAutoFocus={(event) => {
           if (returnFocus instanceof HTMLElement && returnFocus.isConnected) {
@@ -1026,6 +1067,16 @@ export function Modal({
         )}
       </DialogContent>
     </Dialog>
+    <ConfirmDialog
+      open={confirmDiscard}
+      onOpenChange={setConfirmDiscard}
+      title="تجاهل التغييرات غير المحفوظة؟"
+      description="ستُغلق هذه النافذة دون حفظ التغييرات. يمكنك متابعة التحرير بدلاً من ذلك."
+      cancelLabel="متابعة التحرير"
+      confirmLabel="تجاهل التغييرات"
+      onConfirm={() => { setConfirmDiscard(false); onClose(); }}
+    />
+    </ModalCloseContext.Provider>
   );
 }
 

@@ -1,14 +1,22 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
+  Activity as ActivityIcon,
   Armchair,
   BookOpen,
+  ClipboardList,
+  FileText,
   KeyRound,
+  LogIn,
+  Megaphone,
   Pencil,
   Plus,
+  ReceiptText,
   RefreshCw,
+  School as SchoolIcon,
   Settings2,
   UserCog,
   UsersRound,
+  Video,
 } from 'lucide-react';
 import { api, formatDate, formatSar } from '../api/client';
 import type {
@@ -24,6 +32,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { MetricBars } from '../components/MetricBars';
+import { ActivityTimeline } from '../components/ActivityTimeline';
 import { ROLE_LABELS, type PageActionProps } from '../components/Layout';
 import { SchoolOperations } from '../components/SchoolOperations';
 import { CourseRunsPage } from './CourseRunsPage';
@@ -59,12 +68,28 @@ import {
 import { ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 import { StatusBadge } from '../components/StatusBadge';
 import { statusLabel } from '../i18n/status';
+import { auditActionLabel, auditTargetLabel } from '../i18n/audit';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
   PLATFORM_ONLY: 'مدرسو المنصة فقط',
   SCHOOL_ONLY: 'معلمو المدرسة فقط',
   BOTH: 'كلاهما',
 };
+
+function schoolActivityIcon(action: string) {
+  if (action === 'USER_LOGGED_IN') return LogIn;
+  if (/^(INVOICE|OFFER|INSTALLMENT|PAYMENT|CONTRACT)/.test(action)) return ReceiptText;
+  if (action.startsWith('LICENSE')) return KeyRound;
+  if (action.startsWith('LIVE')) return Video;
+  if (action.startsWith('ANNOUNCEMENT')) return Megaphone;
+  if (action.startsWith('ASSIGNMENT')) return ClipboardList;
+  if (/^SCHOOL_(DOCUMENT|NOTE)/.test(action)) return FileText;
+  if (action.startsWith('SCHOOL')) return SchoolIcon;
+  if (/^(MEMBER|STAFF|STUDENT|CLASS|COURSE_RUN)/.test(action)) return UsersRound;
+  if (action.startsWith('COURSE')) return BookOpen;
+  if (action.startsWith('USER')) return UserCog;
+  return ActivityIcon;
+}
 
 function emptyMemberPage(pageSize: number): Paginated<Member> {
   return { items: [], total: 0, page: 1, pageSize, totalPages: 1 };
@@ -741,15 +766,23 @@ export function School360Page({
               {profile.activity.length === 0 ? (
                 <Empty>لا يوجد نشاط مسجّل.</Empty>
               ) : (
-                <div className="list">
-                  {profile.activity.map((item) => (
-                    <div key={item.id} className="list-item">
-                      <Badge tone="info">{item.action}</Badge>
-                      <span className="flex-1">{item.targetType} — {item.actorName}</span>
-                      <span className="muted text-xs">{formatDate(item.createdAt)}</span>
-                    </div>
-                  ))}
-                </div>
+                <ActivityTimeline
+                  label="أحداث نشاط المدرسة"
+                  formatDate={formatDate}
+                  items={profile.activity.map((item) => ({
+                    id: item.id,
+                    at: item.createdAt,
+                    typeLabel: auditActionLabel(item.action),
+                    icon: schoolActivityIcon(item.action),
+                    label: (
+                      <p className="m-0">
+                        {auditTargetLabel(item.targetType)}
+                        <span className="text-muted-foreground"> · بواسطة </span>
+                        <strong>{item.actorName}</strong>
+                      </p>
+                    ),
+                  }))}
+                />
               )}
             </Card>
           </TabsContent>

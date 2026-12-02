@@ -18,6 +18,7 @@ export function ConfirmDialog({
   busyLabel = 'جارٍ التنفيذ...',
   busy = false,
   destructive = true,
+  error,
   onConfirm,
 }: {
   open: boolean;
@@ -29,6 +30,7 @@ export function ConfirmDialog({
   busyLabel?: string;
   busy?: boolean;
   destructive?: boolean;
+  error?: ReactNode;
   onConfirm: () => void | Promise<void>;
 }) {
   return (
@@ -54,6 +56,7 @@ export function ConfirmDialog({
               {description}
             </AlertDialogPrimitive.Description>
           ) : null}
+          {error ? <p role="alert" className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">{error}</p> : null}
           <div className="mt-2 flex flex-wrap justify-end gap-2 border-t pt-4">
             <AlertDialogPrimitive.Cancel asChild>
               <Button type="button" variant="outline" autoFocus disabled={busy}>

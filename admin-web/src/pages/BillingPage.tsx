@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Download, FileText, Plus, X } from 'lucide-react';
 import { api, apiDownload, apiUpload, formatDate, formatSar, sarToHalalas } from '../api/client';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
@@ -15,12 +15,16 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
-import { Alert, AlertAction, AlertDescription, AlertTitle } from '@/components/ui/alert';
-import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, NativeSelect, Pagination, SearchableSelect, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, ModalCancel, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
+import { BusyButton, ErrorState, LoadingState, PageHeader } from '../components/system';
+import { useFormChanges } from '../lib/useFormChanges';
 
 type OfferItemForm = { courseId: string; seats: number; periodMonths: number; priceSar: string };
+type ResourceKey = 'invoices' | 'licenses' | 'requests' | 'statement';
+type ResourceState = { status: 'loading' | 'ready' | 'error'; error?: string };
 type InstallmentForm = {
   amountSar: string;
   bankReference: string;
@@ -117,40 +121,67 @@ export function BillingPage({
   const [notice, setNotice] = useState<string | null>(null);
   const [modalNotice, setModalNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [pendingDismiss, setPendingDismiss] = useState<CourseAccessRequest | null>(null);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [pendingApproval, setPendingApproval] = useState<Invoice['installments'][number] | null>(null);
+  const [pendingPublish, setPendingPublish] = useState(false);
+  const [resources, setResources] = useState<Record<ResourceKey, ResourceState>>({
+    invoices: { status: 'loading' }, licenses: { status: 'loading' },
+    requests: { status: 'loading' }, statement: { status: 'loading' },
+  });
+  const request = useRef(0);
+  const offerFormValue = { offerSchool, items, discountMode, discountSar, discountPercent, discountReason };
+  const { dirty: offerDirty, markSaved: markOfferSaved } = useFormChanges(offerFormValue, showOffer ? 'offer' : null);
+  const { dirty: invoiceDirty, markSaved: markInvoiceSaved } = useFormChanges(installment, selected?.id ?? null);
+  const openInvoice = useCallback((invoice: Invoice) => {
+    setInstallment(emptyInstallmentForm);
+    setVoidReason('');
+    setVoidOpen(false);
+    setRejectingId(null);
+    setRejectReason('');
+    setModalNotice(null);
+    setError(null);
+    setSelected(invoice);
+  }, []);
 
   const load = useCallback(() => {
+    const current = ++request.current;
     if (needsSchoolFilter && !filterSchool) {
       setInvoiceResult({ items: [], total: 0, page: 1, pageSize, totalPages: 1 });
       setLicenseResult({ items: [], total: 0, page: 1, pageSize, totalPages: 1 });
       setStatement(null);
+      setResources({ invoices: { status: 'ready' }, licenses: { status: 'ready' }, requests: { status: 'ready' }, statement: { status: 'ready' } });
       setError(null);
       return;
     }
+    setResources({ invoices: { status: 'loading' }, licenses: { status: 'loading' }, requests: { status: 'loading' }, statement: { status: 'loading' } });
     const query = new URLSearchParams({ page: String(invoicePage), pageSize: String(pageSize) });
     if (filterSchool) query.set('schoolId', filterSchool);
     const licenseQuery = new URLSearchParams({ page: String(licensePage), pageSize: String(pageSize) });
     if (filterSchool) licenseQuery.set('schoolId', filterSchool);
     const requestQuery = new URLSearchParams({ page: String(requestPage), pageSize: String(pageSize) });
     if (filterSchool) requestQuery.set('schoolId', filterSchool);
-    Promise.all([
-      api<Paginated<Invoice>>(`/billing/invoices?${query.toString()}`),
-      api<Paginated<License>>(`/billing/licenses?${licenseQuery.toString()}`),
-      isOwner
+    async function read<T>(key: ResourceKey, promise: Promise<T>, apply: (data: T) => void) {
+      try {
+        const data = await promise;
+        if (current !== request.current) return;
+        apply(data);
+        setResources((value) => ({ ...value, [key]: { status: 'ready' } }));
+      } catch (err) {
+        if (current === request.current) setResources((value) => ({ ...value, [key]: { status: 'error', error: errorText(err) } }));
+      }
+    }
+    void Promise.all([
+      read('invoices', api<Paginated<Invoice>>(`/billing/invoices?${query.toString()}`), setInvoiceResult),
+      read('licenses', api<Paginated<License>>(`/billing/licenses?${licenseQuery.toString()}`), setLicenseResult),
+      read('requests', isOwner
         ? api<Paginated<CourseAccessRequest>>(`/library/access-requests?${requestQuery.toString()}`)
-        : Promise.resolve(emptyRequestResult),
-      filterSchool
+        : Promise.resolve(emptyRequestResult), setRequestResult),
+      read('statement', filterSchool
         ? api<SchoolStatement>(`/billing/statements?schoolId=${filterSchool}`)
-        : Promise.resolve(null),
-    ])
-      .then(([invoiceData, licenseData, requestData, statementData]) => {
-        setInvoiceResult(invoiceData);
-        setLicenseResult(licenseData);
-        setRequestResult(requestData);
-        setStatement(statementData);
-        setError(null);
-      })
-      .catch((err: unknown) => setError(errorText(err)));
+        : Promise.resolve(null), setStatement),
+    ]);
   }, [
     filterSchool,
     invoicePage,
@@ -161,7 +192,7 @@ export function BillingPage({
     needsSchoolFilter,
   ]);
 
-  useEffect(load, [load]);
+  useEffect(() => { load(); return () => { ++request.current; }; }, [load]);
 
   useEffect(() => {
     if (initialAction === 'create-invoice') {
@@ -178,9 +209,7 @@ export function BillingPage({
     api<Invoice>(`/billing/invoices/${initialInvoiceId}${query}`)
       .then((invoice) => {
         if (cancelled) return;
-        setSelected(invoice);
-        setModalNotice(null);
-        setError(null);
+        openInvoice(invoice);
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(errorText(err));
@@ -191,7 +220,7 @@ export function BillingPage({
     return () => {
       cancelled = true;
     };
-  }, [initialInvoiceId, onInvoiceConsumed, filterSchool, needsSchoolFilter]);
+  }, [initialInvoiceId, onInvoiceConsumed, filterSchool, needsSchoolFilter, openInvoice]);
 
   useEffect(() => {
     setInvoicePage(1);
@@ -201,6 +230,11 @@ export function BillingPage({
 
   const createOffer = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
+    if (!offerSchool || items.some((item) => !item.courseId)) {
+      setError('اختر المدرسة ودورة لكل بند قبل حفظ العرض.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
@@ -222,6 +256,7 @@ export function BillingPage({
       if (discountReason.trim()) body.discountReason = discountReason.trim();
       const offer = await api<Offer>('/billing/offers', { method: 'POST', body });
       setLastOffer(offer);
+      markOfferSaved();
       setNotice('تم إنشاء العرض. يمكنك الآن إصدار الفاتورة.');
     } catch (err) {
       setError(errorText(err));
@@ -231,24 +266,28 @@ export function BillingPage({
   };
 
   const issueInvoice = async (asDraft: boolean) => {
-    if (!lastOffer) return;
+    if (!lastOffer || busy) return;
     setBusy(true);
     setError(null);
     try {
-      const invoice = await api<Invoice>('/billing/invoices', {
+      const issued = await api<Invoice>('/billing/invoices', {
         method: 'POST',
         body: {
           offerId: lastOffer.id,
           status: asDraft ? 'DRAFT' : 'AWAITING_TRANSFER',
         },
       });
+      // Issuance returns the invoice and licenses, while the detail workflow also
+      // needs installments and school metadata. Read the canonical detail shape.
+      const detailQuery = needsSchoolFilter ? `?schoolId=${issued.schoolId}` : '';
+      const invoice = await api<Invoice>(`/billing/invoices/${issued.id}${detailQuery}`);
       setLastOffer(null);
       setShowOffer(false);
       setNotice(null);
-      setModalNotice(asDraft ? `تم حفظ الفاتورة ${invoice.number} كمسودة` : `تم إصدار الفاتورة ${invoice.number}`);
       setInvoicePage(1);
       load();
-      setSelected(invoice);
+      openInvoice(invoice);
+      setModalNotice(asDraft ? `تم حفظ الفاتورة ${invoice.number} كمسودة` : `تم إصدار الفاتورة ${invoice.number}`);
     } catch (err) {
       setError(errorText(err));
     } finally {
@@ -257,8 +296,9 @@ export function BillingPage({
   };
 
   const uploadEvidence = async (file: File | undefined) => {
-    if (!selected || !file) return;
+    if (!selected || !file || busy) return;
     setBusy(true);
+    setUploading(true);
     setError(null);
     try {
       const form = new FormData();
@@ -277,13 +317,14 @@ export function BillingPage({
     } catch (err) {
       setError(errorText(err));
     } finally {
+      setUploading(false);
       setBusy(false);
     }
   };
 
   const recordInstallment = async (event: FormEvent) => {
     event.preventDefault();
-    if (!selected) return;
+    if (!selected || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -302,6 +343,7 @@ export function BillingPage({
       });
       setSelected(updated);
       setInstallment(emptyInstallmentForm);
+      markInvoiceSaved(emptyInstallmentForm);
       setModalNotice(
         installment.evidenceDocumentId
           ? 'تم تسجيل الدفعة بانتظار اعتماد المالية.'
@@ -316,7 +358,7 @@ export function BillingPage({
   };
 
   const publishInvoice = async () => {
-    if (!selected) return;
+    if (!selected || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -324,6 +366,7 @@ export function BillingPage({
         method: 'POST',
       });
       setSelected(updated);
+      setPendingPublish(false);
       setModalNotice('تم نشر الفاتورة');
       load();
     } catch (err) {
@@ -334,7 +377,7 @@ export function BillingPage({
   };
 
   const voidCurrentInvoice = async () => {
-    if (!selected || !voidReason.trim()) return;
+    if (!selected || !voidReason.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -344,6 +387,7 @@ export function BillingPage({
       });
       setSelected(updated);
       setVoidReason('');
+      setVoidOpen(false);
       setModalNotice('تم إلغاء الفاتورة');
       load();
     } catch (err) {
@@ -354,6 +398,7 @@ export function BillingPage({
   };
 
   const decideInstallment = async (installmentId: string, approve: boolean) => {
+    if (busy) return;
     if (!approve && !rejectReason.trim()) return;
     setBusy(true);
     setError(null);
@@ -368,6 +413,7 @@ export function BillingPage({
       setSelected(updated);
       setRejectingId(null);
       setRejectReason('');
+      setPendingApproval(null);
       setModalNotice(approve ? 'تم اعتماد الدفعة وتفعيل التراخيص المستحقة' : 'تم رفض الدفعة');
       load();
     } catch (err) {
@@ -433,7 +479,8 @@ export function BillingPage({
   const resolveRequest = async (
     request: CourseAccessRequest,
     status: 'FULFILLED' | 'DISMISSED',
-  ) => {
+  ): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     setError(null);
     try {
@@ -443,8 +490,10 @@ export function BillingPage({
       });
       setNotice(status === 'FULFILLED' ? 'تم تسجيل طلب الوصول كمُلبى' : 'تم رفض طلب الوصول');
       load();
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -452,18 +501,15 @@ export function BillingPage({
 
   const confirmDismiss = async () => {
     if (!pendingDismiss) return;
-    await resolveRequest(pendingDismiss, 'DISMISSED');
-    setPendingDismiss(null);
+    if (await resolveRequest(pendingDismiss, 'DISMISSED')) setPendingDismiss(null);
   };
 
   return (
     <div className="page-stack">
-      <div className="page-title">
-        <div>
-          <h1>الفوترة والتراخيص</h1>
-          <p className="muted">عروض → فاتورة → دفعات جزئية → تفعيل التراخيص عند اكتمال السداد.</p>
-        </div>
-        {canManageBilling && (
+      <PageHeader
+        title="الفوترة والتراخيص"
+        description="عروض الاشتراك والفواتير والدفعات، مع متابعة حالة التراخيص وكشف حساب المدرسة."
+        actions={canManageBilling ? (
           <Button
             type="button"
             onClick={() => {
@@ -481,11 +527,11 @@ export function BillingPage({
             <Plus className="size-4" aria-hidden />
             عرض اشتراك جديد
           </Button>
-        )}
-      </div>
+        ) : undefined}
+      />
 
-      <SuccessBanner message={selected ? null : notice} />
-      <ErrorBanner error={error} />
+      {!showOffer && !selected && <SuccessBanner message={notice} />}
+      {!showOffer && !selected && <ErrorBanner error={error} />}
 
       <div className="filter-bar">
         <Field label={needsSchoolFilter ? 'المدرسة (مطلوبة)' : 'تصفية حسب المدرسة'}>
@@ -514,9 +560,10 @@ export function BillingPage({
         </Alert>
       )}
 
+      {(!needsSchoolFilter || filterSchool) && <>
       {isOwner && (
-        <Card title="طلبات الوصول" subtitle={`${requestResult.total} طلب من المدارس`}>
-          {requestResult.items.length === 0 ? (
+        <Card title="طلبات الوصول" subtitle={resources.requests.status === 'ready' ? `${requestResult.total} طلب من المدارس` : undefined}>
+          {resources.requests.status === 'loading' ? <LoadingState label="جارٍ تحميل طلبات الوصول..." /> : resources.requests.status === 'error' ? <ErrorState message={resources.requests.error} onRetry={load} /> : requestResult.items.length === 0 ? (
             <Empty>لا توجد طلبات وصول.</Empty>
           ) : (
             <div className="table-wrap">
@@ -581,18 +628,21 @@ export function BillingPage({
               </Table>
             </div>
           )}
-          <Pagination
+          {resources.requests.status === 'ready' && <Pagination
             {...requestResult}
             onPageChange={setRequestPage}
             onPageSizeChange={(size) => {
               setPageSize(size);
               setRequestPage(1);
             }}
-          />
+          />}
         </Card>
       )}
 
-      {statement && (
+      {filterSchool && resources.statement.status !== 'ready' && <Card title="كشف حساب المدرسة">
+        {resources.statement.status === 'loading' ? <LoadingState label="جارٍ تحميل كشف الحساب..." /> : <ErrorState message={resources.statement.error} onRetry={load} />}
+      </Card>}
+      {statement && resources.statement.status === 'ready' && (
         <Card
           title={`كشف حساب ${statement.schoolName}`}
           subtitle="الفواتير والخصومات والمدفوعات والإلغاءات"
@@ -648,8 +698,8 @@ export function BillingPage({
         </Card>
       )}
 
-      <Card title="الفواتير" subtitle={`${invoiceResult.total} فاتورة`}>
-        {invoiceResult.items.length === 0 ? (
+      <Card title="الفواتير" subtitle={resources.invoices.status === 'ready' ? `${invoiceResult.total} فاتورة` : undefined}>
+        {resources.invoices.status === 'loading' ? <LoadingState label="جارٍ تحميل الفواتير..." /> : resources.invoices.status === 'error' ? <ErrorState message={resources.invoices.error} onRetry={load} /> : invoiceResult.items.length === 0 ? (
           <Empty>لا توجد فواتير.</Empty>
         ) : (
           <div className="table-wrap">
@@ -675,19 +725,18 @@ export function BillingPage({
                     <TableCell>
                       <StatusBadge status={invoice.status} domain="invoice" />
                     </TableCell>
-                    <TableCell>{formatSar(invoice.totalHalalas)}</TableCell>
-                    <TableCell>{invoice.discountHalalas ? formatSar(invoice.discountHalalas) : '—'}</TableCell>
-                    <TableCell>{formatSar(invoice.paidAmountHalalas)}</TableCell>
-                    <TableCell>{formatSar(invoice.totalHalalas - invoice.paidAmountHalalas)}</TableCell>
-                    <TableCell>{formatDate(invoice.issuedAt ?? invoice.createdAt)}</TableCell>
+                    <TableCell><bdi>{formatSar(invoice.totalHalalas)}</bdi></TableCell>
+                    <TableCell><bdi>{invoice.discountHalalas ? formatSar(invoice.discountHalalas) : '—'}</bdi></TableCell>
+                    <TableCell><bdi>{formatSar(invoice.paidAmountHalalas)}</bdi></TableCell>
+                    <TableCell><bdi>{formatSar(invoice.totalHalalas - invoice.paidAmountHalalas)}</bdi></TableCell>
+                    <TableCell><bdi>{formatDate(invoice.issuedAt ?? invoice.createdAt)}</bdi></TableCell>
                     <TableCell>
                       <div className="row">
                         <Button
                           type="button"
                           size="sm"
                           onClick={() => {
-                            setModalNotice(null);
-                            setSelected(invoice);
+                              openInvoice(invoice);
                           }}
                         >
                           <FileText className="size-4" aria-hidden />
@@ -705,18 +754,18 @@ export function BillingPage({
             </Table>
           </div>
         )}
-        <Pagination
+        {resources.invoices.status === 'ready' && <Pagination
           {...invoiceResult}
           onPageChange={setInvoicePage}
           onPageSizeChange={(size) => {
             setPageSize(size);
             setInvoicePage(1);
           }}
-        />
+        />}
       </Card>
 
-      <Card title="التراخيص النشطة" subtitle={`${licenseResult.total} ترخيص`}>
-        {licenseResult.items.length === 0 ? (
+      <Card title="التراخيص النشطة" subtitle={resources.licenses.status === 'ready' ? `${licenseResult.total} ترخيص` : undefined}>
+        {resources.licenses.status === 'loading' ? <LoadingState label="جارٍ تحميل التراخيص..." /> : resources.licenses.status === 'error' ? <ErrorState message={resources.licenses.error} onRetry={load} /> : licenseResult.items.length === 0 ? (
           <Empty>لا توجد تراخيص نشطة.</Empty>
         ) : (
           <div className="table-wrap">
@@ -746,190 +795,208 @@ export function BillingPage({
             </Table>
           </div>
         )}
-        <Pagination
+        {resources.licenses.status === 'ready' && <Pagination
           {...licenseResult}
           onPageChange={setLicensePage}
           onPageSizeChange={(size) => {
             setPageSize(size);
             setLicensePage(1);
           }}
-        />
+        />}
       </Card>
+      </>}
 
       {showOffer && (
-        <Modal title="بناء عرض اشتراك" onClose={() => setShowOffer(false)} wide>
+        <Modal title="بناء عرض اشتراك" onClose={() => setShowOffer(false)} wide dirty={offerDirty} busy={busy}>
+          <ErrorBanner error={error} />
+          <SuccessBanner message={notice} />
           <form className="form-grid" onSubmit={(event) => void createOffer(event)}>
-            <Field label="المدرسة">
-              <SearchableSelect
-                required
-                label="المدرسة"
-                placeholder="اختر مدرسة"
-                searchPlaceholder="ابحث عن مدرسة"
-                emptyMessage="لا توجد مدارس"
-                value={offerSchool}
-                onValueChange={setOfferSchool}
-                options={schools.map((school) => ({
-                  value: school.id,
-                  label: school.name,
-                }))}
-              />
-            </Field>
-
-            <div className="items-editor">
-              <div className="items-head">
-                <strong>بنود العرض</strong>
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={() =>
-                    setItems([...items, { courseId: '', seats: 5, periodMonths: 12, priceSar: '100' }])
-                  }
-                >
-                  بند جديد
-                </Button>
-              </div>
-              {items.map((item, index) => (
-                <div className="item-row" key={index}>
-                  <SearchableSelect
-                    required
-                    label={`دورة البند ${index + 1}`}
-                    placeholder="اختر دورة"
-                    searchPlaceholder="ابحث عن دورة"
-                    emptyMessage="لا توجد دورات"
-                    value={item.courseId}
-                    onValueChange={(courseId) => {
-                      const next = [...items];
-                      next[index] = { ...item, courseId };
-                      setItems(next);
-                    }}
-                    options={courses.map((course) => ({
-                      value: course.id,
-                      label: course.name,
-                    }))}
-                  />
-                  <Input
-                    aria-label="المقاعد"
-                    type="number"
-                    min={1}
-                    value={item.seats}
-                    onChange={(e) => {
-                      const next = [...items];
-                      next[index] = { ...item, seats: Number(e.target.value) };
-                      setItems(next);
-                    }}
-                  />
-                  <Input
-                    aria-label="الأشهر"
-                    type="number"
-                    min={1}
-                    value={item.periodMonths}
-                    onChange={(e) => {
-                      const next = [...items];
-                      next[index] = { ...item, periodMonths: Number(e.target.value) };
-                      setItems(next);
-                    }}
-                  />
-                  <Input
-                    aria-label="سعر المقعد بالريال"
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={item.priceSar}
-                    onChange={(e) => {
-                      const next = [...items];
-                      next[index] = { ...item, priceSar: e.target.value };
-                      setItems(next);
-                    }}
-                  />
-                  {items.length > 1 && (
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setItems(items.filter((_, i) => i !== index))}>
-                      حذف
-                    </Button>
-                  )}
-                </div>
-              ))}
-              <small className="muted">الترتيب: دورة، مقاعد، أشهر، سعر المقعد بالريال (تُضاف ضريبة 15٪ تلقائياً).</small>
-            </div>
-
-            <div className="form-grid">
-              <Field label="الخصم">
-                <NativeSelect
-                  value={discountMode}
-                  onChange={(event) => {
-                    setDiscountMode(event.target.value as 'NONE' | 'AMOUNT' | 'PERCENT');
-                    setDiscountSar('');
-                    setDiscountPercent('');
-                  }}
-                >
-                  <option value="NONE">بدون خصم</option>
-                  <option value="AMOUNT">مبلغ ثابت بالريال</option>
-                  <option value="PERCENT">نسبة مئوية</option>
-                </NativeSelect>
-              </Field>
-              {discountMode === 'AMOUNT' && (
-                <Field label="قيمة الخصم بالريال">
-                  <Input
-                    required
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    value={discountSar}
-                    onChange={(event) => setDiscountSar(event.target.value)}
-                  />
-                </Field>
-              )}
-              {discountMode === 'PERCENT' && (
-                <Field label="نسبة الخصم">
-                  <Input
-                    required
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.01"
-                    value={discountPercent}
-                    onChange={(event) => setDiscountPercent(event.target.value)}
-                  />
-                </Field>
-              )}
-              <Field label="سبب الخصم (اختياري)">
-                <Input
-                  maxLength={500}
-                  value={discountReason}
-                  onChange={(event) => setDiscountReason(event.target.value)}
+            <fieldset className="contents" disabled={busy || Boolean(lastOffer)}>
+              <Field label="المدرسة" required className="md:col-span-2">
+                <SearchableSelect
+                  required
+                  label="المدرسة"
+                  placeholder="اختر مدرسة"
+                  searchPlaceholder="ابحث عن مدرسة"
+                  emptyMessage="لا توجد مدارس"
+                  value={offerSchool}
+                  onValueChange={setOfferSchool}
+                  options={schools.map((school) => ({ value: school.id, label: school.name }))}
                 />
               </Field>
-            </div>
+
+              <section className="space-y-4 border-t pt-4 md:col-span-2" aria-labelledby="offer-items-title">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 id="offer-items-title" className="text-base font-semibold">بنود العرض</h3>
+                    <p className="text-sm text-muted-foreground">حدد الدورة والمقاعد والمدة والسعر لكل بند.</p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setItems([...items, { courseId: '', seats: 5, periodMonths: 12, priceSar: '100' }])}
+                  >
+                    <Plus className="size-4" aria-hidden />
+                    بند جديد
+                  </Button>
+                </div>
+                {items.map((item, index) => (
+                  <section className="space-y-3 rounded-lg border bg-muted/10 p-4" aria-label={`البند ${index + 1}`} key={index}>
+                    <div className="flex items-center justify-between gap-3">
+                      <h4 className="text-sm font-semibold">البند {index + 1}</h4>
+                      {items.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          aria-label={`حذف البند ${index + 1}`}
+                          onClick={() => setItems(items.filter((_, itemIndex) => itemIndex !== index))}
+                        >
+                          <X className="size-4" aria-hidden />
+                          حذف البند
+                        </Button>
+                      )}
+                    </div>
+                    <Field label="الدورة" required>
+                      <SearchableSelect
+                        required
+                        label={`دورة البند ${index + 1}`}
+                        placeholder="اختر دورة"
+                        searchPlaceholder="ابحث عن دورة"
+                        emptyMessage="لا توجد دورات"
+                        value={item.courseId}
+                        onValueChange={(courseId) => {
+                          const next = [...items];
+                          next[index] = { ...item, courseId };
+                          setItems(next);
+                        }}
+                        options={courses.map((course) => ({ value: course.id, label: course.name }))}
+                      />
+                    </Field>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <Field label="عدد المقاعد" required>
+                        <Input
+                          required
+                          type="number"
+                          min={1}
+                          value={item.seats}
+                          onChange={(event) => {
+                            const next = [...items];
+                            next[index] = { ...item, seats: Number(event.target.value) };
+                            setItems(next);
+                          }}
+                        />
+                      </Field>
+                      <Field label="مدة الاشتراك بالأشهر" required>
+                        <Input
+                          required
+                          type="number"
+                          min={1}
+                          value={item.periodMonths}
+                          onChange={(event) => {
+                            const next = [...items];
+                            next[index] = { ...item, periodMonths: Number(event.target.value) };
+                            setItems(next);
+                          }}
+                        />
+                      </Field>
+                      <Field label="سعر المقعد بالريال" required>
+                        <Input
+                          required
+                          type="number"
+                          min={0}
+                          step="0.01"
+                          value={item.priceSar}
+                          onChange={(event) => {
+                            const next = [...items];
+                            next[index] = { ...item, priceSar: event.target.value };
+                            setItems(next);
+                          }}
+                        />
+                      </Field>
+                    </div>
+                  </section>
+                ))}
+                <p className="text-xs text-muted-foreground">تُضاف ضريبة القيمة المضافة 15٪ تلقائياً عند إصدار الفاتورة.</p>
+              </section>
+
+              <section className="space-y-4 border-t pt-4 md:col-span-2" aria-labelledby="offer-discount-title">
+                <h3 id="offer-discount-title" className="text-base font-semibold">الخصم</h3>
+                <Field label="نوع الخصم">
+                  <SegmentedToggle
+                    label="نوع الخصم"
+                    value={discountMode}
+                    onChange={(mode) => {
+                      setDiscountMode(mode);
+                      setDiscountSar('');
+                      setDiscountPercent('');
+                    }}
+                    options={[
+                      { value: 'NONE', label: 'بدون خصم' },
+                      { value: 'AMOUNT', label: 'مبلغ ثابت' },
+                      { value: 'PERCENT', label: 'نسبة مئوية' },
+                    ]}
+                  />
+                </Field>
+                {discountMode === 'AMOUNT' && (
+                  <Field label="قيمة الخصم بالريال" required>
+                    <Input required type="number" min={0} step="0.01" value={discountSar} onChange={(event) => setDiscountSar(event.target.value)} />
+                  </Field>
+                )}
+                {discountMode === 'PERCENT' && (
+                  <Field label="نسبة الخصم" required hint="أدخل نسبة من 0 إلى 100">
+                    <Input required type="number" min={0} max={100} step="0.01" value={discountPercent} onChange={(event) => setDiscountPercent(event.target.value)} />
+                  </Field>
+                )}
+                <Field label="سبب الخصم (اختياري)">
+                  <Textarea rows={2} maxLength={500} value={discountReason} onChange={(event) => setDiscountReason(event.target.value)} />
+                </Field>
+              </section>
+            </fieldset>
 
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => setShowOffer(false)}>إلغاء</Button>
-              <Button type="submit"  disabled={busy}>حفظ العرض</Button>
+              <ModalCancel disabled={busy} />
+              <BusyButton type="submit" busy={busy} disabled={Boolean(lastOffer)}>
+                {lastOffer ? 'تم حفظ العرض' : 'حفظ العرض'}
+              </BusyButton>
             </div>
           </form>
 
           {lastOffer && (
-            <Alert className="mt-4 border-primary/30 bg-primary/5 text-primary">
-              <AlertTitle>تم إنشاء العرض</AlertTitle>
-              <AlertDescription>سيتم إنشاء فاتورة وتراخيص بانتظار الدفع.</AlertDescription>
-              <AlertAction>
-                <label className="row">
-                  <input
-                    type="checkbox"
-                    checked={issueAsDraft}
-                    onChange={(event) => setIssueAsDraft(event.target.checked)}
-                  />
-                  حفظ كمسودة
-                </label>
-                <Button type="button" size="sm" disabled={busy} onClick={() => void issueInvoice(issueAsDraft)}>
+            <section className="mt-5 space-y-4 border-t pt-5" aria-labelledby="issue-invoice-title">
+              <Alert className="border-primary/30 bg-primary/5 text-primary">
+                <AlertTitle>العرض جاهز لإصدار الفاتورة</AlertTitle>
+                <AlertDescription>
+                  حُفظ العرض بـ {lastOffer.items.length} {lastOffer.items.length === 1 ? 'بند' : 'بنود'}. اختر حالة الفاتورة الأولى؛ لن تُفعّل التراخيص إلا وفق قواعد السداد والاعتماد.
+                </AlertDescription>
+              </Alert>
+              <Field label="حالة الفاتورة عند الإنشاء">
+                <RadioGroup
+                  cards
+                  name="invoice-issue-mode"
+                  value={issueAsDraft ? 'DRAFT' : 'ISSUE'}
+                  disabled={busy}
+                  onValueChange={(mode) => setIssueAsDraft(mode === 'DRAFT')}
+                  options={[
+                    { value: 'ISSUE', label: 'إصدار بانتظار التحويل', description: 'تصبح الفاتورة جاهزة لتسجيل الدفعات وإثباتاتها.' },
+                    { value: 'DRAFT', label: 'حفظ كمسودة', description: 'راجع الفاتورة وانشرها لاحقاً قبل تسجيل الدفعات.' },
+                  ]}
+                />
+              </Field>
+              <div className="form-actions">
+                <BusyButton type="button" busy={busy} onClick={() => void issueInvoice(issueAsDraft)}>
                   {issueAsDraft ? 'حفظ المسودة' : 'إصدار الفاتورة'}
-                </Button>
-              </AlertAction>
-            </Alert>
+                </BusyButton>
+              </div>
+            </section>
           )}
         </Modal>
       )}
 
       {selected && (
-        <Modal title={`فاتورة ${selected.number}`} onClose={() => setSelected(null)} wide>
+        <Modal title={`فاتورة ${selected.number}`} onClose={() => setSelected(null)} wide dirty={invoiceDirty} busy={busy}>
+          <ErrorBanner error={error} />
           <SuccessBanner message={modalNotice} />
           <div className="kv-list">
             <div><span className="muted">المدرسة</span><strong>{selected.school?.name ?? '—'}</strong></div>
@@ -939,7 +1006,8 @@ export function BillingPage({
             {selected.discountReason && <div><span className="muted">سبب الخصم</span><strong>{selected.discountReason}</strong></div>}
             <div><span className="muted">الضريبة 15٪</span><strong>{formatSar(selected.vatAmountHalalas)}</strong></div>
             <div><span className="muted">الإجمالي</span><strong>{formatSar(selected.totalHalalas)}</strong></div>
-            <div><span className="muted">المدفوع</span><strong>{formatSar(selected.paidAmountHalalas)}</strong></div>
+            <div><span className="muted">المدفوع المحسوب</span><strong><bdi>{formatSar(selected.paidAmountHalalas)}</bdi></strong></div>
+            <div><span className="muted">المتبقي</span><strong><bdi>{formatSar(selected.totalHalalas - selected.paidAmountHalalas)}</bdi></strong></div>
             <div><span className="muted">تاريخ الاستحقاق</span><strong>{selected.dueAt ? formatDate(selected.dueAt) : '—'}</strong></div>
             {selected.voidedAt && <div><span className="muted">تاريخ الإلغاء</span><strong>{formatDate(selected.voidedAt)}</strong></div>}
             {selected.voidReason && <div><span className="muted">سبب الإلغاء</span><strong>{selected.voidReason}</strong></div>}
@@ -1011,7 +1079,7 @@ export function BillingPage({
                               type="button"
                               size="sm"
                               disabled={busy}
-                              onClick={() => void decideInstallment(row.id, true)}
+                              onClick={() => setPendingApproval(row)}
                             >
                               <Check className="size-4" aria-hidden />
                               اعتماد
@@ -1029,37 +1097,6 @@ export function BillingPage({
                               <X className="size-4" aria-hidden />
                               رفض
                             </Button>
-                            {rejectingId === row.id && (
-                              <div className="row">
-                                <Input
-                                  aria-label="سبب رفض الدفعة"
-                                  required
-                                  maxLength={500}
-                                  value={rejectReason}
-                                  onChange={(event) => setRejectReason(event.target.value)}
-                                />
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="destructive"
-                                  disabled={busy || !rejectReason.trim()}
-                                  onClick={() => void decideInstallment(row.id, false)}
-                                >
-                                  تأكيد الرفض
-                                </Button>
-                                <Button
-                                  type="button"
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => {
-                                    setRejectingId(null);
-                                    setRejectReason('');
-                                  }}
-                                >
-                                  إلغاء
-                                </Button>
-                              </div>
-                            )}
                           </div>
                         ) : (
                           <span className="muted">—</span>
@@ -1100,77 +1137,163 @@ export function BillingPage({
                 <Field label="ملاحظة">
                   <Input value={installment.note} onChange={(e) => setInstallment({ ...installment, note: e.target.value })} />
                 </Field>
-                <Field label="إثبات الدفع (اختياري)">
-                  <div className="row wrap">
-                    <Input
-                      type="file"
+                <Field
+                  label="إثبات الدفع (اختياري)"
+                  className="md:col-span-2"
+                  hint="ارفع الملف أولاً. الدفعة المرتبطة بإثبات تبقى بانتظار اعتماد المالية ولا تُحسب ضمن المدفوع قبل الاعتماد."
+                >
+                  <div className="space-y-3">
+                    <FileDropzone
+                      label="اختر إثبات الدفع"
+                      hint="PDF أو صورة أو مستند نصي"
                       accept=".pdf,.doc,.docx,.txt,.rtf,.odt,.png,.jpg,.jpeg"
-                      onChange={(e) =>
-                        setInstallment({
-                          ...installment,
-                          evidenceFile: e.target.files?.[0] ?? null,
-                          evidenceDocumentId: '',
-                          evidenceFileName: '',
-                        })
-                      }
+                      value={installment.evidenceFile}
+                      disabled={busy}
+                      onChange={(file) => setInstallment({
+                        ...installment,
+                        evidenceFile: file,
+                        evidenceDocumentId: '',
+                        evidenceFileName: '',
+                      })}
                     />
-                    <Button
+                    {installment.evidenceDocumentId ? (
+                      <p role="status" className="text-sm text-status-success">تم رفع «{installment.evidenceFileName}» وربطه بالدفعة الحالية.</p>
+                    ) : installment.evidenceFile ? (
+                      <p role="status" className="text-sm text-muted-foreground">الملف جاهز؛ ارفعه قبل تسجيل الدفعة.</p>
+                    ) : null}
+                    <BusyButton
                       type="button"
                       size="sm"
                       variant="outline"
-                      disabled={busy || !installment.evidenceFile}
+                      busy={uploading}
+                      busyLabel="جارٍ رفع المرفق..."
+                      disabled={busy || !installment.evidenceFile || Boolean(installment.evidenceDocumentId)}
                       onClick={() => void uploadEvidence(installment.evidenceFile ?? undefined)}
                     >
-                      رفع المرفق
-                    </Button>
+                      {installment.evidenceDocumentId ? 'تم رفع المرفق' : 'رفع المرفق'}
+                    </BusyButton>
                   </div>
-                  {installment.evidenceFileName ? (
-                    <small className="muted">المرفق: {installment.evidenceFileName} — سيُعرض للاعتماد.</small>
-                  ) : installment.evidenceFile ? (
-                    <small className="muted">ارفع المرفق قبل تسجيل الدفعة.</small>
-                  ) : null}
                 </Field>
                 <div className="form-actions">
-                  <Button
+                  <BusyButton
                     type="submit"
+                    busy={busy && !uploading}
+                    busyLabel="جارٍ تسجيل الدفعة..."
                     disabled={busy || Boolean(installment.evidenceFile && !installment.evidenceDocumentId)}
                   >
                     تسجيل الدفعة
-                  </Button>
+                  </BusyButton>
                 </div>
               </form>
             )}
 
-          {canManageBilling && (
-            <div className="form-actions">
-              {selected.status === 'DRAFT' && (
-                <Button type="button" disabled={busy} onClick={() => void publishInvoice()}>
-                  نشر الفاتورة
-                </Button>
-              )}
-              {selected.status !== 'PAID' && selected.status !== 'VOID' && (
-                <div className="row wrap">
-                  <Input
-                    aria-label="سبب إلغاء الفاتورة"
-                    maxLength={500}
-                    placeholder="سبب الإلغاء"
-                    value={voidReason}
-                    onChange={(e) => setVoidReason(e.target.value)}
-                  />
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={busy || !voidReason.trim()}
-                    onClick={() => void voidCurrentInvoice()}
-                  >
-                    إلغاء الفاتورة
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
+          <div className="form-actions border-t pt-4">
+            <ModalCancel disabled={busy}>إغلاق</ModalCancel>
+            {canManageBilling && selected.status === 'DRAFT' && (
+              <Button type="button" disabled={busy} onClick={() => setPendingPublish(true)}>
+                نشر الفاتورة
+              </Button>
+            )}
+            {canManageBilling && selected.status !== 'PAID' && selected.status !== 'VOID' && (
+              <Button type="button" variant="destructive" disabled={busy} onClick={() => setVoidOpen(true)}>
+                إلغاء الفاتورة
+              </Button>
+            )}
+          </div>
         </Modal>
       )}
+
+      {selected && rejectingId && (
+        <Modal
+          title="رفض دفعة"
+          onClose={() => { setRejectingId(null); setRejectReason(''); }}
+          dirty={Boolean(rejectReason)}
+          busy={busy}
+        >
+          <ErrorBanner error={error} />
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void decideInstallment(rejectingId, false); }}>
+            <p className="text-sm leading-6 text-muted-foreground">
+              لن تُحسب الدفعة ضمن المدفوع. سيظهر سبب الرفض بجوارها في سجل الفاتورة.
+            </p>
+            <Field label="سبب رفض الدفعة" required>
+              <Textarea
+                required
+                minLength={2}
+                rows={3}
+                maxLength={500}
+                autoFocus
+                value={rejectReason}
+                onChange={(event) => setRejectReason(event.target.value)}
+                placeholder="مثال: مرجع التحويل غير واضح في المرفق"
+              />
+            </Field>
+            <div className="form-actions">
+              <ModalCancel disabled={busy}>متابعة المراجعة</ModalCancel>
+              <BusyButton type="submit" variant="destructive" busy={busy} disabled={!rejectReason.trim()}>
+                تأكيد رفض الدفعة
+              </BusyButton>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {selected && voidOpen && (
+        <Modal
+          title={`إلغاء الفاتورة ${selected.number}`}
+          onClose={() => { setVoidOpen(false); setVoidReason(''); }}
+          dirty={Boolean(voidReason)}
+          busy={busy}
+        >
+          <ErrorBanner error={error} />
+          <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); void voidCurrentInvoice(); }}>
+            <Alert variant="destructive">
+              <AlertTitle>إلغاء فاتورة قائمة</AlertTitle>
+              <AlertDescription>تصبح الفاتورة ملغاة وغير مؤثرة في الرصيد، مع بقاء سجلها وسبب الإلغاء للمراجعة.</AlertDescription>
+            </Alert>
+            <Field label="سبب إلغاء الفاتورة" required>
+              <Textarea
+                required
+                minLength={2}
+                rows={3}
+                maxLength={500}
+                autoFocus
+                value={voidReason}
+                onChange={(event) => setVoidReason(event.target.value)}
+              />
+            </Field>
+            <div className="form-actions">
+              <ModalCancel disabled={busy}>متابعة المراجعة</ModalCancel>
+              <BusyButton type="submit" variant="destructive" busy={busy} disabled={!voidReason.trim()}>
+                تأكيد إلغاء الفاتورة
+              </BusyButton>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      <ConfirmDialog
+        open={Boolean(pendingApproval)}
+        onOpenChange={(open) => { if (!open) setPendingApproval(null); }}
+        title="اعتماد دفعة وإثباتها"
+        description={pendingApproval ? `سيتم اعتماد دفعة بقيمة ${formatSar(pendingApproval.amountHalalas)}${pendingApproval.bankReference ? ` ومرجع ${pendingApproval.bankReference}` : ''}. ستُحسب ضمن المدفوع وقد تُفعّل التراخيص إذا اكتمل السداد.` : undefined}
+        confirmLabel="اعتماد الدفعة"
+        destructive={false}
+        busy={busy}
+        error={error}
+        onConfirm={() => { if (pendingApproval) void decideInstallment(pendingApproval.id, true); }}
+      />
+
+      <ConfirmDialog
+        open={pendingPublish}
+        onOpenChange={setPendingPublish}
+        title={selected ? `نشر الفاتورة ${selected.number}` : 'نشر الفاتورة'}
+        description="ستصبح الفاتورة بانتظار التحويل ويمكن تسجيل الدفعات عليها. لا يمكن نشرها إلا من حالة المسودة."
+        confirmLabel="نشر الفاتورة"
+        destructive={false}
+        busy={busy}
+        error={error}
+        onConfirm={publishInvoice}
+      />
 
       <ConfirmDialog
         open={Boolean(pendingDismiss)}
@@ -1185,6 +1308,7 @@ export function BillingPage({
         }
         confirmLabel="رفض الطلب"
         busy={busy}
+        error={error}
         onConfirm={() => void confirmDismiss()}
       />
     </div>

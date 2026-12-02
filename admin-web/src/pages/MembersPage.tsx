@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Pencil, Plus, Search, Trash2, Upload, Users } from 'lucide-react';
 import { api, apiDownload } from '../api/client';
+import { fetchAllPages } from '../api/pagination';
+import { useFormChanges } from '../lib/useFormChanges';
 import { useSchoolOptions } from '../api/hooks';
 import { useAuth } from '../auth/AuthProvider';
 import type {
@@ -20,8 +22,8 @@ import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
-import { Badge, Button, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
-import { PageHeader, PageSection, EmptyState, BusyButton } from '@/components/system';
+import { Badge, Button, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, ModalCancel, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { PageHeader, PageSection, EmptyState, BusyButton, LoadingState, ErrorState } from '@/components/system';
 
 type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
 type ClassFilter = { id: string; name: string };
@@ -98,35 +100,71 @@ export function MembersPage({
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [classLoading, setClassLoading] = useState(true);
+  const [memberLoading, setMemberLoading] = useState(true);
+  const [classLoadError, setClassLoadError] = useState<string | null>(null);
+  const [memberLoadError, setMemberLoadError] = useState<string | null>(null);
+  const [classOptionsError, setClassOptionsError] = useState<string | null>(null);
+  const [classOptions, setClassOptions] = useState<ClassGroup[]>([]);
+  const [importFile, setImportFile] = useState<File | null>(null);
+  const [pendingMemberAction, setPendingMemberAction] = useState<{ kind: 'status' | 'role' | 'code'; member: Member } | null>(null);
+  const request = useRef(0);
+  const { dirty, markSaved } = useFormChanges(
+    modal === 'class' ? classForm : modal === 'member' ? memberForm : modal === 'import' ? csv
+      : modal === 'bulk' ? bulkForm : modal === 'promote' ? promotionForm : classPromotionForm,
+    modal ?? (promotingClass ? `class-promotion:${promotingClass.id}` : null),
+  );
   const roleOptions = memberRole ? [memberRole] : ROLES;
   const effectiveMemberRole = classFilter ? 'STUDENT' : memberRole;
 
   const load = useCallback(() => {
+    const current = ++request.current;
     if (!schoolId) {
       setClassResult({ items: [], total: 0, page: classPage, pageSize: classPageSize, totalPages: 1 });
       setMemberResult({ items: [], total: 0, page: memberPage, pageSize: memberPageSize, totalPages: 1 });
+      setClassOptions([]);
+      setClassLoading(false);
+      setMemberLoading(false);
+      setClassLoadError(null);
+      setMemberLoadError(null);
+      setClassOptionsError(null);
       return;
     }
+    setClassLoading(true);
+    setMemberLoading(true);
+    setClassLoadError(null);
+    setMemberLoadError(null);
+    setClassOptionsError(null);
     const classQuery = new URLSearchParams({ page: String(classPage), pageSize: String(classPageSize) });
     if (classSearch) classQuery.set('q', classSearch);
     const memberQuery = new URLSearchParams({ page: String(memberPage), pageSize: String(memberPageSize) });
     if (effectiveMemberRole) memberQuery.set('role', effectiveMemberRole);
     if (classFilter) memberQuery.set('classGroupId', classFilter.id);
-    Promise.all([
-      api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?${classQuery}`),
-      api<Paginated<Member>>(`/schools/${schoolId}/members?${memberQuery}`),
-    ])
-      .then(([classData, memberData]) => {
-        setClassResult(classData);
-        setMemberResult(memberData);
-        if (classPage > classData.totalPages) setClassPage(classData.totalPages || 1);
-        if (memberPage > memberData.totalPages) setMemberPage(memberData.totalPages || 1);
-        setError(null);
+
+    void api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?${classQuery}`)
+      .then((data) => {
+        if (current !== request.current) return;
+        setClassResult(data);
+        if (classPage > data.totalPages) setClassPage(data.totalPages || 1);
       })
-      .catch((err: unknown) => setError(errorText(err)));
+      .catch((err: unknown) => { if (current === request.current) setClassLoadError(errorText(err)); })
+      .finally(() => { if (current === request.current) setClassLoading(false); });
+
+    void api<Paginated<Member>>(`/schools/${schoolId}/members?${memberQuery}`)
+      .then((data) => {
+        if (current !== request.current) return;
+        setMemberResult(data);
+        if (memberPage > data.totalPages) setMemberPage(data.totalPages || 1);
+      })
+      .catch((err: unknown) => { if (current === request.current) setMemberLoadError(errorText(err)); })
+      .finally(() => { if (current === request.current) setMemberLoading(false); });
+
+    void fetchAllPages<ClassGroup>((page) => api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?page=${page}&pageSize=100`))
+      .then((allClasses) => { if (current === request.current) setClassOptions(allClasses); })
+      .catch((err: unknown) => { if (current === request.current) setClassOptionsError(errorText(err)); });
   }, [schoolId, classPage, classPageSize, classSearch, memberPage, memberPageSize, effectiveMemberRole, classFilter]);
 
-  useEffect(load, [load]);
+  useEffect(() => { load(); return () => { ++request.current; }; }, [load]);
 
   /** Exports reuse the same filters as the two lists and never include login codes. */
   const downloadCsv = async (kind: 'classes' | 'members') => {
@@ -165,6 +203,7 @@ export function MembersPage({
     setClassSearch('');
     setClassFilter(null);
     setMemberForm((current) => ({ ...current, classGroupId: '' }));
+    setClassOptions([]);
     setSelectedMemberIds([]);
     setBulkResult(null);
   }, [schoolId]);
@@ -178,6 +217,10 @@ export function MembersPage({
     setEditingClassId(null);
     setBulkResult(null);
     setError(null);
+    setClassForm({ name: '', grade: '' });
+    setMemberForm({ email: '', name: '', role: memberRole ?? 'STUDENT', password: '', classGroupId: '' });
+    setCsv('');
+    setImportFile(null);
   };
 
   const openClassForm = (item?: ClassGroup) => {
@@ -255,7 +298,7 @@ export function MembersPage({
     setClassPromotionForm({ name: item.name, grade: item.grade ?? '', period: '', reason: '' });
   };
 
-  const changeMemberStatus = async (member: Member) => {
+  const changeMemberStatus = async (member: Member): Promise<boolean> => {
     const status: MembershipStatus = member.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     const body: SetMemberStatusInput = {
       status,
@@ -276,14 +319,16 @@ export function MembersPage({
       );
       load();
       onChanged?.();
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
-  const changeMemberRole = async (member: Member) => {
+  const changeMemberRole = async (member: Member): Promise<boolean> => {
     const role: ChangeableRole = member.role === 'STUDENT' ? 'SCHOOL_TEACHER' : 'STUDENT';
     const body: SetMemberRoleInput = { role };
     setBusy(true);
@@ -301,8 +346,10 @@ export function MembersPage({
       );
       load();
       onChanged?.();
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -310,6 +357,7 @@ export function MembersPage({
 
   const submitBulk = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const reason = bulkForm.reason.trim();
     if (bulkForm.action === 'DEACTIVATE' && reason.length > 0 && reason.length < 3) {
       setError('السبب يجب أن يتكون من 3 أحرف على الأقل');
@@ -340,6 +388,7 @@ export function MembersPage({
         body: { items, dryRun: bulkForm.dryRun },
       });
       setBulkResult(result);
+      markSaved();
       setNotice(
         result.dryRun
           ? `معاينة: ${result.succeeded} ناجح، ${result.failed} فاشل — لم تُجرَ أي تغييرات`
@@ -359,6 +408,7 @@ export function MembersPage({
 
   const submitPromotion = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     const period = promotionForm.period.trim();
     if (!promotionForm.targetClassGroupId || period.length < 2) {
       setError('اختر الصف الهدف وأدخل الفصل الدراسي');
@@ -391,7 +441,7 @@ export function MembersPage({
 
   const submitClassPromotion = async (event: FormEvent) => {
     event.preventDefault();
-    if (!promotingClass) return;
+    if (!promotingClass || busy) return;
     const name = classPromotionForm.name.trim();
     const period = classPromotionForm.period.trim();
     if (!name || period.length < 2) {
@@ -424,6 +474,7 @@ export function MembersPage({
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setError(null);
     setNotice(null);
     if (modal === 'class' && classForm.name.trim().length < 2) {
@@ -493,10 +544,12 @@ export function MembersPage({
   };
 
   const readFile = async (file: File | undefined) => {
-    if (file) setCsv(await file.text());
+    if (!file) return;
+    try { setCsv(await file.text()); setImportFile(file); }
+    catch { setError('تعذر قراءة الملف. جرّب اختيار الملف مرة أخرى أو لصق المحتوى.'); }
   };
 
-  const regenerateCode = async (member: Member) => {
+  const regenerateCode = async (member: Member): Promise<boolean> => {
     setBusy(true);
     setError(null);
     try {
@@ -507,8 +560,10 @@ export function MembersPage({
       setNotice(`رمز الدخول الجديد للطالب ${member.user.name}: ${result.studentCode}`);
       load();
       onChanged?.();
+      return true;
     } catch (err) {
       setError(errorText(err));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -530,7 +585,6 @@ export function MembersPage({
       onChanged?.();
     } catch (err) {
       setError(errorText(err));
-      setPendingClassDeletion(null);
     } finally {
       setBusy(false);
     }
@@ -565,8 +619,9 @@ export function MembersPage({
         </div>
       )}
 
-      <SuccessBanner message={notice} />
-      <ErrorBanner error={error} />
+      {!modal && !promotingClass && <SuccessBanner message={notice} />}
+      {!modal && !promotingClass && <ErrorBanner error={error} />}
+      {!modal && !promotingClass && <ErrorBanner error={classOptionsError} onRetry={load} />}
       {importResult && importResult.failed > 0 && (
         <ErrorBanner
           error={`فشل ${importResult.failed} سطر: ${importResult.errors
@@ -591,7 +646,7 @@ export function MembersPage({
         <div className="space-y-4">
           <PageSection
             title="الصفوف"
-            description={`${classResult.total} صف${classSearch ? ' · نتائج البحث' : ''}`}
+            description={classLoading || classLoadError ? undefined : `${classResult.total} صف${classSearch ? ' · نتائج البحث' : ''}`}
             actions={
               <div className="row">
                 <Button type="button" variant="outline" onClick={() => void downloadCsv('classes')}>
@@ -610,6 +665,7 @@ export function MembersPage({
             <form className="filter-bar mb-3" onSubmit={(event) => void searchClasses(event)}>
               <Field label="بحث الصفوف">
                 <Input
+                  type="search"
                   placeholder="ابحث بالاسم أو المرحلة"
                   value={classSearchInput}
                   onChange={(event) => setClassSearchInput(event.target.value)}
@@ -627,7 +683,7 @@ export function MembersPage({
                 )}
               </div>
             </form>
-            {classResult.items.length === 0 ? (
+            {classLoading ? <LoadingState label="جارٍ تحميل الصفوف..." /> : classLoadError ? <ErrorState message={classLoadError} onRetry={load} /> : classResult.items.length === 0 ? (
               <EmptyState title={classSearch ? 'لا توجد صفوف تطابق البحث.' : 'لا توجد صفوف.'} />
             ) : (
               <div className="table-wrap">
@@ -703,7 +759,7 @@ export function MembersPage({
                 </Table>
               </div>
             )}
-            <Pagination
+            {!classLoading && !classLoadError && <Pagination
               {...classResult}
               pageSize={classPageSize}
               onPageChange={setClassPage}
@@ -711,12 +767,12 @@ export function MembersPage({
                 setClassPageSize(size);
                 setClassPage(1);
               }}
-            />
+            />}
           </PageSection>
 
           <PageSection
             title={effectiveMemberRole === 'STUDENT' ? 'الطلاب' : 'الأعضاء'}
-            description={`${memberResult.total} ${effectiveMemberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
+            description={memberLoading || memberLoadError ? undefined : `${memberResult.total} ${effectiveMemberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
             actions={
               <div className="row">
                 <Button type="button" variant="outline" onClick={() => void downloadCsv('members')}>
@@ -768,8 +824,8 @@ export function MembersPage({
                 </Button>
               </div>
             )}
-            {memberResult.items.length === 0 ? (
-              <EmptyState title="لا توجد أعضاء." />
+            {memberLoading ? <LoadingState label="جارٍ تحميل الأعضاء..." /> : memberLoadError ? <ErrorState message={memberLoadError} onRetry={load} /> : memberResult.items.length === 0 ? (
+              <EmptyState title="لا يوجد أعضاء لعرضهم." action={canManage ? <Button onClick={() => setModal('member')}>إضافة عضو</Button> : undefined} />
             ) : (
               <div className="table-wrap">
                 <Table>
@@ -825,7 +881,7 @@ export function MembersPage({
                                   variant="ghost"
                                   size="sm"
                                   disabled={busy}
-                                  onClick={() => void regenerateCode(member)}
+                                  onClick={() => setPendingMemberAction({ kind: 'code', member })}
                                 >
                                   توليد
                                 </Button>
@@ -847,7 +903,7 @@ export function MembersPage({
                                   variant={member.status === 'ACTIVE' ? 'destructive' : 'default'}
                                   size="sm"
                                   disabled={busy}
-                                  onClick={() => void changeMemberStatus(member)}
+                                  onClick={() => setPendingMemberAction({ kind: 'status', member })}
                                 >
                                   {member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'}
                                 </Button>
@@ -857,7 +913,7 @@ export function MembersPage({
                                 variant="ghost"
                                 size="sm"
                                 disabled={busy}
-                                onClick={() => void changeMemberRole(member)}
+                                onClick={() => setPendingMemberAction({ kind: 'role', member })}
                               >
                                 {member.role === 'STUDENT' ? 'تحويل لمعلم' : 'تحويل لطالب'}
                               </Button>
@@ -870,7 +926,7 @@ export function MembersPage({
                 </Table>
               </div>
             )}
-            <Pagination
+            {!memberLoading && !memberLoadError && <Pagination
               {...memberResult}
               pageSize={memberPageSize}
               onPageChange={setMemberPage}
@@ -878,7 +934,7 @@ export function MembersPage({
                 setMemberPageSize(size);
                 setMemberPage(1);
               }}
-            />
+            />}
           </PageSection>
         </div>
       )}
@@ -890,12 +946,13 @@ export function MembersPage({
       )}
 
       {modal === 'class' && (
-        <Modal title={editingClassId ? 'تعديل الصف' : 'صف جديد'} onClose={closeModal}>
+        <Modal title={editingClassId ? 'تعديل الصف' : 'صف جديد'} onClose={closeModal} dirty={dirty} busy={busy}>
+          <ErrorBanner error={error} />
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="اسم الصف"><Input required minLength={2} value={classForm.name} onChange={(e) => setClassForm({ ...classForm, name: e.target.value })} /></Field>
             <Field label="المرحلة (اختياري)"><Input value={classForm.grade} onChange={(e) => setClassForm({ ...classForm, grade: e.target.value })} /></Field>
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <ModalCancel disabled={busy} />
               <BusyButton type="submit" busy={busy}>{editingClassId ? 'حفظ التعديلات' : 'حفظ'}</BusyButton>
             </div>
           </form>
@@ -903,14 +960,18 @@ export function MembersPage({
       )}
 
       {modal === 'member' && (
-        <Modal title="عضو جديد" onClose={closeModal}>
+        <Modal title="عضو جديد" onClose={closeModal} dirty={dirty} busy={busy}>
+          <ErrorBanner error={error} />
+          <ErrorBanner error={classOptionsError} onRetry={load} />
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="الاسم"><Input required minLength={2} value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} /></Field>
             <Field label="الإيميل"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
-            <Field label="الدور">
-              <NativeSelect value={memberForm.role} onChange={(e) => setMemberForm({ ...memberForm, role: e.target.value as MembershipRole })}>
-                {roleOptions.map((role) => <option key={role} value={role}>{ROLE_LABELS[role]}</option>)}
-              </NativeSelect>
+            <Field label="الدور" className="md:col-span-2">
+              {roleOptions.length === 1 ? <Badge>{ROLE_LABELS[roleOptions[0]]}</Badge> : <RadioGroup
+                cards name="new-member-role" value={memberForm.role}
+                onValueChange={(role) => setMemberForm({ ...memberForm, role })}
+                options={roleOptions.map((role) => ({ value: role, label: ROLE_LABELS[role] }))}
+              />}
             </Field>
             <Field label="الصف">
               <SearchableSelect
@@ -924,7 +985,7 @@ export function MembersPage({
                 onValueChange={(classGroupId) =>
                   setMemberForm({ ...memberForm, classGroupId })
                 }
-                options={classResult.items.map((item) => ({
+                options={classOptions.map((item) => ({
                   value: item.id,
                   label: item.name,
                 }))}
@@ -940,7 +1001,7 @@ export function MembersPage({
               </Field>
             )}
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <ModalCancel disabled={busy} />
               <BusyButton type="submit" busy={busy}>حفظ</BusyButton>
             </div>
           </form>
@@ -948,24 +1009,30 @@ export function MembersPage({
       )}
 
       {modal === 'import' && (
-        <Modal title="استيراد طلاب من CSV" onClose={closeModal} wide>
+        <Modal title="استيراد طلاب من CSV" onClose={closeModal} wide dirty={dirty} busy={busy}>
+          <ErrorBanner error={error} />
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="ملف CSV" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري). تظهر رموز الدخول في جدول الأعضاء بعد الاستيراد.">
+            <Field label="ملف CSV" className="md:col-span-2" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري). تظهر رموز الدخول في جدول الأعضاء بعد الاستيراد.">
               <FileDropzone
                 label="اختر ملف CSV"
                 hint="ملف CSV بصيغة UTF-8"
                 accept=".csv,text/csv"
-                value={null}
+                value={importFile}
+                disabled={busy}
                 onChange={(file) => {
                   if (file) void readFile(file);
+                  else {
+                    setImportFile(null);
+                    setCsv('');
+                  }
                 }}
               />
             </Field>
-            <Field label="أو الصق محتوى الملف">
-              <Textarea dir="ltr" rows={6} value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="احمد,ahmad@example.com,أول متوسط" />
+            <Field label="أو الصق محتوى الملف" className="md:col-span-2">
+              <Textarea dir="ltr" rows={6} value={csv} onChange={(e) => { setCsv(e.target.value); setImportFile(null); }} placeholder="احمد,ahmad@example.com,أول متوسط" />
             </Field>
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <ModalCancel disabled={busy} />
               <BusyButton type="submit" busy={busy} disabled={!csv.trim()}>استيراد</BusyButton>
             </div>
           </form>
@@ -973,20 +1040,20 @@ export function MembersPage({
       )}
 
       {modal === 'bulk' && (
-        <Modal title={`عمليات جماعية (${selectedMemberIds.length})`} onClose={closeModal} wide>
+        <Modal title={`عمليات جماعية (${selectedMemberIds.length})`} onClose={closeModal} wide dirty={dirty} busy={busy}>
+          <ErrorBanner error={error} />
+          <ErrorBanner error={classOptionsError} onRetry={load} />
+          <SuccessBanner message={notice} />
           <form className="form-grid" onSubmit={(event) => void submitBulk(event)}>
-            <Field label="الإجراء">
-              <NativeSelect
+            <Field label="الإجراء" className="md:col-span-2">
+              <SegmentedToggle
                 value={bulkForm.action}
-                onChange={(event) => setBulkForm({ ...bulkForm, action: event.target.value as BulkActionKind })}
-              >
-                {BULK_ACTIONS.map((action) => (
-                  <option key={action.value} value={action.value}>{action.label}</option>
-                ))}
-              </NativeSelect>
+                onChange={(action) => setBulkForm({ ...bulkForm, action })}
+                options={BULK_ACTIONS}
+              />
             </Field>
             {bulkForm.action === 'DEACTIVATE' && (
-              <Field label="سبب الإيقاف (اختياري)">
+              <Field label="سبب الإيقاف (اختياري)" className="md:col-span-2">
                 <Textarea
                   rows={2}
                   value={bulkForm.reason}
@@ -1005,34 +1072,33 @@ export function MembersPage({
                   emptyMessage="لا توجد صفوف"
                   value={bulkForm.classGroupId}
                   onValueChange={(classGroupId) => setBulkForm({ ...bulkForm, classGroupId })}
-                  options={classResult.items.map((item) => ({ value: item.id, label: item.name }))}
+                  options={classOptions.map((item) => ({ value: item.id, label: item.name }))}
                 />
               </Field>
             )}
             {bulkForm.action === 'SET_ROLE' && (
               <Field label="الدور الجديد">
-                <NativeSelect
+                <RadioGroup
+                  cards name="bulk-member-role"
                   value={bulkForm.role}
-                  onChange={(event) => setBulkForm({ ...bulkForm, role: event.target.value as ChangeableRole })}
-                >
-                  {CHANGEABLE_ROLES.map((role) => (
-                    <option key={role} value={role}>{ROLE_LABELS[role]}</option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(role) => setBulkForm({ ...bulkForm, role })}
+                  options={CHANGEABLE_ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] }))}
+                />
               </Field>
             )}
-            <Field label="معاينة قبل التنفيذ" hint="تتحقق المعاينة من كل صف دون تعديل أي بيانات.">
-              <SegmentedToggle
+            <Field label="طريقة التنفيذ" className="md:col-span-2">
+              <RadioGroup
+                cards name="bulk-execution-mode"
                 value={bulkForm.dryRun ? 'yes' : 'no'}
-                onChange={(value) => setBulkForm({ ...bulkForm, dryRun: value === 'yes' })}
+                onValueChange={(value) => setBulkForm({ ...bulkForm, dryRun: value === 'yes' })}
                 options={[
-                  { value: 'yes', label: 'نعم — معاينة فقط' },
-                  { value: 'no', label: 'لا — تنفيذ مباشر' },
+                  { value: 'yes', label: 'معاينة فقط', description: 'التحقق من الأعضاء دون تعديل أي بيانات.' },
+                  { value: 'no', label: 'تنفيذ التغييرات', description: 'تُطبّق التغييرات عند الضغط على تنفيذ.' },
                 ]}
               />
             </Field>
             {bulkResult && (
-              <div className="list">
+              <div className="list md:col-span-2" role="status">
                 <div className="list-item">
                   <strong>{bulkResult.dryRun ? 'نتيجة المعاينة' : 'نتيجة التنفيذ'}</strong>
                   <span>{bulkResult.succeeded} ناجح · {bulkResult.failed} فاشل</span>
@@ -1048,7 +1114,7 @@ export function MembersPage({
               </div>
             )}
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <ModalCancel disabled={busy} />
               <BusyButton type="submit" busy={busy} disabled={selectedMemberIds.length === 0}>
                 {bulkForm.dryRun ? 'معاينة' : 'تنفيذ'}
               </BusyButton>
@@ -1058,7 +1124,9 @@ export function MembersPage({
       )}
 
       {modal === 'promote' && (
-        <Modal title="ترقية الطلاب" onClose={closeModal}>
+        <Modal title="ترقية الطلاب" onClose={closeModal} dirty={dirty} busy={busy}>
+          <ErrorBanner error={error} />
+          <ErrorBanner error={classOptionsError} onRetry={load} />
           <form className="form-grid" onSubmit={(event) => void submitPromotion(event)}>
             <Field label="الطلاب المحددون">
               <div className="list max-h-40 overflow-y-auto">
@@ -1079,13 +1147,13 @@ export function MembersPage({
                 onValueChange={(targetClassGroupId) =>
                   setPromotionForm({ ...promotionForm, targetClassGroupId })
                 }
-                options={classResult.items.map((item) => ({ value: item.id, label: item.name }))}
+                options={classOptions.map((item) => ({ value: item.id, label: item.name }))}
               />
             </Field>
             <Field label="الفصل الدراسي"><Input required minLength={2} value={promotionForm.period} onChange={(event) => setPromotionForm({ ...promotionForm, period: event.target.value })} /></Field>
             <Field label="السبب (اختياري)"><Textarea rows={2} value={promotionForm.reason} onChange={(event) => setPromotionForm({ ...promotionForm, reason: event.target.value })} /></Field>
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={closeModal}>إلغاء</Button>
+              <ModalCancel disabled={busy} />
               <BusyButton type="submit" busy={busy}>ترقية</BusyButton>
             </div>
           </form>
@@ -1093,20 +1161,45 @@ export function MembersPage({
       )}
 
       {promotingClass && (
-        <Modal title={`ترقية الصف «${promotingClass.name}»`} onClose={() => setPromotingClass(null)}>
+        <Modal title={`ترقية الصف «${promotingClass.name}»`} onClose={() => setPromotingClass(null)} dirty={dirty} busy={busy}>
+          <ErrorBanner error={error} />
           <form className="form-grid" onSubmit={(event) => void submitClassPromotion(event)}>
             <Field label="الاسم الجديد"><Input required minLength={2} value={classPromotionForm.name} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, name: event.target.value })} /></Field>
             <Field label="المرحلة الجديدة" hint="اتركها فارغة لإزالة المرحلة"><Input value={classPromotionForm.grade} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, grade: event.target.value })} /></Field>
             <Field label="الفصل الدراسي"><Input required minLength={2} value={classPromotionForm.period} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, period: event.target.value })} /></Field>
             <Field label="السبب (اختياري)"><Textarea rows={2} value={classPromotionForm.reason} onChange={(event) => setClassPromotionForm({ ...classPromotionForm, reason: event.target.value })} /></Field>
             <div className="form-actions">
-              <Button type="button" variant="ghost" onClick={() => setPromotingClass(null)}>إلغاء</Button>
+              <ModalCancel disabled={busy} />
               <BusyButton type="submit" busy={busy}>ترقية الصف</BusyButton>
             </div>
           </form>
         </Modal>
       )}
 
+      <ConfirmDialog
+        open={Boolean(pendingMemberAction)}
+        onOpenChange={(open) => { if (!open) setPendingMemberAction(null); }}
+        title={pendingMemberAction?.kind === 'code' ? 'تجديد رمز دخول الطالب' : pendingMemberAction?.kind === 'role' ? 'تغيير دور العضو' : 'تغيير حالة الطالب'}
+        description={pendingMemberAction
+          ? pendingMemberAction.kind === 'code'
+            ? `سيُولَّد رمز جديد للطالب «${pendingMemberAction.member.user.name}». سيحل محل رمز الدخول الحالي.`
+            : pendingMemberAction.kind === 'role'
+              ? `سيتغير دور «${pendingMemberAction.member.user.name}» إلى ${ROLE_LABELS[pendingMemberAction.member.role === 'STUDENT' ? 'SCHOOL_TEACHER' : 'STUDENT']}.`
+              : `سيتم ${pendingMemberAction.member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'} «${pendingMemberAction.member.user.name}». الإيقاف ينهي جلسات الدخول الحالية.`
+          : undefined}
+        busy={busy}
+        error={error}
+        onConfirm={async () => {
+          if (!pendingMemberAction || busy) return;
+          const { kind, member } = pendingMemberAction;
+          const succeeded = kind === 'code'
+            ? await regenerateCode(member)
+            : kind === 'role'
+              ? await changeMemberRole(member)
+              : await changeMemberStatus(member);
+          if (succeeded) setPendingMemberAction(null);
+        }}
+      />
       <ConfirmDialog
         open={Boolean(pendingClassDeletion)}
         onOpenChange={(open) => {
@@ -1120,6 +1213,7 @@ export function MembersPage({
         }
         confirmLabel="حذف الصف"
         busy={busy}
+        error={error}
         onConfirm={() => void removeClass()}
       />
     </div>

@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Pencil, Plus, RefreshCw, Trash2, UsersRound, X } from 'lucide-react';
 import { api, courseRunsApi, formatDate } from '../api/client';
+import { fetchAllPages } from '../api/pagination';
+import { useFormChanges } from '../lib/useFormChanges';
 import type {
   ClassGroup,
   Course,
@@ -13,7 +15,7 @@ import type {
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { PageHeader, PageSection } from '@/components/system';
+import { BusyButton, EmptyState, ErrorState, LoadingState, PageHeader, PageSection } from '@/components/system';
 import { StatusBadge } from '../components/StatusBadge';
 import {
   Button,
@@ -23,7 +25,9 @@ import {
   Field,
   Input,
   Modal,
+  ModalCancel,
   NativeSelect,
+  RadioGroup,
   Pagination,
   SearchableSelect,
   SuccessBanner,
@@ -80,15 +84,6 @@ function emptyPage<T>(pageSize: number): Paginated<T> {
   return { items: [], total: 0, page: 1, pageSize, totalPages: 1 };
 }
 
-async function fetchAllPages<T>(loadPage: (page: number) => Promise<Paginated<T>>): Promise<T[]> {
-  const first = await loadPage(1);
-  const items = [...first.items];
-  for (let page = 2; page <= first.totalPages; page += 1) {
-    items.push(...(await loadPage(page)).items);
-  }
-  return items;
-}
-
 function SelectionChips({
   labels,
   onRemove,
@@ -102,11 +97,11 @@ function SelectionChips({
   return (
     <div className="flex flex-wrap gap-2">
       {labels.map((item) => (
-        <span key={item.id} className="inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs">
-          {item.label}
+        <span key={item.id} className="inline-flex min-w-0 max-w-full items-center gap-2 rounded-md bg-accent py-1 ps-3 pe-1 text-sm text-accent-foreground">
+          <span className="min-w-0 wrap-anywhere">{item.label}</span>
           <button
             type="button"
-            className="flex min-h-6 min-w-6 items-center justify-center rounded p-0.5 text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-md text-muted-foreground hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
             aria-label={`إزالة ${item.label}`}
             onClick={() => onRemove(item.id)}
           >
@@ -167,15 +162,25 @@ export function CourseRunsPage({
   const [pendingStudentIds, setPendingStudentIds] = useState<string[]>([]);
   const [pendingInstructorIds, setPendingInstructorIds] = useState<string[]>([]);
   const [pendingRemoval, setPendingRemoval] = useState<PendingRemoval>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [optionsError, setOptionsError] = useState<string | null>(null);
+  const [optionsLoading, setOptionsLoading] = useState(true);
+  const listRequest = useRef(0);
+  const optionsRequest = useRef(0);
+  const { dirty, markSaved } = useFormChanges(form, modal ? `${modal}:${detail?.id ?? 'new'}` : null);
 
   const loadOptions = useCallback(async () => {
+    const current = ++optionsRequest.current;
     if (!schoolId) {
       setCourses([]);
       setClasses([]);
       setStudents([]);
       setInstructorOptions([]);
+      setOptionsLoading(false);
       return;
     }
+    setOptionsLoading(true);
+    setOptionsError(null);
     try {
       const [allCourses, allClasses, allStudents, eligibleInstructors] = await Promise.all([
         fetchAllPages<Course>((page) =>
@@ -195,6 +200,7 @@ export function CourseRunsPage({
           courseRunsApi.eligibleInstructors(schoolId, { page, pageSize: MAX_PAGE_SIZE }),
         ),
       ]);
+      if (current !== optionsRequest.current) return;
       setCourses(allCourses);
       setClasses(allClasses);
       setStudents(allStudents);
@@ -206,17 +212,21 @@ export function CourseRunsPage({
         })),
       );
     } catch (err: unknown) {
-      setError(errorText(err));
+      if (current === optionsRequest.current) setOptionsError(errorText(err));
+    } finally {
+      if (current === optionsRequest.current) setOptionsLoading(false);
     }
   }, [schoolId]);
 
   const load = useCallback(async () => {
+    const current = ++listRequest.current;
     if (!schoolId) {
       setResult(emptyPage<CourseRunSummary>(pageSize));
+      setLoading(false);
       return;
     }
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const params = new URLSearchParams({
         page: String(page),
@@ -227,19 +237,24 @@ export function CourseRunsPage({
       if (statusFilter) params.set('status', statusFilter);
       if (instructorFilter) params.set('instructorId', instructorFilter);
       const next = await courseRunsApi.list(schoolId, Object.fromEntries(params));
+      if (current !== listRequest.current) return;
       setResult(next);
       if (next.totalPages > 0 && page > next.totalPages) setPage(next.totalPages);
     } catch (err: unknown) {
-      setError(errorText(err));
+      if (current === listRequest.current) setLoadError(errorText(err));
     } finally {
-      setLoading(false);
+      if (current === listRequest.current) setLoading(false);
     }
   }, [schoolId, page, pageSize, query, courseFilter, statusFilter, instructorFilter]);
 
   useEffect(() => {
     void load();
+    return () => { ++listRequest.current; };
+  }, [load]);
+  useEffect(() => {
     void loadOptions();
-  }, [load, loadOptions]);
+    return () => { ++optionsRequest.current; };
+  }, [loadOptions]);
 
   useEffect(() => {
     setPage(1);
@@ -284,6 +299,7 @@ export function CourseRunsPage({
   const openEdit = async (runId: string) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const next = await courseRunsApi.get(schoolId, runId);
       setDetail(next);
@@ -323,7 +339,7 @@ export function CourseRunsPage({
 
   const save = async (event: FormEvent) => {
     event.preventDefault();
-    if (!canManage) return;
+    if (!canManage || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -351,6 +367,7 @@ export function CourseRunsPage({
         });
         setDetail(updated);
         setNotice(`تم حفظ المجموعة «${updated.name}».`);
+        markSaved();
       }
       await load();
       onChanged?.();
@@ -433,7 +450,7 @@ export function CourseRunsPage({
   const instructorPickOptions = instructorOptions.filter(
     (option) =>
       option.value !== form.leadInstructorId &&
-      !form.additionalInstructorIds.includes(option.value),
+      !(modal === 'edit' ? detail?.instructors.some((item) => item.userId === option.value) : form.additionalInstructorIds.includes(option.value)),
   );
 
   const content = (
@@ -463,6 +480,8 @@ export function CourseRunsPage({
               value={queryInput}
               maxLength={80}
               placeholder="اسم المجموعة أو الدورة"
+              type="search"
+              aria-label="اسم المجموعة أو الدورة"
               onChange={(event) => setQueryInput(event.target.value)}
             />
             <Button type="submit" variant="outline" size="sm">بحث</Button>
@@ -512,8 +531,8 @@ export function CourseRunsPage({
         </Field>
       </div>
 
-      {result.items.length === 0 ? (
-        <Empty>{loading ? 'جارٍ تحميل المجموعات...' : 'لا توجد مجموعات تدريبية مطابقة.'}</Empty>
+      {loading ? <LoadingState label="جارٍ تحميل المجموعات..." /> : loadError ? <ErrorState message={loadError} onRetry={() => void load()} /> : result.items.length === 0 ? (
+        <EmptyState title="لا توجد مجموعات تدريبية مطابقة." description="غيّر نطاق البحث، أو أنشئ مجموعة إذا كانت هذه أول مجموعة للمدرسة." />
       ) : (
         <div className="table-wrap overflow-x-auto">
           <Table>
@@ -559,7 +578,7 @@ export function CourseRunsPage({
           </Table>
         </div>
       )}
-      <Pagination
+      {!loading && !loadError && <Pagination
         page={result.page}
         pageSize={result.pageSize}
         total={result.total}
@@ -569,7 +588,7 @@ export function CourseRunsPage({
           setPageSize(size);
           setPage(1);
         }}
-      />
+      />}
     </PageSection>
   );
 
@@ -596,8 +615,9 @@ export function CourseRunsPage({
           }
         />
       )}
-      <ErrorBanner error={error} />
-      <SuccessBanner message={notice} />
+      {!modal && <ErrorBanner error={error} />}
+      {!modal && <SuccessBanner message={notice} />}
+      {!modal && <ErrorBanner error={optionsError} onRetry={() => void loadOptions()} />}
       {content}
 
       {modal && (
@@ -605,7 +625,13 @@ export function CourseRunsPage({
           title={modal === 'create' ? 'مجموعة تدريبية جديدة' : `تفاصيل ${detail?.name ?? 'المجموعة'}`}
           onClose={() => setModal(null)}
           wide
+          dirty={dirty || pendingClassIds.length > 0 || pendingStudentIds.length > 0 || pendingInstructorIds.length > 0}
+          busy={busy}
         >
+          <ErrorBanner error={error} />
+          <SuccessBanner message={notice} />
+          <ErrorBanner error={optionsError} onRetry={() => void loadOptions()} />
+          {optionsLoading && <p role="status" className="mb-4 text-sm text-muted-foreground">جارٍ تحميل خيارات المدرسة والمحاضرين...</p>}
           <form className="form-grid" onSubmit={(event) => void save(event)}>
             <Field label="اسم المجموعة">
               <Input
@@ -621,7 +647,7 @@ export function CourseRunsPage({
               <SearchableSelect
                 options={courses.map((course) => ({ value: course.id, label: course.title }))}
                 value={form.courseId}
-                disabled={modal === 'edit' || !canManage}
+                disabled={modal === 'edit' || !canManage || optionsLoading || Boolean(optionsError)}
                 required
                 onValueChange={(value) => setForm((current) => ({ ...current, courseId: value }))}
               />
@@ -634,27 +660,25 @@ export function CourseRunsPage({
                 onChange={(event) => setForm((current) => ({ ...current, period: event.target.value }))}
               />
             </Field>
-            <Field label="الحالة">
-              <NativeSelect
+            <Field label="الحالة" className="md:col-span-2">
+              <RadioGroup
+                cards name="course-run-status"
                 value={form.status}
                 disabled={!canManage}
-                onChange={(event) =>
+                onValueChange={(status) =>
                   setForm((current) => ({
                     ...current,
-                    status: event.target.value as CourseRunStatus,
+                    status,
                   }))
                 }
-              >
-                {STATUSES.map((status) => (
-                  <option key={status} value={status}>{statusLabel(status, 'courseRun')}</option>
-                ))}
-              </NativeSelect>
+                options={STATUSES.map((status) => ({ value: status, label: statusLabel(status, 'courseRun') }))}
+              />
             </Field>
             <Field label="المحاضر الرئيسي">
               <SearchableSelect
                 options={instructorOptions.map((option) => option)}
                 value={form.leadInstructorId}
-                disabled={!canManage}
+                disabled={!canManage || optionsLoading || Boolean(optionsError)}
                 required
                 onValueChange={(value) =>
                   setForm((current) => ({
@@ -668,6 +692,7 @@ export function CourseRunsPage({
 
             {modal === 'create' && (
               <>
+                <h3 className="m-0 border-t pt-4 text-lg font-bold md:col-span-2">أعضاء المجموعة</h3>
                 <Field label="إضافة صفوف كاملة" hint="يمكن اختيار أكثر من صف في المجموعة الواحدة">
                   <SearchableSelect
                     options={classOptions}
@@ -765,12 +790,12 @@ export function CourseRunsPage({
 
             {canManage && (
               <div className="form-actions">
-                <Button type="button" variant="ghost" onClick={() => setModal(null)}>
+                <ModalCancel disabled={busy}>
                   إغلاق
-                </Button>
-                <Button type="submit" disabled={busy || !form.courseId || !form.leadInstructorId}>
-                  {busy ? 'جارٍ الحفظ...' : modal === 'create' ? 'إنشاء المجموعة' : 'حفظ التعديلات'}
-                </Button>
+                </ModalCancel>
+                <BusyButton type="submit" busy={busy} busyLabel="جارٍ الحفظ..." disabled={optionsLoading || Boolean(optionsError) || !form.courseId || !form.leadInstructorId}>
+                  {modal === 'create' ? 'إنشاء المجموعة' : 'حفظ التعديلات'}
+                </BusyButton>
               </div>
             )}
           </form>
@@ -808,7 +833,7 @@ export function CourseRunsPage({
                               {canManage && (
                                 <Button
                                   type="button"
-                                  variant="ghost"
+                                  variant="destructive"
                                   size="icon-sm"
                                   aria-label={`إزالة ${member.student.name}`}
                                   onClick={() =>
@@ -916,7 +941,7 @@ export function CourseRunsPage({
                               {canManage && (
                                 <Button
                                   type="button"
-                                  variant="ghost"
+                                  variant="destructive"
                                   size="icon-sm"
                                   aria-label={`إزالة ${instructor.user.name}`}
                                   onClick={() =>
@@ -988,6 +1013,7 @@ export function CourseRunsPage({
         description={`سيُزال «${pendingRemoval?.label ?? ''}» من هذه المجموعة التدريبية فقط.`}
         confirmLabel="إزالة"
         busy={busy}
+        error={error}
         onConfirm={() => void confirmRemoval()}
       />
     </div>
