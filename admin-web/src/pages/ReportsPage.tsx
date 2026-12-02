@@ -6,12 +6,11 @@ import { useAuth } from '../auth/AuthProvider';
 import { hasPlatformPermission } from '../components/Layout';
 import {
   Button,
-  Card,
-  Empty,
   ErrorBanner,
   Field,
   Input,
   NativeSelect,
+  SearchableSelect,
   Pagination,
   Table,
   TableBody,
@@ -20,6 +19,7 @@ import {
   TableHeader,
   TableRow,
 } from '../components/ui';
+import { EmptyState, ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 
 const ALL_REPORT_KINDS: readonly ReportKind[] = [
   'students',
@@ -106,6 +106,7 @@ export function ReportsPage() {
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     if (!availableKinds.includes(kind)) setKind(availableKinds[0]);
@@ -143,7 +144,7 @@ export function ReportsPage() {
     return () => {
       active = false;
     };
-  }, [kind, schoolId, from, to, page, pageSize, canPickSchool, mustPickSchool]);
+  }, [kind, schoolId, from, to, page, pageSize, canPickSchool, mustPickSchool, refresh]);
 
   const changeKind = (next: ReportKind) => {
     setKind(next);
@@ -179,127 +180,72 @@ export function ReportsPage() {
         : 'تقتصر التقارير على مدرستك';
 
   return (
-    <div dir="rtl" className="space-y-4">
-      <Card
-        title="التقارير"
-        subtitle={`${numberFormat.format(result.total)} سجل · الأرقام لاتينية`}
-        actions={
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => void download()}
-            disabled={downloading || (mustPickSchool && !schoolId)}
-          >
-            {downloading ? 'جارٍ التنزيل...' : 'تنزيل CSV'}
-          </Button>
-        }
+    <div className="page-stack">
+      <PageHeader title="التقارير" description="استعرض البيانات ضمن نطاق محدد، ثم نزّل التقرير عند الحاجة."
+        actions={<Button type="button" variant="outline" onClick={() => void download()} disabled={downloading || (mustPickSchool && !schoolId)}>
+          {downloading ? 'جارٍ التنزيل...' : 'تنزيل CSV'}
+        </Button>} />
+      <PageSection
+        title="نطاق التقرير"
+        description={scopeHint}
       >
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid items-end gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Field label="نوع التقرير">
             <NativeSelect value={kind} onChange={(event) => changeKind(event.target.value as ReportKind)}>
-              {availableKinds.map((option) => (
-                <option key={option} value={option}>
-                  {REPORT_LABELS[option]}
-                </option>
-              ))}
+              {availableKinds.map((option) => <option key={option} value={option}>{REPORT_LABELS[option]}</option>)}
             </NativeSelect>
           </Field>
-          {canPickSchool && (
-            <Field label="المدرسة" hint={schoolsError ?? scopeHint}>
-              <NativeSelect
-                value={schoolId}
-                onChange={(event) => {
-                  setSchoolId(event.target.value);
-                  setPage(1);
-                }}
-              >
-                <option value="">{isOwner ? 'كل المدارس' : 'اختر المدرسة'}</option>
-                {schools.map((school) => (
-                  <option key={school.id} value={school.id}>
-                    {school.name}
-                  </option>
-                ))}
-              </NativeSelect>
-            </Field>
-          )}
-          <Field label="من تاريخ">
-            <Input
-              type="date"
-              value={from}
-              max={to || undefined}
-              onChange={(event) => {
-                setFrom(event.target.value);
-                setPage(1);
-              }}
+          {canPickSchool && <Field label="المدرسة" hint={schoolsError ?? undefined}>
+            <SearchableSelect
+              options={schools.map((school) => ({ value: school.id, label: school.name }))}
+              value={schoolId}
+              onValueChange={(id) => { setSchoolId(id); setPage(1); }}
+              placeholder={isOwner ? 'كل المدارس' : 'اختر المدرسة'}
+              searchPlaceholder="ابحث عن مدرسة..."
+              disabled={schoolsLoading}
+              clearable
+              clearLabel={isOwner ? 'كل المدارس' : 'مسح الاختيار'}
+              label="المدرسة"
             />
+          </Field>}
+          <Field label="من تاريخ">
+            <Input type="date" value={from} max={to || undefined} onChange={(event) => { setFrom(event.target.value); setPage(1); }} />
           </Field>
           <Field label="إلى تاريخ">
-            <Input
-              type="date"
-              value={to}
-              min={from || undefined}
-              onChange={(event) => {
-                setTo(event.target.value);
-                setPage(1);
-              }}
-            />
+            <Input type="date" value={to} min={from || undefined} onChange={(event) => { setTo(event.target.value); setPage(1); }} />
           </Field>
         </div>
-
-        <ErrorBanner error={error ?? downloadError ?? (canPickSchool ? schoolsError : null)} />
-
-        {loading ? (
-          <p className="py-8 text-center text-sm text-muted-foreground">جارٍ تحميل التقرير...</p>
+        <ErrorBanner error={downloadError ?? (canPickSchool ? schoolsError : null)} />
+      </PageSection>
+      <PageSection
+        title={REPORT_LABELS[kind]}
+        description={loading || error || (mustPickSchool && !schoolId) ? undefined : `${numberFormat.format(result.total)} سجل · الأرقام لاتينية`}
+      >
+        {mustPickSchool && !schoolId ? (
+          <EmptyState title="اختر مدرسة لعرض التقرير" description="تُعرض البيانات بعد تحديد المدرسة ضمن الصلاحيات المتاحة لك." />
+        ) : loading ? (
+          <LoadingState label="جارٍ تحميل التقرير..." />
+        ) : error ? (
+          <ErrorState message={error} onRetry={() => setRefresh((value) => value + 1)} />
         ) : result.items.length === 0 ? (
-          <Empty>لا توجد بيانات لهذا التقرير في النطاق المحدد</Empty>
+          <EmptyState title="لا توجد بيانات في النطاق المحدد" description="جرّب تغيير التاريخ أو نوع التقرير." />
         ) : (
-          <div className="overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  {result.columns.map((column) => (
-                    <TableHead key={column.key} className="whitespace-nowrap text-start">
-                      {column.label}
-                    </TableHead>
-                  ))}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {result.items.map((row, index) => (
-                  <TableRow key={`${result.kind}-${index}`}>
-                    {result.columns.map((column) => (
-                      <TableCell
-                        key={column.key}
-                        dir={column.numeric ? 'ltr' : undefined}
-                        className={
-                          column.numeric ? 'whitespace-nowrap font-mono tabular-nums' : 'whitespace-nowrap'
-                        }
-                      >
-                        {display(row[column.key])}
-                      </TableCell>
-                    ))}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+          <Table aria-label={REPORT_LABELS[kind]}>
+            <TableHeader><TableRow>
+              {result.columns.map((column) => <TableHead key={column.key}>{column.label}</TableHead>)}
+            </TableRow></TableHeader>
+            <TableBody>{result.items.map((row, index) => <TableRow key={`${result.kind}-${index}`}>
+              {result.columns.map((column) => <TableCell key={column.key} dir={column.numeric ? 'ltr' : undefined} className={column.numeric ? 'font-mono tabular-nums' : undefined}>
+                {display(row[column.key])}
+              </TableCell>)}
+            </TableRow>)}</TableBody>
+          </Table>
         )}
-
-        <Pagination
-          page={result.page}
-          pageSize={result.pageSize}
-          total={result.total}
-          totalPages={result.totalPages}
-          onPageChange={setPage}
-          onPageSizeChange={(size) => {
-            setPageSize(size);
-            setPage(1);
-          }}
-        />
-        {schoolsLoading && canPickSchool && (
-          <p className="mt-2 text-xs text-muted-foreground">جارٍ تحميل قائمة المدارس...</p>
-        )}
-      </Card>
+        {!loading && !error && !(mustPickSchool && !schoolId) && <Pagination
+          page={result.page} pageSize={result.pageSize} total={result.total} totalPages={result.totalPages}
+          onPageChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+        />}
+      </PageSection>
     </div>
   );
 }

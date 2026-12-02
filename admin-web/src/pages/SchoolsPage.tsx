@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Download, Plus } from 'lucide-react';
 import { api, apiDownload } from '../api/client';
 import type { LiveDeliveryMode, Paginated, School } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { Badge, Button, ErrorBanner, errorText, Field, Input, Modal, Pagination, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
-import { PageHeader, PageSection, BusyButton, EmptyState } from '@/components/system';
+import { PageHeader, PageSection, BusyButton, EmptyState, LoadingState, ErrorState } from '@/components/system';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
   PLATFORM_ONLY: 'مدرسو المنصة فقط',
@@ -47,21 +47,28 @@ export function SchoolsPage({
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState<Form>(EMPTY_FORM);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const request = useRef(0);
 
   const load = useCallback((targetPage = page) => {
+    const current = ++request.current;
+    setLoading(true);
     const params = new URLSearchParams({ page: String(targetPage), pageSize: String(pageSize) });
     api<Paginated<School>>(`/schools?${params.toString()}`)
       .then((data) => {
+        if (current !== request.current) return;
         setResult(data);
         setError(null);
       })
       .catch((err: unknown) => {
+        if (current !== request.current) return;
         setResult({ items: [], total: 0, page: targetPage, pageSize, totalPages: 1 });
         setError(errorText(err));
-      });
+      })
+      .finally(() => { if (current === request.current) setLoading(false); });
   }, [page, pageSize]);
 
-  useEffect(load, [load]);
+  useEffect(() => { load(); return () => { ++request.current; }; }, [load]);
 
   useEffect(() => {
     if (initialAction === 'create-school') {
@@ -72,6 +79,7 @@ export function SchoolsPage({
 
   const create = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -132,11 +140,11 @@ export function SchoolsPage({
       />
 
       <SuccessBanner message={notice} />
-      <ErrorBanner error={error} />
+      {showForm && <ErrorBanner error={error} />}
 
-      <PageSection title="قائمة المدارس" description={`${result.total} مدرسة`}>
-        {result.items.length === 0 ? (
-          <EmptyState title="لا توجد مدارس لعرضها." />
+      <PageSection title="قائمة المدارس" description={loading || error ? undefined : `${result.total} مدرسة`}>
+        {loading ? <LoadingState label="جارٍ تحميل المدارس..." /> : error ? <ErrorState message={error} onRetry={() => load()} /> : result.items.length === 0 ? (
+          <EmptyState title="لا توجد مدارس لعرضها." action={isOwner ? <Button onClick={() => setShowForm(true)}>مدرسة جديدة</Button> : undefined} />
         ) : (
           <div className="table-wrap">
             <Table>
@@ -188,18 +196,19 @@ export function SchoolsPage({
             </Table>
           </div>
         )}
-        <Pagination
+        {!loading && !error && <Pagination
           {...result}
           onPageChange={setPage}
           onPageSizeChange={(size) => {
             setPageSize(size);
             setPage(1);
           }}
-        />
+        />}
       </PageSection>
 
       {showForm && (
         <Modal title="إنشاء مدرسة" onClose={() => setShowForm(false)}>
+          <ErrorBanner error={error} />
           <form className="form-grid" onSubmit={(event) => void create(event)}>
             <Field label="اسم المدرسة">
               <Input required minLength={2} value={form.name} onChange={(e) => set('name', e.target.value)} />
@@ -219,7 +228,7 @@ export function SchoolsPage({
             <Field label="العنوان (اختياري)">
               <Input value={form.address} onChange={(e) => set('address', e.target.value)} />
             </Field>
-            <Field label="نمط تسليم اللقاءات" hint="يمكن تعديله لاحقاً من صفحة المدرسة">
+            <Field label="نمط تسليم اللقاءات" hint="يمكن تعديله لاحقاً من صفحة المدرسة" className="md:col-span-2">
               <SegmentedToggle
                 value={form.liveDeliveryMode}
                 onChange={(value) => set('liveDeliveryMode', value as LiveDeliveryMode)}

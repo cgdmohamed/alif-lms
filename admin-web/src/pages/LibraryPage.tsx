@@ -179,6 +179,13 @@ export function LibraryPage({
       .catch((err: unknown) => setError(errorText(err)));
   }, []);
 
+  useEffect(() => {
+    if (!detail?.id || !window.matchMedia('(max-width: 1279px)').matches) return;
+    const workspace = document.getElementById('course-authoring');
+    workspace?.focus({ preventScroll: true });
+    workspace?.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }, [detail?.id]);
+
   const loadCategories = useCallback(() => {
     api<CourseCategory[]>('/library/categories')
       .then(setCategories)
@@ -827,17 +834,18 @@ export function LibraryPage({
           />
         </div>
       ) : (
-      <div className="two-column">
+      <div className={detail ? 'grid min-w-0 items-start gap-6 xl:grid-cols-[minmax(280px,0.8fr)_minmax(0,1.7fr)]' : 'grid min-w-0 gap-4'}>
         <PageSection title="الدورات" description={`${courseResult.total} دورة`}>
           {courseResult.items.length === 0 ? (
             <Empty>لا توجد دورات بعد.</Empty>
           ) : (
-            <div className="list">
+            <div id="course-list" className="list scroll-mt-36" role="list" tabIndex={-1} aria-label="الدورات المتاحة للتحرير">
               {courseResult.items.map((course) => (
                 <div
                   key={course.id}
-                  className={`flex items-start justify-between gap-3 rounded-lg border p-2 transition hover:border-primary/40 hover:bg-primary/5 ${
-                    detail?.id === course.id ? 'border-primary/50 bg-primary/5' : ''
+                  role="listitem"
+                  className={`flex min-w-0 items-start justify-between gap-3 border-b px-2 py-4 transition-colors last:border-b-0 hover:bg-secondary ${
+                    detail?.id === course.id ? 'rounded-md bg-accent' : ''
                   }`}
                 >
                   <div className="flex min-w-0 flex-1 items-start gap-3">
@@ -851,10 +859,12 @@ export function LibraryPage({
                       <Button
                         type="button"
                         variant="link"
-                        className="h-auto p-0 text-start"
+                        className="h-auto min-w-0 justify-start whitespace-normal p-0 text-start"
+                        aria-pressed={detail?.id === course.id}
+                        aria-controls="course-authoring"
                         onClick={() => loadDetail(course.id)}
                       >
-                        <strong className="line-clamp-1">{course.title}</strong>
+                        <strong className="wrap-anywhere">{course.title}</strong>
                       </Button>
                       <p className="muted tiny line-clamp-2">{course.description ?? 'لا يوجد وصف'}</p>
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -894,12 +904,19 @@ export function LibraryPage({
           />
         </PageSection>
 
+        <section id="course-authoring" tabIndex={-1} className={'min-w-0 scroll-mt-36 ' + (detail ? 'order-first xl:order-none' : '')} aria-label="مساحة تحرير الدورة">
         <PageSection
           title={detail?.title ?? 'تفاصيل الدورة'}
+          className={!detail ? 'border-0 bg-transparent !p-0' : undefined}
           description={detail ? `${detail.modules.length} وحدات · اسحب الوحدات وعناصر المحتوى لتغيير الترتيب` : 'اختر دورة من القائمة'}
           actions={
             isOwner && detail ? (
               <>
+                <Button type="button" variant="ghost" size="sm" className="xl:hidden" onClick={() => {
+                  const list = document.getElementById('course-list');
+                  list?.focus({ preventScroll: true });
+                  list?.scrollIntoView({ block: 'start', behavior: 'instant' });
+                }}>اختيار دورة أخرى</Button>
                 <Button type="button" size="sm" variant="outline" onClick={() => open('course', detail.id)}>
                   <Pencil className="size-4" aria-hidden />
                   تعديل بيانات الدورة
@@ -917,7 +934,7 @@ export function LibraryPage({
           }
         >
           {!detail ? (
-            <Empty>لم يتم اختيار دورة.</Empty>
+            <p className="text-sm text-muted-foreground">افتح اسم دورة لعرض الوحدات وأدوات تحرير المحتوى.</p>
           ) : (
             <>
               <div className="mb-4">
@@ -1175,6 +1192,7 @@ export function LibraryPage({
             </>
           )}
         </PageSection>
+        </section>
       </div>
       )}
 

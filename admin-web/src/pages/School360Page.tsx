@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Armchair,
-  Banknote,
   BookOpen,
   KeyRound,
   Pencil,
   Plus,
-  ReceiptText,
   RefreshCw,
   Settings2,
   UserCog,
   UsersRound,
-  Wallet,
 } from 'lucide-react';
 import { api, formatDate, formatSar } from '../api/client';
 import type {
@@ -26,6 +23,7 @@ import type {
   UpdatedMember,
 } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
+import { MetricBars } from '../components/MetricBars';
 import { ROLE_LABELS, type PageActionProps } from '../components/Layout';
 import { SchoolOperations } from '../components/SchoolOperations';
 import { CourseRunsPage } from './CourseRunsPage';
@@ -40,7 +38,7 @@ import {
   Field,
   Input,
   Modal,
-  NativeSelect,
+  SegmentedToggle,
   PageBack,
   Pagination,
   ProgressBar,
@@ -506,7 +504,7 @@ export function School360Page({
                 <div><span className="muted">إيميل التواصل</span><strong dir="ltr">{profile.school.contactEmail ?? '—'}</strong></div>
                 <div><span className="muted">نمط اللقاءات</span><strong>{MODE_LABELS[profile.school.liveDeliveryMode]}</strong></div>
                 <div><span className="muted">الحالة</span><strong>{statusLabel(profile.school.status, 'school')}</strong></div>
-                <div><span className="muted">تاريخ الإنشاء</span><strong>{formatDate(profile.school.createdAt)}</strong></div>
+                <div><span className="muted">تاريخ الإنشاء</span><strong><bdi>{formatDate(profile.school.createdAt)}</bdi></strong></div>
               </div>
             </PageSection>
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
@@ -516,11 +514,16 @@ export function School360Page({
               <StatCard label="تراخيص سارية" value={profile.stats.activeLicenses} icon={<KeyRound className="size-4" aria-hidden />} />
               <StatCard label="المقاعد المستخدمة" value={`${profile.stats.seatsUsed}/${profile.stats.seats}`} icon={<Armchair className="size-4" aria-hidden />} />
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <StatCard label="إجمالي المفوتر" value={<span dir="ltr">{formatSar(profile.stats.totalInvoicedHalalas)}</span>} icon={<ReceiptText className="size-4" aria-hidden />} />
-              <StatCard label="المدفوع" value={<span dir="ltr">{formatSar(profile.stats.totalPaidHalalas)}</span>} icon={<Wallet className="size-4" aria-hidden />} />
-              <StatCard label="المتبقي" value={<span dir="ltr">{formatSar(profile.stats.outstandingHalalas)}</span>} icon={<Banknote className="size-4" aria-hidden />} />
-            </div>
+            <PageSection title="الملخص المالي">
+              <MetricBars
+                description="مقارنة القيم الحالية للمدرسة بالريال السعودي، وليست اتجاهاً زمنياً. يبدأ مقياس الأشرطة من صفر."
+                items={[
+                  { label: 'إجمالي المفوتر', value: profile.stats.totalInvoicedHalalas, formatted: formatSar(profile.stats.totalInvoicedHalalas) },
+                  { label: 'المدفوع', value: profile.stats.totalPaidHalalas, formatted: formatSar(profile.stats.totalPaidHalalas) },
+                  { label: 'المتبقي', value: profile.stats.outstandingHalalas, formatted: formatSar(profile.stats.outstandingHalalas) },
+                ]}
+              />
+            </PageSection>
             <SchoolOperations
               schoolId={schoolId}
               status={profile.school.status}
@@ -786,16 +789,11 @@ export function School360Page({
               <Input type="email" dir="ltr" maxLength={160} value={form.contactEmail} onChange={(event) => set('contactEmail', event.target.value)} />
             </Field>
             <Field label="نمط تسليم اللقاءات">
-              <NativeSelect
+              <SegmentedToggle
                 value={form.liveDeliveryMode}
-                onChange={(event) => set('liveDeliveryMode', event.target.value as LiveDeliveryMode)}
-              >
-                {(Object.keys(MODE_LABELS) as LiveDeliveryMode[]).map((mode) => (
-                  <option key={mode} value={mode}>
-                    {MODE_LABELS[mode]}
-                  </option>
-                ))}
-              </NativeSelect>
+                onChange={(value) => set('liveDeliveryMode', value)}
+                options={(Object.keys(MODE_LABELS) as LiveDeliveryMode[]).map((mode) => ({ value: mode, label: MODE_LABELS[mode] }))}
+              />
             </Field>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setShowEdit(false)}>

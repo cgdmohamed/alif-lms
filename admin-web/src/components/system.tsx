@@ -47,7 +47,7 @@ export function PageHeader({
         {back}
         {eyebrow ? <p className="text-xs font-medium text-primary">{eyebrow}</p> : null}
         <div>
-          <h1>{title}</h1>
+          <h1><bdi>{title}</bdi></h1>
           {description ? <p className="muted mt-2 max-w-3xl">{description}</p> : null}
           {meta ? <div className="muted mt-2 flex flex-wrap gap-x-4 gap-y-1">{meta}</div> : null}
         </div>

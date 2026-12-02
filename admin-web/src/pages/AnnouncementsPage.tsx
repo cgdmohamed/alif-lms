@@ -26,6 +26,8 @@ import {
   Field,
   Input,
   NativeSelect,
+  SearchableSelect,
+  SegmentedToggle,
   Pagination,
   SuccessBanner,
   Table,
@@ -355,18 +357,15 @@ export function AnnouncementsPage() {
           <div className="grid gap-3 md:grid-cols-2">
             {showSchoolAudience && (
               <Field label="المدرسة">
-                <NativeSelect
+                <SearchableSelect
                   value={form.schoolId}
                   disabled={!isOwner}
-                  onChange={(event) => setField('schoolId', event.target.value)}
-                >
-                  <option value="">اختر المدرسة</option>
-                  {schools.map((school) => (
-                    <option key={school.id} value={school.id}>
-                      {school.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(value) => setField('schoolId', value)}
+                  options={schools.map((school) => ({ value: school.id, label: school.name }))}
+                  placeholder="اختر المدرسة"
+                  label="المدرسة"
+                  clearable
+                />
               </Field>
             )}
             {form.audience === 'PLATFORM_ROLE' && (
@@ -386,46 +385,35 @@ export function AnnouncementsPage() {
             )}
             {form.audience === 'SCHOOL_ROLE' && (
               <Field label="دور المدرسة">
-                <NativeSelect
+                <SegmentedToggle
                   value={form.schoolRole}
-                  onChange={(event) => setField('schoolRole', event.target.value as SchoolRole)}
-                >
-                  {SCHOOL_ROLES.map((role) => (
-                    <option key={role} value={role}>
-                      {role}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onChange={(value) => setField('schoolRole', value)}
+                  options={SCHOOL_ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] ?? role }))}
+                />
               </Field>
             )}
             {form.audience === 'CLASS_GROUP' && (
               <Field label="الصف">
-                <NativeSelect
+                <SearchableSelect
                   value={form.classGroupId}
-                  onChange={(event) => setField('classGroupId', event.target.value)}
-                >
-                  <option value="">اختر الصف</option>
-                  {classes.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(value) => setField('classGroupId', value)}
+                  options={classes.map((item) => ({ value: item.id, label: item.name }))}
+                  placeholder="اختر الصف"
+                  label="الصف"
+                  clearable
+                />
               </Field>
             )}
             {form.audience === 'COURSE_RUN' && (
               <Field label="المجموعة التدريبية">
-                <NativeSelect
+                <SearchableSelect
                   value={form.courseRunId}
-                  onChange={(event) => setField('courseRunId', event.target.value)}
-                >
-                  <option value="">اختر المجموعة</option>
-                  {runs.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  onValueChange={(value) => setField('courseRunId', value)}
+                  options={runs.map((item) => ({ value: item.id, label: item.name }))}
+                  placeholder="اختر المجموعة"
+                  label="المجموعة التدريبية"
+                  clearable
+                />
               </Field>
             )}
             <Field label="موعد الإرسال (اختياري)" hint="اتركه فارغاً للإرسال الفوري.">
@@ -471,21 +459,18 @@ export function AnnouncementsPage() {
           <div className="flex flex-wrap items-end gap-3">
             {isOwner && (
               <Field label="تصفية المدرسة">
-                <NativeSelect
-                  className="w-auto"
+                <SearchableSelect
                   value={schoolFilter}
-                  onChange={(event) => {
-                    setSchoolFilter(event.target.value);
+                  onValueChange={(value) => {
+                    setSchoolFilter(value);
                     setPage(1);
                   }}
-                >
-                  <option value="">كل المدارس</option>
-                  {schools.map((school) => (
-                    <option key={school.id} value={school.id}>
-                      {school.name}
-                    </option>
-                  ))}
-                </NativeSelect>
+                  options={schools.map((school) => ({ value: school.id, label: school.name }))}
+                  placeholder="كل المدارس"
+                  label="تصفية المدرسة"
+                  clearLabel="كل المدارس"
+                  clearable
+                />
               </Field>
             )}
             <Field label="تصفية الحالة">

@@ -178,6 +178,7 @@ export function SearchableSelect<T extends string>({
   error,
   'aria-labelledby': ariaLabelledBy,
   'aria-describedby': ariaDescribedBy,
+  'aria-invalid': ariaInvalid,
 }: {
   options: Array<SearchableSelectOption<T>>;
   value: T | '';
@@ -197,6 +198,7 @@ export function SearchableSelect<T extends string>({
   error?: string;
   'aria-labelledby'?: string;
   'aria-describedby'?: string;
+  'aria-invalid'?: ComponentProps<'button'>['aria-invalid'];
 }) {
   const listId = useId();
   const [open, setOpen] = useState(false);
@@ -320,7 +322,7 @@ export function SearchableSelect<T extends string>({
           aria-label={label}
           aria-labelledby={ariaLabelledBy}
           aria-describedby={ariaDescribedBy}
-          aria-invalid={Boolean(error) || undefined}
+          aria-invalid={error ? true : ariaInvalid}
           aria-required={required || undefined}
           className={cn(
             'flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 text-start text-sm',
@@ -936,6 +938,8 @@ export function Field({
   const controls = child
     ? cloneElement(child, {
         ...(integrated ? { id: controlId } : {}),
+        ...(integrated && !child.props.dir && ['email', 'url', 'tel', 'date', 'time', 'datetime-local', 'number'].includes(String(child.props.type))
+          ? { dir: 'ltr' } : {}),
         ...(integrated ? { className: cn(
           typeof child.props.className === 'string' ? child.props.className : undefined,
           'h-auto min-h-6 rounded-none border-0 bg-transparent p-0 text-base shadow-none outline-none focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none disabled:border-0 disabled:bg-transparent aria-invalid:border-0 aria-invalid:ring-0 md:text-base',
