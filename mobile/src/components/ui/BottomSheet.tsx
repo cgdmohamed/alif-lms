@@ -67,7 +67,7 @@ export function BottomSheet({
     }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={StyleSheet.absoluteFill} accessible={false} focusable={false} onPress={close} />
-      <Animated.View {...rtlViewProps} accessibilityViewIsModal aria-modal accessibilityRole="dialog"
+      <Animated.View {...rtlViewProps} accessibilityViewIsModal aria-modal role="dialog"
         accessibilityLabel={title} style={[styles.sheet, landscape && styles.landscapeSheet, { paddingBottom: insets.bottom + space.lg,
           opacity: entry, transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [motion.translate.sheet, 0] }) }],
         }]}>

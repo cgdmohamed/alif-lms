@@ -80,7 +80,7 @@ export function AccessCodeInput({
 
   return (
     <View {...ltrViewProps} style={[localStyles.row, ltrLayoutStyle]}
-      accessibilityRole="group" accessibilityLabel="رمز الدخول بصيغة ALF-XXXX-XXXX">
+      role="group" accessibilityLabel="رمز الدخول بصيغة ALF-XXXX-XXXX">
       <TextInput
         ref={inputRef}
         testID="student-access-code"

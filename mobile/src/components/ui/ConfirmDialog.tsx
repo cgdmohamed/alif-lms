@@ -83,7 +83,7 @@ export function ConfirmDialog({
         />
         <Animated.View
           style={[localStyles.card, entrance]}
-          accessibilityRole="alertdialog"
+          role="alertdialog"
           accessibilityLabel={title}
         >
           <ScrollView contentContainerStyle={localStyles.cardContent} bounces={false}>
