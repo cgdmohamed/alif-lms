@@ -164,7 +164,7 @@ The previous “minor gaps” assessment is not a valid V2 completion assessment
 | OverviewPage | Branded hierarchy, responsive KPI widgets, named destinations, distinct errors/retry, available-role filtering; `overview` | Expanded permission combinations and partial-failure matrix |
 | SchoolsPage | Loading/error/empty distinction, retry, request ordering guard, preserved pagination/create/export; `schools`, `school-create`, `schools-error` | Actual create/export mutation regression |
 | School360Page | Shared profile layout, delivery-mode segmented selection, zero-baseline financial comparison from complete existing aggregate totals; `school360`; polished Arabic activity timeline in `../admin-operations-review/after/*-school-activity.png` | Lifecycle action, staff dialog, document upload and other role/action states |
-| ReportsPage | Separate scope/data sections, school combobox, persistent date labels, clear scope-required/loading/error/empty states, retry; `reports` | Every report kind and CSV content under every role |
+| ReportsPage | Separate scope/data states plus complete-scope KPIs, comparison bars, and status distributions for all ten kinds; summary API, visual and regression evidence in `../admin-charts-review` | Complete CSV content matrix under every role and assistive-technology audit |
 | AnnouncementsPage | Searchable school/class/group selection, translated school-role segments; `announcements` | Audience-by-audience preview, scheduling, edit/cancel regression |
 | BillingPage | Labeled offer builder, evidence/upload states, guarded approval/rejection/publish/void, independent read states; real isolated mutations and `../admin-operations-review` evidence | Seeded access-request fulfil/dismiss mutations and remaining role/action combinations |
 | StaffPage | Corrected shared system inherited; `staff` | Role matrix, edit/deactivate dialogs and mutations |
@@ -173,8 +173,8 @@ The previous “minor gaps” assessment is not a valid V2 completion assessment
 | LibraryPage | Borderless rows, full-width unselected list, adaptive authoring split, narrow-screen workspace focus/return, geometric cover fallback; `library`, `course-authoring` | Remaining authoring panels and every nested editor/dialog |
 | LivePage | Corrected shared system inherited; `live` | Create/edit/bulk scheduling and calendar timezone scenarios |
 | AccountPage | Corrected shared system inherited; `account` | Name/email/password dialogs and validation regression |
-| Instructor360Page | Shared profile and InfoTile corrections | Dedicated before/after and all actions still required |
-| Student360Page | Shared profile and InfoTile corrections | Dedicated before/after and tab/action states still required |
+| Instructor360Page | Shared profile corrections plus complete-profile course workload/attendance comparisons; `../admin-charts-review/*-instructor-courses.png` | Availability/blackout actions, activity history, and remaining role/action states |
+| Student360Page | Shared profile/timeline corrections plus complete-profile course progress comparison; `../admin-charts-review/*-student-progress.png` | Remaining tab/action states and assistive-technology audit |
 | CourseDetailsPage | Shared focused archetype and cover corrections | Dedicated evidence, licensing/resume/media scenarios |
 | CourseRunsPage | Grouped create/edit forms, complete selection options, explicit membership/instructor actions and guards; real isolated mutations and `../admin-operations-review` evidence | Larger pagination/filter and scheduling interaction matrices |
 | MembersPage | Independent reads, complete class options, role/bulk controls, CSV import, promotions, confirmations and dirty guards; real isolated mutations and `../admin-operations-review` evidence | Class-deletion and larger multi-page bulk-selection matrices |
@@ -303,3 +303,25 @@ Detailed scope, commands, evidence map, failures, and residual gates:
 - Overall Admin migration remains **INCOMPLETE**. In particular, Billing access
   request mutations, class-deletion matrices, other screens/roles, assistive
   technology audits, focused authoring, and real LiveKit workflows remain gated.
+
+## Complete-scope visual analytics — 2026-12-02
+
+Detailed implementation and evidence: `../admin-charts-review/REPORT.md`.
+
+- All ten Reports kinds now have real KPI metrics and two accessible visual series
+  from the new read-only `/reports/:kind/summary` endpoint. Existing table and CSV
+  contracts remain unchanged; summaries traverse every filtered page internally.
+- Added comparison bars and lightweight SVG status donuts with visible text
+  equivalents, independent summary states, responsive grids, and no chart library.
+- Financial charts exclude draft/void amounts from effective totals while keeping
+  those invoices visible in status distributions and detailed tables.
+- Student and Instructor 360 now compare complete-profile progress, sessions, and
+  attendance. School 360's existing complete financial/seat visuals were retained.
+- Full server regression after the read-only summary addition: **45 files / 387
+  tests passed**. Both production builds passed.
+- Real browser chart review: **40 assertions/captures and 38 final PNGs**, no
+  browser/API errors or document overflow at the reviewed widths.
+- No paginated rows are presented as overall totals, and no trend is inferred from
+  snapshot data. Future time-series charts require a genuine aggregate series.
+- Overall migration remains **INCOMPLETE** for the other documented screens,
+  assistive-technology audits, CSV role matrix, and LiveKit/authoring workflows.
