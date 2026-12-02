@@ -7,7 +7,9 @@
 #   bash deploy/deploy.sh      re-run any time: idempotent
 #
 # Server prerequisites:
-#   - Linux with Docker + Compose v2, openssl, curl
+#   - Linux with root or sudo; the script installs what is missing before
+#     deploying (openssl/curl via the distro package manager, Docker Engine
+#     + Compose v2 via Docker's official get.docker.com script)
 #   - DNS A records for API_DOMAIN / ADMIN_DOMAIN / LIVEKIT_DOMAIN -> this
 #     server; "DNS only" for the LiveKit hostname (no CDN proxy)
 #   - Firewall open on TCP 80, 443, 7881 and UDP 50000-60000
@@ -59,7 +61,8 @@ Deploys the full Alif stack on one server:
 First run creates deploy/.env (from deploy/.env.prod.example) with generated
 secrets and exits; fill in the REQUIRED fields, then run the script again.
 
-Requires:  Docker with Compose v2, openssl, curl.
+Requires:  root or sudo. Docker + Compose v2, openssl and curl are
+           installed automatically when missing.
 DNS:       API_DOMAIN / ADMIN_DOMAIN / LIVEKIT_DOMAIN -> this server
            (A records; DNS-only for the LiveKit hostname).
 Firewall:  TCP 80, 443, 7881 and UDP 50000-60000 open.
@@ -69,14 +72,94 @@ USAGE
 esac
 
 # ---------------------------------------------------------------------------
-# Pre-flight
+# Pre-flight: verify the required software and install what is missing
 # ---------------------------------------------------------------------------
 
-for cmd in docker openssl curl; do
-  command -v "$cmd" >/dev/null 2>&1 || die "Missing required command: $cmd"
+SUDO=""
+ensure_root() {
+  # Sets SUDO to "" when already root, or "sudo" when it is available.
+  if [ "$(id -u)" -eq 0 ]; then
+    SUDO=""
+  elif command -v sudo >/dev/null 2>&1; then
+    SUDO="sudo"
+  else
+    die "This step needs root. Re-run the script as root, or install sudo first."
+  fi
+}
+
+pkg_install() {
+  # Installs the given packages with the host's package manager.
+  ensure_root
+  info "Installing missing packages: $*"
+  if command -v apt-get >/dev/null 2>&1; then
+    $SUDO apt-get update -y || die "apt-get update failed (network or repository problem)."
+    $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "$@" \
+      || die "Package installation failed: $*"
+  elif command -v dnf >/dev/null 2>&1; then
+    $SUDO dnf install -y "$@" || die "Package installation failed: $*"
+  elif command -v zypper >/dev/null 2>&1; then
+    $SUDO zypper --non-interactive install "$@" || die "Package installation failed: $*"
+  elif command -v apk >/dev/null 2>&1; then
+    $SUDO apk add --no-cache "$@" || die "Package installation failed: $*"
+  else
+    die "No supported package manager found (apt-get/dnf/zypper/apk).
+Install these packages manually, then re-run: $*"
+  fi
+}
+
+missing_pkgs=()
+for cmd in openssl curl; do
+  command -v "$cmd" >/dev/null 2>&1 || missing_pkgs+=("$cmd")
 done
-docker info >/dev/null 2>&1 || die "The Docker daemon is not running (or you lack permission for it)."
-docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is required ('docker compose ...')."
+[ "${#missing_pkgs[@]}" -eq 0 ] || pkg_install "${missing_pkgs[@]}"
+
+if ! command -v docker >/dev/null 2>&1; then
+  info "Docker is not installed - installing it with Docker's official script (get.docker.com)."
+  ensure_root
+  curl -fsSL https://get.docker.com | $SUDO sh \
+    || die "Docker installation failed. Install it manually: https://docs.docker.com/engine/install/"
+fi
+
+if ! docker compose version >/dev/null 2>&1; then
+  info "Docker Compose v2 is missing - installing the compose plugin."
+  compose_installed=0
+  if command -v apt-get >/dev/null 2>&1; then
+    ensure_root
+    $SUDO apt-get update -y >/dev/null 2>&1 || true
+    if $SUDO env DEBIAN_FRONTEND=noninteractive apt-get install -y docker-compose-v2 >/dev/null 2>&1; then
+      info "Installed docker-compose-v2 from the distro repository."
+      compose_installed=1
+    fi
+  fi
+  if [ "$compose_installed" -ne 1 ]; then
+    warn "Falling back to Docker's official repository (this may also upgrade the installed Docker engine)."
+    ensure_root
+    curl -fsSL https://get.docker.com | $SUDO sh \
+      || die "Could not install the Compose v2 plugin. Install it manually: https://docs.docker.com/compose/install/linux/"
+  fi
+fi
+
+if ! docker info >/dev/null 2>&1; then
+  if command -v systemctl >/dev/null 2>&1; then
+    info "The Docker daemon is not reachable - starting it."
+    ensure_root
+    $SUDO systemctl enable --now docker 2>/dev/null || true
+  fi
+  daemon_ready=0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if docker info >/dev/null 2>&1; then
+      daemon_ready=1
+      break
+    fi
+    sleep 3
+  done
+  if [ "$daemon_ready" -ne 1 ]; then
+    die "The Docker daemon is not reachable.
+If you ran this script as a normal user, re-run it as root: sudo bash deploy/deploy.sh
+(or add yourself to the docker group: sudo usermod -aG docker \$USER, then log in again)
+Otherwise inspect the daemon with: journalctl -u docker -e"
+  fi
+fi
 
 # Refuse to run beside the separate single-purpose media stack.
 old_media="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -x 'alif-livekit-server\|alif-livekit-redis\|alif-livekit-egress' || true)"

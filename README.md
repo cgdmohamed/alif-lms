@@ -20,7 +20,7 @@ You can use one VPS with two stacks if it has capacity for a live class and a re
 
 `deploy/deploy.sh` deploys the full stack on a single Linux server with Docker Compose: PostgreSQL + migrations + API (the same images as the Coolify path), the admin dashboard as an nginx container, LiveKit + Redis + Egress, and Caddy for automatic HTTPS on the three public hostnames. The script creates `deploy/.env` from [`deploy/.env.prod.example`](deploy/.env.prod.example) with generated secrets, renders the LiveKit webhook and Egress S3 settings into `deploy/runtime/`, builds, starts, and verifies the public endpoints.
 
-Prerequisites: Docker with Compose v2, `openssl`, `curl`; DNS A records for the API, dashboard, and LiveKit hostnames pointing at the server (DNS-only for LiveKit); firewall open on TCP 80/443/7881 and UDP 50000–60000. Nothing else may use ports 80/443 on the server — if a proxy already runs there (for example Coolify's Traefik), use a clean server or stop it.
+Prerequisites: a Linux server with root or sudo — the script checks for Docker with Compose v2, `openssl`, and `curl`, and installs whatever is missing (distro package manager, or Docker's official `get.docker.com` script) before deploying; DNS A records for the API, dashboard, and LiveKit hostnames pointing at the server (DNS-only for LiveKit); firewall open on TCP 80/443/7881 and UDP 50000–60000. Nothing else may use ports 80/443 on the server — if a proxy already runs there (for example Coolify's Traefik), use a clean server or stop it.
 
 ```bash
 bash deploy/deploy.sh     # creates deploy/.env with generated secrets, then edit it
