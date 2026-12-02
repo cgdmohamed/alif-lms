@@ -1,9 +1,18 @@
 # Admin Web UI/UX remediation — review evidence
 
+> **Acceptance status: INCOMPLETE.** This report includes historical work that
+> used the wrong design authority. The continuation section below supersedes
+> those compliance claims. Passing builds and top-level screenshots do not
+> establish acceptance for every nested dialog or role.
+
 ## Audit basis
 
-- Supplied specification `ALIF_DESIGN_SYSTEM_V2.md` is not present in the repository.
-- The approved specification used for this work is `DESIGN.md` at repository root, whose palette is also described as “Approved Alif Design System V2” in `admin-web/src/styles.css`.
+- Authority: the attached `C:\Users\Mohamed\Downloads\ALIF_DESIGN_SYSTEM_V2.md`
+  (303 lines, read in full). Its explicit approved decisions take precedence
+  over the historical `DESIGN.md`.
+- Historical commits `caa4809`, `35f5420`, and `16a9df7` used `DESIGN.md`.
+  Their screen/component restructuring is retained, but their palette,
+  font-weight remapping, and glass treatment do not comply with attached V2.
 - Scope: every admin page, nested dialog, shared component, token, typography rule, RTL behavior, responsive container, and legacy CSS override.
 - Preservation constraint: no API, permission, validation, domain-logic, route, section, or content changes are part of this work.
 
@@ -42,7 +51,7 @@ The contrast and accessible-name failures are in scope for this remediation.
 
 Updated during implementation. See the per-phase sections below.
 
-## Consolidated audit findings
+## Historical audit findings (wrong authority; not V2 acceptance)
 
 ### Shell, tokens, and global style (audit of `Layout.tsx`, `styles.css`, primitives)
 - Token conflict: the app’s previous “V2” palette (`#4338F2`, `#05045E`, `#E2E8F0`, `#F8FAFC`) contradicted the approved `DESIGN.md` palette (`#4f46e5`, `#312e81`, `#c7d2fe`, `#eef2ff`, `#1e1b4b`, `#3730a3`, `#16A34A`, `#D97706`, `#DC2626`).
@@ -114,7 +123,127 @@ Captured with the same headless Chrome method and viewports after the foundation
 - RTL: document direction remains `rtl`; LTR isolation is used for Latin/numeric values.
 - Dense surfaces remain solid; glass is limited to header/sidebar/dialog chrome.
 
-### Remaining minor gaps
+### Historical remaining-gaps assessment (superseded)
 - A few small text sizes (`text-[10px]`, `text-[11px]`) remain in compact badges/notifications and should be normalized in a final polish pass.
 - Some activity editor rows still rely on placeholders in addition to labels; further consolidation into `RepeatableRow` is optional.
 - Lighthouse re-run should be captured after final polish if a browser audit binary is available.
+
+## Continuation — attached V2 corrections (2026-12-02)
+
+Continued from the owner's `16a9df7`, retaining its component and page refactoring.
+The previous “minor gaps” assessment is not a valid V2 completion assessment.
+
+### Corrected foundations and shell
+
+- Restored the exact six brand values: `#05045E`, `#4338F2`, `#807FF9`,
+  `#3FA9F5`, `#FF6B6B`, `#E2E8F0`; added the specified hover/pressed values.
+- Restored Tajarib-first rendering and real 300/400/500/700/900 faces. Existing
+  `font-semibold` utilities resolve to real Bold, not an invented 600 face.
+- Removed glass/blur from header, sidebar, dialog backdrop, and live controls.
+  Dense content remains solid; admin ambient treatment is subtle.
+- Header uses the existing actual logo, global search, notifications, account,
+  logout, and a labeled, keyboard-operated quick-action menu.
+- Desktop navigation is 256px expanded / 72px collapsed; narrow layouts use a
+  focus-managed RTL navigation drawer instead of an overflowing horizontal menu.
+- Added a skip link; connected the existing PageFrame archetypes to actual views.
+  Catalog/profile/focused containers can now evolve without global overrides.
+- Integrated fields now actually contain persistent associated labels and values
+  within one outline. Textarea, date, email, and numeric semantics are preserved;
+  binary/file/search controls are not mechanically converted.
+- Fixed End-key navigation and active-item scrolling in searchable selection.
+- Dialogs retain scrolling, gain narrow-screen sheet presentation, avoid
+  accidental backdrop dismissal, and restore focus to the opener.
+- Improved card-header wrapping without flattening KPI hierarchy; removed
+  redundant bordered InfoTile containers. Added keyboard-scrollable table regions.
+
+### Screen-specific changes in this continuation
+
+| Screen | Work / evidence suffix | Remaining acceptance work |
+|---|---|---|
+| LoginPage | Two-pane authentication layout, existing logo, geometric artwork, integrated credentials, stable busy guard; `login` | Authentication failure/autofill and screen-reader pass |
+| OverviewPage | Branded hierarchy, responsive KPI widgets, named destinations, distinct errors/retry, available-role filtering; `overview` | Expanded permission combinations and partial-failure matrix |
+| SchoolsPage | Loading/error/empty distinction, retry, request ordering guard, preserved pagination/create/export; `schools`, `school-create`, `schools-error` | Actual create/export mutation regression |
+| School360Page | Shared profile layout, delivery-mode segmented selection, zero-baseline financial comparison from complete existing aggregate totals; `school360` | Every tab, lifecycle action, staff dialog, document upload |
+| ReportsPage | Separate scope/data sections, school combobox, persistent date labels, clear scope-required/loading/error/empty states, retry; `reports` | Every report kind and CSV content under every role |
+| AnnouncementsPage | Searchable school/class/group selection, translated school-role segments; `announcements` | Audience-by-audience preview, scheduling, edit/cancel regression |
+| BillingPage | Corrected shared chrome/fields/dialogs inherited; `billing` | Offer, invoice, payment evidence, installments, void confirmations |
+| StaffPage | Corrected shared system inherited; `staff` | Role matrix, edit/deactivate dialogs and mutations |
+| InstructorsPage | Corrected shared system inherited; `instructors` | Availability/blackout forms and mutation states |
+| AuditLogsPage | Corrected shared system inherited; `audit` | Filter/error/empty matrix across owner and school-admin |
+| LibraryPage | Borderless rows, full-width unselected list, adaptive authoring split, narrow-screen workspace focus/return, geometric cover fallback; `library`, `course-authoring` | Remaining authoring panels and every nested editor/dialog |
+| LivePage | Corrected shared system inherited; `live` | Create/edit/bulk scheduling and calendar timezone scenarios |
+| AccountPage | Corrected shared system inherited; `account` | Name/email/password dialogs and validation regression |
+| Instructor360Page | Shared profile and InfoTile corrections | Dedicated before/after and all actions still required |
+| Student360Page | Shared profile and InfoTile corrections | Dedicated before/after and tab/action states still required |
+| CourseDetailsPage | Shared focused archetype and cover corrections | Dedicated evidence, licensing/resume/media scenarios |
+| CourseRunsPage | Shared fields/dialogs/tables inherited | Embedded group forms, membership/scheduling action matrix |
+| MembersPage | Shared fields/dialogs/tables inherited | Member/class forms, import, promotion, bulk actions |
+| AnnouncementMessagePage | Shared profile shell inherited | Dedicated detail/loading/error/deep-link evidence |
+| LiveSessionPage | Existing full-viewport isolation preserved; solid controls | Actual LiveKit join/leave, recording, whiteboard, participation |
+
+“Inherited” is not “visually accepted”: these screens still need their full
+screen-specific review. All actual page files are accounted for above.
+
+### Control replacement audit (changed controls)
+
+| Context | Value/options | Existing save/validation | Presentation decision |
+|---|---|---|---|
+| Shared text fields | String; date/time/number keep native types | Existing handlers, required/pattern/min/max unchanged | Integrated label inside one outline; LTR isolation for specialized types |
+| Reports school | School ID or empty; dynamic list | Selection resets page; empty retains role-specific all/required scope | Existing searchable selector, with clear action |
+| Announcements school/class/group | Entity ID or empty; dynamic lists | Existing audience dependencies and submit/preview validation retained | Searchable selectors, no new requests or endpoints |
+| Announcements school role | One of 3 actual enum values | Saved with announcement; not an immediate setting | Labeled segmented selection, no switch |
+| School delivery mode | One of 3 actual enum values | Explicit save, unchanged enum and API payload | Same segmented control as school creation |
+| Reports kind/status filters elsewhere | Small static named sets | Existing filter behavior retained | Native selection retained where justified; no blanket replacement |
+
+### Visual evidence
+
+- Immediate pre-continuation baseline: `continuation-before/1440-*.png` and
+  `continuation-before/390-*.png`. Earlier `before/*` and `after/*` are retained.
+- Updated owner screens: `continuation-after/{1440,1024,390,320}-*.png`.
+- Extra evidence: `390-navigation.png`, `*-school-create.png`,
+  `*-school360.png`, and `*-schools-error.png`.
+- Role evidence: `*-school-admin-overview.png`, `*-teacher-overview.png`,
+  `role-results.json`.
+- These are viewport captures, not exhaustive full-scroll/dialog coverage.
+  Seeded local database contents evolved between captures; differing numbers
+  are not fabricated UI data and should not be used as pixel-regression fixtures.
+- Visual inspection found and corrected nested input outlines, compressed
+  segmented labels, flattened shared metric headings, and narrow KPI link spill.
+
+### Verification and limitations
+
+- `npm --prefix admin-web run typecheck`: passed.
+- `npm --prefix admin-web run build`: passed; existing large-chunk warning remains.
+- Browser runner: `admin-web/scripts/review-ui.cjs`; real local API, normal login,
+  no auth bypass, no replacement production data, no data-creation submissions.
+- Verified RTL, V2 primary and font family, document width, integrated-label
+  association/single outline, modal Tab containment, Escape/focus return,
+  drawer keyboard entry/focus return, and combobox End-key selection.
+- School-admin and teacher smoke checks: expected navigation restrictions and
+  Overview destinations; no failed API responses in those checks.
+- Failure-state test aborts a school-list request, verifies error is not shown
+  as empty data, then retries the actual API.
+- Full server suite was attempted without changing server code or database:
+  **11 files passed / 34 failed; 70 tests passed / 314 skipped.** The dedicated
+  local test database is behind the Prisma schema (missing
+  `instructorSpecializations`, `SchoolDocument`, `CourseRun`, and other objects);
+  dependent setup/cleanup also fails. This is not a passing functional gate.
+- One earlier screenshot pass hit the unchanged API rate limit after repeated
+  per-viewport logins. The committed runner uses one normal session and resizes
+  in place instead; the server limit was not disabled or bypassed.
+
+### Outstanding gates — migration remains incomplete
+
+1. Finish per-screen/dialog visual acceptance and the control-by-control audit,
+   especially authoring, activity editors, billing, memberships, and live studio.
+2. Exercise genuine mutations in an agreed disposable test environment; complete
+   finance/operations/instructor permission combinations and tenant isolation.
+3. Bring the dedicated test database up to the existing schema separately, then
+   rerun the full regression suite. Do not change domain logic to hide failures.
+4. Re-run accessibility/contrast auditing and screen-reader checks, test mixed
+   Arabic/Latin long content, font-load failure, dark theme, and reduced motion.
+5. Add/guard the development-only Design Lab and verify all primitive states.
+6. Validate real LiveKit, recordings, activity submission/grading, uploads, and
+   unsaved-edit protection before accepting affected focused workspaces.
+7. Historical `DESIGN.md` content is preserved but explicitly superseded; do not
+   use its Liquid Glass direction for subsequent V2 work.
