@@ -16,6 +16,8 @@ COPY admin-web/package.json admin-web/package-lock.json ./
 # Packs shared/activities into node_modules, running its prepare build.
 RUN npm ci
 COPY admin-web ./
+# Two dashboard components import the shared Alif logo from the mobile assets.
+COPY mobile/assets/images/alif-logo.png /app/mobile/assets/images/alif-logo.png
 
 ARG VITE_API_URL
 RUN test -n "${VITE_API_URL}" \
