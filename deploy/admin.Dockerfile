@@ -22,7 +22,9 @@ COPY mobile/assets/images/alif-logo.png /app/mobile/assets/images/alif-logo.png
 ARG VITE_API_URL
 RUN test -n "${VITE_API_URL}" \
     || { echo 'VITE_API_URL build arg is required (set API_DOMAIN in deploy/.env)'; exit 1; }
-RUN VITE_API_URL="${VITE_API_URL}" npm run build
+# The client bundle is large; V8's default heap (~1 GB) OOMs during the rollup
+# transform on small VPS hosts. 2 GB works with RAM+swap combined.
+RUN NODE_OPTIONS=--max-old-space-size=2048 VITE_API_URL="${VITE_API_URL}" npm run build
 
 FROM nginx:alpine
 COPY deploy/admin.nginx.conf /etc/nginx/conf.d/default.conf
