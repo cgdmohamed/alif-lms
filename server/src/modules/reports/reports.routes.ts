@@ -8,7 +8,7 @@ import {
   type ReportKind,
   type ReportQuery,
 } from './reports.schemas.js';
-import { exportReportCsv, getReport } from './reports.service.js';
+import { exportReportCsv, getReport, getReportSummary } from './reports.service.js';
 
 export const reportsRouter = Router();
 
@@ -36,6 +36,23 @@ reportsRouter.get(
       res,
       `${kind}.csv`,
       await exportReportCsv(req.auth, kind, req.query as unknown as ReportQuery),
+    );
+  }),
+);
+
+reportsRouter.get(
+  '/:kind/summary',
+  requireAuth,
+  validate(reportParamsSchema, 'params'),
+  validate(reportQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(
+      await getReportSummary(
+        req.auth,
+        req.params.kind as ReportKind,
+        req.query as unknown as ReportQuery,
+      ),
     );
   }),
 );

@@ -29,6 +29,7 @@ import {
   TableRow,
 } from '../components/ui';
 import { EmptyState, ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
+import { MetricBars } from '../components/MetricBars';
 
 const DAY_LABELS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
 
@@ -219,6 +220,18 @@ export function Instructor360Page({
           </div>
 
           <Card title="الدورات المسندة" subtitle={`${profile.courses.length} دورة`}>
+            {profile.courses.length > 0 && (
+              <div className="mb-6 grid gap-6 border-b pb-6 lg:grid-cols-2">
+                <MetricBars
+                  description="عدد اللقاءات المرتبطة بكل دورة في كامل ملف المحاضر."
+                  items={profile.courses.map((course) => ({ label: course.title || '—', value: course.sessions, formatted: String(course.sessions) }))}
+                />
+                <MetricBars
+                  description="عدد المتعلمين الحاضرين حسب الدورة؛ مقارنة حالية وليست اتجاهاً زمنياً."
+                  items={profile.courses.map((course) => ({ label: course.title || '—', value: course.attendedLearners, formatted: String(course.attendedLearners) }))}
+                />
+              </div>
+            )}
             {profile.courses.length === 0 ? (
               <Empty>لا توجد دورات مسندة لهذا المحاضر.</Empty>
             ) : (

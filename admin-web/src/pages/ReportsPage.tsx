@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { reportsApi } from '../api/client';
-import type { ReportKind, ReportResult, ReportValue } from '../api/types';
+import type { ReportKind, ReportResult, ReportSummary, ReportSummaryFormat, ReportValue } from '../api/types';
 import { useSchoolOptions } from '../api/hooks';
 import { useAuth } from '../auth/AuthProvider';
 import { hasPlatformPermission } from '../components/Layout';
@@ -18,8 +18,11 @@ import {
   TableHead,
   TableHeader,
   TableRow,
+  StatCard,
 } from '../components/ui';
 import { EmptyState, ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
+import { MetricBars } from '../components/MetricBars';
+import { DistributionDonut } from '../components/DistributionDonut';
 
 const ALL_REPORT_KINDS: readonly ReportKind[] = [
   'students',
@@ -77,6 +80,13 @@ function display(value: ReportValue): string {
   return value;
 }
 
+function summaryValue(value: number, format: ReportSummaryFormat): string {
+  const formatted = numberFormat.format(value);
+  if (format === 'currency') return `${formatted} ر.س`;
+  if (format === 'percent') return `${formatted}%`;
+  return formatted;
+}
+
 export function ReportsPage() {
   const { me, session } = useAuth();
   const { schools, loading: schoolsLoading, error: schoolsError } = useSchoolOptions();
@@ -102,6 +112,9 @@ export function ReportsPage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [result, setResult] = useState<ReportResult>(() => emptyResult('students'));
+  const [summary, setSummary] = useState<ReportSummary | null>(null);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -145,6 +158,30 @@ export function ReportsPage() {
       active = false;
     };
   }, [kind, schoolId, from, to, page, pageSize, canPickSchool, mustPickSchool, refresh]);
+
+  useEffect(() => {
+    if (mustPickSchool && !schoolId) {
+      setSummary(null);
+      setSummaryLoading(false);
+      setSummaryError(null);
+      return;
+    }
+    let active = true;
+    setSummary(null);
+    setSummaryLoading(true);
+    setSummaryError(null);
+    reportsApi.summary(kind, {
+      ...(canPickSchool && schoolId ? { schoolId } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+    })
+      .then((data) => { if (active) setSummary(data); })
+      .catch((err: unknown) => {
+        if (active) setSummaryError(err instanceof Error ? err.message : 'تعذر تحميل ملخص التقرير');
+      })
+      .finally(() => { if (active) setSummaryLoading(false); });
+    return () => { active = false; };
+  }, [kind, schoolId, from, to, canPickSchool, mustPickSchool, refresh]);
 
   const changeKind = (next: ReportKind) => {
     setKind(next);
@@ -217,6 +254,48 @@ export function ReportsPage() {
         </div>
         <ErrorBanner error={downloadError ?? (canPickSchool ? schoolsError : null)} />
       </PageSection>
+      {(summaryLoading || summaryError || (summary && summary.total > 0)) && (
+        <PageSection
+          title="الملخص البصري"
+          description="مؤشرات من كامل البيانات في النطاق المفلتر، وليست من صفحة الجدول الحالية"
+        >
+          {summaryLoading ? (
+            <LoadingState label="جارٍ حساب ملخص التقرير..." />
+          ) : summaryError ? (
+            <ErrorState message={summaryError} onRetry={() => setRefresh((value) => value + 1)} />
+          ) : summary ? (
+            <div className="space-y-6">
+              <div className={`grid gap-3 sm:grid-cols-2 ${summary.metrics.length >= 5 ? 'xl:grid-cols-5' : 'xl:grid-cols-4'}`}>
+                {summary.metrics.map((item) => (
+                  <StatCard key={item.key} label={item.label} value={summaryValue(item.value, item.format)} />
+                ))}
+              </div>
+              <div className="grid gap-6 lg:grid-cols-2">
+                {summary.series.map((series) => {
+                  const items = series.items.map((item) => ({
+                    ...item,
+                    formatted: summaryValue(item.value, series.format),
+                  }));
+                  return (
+                    <section key={series.key} className="min-w-0 border-t pt-5" aria-label={series.title}>
+                      <h3 className="mb-4 text-base font-bold">{series.title}</h3>
+                      {series.style === 'donut' ? (
+                        <DistributionDonut
+                          description={series.description}
+                          totalLabel={numberFormat.format(series.items.reduce((total, item) => total + item.value, 0))}
+                          items={items}
+                        />
+                      ) : (
+                        <MetricBars description={series.description} items={items} />
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+        </PageSection>
+      )}
       <PageSection
         title={REPORT_LABELS[kind]}
         description={loading || error || (mustPickSchool && !schoolId) ? undefined : `${numberFormat.format(result.total)} سجل · الأرقام لاتينية`}

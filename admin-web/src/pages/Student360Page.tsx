@@ -34,6 +34,7 @@ import {
 } from '../components/ui';
 import { ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 import { ActivityTimeline } from '../components/ActivityTimeline';
+import { MetricBars } from '../components/MetricBars';
 import { StatusBadge } from '../components/StatusBadge';
 import { statusLabel } from '../i18n/status';
 
@@ -144,6 +145,18 @@ export function Student360Page({
 
           <TabsContent value="courses" className="space-y-4">
             <Card title="الدورات والوصول" subtitle="التراخيص والمقاعد والتقدّم ونتائج الاختبارات">
+              {profile.courses.length > 0 && (
+                <div className="mb-6 border-b pb-6">
+                  <MetricBars
+                    description="مقارنة نسب الإنجاز الحالية بين دورات الطالب من كامل ملفه، وليست اتجاهاً زمنياً."
+                    items={profile.courses.map((course) => ({
+                      label: course.title,
+                      value: course.progress?.pct ?? 0,
+                      formatted: `${course.progress?.pct ?? 0}%`,
+                    }))}
+                  />
+                </div>
+              )}
               {profile.courses.length === 0 ? (
                 <Empty>لا توجد دورات مُسندة لهذا الطالب.</Empty>
               ) : (

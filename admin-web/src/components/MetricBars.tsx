@@ -13,6 +13,7 @@ export function MetricBars({
   description: string;
 }) {
   const id = useId();
+  if (items.length === 0) return <p role="status" className="text-sm text-muted-foreground">لا توجد بيانات لهذه المقارنة في النطاق المحدد.</p>;
   const valid = items.every((item) => Number.isFinite(item.value) && item.value >= 0);
   if (!valid) return <p role="status" className="text-sm text-muted-foreground">المقارنة غير متاحة لأن بعض القيم غير صالحة.</p>;
   const max = Math.max(...items.map((item) => item.value));

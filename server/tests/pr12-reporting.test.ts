@@ -22,6 +22,7 @@ import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
 import { hashPassword } from '../src/utils/password.js';
 import { loginUser } from './auth-helpers.js';
+import { summarizeReport } from '../src/modules/reports/reports.summary.js';
 
 const unique = randomUUID().slice(0, 8);
 const password = 'Password123!';
@@ -514,6 +515,95 @@ describe('R49–R59 — read-only reporting', () => {
       expect(res.body.columns[0].label).toMatch(/[\u0600-\u06FF]/);
     }
     await request(app).get('/api/v1/reports/unknown').set(auth(ownerToken)).expect(400);
+  });
+
+  it('summarizes complete filtered datasets independently of table pagination', async () => {
+    const kinds = ['students', 'schools', 'classes', 'courses', 'instructors', 'sessions', 'activities', 'groups', 'financial', 'licensing'];
+    for (const kind of kinds) {
+      const res = await request(app)
+        .get(`/api/v1/reports/${kind}/summary?schoolId=${schoolA}&pageSize=1`)
+        .set(auth(ownerToken))
+        .expect(200);
+      expect(res.body.kind).toBe(kind);
+      expect(res.body.total).toBeGreaterThanOrEqual(0);
+      expect(res.body.metrics.length).toBeGreaterThan(0);
+      expect(res.body.series).toHaveLength(2);
+      for (const series of res.body.series) {
+        expect(series.items.every((item: { value: number }) => Number.isFinite(item.value) && item.value >= 0)).toBe(true);
+      }
+      expect(JSON.stringify(res.body)).not.toContain(answerSecret);
+      expect(JSON.stringify(res.body)).not.toContain(recordingSecret);
+    }
+
+    const table = await request(app)
+      .get('/api/v1/reports/financial?pageSize=1')
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(table.body.items).toHaveLength(1);
+    expect(table.body.total).toBeGreaterThan(1);
+    const complete = await request(app)
+      .get('/api/v1/reports/financial?pageSize=100')
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(complete.body.items).toHaveLength(table.body.total);
+    const effective = complete.body.items.filter((row: { status: string }) => row.status !== 'مسودة' && row.status !== 'ملغية');
+    const totalFor = (key: string) => Math.round(effective.reduce((sum: number, row: Record<string, number>) => sum + row[key], 0) * 100) / 100;
+    const financial = await request(app)
+      .get('/api/v1/reports/financial/summary?pageSize=1')
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(financial.body.total).toBe(table.body.total);
+    expect(financial.body.metrics.find((item: { key: string }) => item.key === 'invoiced').value).toBe(totalFor('totalSar'));
+    expect(financial.body.metrics.find((item: { key: string }) => item.key === 'paid').value).toBe(totalFor('paidSar'));
+    expect(financial.body.metrics.find((item: { key: string }) => item.key === 'balance').value).toBe(totalFor('balanceSar'));
+
+    const students = await request(app)
+      .get(`/api/v1/reports/students/summary?schoolId=${schoolA}&pageSize=1`)
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(students.body.metrics.find((item: { key: string }) => item.key === 'averageProgress').value).toBe(50);
+    expect(students.body.metrics.find((item: { key: string }) => item.key === 'completedLessons').value).toBe(2);
+  });
+
+  it('excludes draft and void amounts from financial summaries but retains their status counts', () => {
+    const summary = summarizeReport('financial', [
+      { status: 'مدفوعة', totalSar: 100, paidSar: 60, balanceSar: 40, discountSar: 0 },
+      { status: 'ملغية', totalSar: 900, paidSar: 500, balanceSar: 400, discountSar: 90 },
+      { status: 'مسودة', totalSar: 700, paidSar: 0, balanceSar: 700, discountSar: 70 },
+    ], 3);
+    expect(summary.metrics.find((item) => item.key === 'invoiced')?.value).toBe(100);
+    expect(summary.metrics.find((item) => item.key === 'paid')?.value).toBe(60);
+    expect(summary.metrics.find((item) => item.key === 'balance')?.value).toBe(40);
+    expect(summary.metrics.find((item) => item.key === 'discounts')?.value).toBe(0);
+    expect(summary.metrics.find((item) => item.key === 'invoices')?.value).toBe(3);
+    expect(summary.series.find((series) => series.key === 'status')?.items).toHaveLength(3);
+  });
+
+  it('enforces report summary roles and date filters', async () => {
+    const admin = await request(app)
+      .get('/api/v1/reports/students/summary')
+      .set(auth(adminAToken))
+      .expect(200);
+    expect(admin.body.total).toBe(1);
+    await request(app)
+      .get(`/api/v1/reports/students/summary?schoolId=${schoolB}`)
+      .set(auth(adminAToken))
+      .expect(403);
+    await request(app).get('/api/v1/reports/financial/summary').set(auth(teacherToken)).expect(403);
+    await request(app).get('/api/v1/reports/financial/summary').set(auth(operationsToken)).expect(400);
+    await request(app)
+      .get(`/api/v1/reports/financial/summary?schoolId=${schoolA}`)
+      .set(auth(operationsToken))
+      .expect(200);
+    await request(app).get('/api/v1/reports/students/summary').expect(401);
+
+    const future = new Date(Date.now() + 86_400_000).toISOString();
+    const none = await request(app)
+      .get(`/api/v1/reports/students/summary?schoolId=${schoolA}&from=${encodeURIComponent(future)}`)
+      .set(auth(ownerToken))
+      .expect(200);
+    expect(none.body.total).toBe(0);
+    expect(none.body.metrics.every((item: { value: number }) => item.value === 0)).toBe(true);
   });
 
   it('scopes school staff and requires a tenant from platform management', async () => {

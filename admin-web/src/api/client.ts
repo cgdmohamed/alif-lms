@@ -35,6 +35,7 @@ import type {
   ReportKind,
   ReportQuery,
   ReportResult,
+  ReportSummary,
   Session,
   StaffDto,
   StaffListQuery,
@@ -363,6 +364,11 @@ export const reportsApi = {
     const params = reportQueryParams(query);
     const suffix = params.toString();
     return api<ReportResult>(`/reports/${kind}${suffix ? `?${suffix}` : ''}`);
+  },
+  summary(kind: ReportKind, query: ReportQuery = {}): Promise<ReportSummary> {
+    const params = reportQueryParams(query);
+    const suffix = params.toString();
+    return api<ReportSummary>(`/reports/${kind}/summary${suffix ? `?${suffix}` : ''}`);
   },
   download(kind: ReportKind, query: ReportQuery = {}): Promise<void> {
     const params = reportQueryParams(query);

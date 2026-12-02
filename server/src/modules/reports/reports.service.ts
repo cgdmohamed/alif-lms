@@ -25,6 +25,7 @@ import {
 import { hasPlatformPermission } from '../../utils/permissions.js';
 import { effectiveGlobalRoles } from '../../utils/roles.js';
 import type { ReportKind, ReportQuery } from './reports.schemas.js';
+import { summarizeReport, type ReportSummary } from './reports.summary.js';
 
 export type ReportValue = string | number | boolean | null;
 export type ReportRow = Record<string, ReportValue>;
@@ -1443,6 +1444,21 @@ export async function getReport(
     const { rows, total } = await BUILDERS[kind](tx, schoolId, query);
     return { ...paginate(rows, total, query), kind, columns: COLUMNS[kind] };
   });
+}
+
+/** Complete filtered aggregates for visualizations; the table contract stays paginated. */
+export async function getReportSummary(
+  auth: AuthContext,
+  kind: ReportKind,
+  query: ReportQuery,
+): Promise<ReportSummary> {
+  const paged = { ...query, page: 1, pageSize: MAX_PAGE_SIZE };
+  const first = await getReport(auth, kind, paged);
+  const rows = [...first.items];
+  for (let page = 2; page <= first.totalPages; page += 1) {
+    rows.push(...(await getReport(auth, kind, { ...paged, page })).items);
+  }
+  return summarizeReport(kind, rows, first.total);
 }
 
 /** Every row is built from an explicit whitelist, then serialised by the shared CSV helper. */

@@ -239,6 +239,28 @@ export type ReportResult = Paginated<ReportRow> & {
   kind: ReportKind;
   columns: ReportColumn[];
 };
+export type ReportSummaryFormat = 'number' | 'percent' | 'currency';
+export type ReportSummaryMetric = {
+  key: string;
+  label: string;
+  value: number;
+  format: ReportSummaryFormat;
+};
+export type ReportSummarySeries = {
+  key: string;
+  title: string;
+  description: string;
+  format: ReportSummaryFormat;
+  style: 'bars' | 'donut';
+  items: Array<{ key: string; label: string; value: number }>;
+};
+/** GET /reports/:kind/summary — complete filtered data, independent of table pagination. */
+export type ReportSummary = {
+  kind: ReportKind;
+  total: number;
+  metrics: ReportSummaryMetric[];
+  series: ReportSummarySeries[];
+};
 
 /** Compact results from GET /search; no credentials or gated content is included. */
 export type CourseSearchHit = {
