@@ -36,6 +36,10 @@ services:
       JWT_REFRESH_SECRET: &jwt_refresh ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET}
       PLATFORM_OWNER_EMAIL: ${PLATFORM_OWNER_EMAIL:-}
       PLATFORM_OWNER_PASSWORD: ${PLATFORM_OWNER_PASSWORD:-}
+      # Seed imports the shared server environment schema. Explicit values
+      # override empty variables injected by Coolify into this one-shot service.
+      LIVEKIT_URL: &livekit_url ${LIVEKIT_URL:-wss://livekit.aliffuture.com}
+      MEDIA_MAX_UPLOAD_MB: &media_max_upload_mb ${MEDIA_MAX_UPLOAD_MB:-500}
 
   api:
     build:
@@ -54,17 +58,17 @@ services:
       APP_DATABASE_URL: *app_database
       JWT_ACCESS_SECRET: *jwt_access
       JWT_REFRESH_SECRET: *jwt_refresh
-      CORS_ORIGIN: ${CORS_ORIGIN:-https://api.aliffuture.com}
-      LIVEKIT_URL: ${LIVEKIT_URL:-wss://livekit.example.invalid}
+      CORS_ORIGIN: ${CORS_ORIGIN:-https://admin.aliffuture.com}
+      LIVEKIT_URL: *livekit_url
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-change-me-livekit-key}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-change-me-livekit-secret}
       EGRESS_S3_BUCKET: ${EGRESS_S3_BUCKET:-change-me-recordings-bucket}
       EGRESS_S3_REGION: ${EGRESS_S3_REGION:-us-east-1}
       EGRESS_S3_ENDPOINT: ${EGRESS_S3_ENDPOINT:-}
-      EGRESS_S3_KEY_PREFIX: ${EGRESS_S3_KEY_PREFIX:-}
+      EGRESS_S3_KEY_PREFIX: ${EGRESS_S3_KEY_PREFIX:-live-recordings}
       EGRESS_S3_ACCESS_KEY: ${EGRESS_S3_ACCESS_KEY:-}
       EGRESS_S3_SECRET_ACCESS_KEY: ${EGRESS_S3_SECRET_ACCESS_KEY:-}
-      MEDIA_MAX_UPLOAD_MB: ${MEDIA_MAX_UPLOAD_MB:-500}
+      MEDIA_MAX_UPLOAD_MB: *media_max_upload_mb
     expose:
       - "4000"
     volumes:
@@ -75,6 +79,23 @@ services:
       timeout: 5s
       retries: 5
       start_period: 15s
+
+  admin:
+    build:
+      context: .
+      dockerfile: deploy/admin.Dockerfile
+      args:
+        # Public API base URL, baked into the Vite bundle at build time.
+        VITE_API_URL: ${VITE_API_URL:-https://api.aliffuture.com/api/v1}
+    restart: unless-stopped
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
 volumes:
   postgres_data:
