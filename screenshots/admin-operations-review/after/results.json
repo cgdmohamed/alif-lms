@@ -1,0 +1,305 @@
+{
+  "results": [
+    {
+      "name": "members",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "members",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "members",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "members",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "class-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "class-create",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "class-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "class-create",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "class-edit",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "class-edit",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "class-edit",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "class-edit",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "class-promotion",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "class-promotion",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "class-promotion",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "class-promotion",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "member-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-create",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "member-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-create",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "member-import",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-import",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "member-import",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-import",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "member-bulk",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-bulk",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "member-bulk",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-bulk",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "member-promotion",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-promotion",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "member-promotion",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-promotion",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "school-activity",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "school-activity",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "school-activity",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "school-activity",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "runs",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "runs",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "runs",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "runs",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "run-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "run-create",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "run-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "run-create",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "run-detail",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "run-detail",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "run-detail",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "run-detail",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "billing",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "billing",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "billing",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "billing",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "offer-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "offer-create",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "offer-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "offer-create",
+      "width": 320,
+      "scroll": 320
+    },
+    {
+      "name": "invoice-detail",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "invoice-detail",
+      "width": 1024,
+      "scroll": 1024
+    },
+    {
+      "name": "invoice-detail",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "invoice-detail",
+      "width": 320,
+      "scroll": 320
+    }
+  ],
+  "errors": []
+}

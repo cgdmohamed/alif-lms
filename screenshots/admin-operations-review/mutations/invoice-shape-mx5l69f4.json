@@ -1,0 +1,84 @@
+{
+  "run": "mx5l69f4",
+  "results": [
+    {
+      "name": "members validation and discard guard",
+      "status": "passed"
+    },
+    {
+      "name": "class create and dirty-cancel continuation",
+      "status": "passed",
+      "detail": {
+        "classId": "6c79e0d1-8c5e-40d5-be86-c0f1742c4f63"
+      }
+    },
+    {
+      "name": "class CSV export reflects persisted data",
+      "status": "passed",
+      "detail": {
+        "file": "school-classes.csv"
+      }
+    },
+    {
+      "name": "member create",
+      "status": "passed",
+      "detail": {
+        "membershipId": "15f579a2-c8a0-4e5b-b82e-f76a7534bd61"
+      }
+    },
+    {
+      "name": "member CSV export excludes login codes",
+      "status": "passed",
+      "detail": {
+        "file": "school-members.csv"
+      }
+    },
+    {
+      "name": "bulk dry-run is non-mutating",
+      "status": "passed"
+    },
+    {
+      "name": "bulk execution persists class assignment",
+      "status": "passed"
+    },
+    {
+      "name": "member code and role confirmation cancel paths",
+      "status": "passed"
+    },
+    {
+      "name": "student code regeneration persists",
+      "status": "passed"
+    },
+    {
+      "name": "member deactivate and reactivate persist",
+      "status": "passed"
+    },
+    {
+      "name": "course-run create persists frozen student membership",
+      "status": "passed",
+      "detail": {
+        "runId": "9cebd8b8-6991-4096-9051-c32b6fb14065"
+      }
+    },
+    {
+      "name": "course-run metadata save persists",
+      "status": "passed"
+    },
+    {
+      "name": "course-run explicit member addition persists",
+      "status": "passed"
+    },
+    {
+      "name": "course-run confirmed member removal persists",
+      "status": "passed"
+    },
+    {
+      "name": "course-run instructor addition and confirmed removal persist",
+      "status": "passed"
+    }
+  ],
+  "errors": [
+    "Cannot read properties of undefined (reading 'length')",
+    "locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('dialog').locator('[data-slot=dialog-title]').filter({ hasText: /فاتورة INV-/ }) to be visible\u001b[22m\n\n    at main (D:\\Alif\\admin-web\\scripts\\test-operations-ui.cjs:339:105)"
+  ]
+}

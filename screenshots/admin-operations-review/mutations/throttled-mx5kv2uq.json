@@ -1,0 +1,75 @@
+{
+  "run": "mx5kv2uq",
+  "results": [
+    {
+      "name": "members validation and discard guard",
+      "status": "passed"
+    },
+    {
+      "name": "class create and dirty-cancel continuation",
+      "status": "passed",
+      "detail": {
+        "classId": "563e8be2-9e88-4bca-aec1-215325bd6f9c"
+      }
+    },
+    {
+      "name": "class CSV export reflects persisted data",
+      "status": "passed",
+      "detail": {
+        "file": "school-classes.csv"
+      }
+    },
+    {
+      "name": "member create",
+      "status": "passed",
+      "detail": {
+        "membershipId": "86bae62b-6256-4e16-81b8-a9e732451ee4"
+      }
+    },
+    {
+      "name": "member CSV export excludes login codes",
+      "status": "passed",
+      "detail": {
+        "file": "school-members.csv"
+      }
+    },
+    {
+      "name": "bulk dry-run is non-mutating",
+      "status": "passed"
+    },
+    {
+      "name": "bulk execution persists class assignment",
+      "status": "passed"
+    },
+    {
+      "name": "member code and role confirmation cancel paths",
+      "status": "passed"
+    },
+    {
+      "name": "student code regeneration persists",
+      "status": "passed"
+    },
+    {
+      "name": "member deactivate and reactivate persist",
+      "status": "passed"
+    },
+    {
+      "name": "course-run create persists frozen student membership",
+      "status": "passed",
+      "detail": {
+        "runId": "758f7910-5b5d-4220-96db-78febc395979"
+      }
+    },
+    {
+      "name": "course-run metadata save persists",
+      "status": "passed"
+    },
+    {
+      "name": "course-run explicit member addition persists",
+      "status": "passed"
+    }
+  ],
+  "errors": [
+    "locator.waitFor: Timeout 30000ms exceeded.\nCall log:\n\u001b[2m  - waiting for getByRole('dialog').getByText('تمت إزالة العضو من المجموعة.', { exact: true }) to be visible\u001b[22m\n\n    at main (D:\\Alif\\admin-web\\scripts\\test-operations-ui.cjs:292:75)"
+  ]
+}

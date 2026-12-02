@@ -1,0 +1,145 @@
+{
+  "results": [
+    {
+      "name": "members",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "members",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "class-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "class-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "class-edit",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "class-edit",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "class-promotion",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "class-promotion",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-import",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-import",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-bulk",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-bulk",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "member-promotion",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "member-promotion",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "runs",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "runs",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "run-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "run-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "run-detail",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "run-detail",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "billing",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "billing",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "offer-create",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "offer-create",
+      "width": 390,
+      "scroll": 390
+    },
+    {
+      "name": "invoice-detail",
+      "width": 1440,
+      "scroll": 1440
+    },
+    {
+      "name": "invoice-detail",
+      "width": 390,
+      "scroll": 390
+    }
+  ],
+  "errors": []
+}

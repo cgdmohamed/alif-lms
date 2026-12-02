@@ -163,10 +163,10 @@ The previous “minor gaps” assessment is not a valid V2 completion assessment
 | LoginPage | Two-pane authentication layout, existing logo, geometric artwork, integrated credentials, stable busy guard; `login` | Authentication failure/autofill and screen-reader pass |
 | OverviewPage | Branded hierarchy, responsive KPI widgets, named destinations, distinct errors/retry, available-role filtering; `overview` | Expanded permission combinations and partial-failure matrix |
 | SchoolsPage | Loading/error/empty distinction, retry, request ordering guard, preserved pagination/create/export; `schools`, `school-create`, `schools-error` | Actual create/export mutation regression |
-| School360Page | Shared profile layout, delivery-mode segmented selection, zero-baseline financial comparison from complete existing aggregate totals; `school360` | Every tab, lifecycle action, staff dialog, document upload |
+| School360Page | Shared profile layout, delivery-mode segmented selection, zero-baseline financial comparison from complete existing aggregate totals; `school360`; polished Arabic activity timeline in `../admin-operations-review/after/*-school-activity.png` | Lifecycle action, staff dialog, document upload and other role/action states |
 | ReportsPage | Separate scope/data sections, school combobox, persistent date labels, clear scope-required/loading/error/empty states, retry; `reports` | Every report kind and CSV content under every role |
 | AnnouncementsPage | Searchable school/class/group selection, translated school-role segments; `announcements` | Audience-by-audience preview, scheduling, edit/cancel regression |
-| BillingPage | Corrected shared chrome/fields/dialogs inherited; `billing` | Offer, invoice, payment evidence, installments, void confirmations |
+| BillingPage | Labeled offer builder, evidence/upload states, guarded approval/rejection/publish/void, independent read states; real isolated mutations and `../admin-operations-review` evidence | Seeded access-request fulfil/dismiss mutations and remaining role/action combinations |
 | StaffPage | Corrected shared system inherited; `staff` | Role matrix, edit/deactivate dialogs and mutations |
 | InstructorsPage | Corrected shared system inherited; `instructors` | Availability/blackout forms and mutation states |
 | AuditLogsPage | Corrected shared system inherited; `audit` | Filter/error/empty matrix across owner and school-admin |
@@ -176,8 +176,8 @@ The previous “minor gaps” assessment is not a valid V2 completion assessment
 | Instructor360Page | Shared profile and InfoTile corrections | Dedicated before/after and all actions still required |
 | Student360Page | Shared profile and InfoTile corrections | Dedicated before/after and tab/action states still required |
 | CourseDetailsPage | Shared focused archetype and cover corrections | Dedicated evidence, licensing/resume/media scenarios |
-| CourseRunsPage | Shared fields/dialogs/tables inherited | Embedded group forms, membership/scheduling action matrix |
-| MembersPage | Shared fields/dialogs/tables inherited | Member/class forms, import, promotion, bulk actions |
+| CourseRunsPage | Grouped create/edit forms, complete selection options, explicit membership/instructor actions and guards; real isolated mutations and `../admin-operations-review` evidence | Larger pagination/filter and scheduling interaction matrices |
+| MembersPage | Independent reads, complete class options, role/bulk controls, CSV import, promotions, confirmations and dirty guards; real isolated mutations and `../admin-operations-review` evidence | Class-deletion and larger multi-page bulk-selection matrices |
 | AnnouncementMessagePage | Shared profile shell inherited | Dedicated detail/loading/error/deep-link evidence |
 | LiveSessionPage | Existing full-viewport isolation preserved; solid controls | Actual LiveKit join/leave, recording, whiteboard, participation |
 
@@ -235,11 +235,12 @@ screen-specific review. All actual page files are accounted for above.
 ### Outstanding gates — migration remains incomplete
 
 1. Finish per-screen/dialog visual acceptance and the control-by-control audit,
-   especially authoring, activity editors, billing, memberships, and live studio.
-2. Exercise genuine mutations in an agreed disposable test environment; complete
-   finance/operations/instructor permission combinations and tenant isolation.
-3. Bring the dedicated test database up to the existing schema separately, then
-   rerun the full regression suite. Do not change domain logic to hide failures.
+   especially authoring, activity editors, and live studio. The isolated Members,
+   Course Runs, Billing, and school-activity slice is documented below.
+2. Continue genuine mutations in disposable environments for the remaining
+   screens and finance/operations/instructor permission combinations.
+3. Preserve the migrated isolated-test-database procedure and the now-passing
+   384-test regression gate for subsequent changes.
 4. Re-run accessibility/contrast auditing and screen-reader checks, test mixed
    Arabic/Latin long content, font-load failure, dark theme, and reduced motion.
 5. Add/guard the development-only Design Lab and verify all primitive states.
@@ -275,3 +276,30 @@ screen-specific review. All actual page files are accounted for above.
 - Live user-tab inspection confirmed eight timeline events with eight semantic
   timestamps, RTL tab order, no repeated sidebar badge, the footer at the sidebar
   bottom, and no document overflow. Evidence: `notes-fixes/`.
+
+## Isolated operations acceptance — 2026-12-02
+
+Detailed scope, commands, evidence map, failures, and residual gates:
+`../admin-operations-review/REPORT.md`.
+
+- Freshly migrated isolated server-test database: **45 files / 384 tests passed**.
+  This supersedes the historical schema-incomplete result above; no backend code
+  changes were required.
+- Members, Course Runs, and Billing now have task-specific dialog/read/mutation
+  states, complete selection options, dirty/busy protection, and inline failures.
+- Separate local API/Vite instances and fixture tenants were used for real UI
+  mutations. The user's existing application data and running ports were not used.
+- Main browser suite: **24 checks passed / 0 errors**. Focused CSV import and
+  class/student promotion suite: **4 checks passed / 0 errors**.
+- Final responsive visual suite: **60 captures** at 1440/1024/390/320px with no
+  document-level overflow or uncaught errors; 28 baseline captures retained.
+- The tests found and fixed a real invoice-issuance response-shape crash: the UI
+  now reads canonical invoice detail before rendering installments.
+- School 360 activity now shares Student 360's semantic timeline and translates
+  raw audit action/target keys into Arabic, with actor context and responsive RTL.
+- The unchanged 120-requests/60-second API limiter caused two earlier incomplete
+  runs. Those runs are retained but not called passing; final phases respected the
+  window with explicit pacing and bounded `Retry-After` handling.
+- Overall Admin migration remains **INCOMPLETE**. In particular, Billing access
+  request mutations, class-deletion matrices, other screens/roles, assistive
+  technology audits, focused authoring, and real LiveKit workflows remain gated.
