@@ -58,6 +58,14 @@ motion:
 
 # Design System Rules
 
+> **Superseded for the current V2 migration:** the owner-supplied
+> `ALIF_DESIGN_SYSTEM_V2.md` is the design authority for admin-web and mobile.
+> Its original indigo palette, Tajarib real weights 300/400/500/700/900, solid
+> chrome, and no-heavy-glass requirements override the historical palette,
+> font, radius, and Liquid Glass direction below. Keep valid preservation and
+> accessibility guidance. See `screenshots/admin-v2-review/REPORT.md` for the
+> migration audit and outstanding acceptance work.
+
 ## Purpose
 Alif Design System defines portable, framework-agnostic design rules for web and mobile product interfaces. Use it as the source of truth before changing layouts, components, color, typography, motion, or interaction states.
 

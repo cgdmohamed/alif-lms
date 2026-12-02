@@ -25,6 +25,7 @@ import { LiveSessionPage } from './pages/LiveSessionPage';
 import { LoginPage } from './pages/LoginPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { ReportsPage } from './pages/ReportsPage';
+import { PageFrame, type PageArchetype } from './components/system';
 import { School360Page } from './pages/School360Page';
 import { SchoolsPage } from './pages/SchoolsPage';
 import { StaffPage } from './pages/StaffPage';
@@ -350,6 +351,11 @@ export default function App() {
     if (parent?.kind === 'course') return 'تفاصيل الدورة';
     return TAB_LABELS[profiles[index]?.origin ?? current];
   };
+  const archetype: PageArchetype = profile
+    ? profile.kind === 'course' ? 'focus' : 'profile'
+    : current === 'overview' ? 'dashboard'
+      : current === 'reports' ? 'analytics'
+        : current === 'library' ? 'catalog' : 'data';
 
   return (
     <Layout
@@ -360,6 +366,7 @@ export default function App() {
       onSearchResult={handleSearchResult}
       onNotificationDeepLink={handleNotificationDeepLink}
     >
+      <PageFrame archetype={archetype}>
       {profile?.kind === 'instructor' ? (
         <Instructor360Page
           key={profile.instructorId}
@@ -447,6 +454,7 @@ export default function App() {
           {current === 'reports' && <ReportsPage />}
         </>
       )}
+      </PageFrame>
     </Layout>
   );
 }

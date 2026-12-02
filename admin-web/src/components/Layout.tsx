@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import {
   BarChart3,
   BookPlus,
@@ -9,6 +9,10 @@ import {
   LibraryBig,
   LogOut,
   Megaphone,
+  Menu,
+  PanelRightClose,
+  PanelRightOpen,
+  Plus,
   Radio,
   ReceiptText,
   School,
@@ -24,6 +28,9 @@ import { useAuth } from '../auth/AuthProvider';
 import { GlobalSearch, type SearchIntent } from './GlobalSearch';
 import { NotificationBell } from './NotificationPanel';
 import { Badge, Button } from './ui';
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
+import { DropdownMenu } from 'radix-ui';
+import alifLogo from '../../../mobile/assets/images/alif-logo.png';
 
 export type TabKey =
   | 'overview'
@@ -253,6 +260,9 @@ export function Layout({
   children: ReactNode;
 }) {
   const { me, session, logout } = useAuth();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const mobileNavTrigger = useRef<HTMLButtonElement>(null);
   const tabs = visibleTabs(me, session);
   const actions = navActions(me, session);
   const { globalRole, membership } = resolveContext(me, session);
@@ -260,59 +270,87 @@ export function Layout({
     ? `${membership.school.name} — ${ROLE_LABELS[membership.role] ?? membership.role}`
     : (ROLE_LABELS[globalRole ?? ''] ?? 'مستخدم');
 
+  const navigation = (compact: boolean) => (
+    <nav aria-label="القائمة الرئيسية" className="app-nav flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
+      {!compact && <Badge tone="info" className="w-fit max-w-full shrink-0 truncate">{contextLabel}</Badge>}
+      {NAV_SECTIONS.map((section) => {
+        const sectionTabs = TABS.filter((tab) => section.keys.includes(tab.key) && tabs.includes(tab.key));
+        if (!sectionTabs.length) return null;
+        return (
+          <div key={section.label} className="min-w-0">
+            {!compact && <p className="px-3 pb-2 pt-3 text-xs font-medium text-muted-foreground">{section.label}</p>}
+            <div className="flex flex-col gap-1">
+              {sectionTabs.map((tab) => (
+                <Button
+                  key={tab.key}
+                  type="button"
+                  variant={active === tab.key ? 'secondary' : 'ghost'}
+                  className={'min-h-11 w-full font-medium ' + (compact ? 'justify-center px-0' : 'justify-start px-3') +
+                    (active === tab.key ? ' bg-accent text-primary' : ' text-muted-foreground')}
+                  aria-label={tab.label}
+                  title={compact ? tab.label : undefined}
+                  aria-current={active === tab.key ? 'page' : undefined}
+                  onClick={() => { onChange(tab.key); setMobileNavOpen(false); }}
+                >
+                  <tab.icon className="size-5 shrink-0" strokeWidth={1.75} aria-hidden />
+                  {!compact && tab.label}
+                </Button>
+              ))}
+            </div>
+          </div>
+        );
+      })}
+    </nav>
+  );
+
   return (
     <div className="app-shell flex min-h-screen flex-col">
+      <a href="#main-content" className="sr-only z-50 bg-card p-3 focus:not-sr-only focus:fixed focus:start-4 focus:top-4">تجاوز إلى المحتوى</a>
       <header className="app-header text-foreground">
-        <div className="app-container flex min-h-16 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2 md:flex-nowrap md:px-6 md:py-3">
+        <div className="flex min-h-[72px] flex-wrap items-center gap-3 px-4 py-3 lg:flex-nowrap lg:px-6">
+          <Button ref={mobileNavTrigger} type="button" variant="ghost" size="icon" className="lg:hidden" aria-label="فتح القائمة الرئيسية" onClick={() => setMobileNavOpen(true)}>
+            <Menu className="size-5" aria-hidden />
+          </Button>
           <div className="flex min-w-0 items-center gap-3">
-            <span className="glass-surface grid size-10 shrink-0 place-items-center rounded-lg text-base font-semibold text-primary">
-              أ
-            </span>
+            <img src={alifLogo} alt="ألف المستقبل" className="size-11 shrink-0 rounded-md bg-white object-contain" />
             <div className="min-w-0 leading-tight">
               <strong className="block truncate text-sm">منصة ألف</strong>
               <small className="block truncate text-xs text-muted-foreground">لوحة الإدارة</small>
             </div>
           </div>
 
-          <div className="order-3 flex w-full min-w-0 items-center gap-2 md:order-none md:w-auto md:flex-1 md:justify-start">
-            <div className="min-w-0 flex-1 md:max-w-xs lg:max-w-md">
+          <div className="order-3 flex w-full min-w-0 items-center gap-2 lg:order-none lg:ms-4 lg:w-auto lg:flex-1">
+            <div className="min-w-0 flex-1 lg:max-w-md">
               <GlobalSearch onResult={onSearchResult} />
             </div>
           </div>
 
-          <div className="order-2 flex min-w-0 flex-wrap items-center justify-start gap-2 md:order-none md:justify-end">
+          <div className="ms-auto flex min-w-0 items-center gap-1 sm:gap-2">
             {actions.length > 0 && (
-              <div
-                role="group"
-                aria-label="إجراءات سريعة"
-                className="flex min-w-0 flex-wrap items-center gap-1"
-              >
-                {actions.map((action) => {
-                  const Icon = ACTION_ICONS[action];
-                  return (
-                    <Button
-                      key={action}
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      title={ACTION_ITEMS[action]}
-                      aria-label={ACTION_ITEMS[action]}
-                      onClick={() => onAction(action)}
-                      className="min-w-9 gap-2 px-2 text-foreground hover:bg-primary/10 hover:text-primary"
-                    >
-                      <Icon className="size-4" aria-hidden />
-                      <span className="hidden xl:inline">{ACTION_ITEMS[action]}</span>
-                    </Button>
-                  );
-                })}
-              </div>
+              <DropdownMenu.Root dir="rtl">
+                <DropdownMenu.Trigger asChild>
+                  <Button type="button" size="sm" className="min-h-10" aria-label="إجراءات سريعة">
+                    <Plus className="size-4" aria-hidden /><span className="hidden sm:inline">إنشاء جديد</span>
+                  </Button>
+                </DropdownMenu.Trigger>
+                <DropdownMenu.Portal>
+                  <DropdownMenu.Content align="end" sideOffset={8} className="z-50 min-w-56 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-2 text-popover-foreground shadow-floating">
+                    {actions.map((action) => {
+                      const Icon = ACTION_ICONS[action];
+                      return <DropdownMenu.Item key={action} onSelect={() => onAction(action)} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm outline-none focus:bg-accent focus:text-primary">
+                        <Icon className="size-4" aria-hidden />{ACTION_ITEMS[action]}
+                      </DropdownMenu.Item>;
+                    })}
+                  </DropdownMenu.Content>
+                </DropdownMenu.Portal>
+              </DropdownMenu.Root>
             )}
             <NotificationBell onDeepLink={onNotificationDeepLink} />
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="min-h-9 justify-start gap-2 rounded-md px-3 py-2 text-foreground hover:bg-primary/10 hover:text-primary focus-visible:ring-2 focus-visible:ring-ring"
+              className="min-h-10 justify-start gap-2 px-2 text-foreground hover:bg-primary/10 hover:text-primary"
               onClick={onOpenProfile}
               aria-label="فتح حسابي"
             >
@@ -321,70 +359,49 @@ export function Layout({
                 <strong className="block truncate text-sm">{me?.name ?? session?.user.name}</strong>
                 <small className="block truncate text-xs text-muted-foreground">{contextLabel}</small>
               </span>
-              <span className="lg:hidden">حسابي</span>
+              <span className="hidden sm:inline lg:hidden">حسابي</span>
             </Button>
             <Button
               type="button"
               variant="ghost"
               size="sm"
-              className="min-w-9 gap-2 px-2 text-foreground hover:bg-destructive/10 hover:text-destructive"
+              className="min-h-10 min-w-9 gap-2 px-2 text-foreground hover:bg-destructive/10 hover:text-destructive"
               onClick={() => void logout()}
               aria-label="تسجيل الخروج"
             >
               <LogOut className="size-4" aria-hidden />
-              خروج
+              <span className="hidden sm:inline">خروج</span>
             </Button>
           </div>
         </div>
       </header>
 
-      <div className="grid min-h-0 flex-1 grid-cols-1 md:grid-cols-[240px_minmax(0,1fr)]">
-        <nav
-          aria-label="القائمة الرئيسية"
-          className="app-nav flex snap-x snap-mandatory gap-2 overflow-x-auto md:sticky md:top-16 md:h-[calc(100vh-4rem)] md:flex-col md:overflow-visible md:overflow-y-auto"
-        >
-          <Badge tone="info" className="hidden max-w-full shrink-0 truncate md:inline-flex">
-            {contextLabel}
-          </Badge>
-
-          {NAV_SECTIONS.map((section) => {
-            const sectionTabs = TABS.filter(
-              (tab) => section.keys.includes(tab.key) && tabs.includes(tab.key),
-            );
-            if (sectionTabs.length === 0) return null;
-            return (
-              <div key={section.label} className="flex shrink-0 snap-start items-center gap-2 md:block">
-                <p className="hidden px-2 pb-2 pt-4 text-xs font-medium text-muted-foreground md:block">
-                  {section.label}
-                </p>
-                <div className="flex items-center gap-2 md:flex-col md:items-stretch">
-                  {sectionTabs.map((tab) => (
-                    <Button
-                      key={tab.key}
-                      type="button"
-                      variant={active === tab.key ? 'secondary' : 'ghost'}
-                      className={
-                        'min-w-max shrink-0 justify-start text-start md:w-full ' +
-                        (active === tab.key
-                          ? 'border-s-2 border-primary bg-primary/10 text-primary'
-                          : '')
-                      }
-                      aria-current={active === tab.key ? 'page' : undefined}
-                      onClick={() => onChange(tab.key)}
-                    >
-                      <tab.icon className="size-4 shrink-0" aria-hidden />
-                      {tab.label}
-                    </Button>
-                  ))}
-                </div>
-              </div>
-            );
-          })}
-        </nav>
-        <main className="app-main" id="main-content">
+      <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[var(--nav-width)_minmax(0,1fr)]" style={{ '--nav-width': collapsed ? '72px' : '256px' } as CSSProperties}>
+        <aside className="sticky top-[72px] hidden h-[calc(100dvh-72px)] min-h-0 flex-col border-e bg-card lg:flex">
+          <div className="flex justify-end px-3 pt-3">
+            <Button type="button" variant="ghost" size="icon" aria-label={collapsed ? 'توسيع القائمة الرئيسية' : 'طي القائمة الرئيسية'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
+              {collapsed ? <PanelRightOpen aria-hidden /> : <PanelRightClose aria-hidden />}
+            </Button>
+          </div>
+          {navigation(collapsed)}
+        </aside>
+        <main className="app-main ambient-surface" id="main-content" tabIndex={-1}>
           <div className="app-container">{children}</div>
         </main>
       </div>
+      <Dialog open={mobileNavOpen} onOpenChange={setMobileNavOpen}>
+        <DialogContent
+          className="!inset-y-0 !start-0 !end-auto !mx-0 !h-dvh !max-h-dvh !w-[min(320px,90vw)] !max-w-none !translate-x-0 !translate-y-0 !rounded-none !p-0"
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            mobileNavTrigger.current?.focus();
+          }}
+        >
+          <DialogHeader className="border-b ps-5 pe-16 py-5"><DialogTitle>القائمة الرئيسية</DialogTitle></DialogHeader>
+          {navigation(false)}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

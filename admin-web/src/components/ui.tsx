@@ -3,6 +3,7 @@ import {
   Fragment,
   isValidElement,
   useId,
+  useEffect,
   useRef,
   useState,
   type ComponentProps,
@@ -73,17 +74,20 @@ export function SegmentedToggle<T extends string>({
   options,
   label,
   disabled = false,
+  'aria-labelledby': labelledBy,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: Array<{ value: T; label: string }>;
   label?: string;
   disabled?: boolean;
+  'aria-labelledby'?: string;
 }) {
   return (
     <div
       role="group"
       aria-label={label}
+      aria-labelledby={labelledBy}
       className="segmented-control"
     >
       {options.map((option) => (
@@ -95,7 +99,7 @@ export function SegmentedToggle<T extends string>({
           aria-pressed={option.value === value}
           disabled={disabled}
           onClick={() => onChange(option.value)}
-          className="min-w-0 flex-1"
+          className="min-w-0 flex-1 whitespace-normal leading-normal"
         >
           {option.label}
         </ShadcnButton>
@@ -273,7 +277,9 @@ export function SearchableSelect<T extends string>({
       event.preventDefault();
       setOpen(true);
       setActiveIsCreate(event.key === 'End' && showCreate);
-      setActiveValue(event.key === 'Home' ? selectable[0]?.value ?? null : null);
+      setActiveValue(event.key === 'Home'
+        ? selectable[0]?.value ?? null
+        : showCreate ? null : selectable[selectable.length - 1]?.value ?? null);
       return;
     }
     if (event.key === 'Enter') {
@@ -286,6 +292,12 @@ export function SearchableSelect<T extends string>({
       if (option) choose(option);
     }
   };
+
+  useEffect(() => {
+    if (!open) return;
+    const activeId = activeIsCreate ? `${listId}-create` : activeValue ? `${listId}-${activeValue}` : null;
+    if (activeId) document.getElementById(activeId)?.scrollIntoView({ block: 'nearest' });
+  }, [open, activeIsCreate, activeValue, listId]);
 
   return (
     <Popover.Root
@@ -311,7 +323,7 @@ export function SearchableSelect<T extends string>({
           aria-invalid={Boolean(error) || undefined}
           aria-required={required || undefined}
           className={cn(
-            'flex min-h-10 w-full min-w-[12rem] items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-start text-sm shadow-sm',
+            'flex min-h-11 w-full min-w-0 items-center justify-between gap-2 rounded-lg border border-input bg-card px-3 text-start text-sm',
             'hover:border-primary/50',
             'focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring',
             'data-[state=open]:border-primary data-[state=open]:ring-2 data-[state=open]:ring-primary/30',
@@ -330,7 +342,7 @@ export function SearchableSelect<T extends string>({
         <Popover.Content
           align="start"
           sideOffset={6}
-          className="z-50 w-[var(--radix-popover-trigger-width)] rounded-lg border bg-popover p-1 text-popover-foreground shadow-lg outline-none"
+          className="z-50 w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-1 text-popover-foreground shadow-floating outline-none"
         >
           <div className="flex items-center gap-2 px-2 pb-1">
             <Search className="size-4 shrink-0 text-muted-foreground" />
@@ -380,7 +392,7 @@ export function SearchableSelect<T extends string>({
                     }}
                     onClick={() => choose(option)}
                     className={cn(
-                      'flex min-h-9 w-full items-center justify-between gap-2 rounded-md px-3 text-start text-sm',
+                      'flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 text-start text-sm',
                       'focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
                       active && 'bg-accent',
                       option.disabled && 'cursor-not-allowed text-muted-foreground',
@@ -880,7 +892,7 @@ export function Card({
     <ShadcnCard size={size} className={className}>
       {hasHeader && (
         <CardHeader>
-          <div>
+          <div className="min-w-0">
             {title ? <CardTitle>{title}</CardTitle> : null}
             {subtitle && <CardDescription>{subtitle}</CardDescription>}
           </div>
@@ -914,28 +926,43 @@ export function Field({
   const hintId = `${labelId}-hint`;
   const errorId = `${labelId}-error`;
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
-  const controls = isValidElement(children) && children.type !== Fragment
-    ? cloneElement(children as ReactElement<Record<string, unknown>>, {
-        'aria-labelledby': labelId,
-        ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+  const child = isValidElement(children) && children.type !== Fragment
+    ? children as ReactElement<Record<string, unknown>> : null;
+  const integrated = child !== null &&
+    (child.type === ShadcnTextarea || child.type === 'textarea' ||
+      ((child.type === ShadcnInput || child.type === 'input') &&
+        !['checkbox', 'radio', 'file', 'hidden', 'range', 'search'].includes(String(child.props.type ?? 'text'))));
+  const controlId = String(child?.props.id ?? `${labelId}-control`);
+  const controls = child
+    ? cloneElement(child, {
+        ...(integrated ? { id: controlId } : {}),
+        ...(integrated ? { className: cn(
+          typeof child.props.className === 'string' ? child.props.className : undefined,
+          'h-auto min-h-6 rounded-none border-0 bg-transparent p-0 text-base shadow-none outline-none focus-visible:border-transparent focus-visible:ring-0 focus-visible:outline-none disabled:border-0 disabled:bg-transparent aria-invalid:border-0 aria-invalid:ring-0 md:text-base',
+          child.type === ShadcnTextarea || child.type === 'textarea' ? 'min-h-20' : undefined,
+        ) } : {}),
+        'aria-labelledby': child.props['aria-labelledby'] ?? labelId,
+        'aria-describedby': [child.props['aria-describedby'], describedBy].filter(Boolean).join(' ') || undefined,
         ...(error ? { 'aria-invalid': true } : {}),
         ...(required ? { 'aria-required': true } : {}),
-        ...(disabled ? { 'aria-disabled': true } : {}),
+        ...(disabled ? { 'aria-disabled': true, disabled: true } : {}),
       } as Record<string, unknown>)
     : children;
+  const caption = (
+    <Label id={labelId} htmlFor={integrated ? controlId : undefined} className="text-sm font-medium leading-normal">
+      {label}
+      {required ? <span className="text-destructive" aria-hidden> *</span> : null}
+    </Label>
+  );
 
   return (
     <div
-      role="group"
-      aria-labelledby={labelId}
+      role={child ? undefined : 'group'}
+      aria-labelledby={child ? undefined : labelId}
       className={cn('integrated-field', className)}
       data-disabled={disabled || undefined}
     >
-      <Label id={labelId} className="text-sm font-medium leading-none">
-        {label}
-        {required ? <span className="text-destructive" aria-hidden> *</span> : null}
-      </Label>
-      {controls}
+      {integrated ? <div className="integrated-field-control">{caption}{controls}</div> : <>{caption}{controls}</>}
       {hint && (
         <span id={hintId} data-field-hint>
           {hint}
@@ -963,6 +990,7 @@ export function Modal({
   footer?: ReactNode;
   wide?: boolean;
 }) {
+  const [returnFocus] = useState(() => document.activeElement);
   return (
     <Dialog
       open
@@ -973,11 +1001,18 @@ export function Modal({
       <DialogContent
         className={wide ? 'sm:max-w-2xl' : 'sm:max-w-lg'}
         aria-describedby={undefined}
+        onPointerDownOutside={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => {
+          if (returnFocus instanceof HTMLElement && returnFocus.isConnected) {
+            event.preventDefault();
+            returnFocus.focus();
+          }
+        }}
       >
-        <DialogHeader className="shrink-0 border-b px-5 py-4 sm:px-6">
+        <DialogHeader className="shrink-0 border-b ps-5 pe-16 py-4 sm:ps-6">
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+        <div className="min-h-0 min-w-0 flex-1 overflow-auto overscroll-contain px-5 py-5 sm:px-6">
           {children}
         </div>
         {footer && (
@@ -1075,7 +1110,7 @@ export function Empty({
 export function PageBack({ label, onClick }: { label: string; onClick: () => void }) {
   return (
     <Button type="button" variant="ghost" size="sm" className="w-fit gap-1 px-2" onClick={onClick}>
-      <ChevronRight className="size-4" aria-hidden />
+      <ChevronLeft className="size-4 rtl:rotate-180" aria-hidden />
       {label}
     </Button>
   );
@@ -1153,9 +1188,9 @@ export function InfoTile({
   mono?: boolean;
 }) {
   return (
-    <div className="rounded-lg border bg-muted/30 p-3">
+    <div className="min-w-0 border-s-2 ps-3">
       <small className="muted block">{label}</small>
-      <strong className={cn('block text-sm', mono && 'font-mono tabular-nums')} dir={dir}>
+      <strong className={cn('block text-start text-sm wrap-anywhere', mono && 'font-mono tabular-nums')} dir={dir}>
         {value}
       </strong>
     </div>

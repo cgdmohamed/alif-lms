@@ -1,13 +1,8 @@
 import { useState, type FormEvent } from 'react';
 import { useAuth } from '../auth/AuthProvider';
 import { Button, ErrorBanner, Field, Input, errorText } from '../components/ui';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { BrandArtwork } from '../components/BrandArtwork';
+import alifLogo from '../../../mobile/assets/images/alif-logo.png';
 
 export function LoginPage() {
   const { login } = useAuth();
@@ -18,6 +13,7 @@ export function LoginPage() {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -30,17 +26,14 @@ export function LoginPage() {
   };
 
   return (
-    <div className="grid min-h-screen place-items-center bg-linear-to-br from-primary to-primary/70 p-4">
-      <Card className="w-full max-w-sm shadow-xl">
-        <CardHeader className="text-center">
-          <span className="mx-auto mb-2 grid size-10 place-items-center rounded-lg bg-primary text-lg font-bold text-primary-foreground">
-            أ
-          </span>
-          <CardTitle>منصة ألف</CardTitle>
-          <CardDescription>لوحة إدارة المدارس والمكتبة والفوترة</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={(event) => void submit(event)}>
+    <main className="ambient-surface grid min-h-dvh lg:grid-cols-2">
+      <section className="flex items-center justify-center px-5 py-12 sm:px-12">
+        <div className="w-full max-w-md">
+          <img src={alifLogo} alt="ألف المستقبل" className="mb-8 size-20 rounded-xl bg-white object-contain" />
+          <p className="mb-2 text-sm font-medium text-primary">لوحة الإدارة</p>
+          <h1>مرحباً بعودتك</h1>
+          <p className="mb-8 mt-3 text-muted-foreground">سجّل الدخول إلى حسابك لإدارة منصة ألف.</p>
+          <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)} aria-busy={busy}>
             <Field label="البريد الإلكتروني">
               <Input
                 type="email"
@@ -48,7 +41,6 @@ export function LoginPage() {
                 autoComplete="username"
                 value={email}
                 onChange={(event) => setEmail(event.target.value)}
-                placeholder="owner@alif.local"
                 dir="ltr"
               />
             </Field>
@@ -63,15 +55,20 @@ export function LoginPage() {
             </Field>
 
             <ErrorBanner error={error} />
-            <Button type="submit" className="w-full" disabled={busy}>
+            <Button type="submit" size="lg" className="w-full" disabled={busy}>
               {busy ? 'جارٍ الدخول...' : 'دخول'}
             </Button>
             <p className="mt-3 text-center text-xs text-muted-foreground">
-              الوصول مقتصر على مدير المنصة وأدمن المدرسة.
+              تظهر لك الأدوات والبيانات المتاحة وفق صلاحيات حسابك.
             </p>
           </form>
-        </CardContent>
-      </Card>
-    </div>
+        </div>
+      </section>
+      <aside className="brand-hero relative hidden overflow-hidden p-12 lg:flex lg:flex-col lg:justify-center xl:p-20">
+        <BrandArtwork className="mb-10 w-full max-w-sm self-center" />
+        <h2 className="text-3xl font-bold leading-relaxed">إدارة التعليم، بوضوح.</h2>
+        <p className="mt-4 max-w-md text-lg leading-relaxed text-white/85">المدارس والمحتوى واللقاءات في مساحة واحدة، لتبقى أقرب إلى ما يحتاج اهتمامك.</p>
+      </aside>
+    </main>
   );
 }

@@ -100,7 +100,7 @@ export function StudioNotice({
     <div
       dir="rtl"
       role={tone === 'error' ? 'alert' : 'status'}
-      className="absolute start-4 top-4 z-20 flex max-w-[min(26rem,calc(100%-2rem))] items-start gap-2 rounded-xl border bg-background/95 p-3 text-sm text-foreground shadow-lg backdrop-blur"
+      className="absolute start-4 top-4 z-20 flex max-w-[min(26rem,calc(100%-2rem))] items-start gap-2 rounded-xl border bg-background p-3 text-sm text-foreground shadow-lg"
     >
       <Icon
         className={
@@ -136,7 +136,7 @@ export function LiveStudioToolbar({
   const ready = Boolean(host?.active);
 
   return (
-    <div className="shrink-0 rounded-2xl border bg-card/95 p-2 shadow-sm backdrop-blur">
+    <div className="shrink-0 rounded-2xl border bg-card p-2">
       <div
         dir="rtl"
         className="grid h-[4.5rem] grid-cols-[1fr_auto_1fr] items-center gap-2 px-1"

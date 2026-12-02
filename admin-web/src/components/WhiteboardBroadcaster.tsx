@@ -145,7 +145,7 @@ export function WhiteboardBroadcaster({
                 variant="secondary"
                 aria-label="مسح السبورة"
                 disabled={!ready}
-                className="gap-2 bg-background/95 shadow-sm backdrop-blur"
+                className="gap-2 bg-background shadow-sm"
                 onClick={clearBoard}
               >
                 <Trash2 className="size-4" aria-hidden />
