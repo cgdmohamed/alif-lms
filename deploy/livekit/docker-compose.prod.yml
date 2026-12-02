@@ -1,0 +1,98 @@
+# Alif media-host production stack, driven by deploy/livekit/deploy.sh.
+#
+# Runs on a DEDICATED media VPS (the two-server setup): Redis, LiveKit,
+# Egress, and a Caddy TLS proxy for wss://<LIVEKIT_DOMAIN>. The API, admin,
+# and PostgreSQL run elsewhere (deploy/deploy.sh or Coolify). Do not run
+# this stack on the same host as the single-server alif-prod stack: it would
+# fight for ports 80/443/7881 and the WebRTC UDP range.
+#
+# Prerequisites (deploy.sh checks and creates both):
+#   - deploy/livekit/.env, created from deploy/livekit/.env.prod.example
+#   - deploy/livekit/runtime/livekit-server.yaml and runtime/egress.yaml,
+#     rendered from the templates in this directory
+
+name: alif-media
+
+services:
+  redis:
+    image: ${REDIS_IMAGE:-redis:7-alpine}
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  livekit:
+    image: ${LIVEKIT_SERVER_IMAGE:-livekit/livekit-server:v1.13.11}
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    ports:
+      # HTTPS signaling is terminated by Caddy and reaches this container on
+      # the private Docker network (livekit:7880); 7880 is never published.
+      # ICE/TCP and ICE/UDP must be reachable directly by clients.
+      - "7881:7881/tcp"
+      - "50000-60000:50000-60000/udp"
+    volumes:
+      - ./runtime/livekit-server.yaml:/etc/livekit.yaml:ro
+    environment:
+      # LiveKit server does not expand ${VAR} inside YAML files; keys and the
+      # webhook signing key are injected as CLI-backed env vars instead.
+      LIVEKIT_KEYS: >-
+        "${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}": "${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}"
+      LIVEKIT_WEBHOOK_API_KEY: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}
+      LIVEKIT_RTC_USE_EXTERNAL_IP: ${LIVEKIT_USE_EXTERNAL_IP:-true}
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  egress:
+    image: ${EGRESS_IMAGE:-livekit/egress:v1.15.0}
+    restart: unless-stopped
+    stop_grace_period: 5m
+    shm_size: "2gb"
+    environment:
+      EGRESS_CONFIG_FILE: /etc/egress.yaml
+      # Same LiveKit server as the app, reached over the private Docker network.
+      LIVEKIT_WS_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}
+      AWS_DEFAULT_REGION: ${EGRESS_S3_REGION:?Set EGRESS_S3_REGION}
+      # The API path requires explicit keys (upload, signed playback, merge);
+      # the worker reuses the same scoped credential.
+      AWS_ACCESS_KEY_ID: ${EGRESS_S3_ACCESS_KEY:?Set EGRESS_S3_ACCESS_KEY}
+      AWS_SECRET_ACCESS_KEY: ${EGRESS_S3_SECRET_ACCESS_KEY:?Set EGRESS_S3_SECRET_ACCESS_KEY}
+    volumes:
+      - ./runtime/egress.yaml:/etc/egress.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+
+  caddy:
+    image: ${CADDY_IMAGE:-caddy:2-alpine}
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL}
+      LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN:?Set LIVEKIT_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      livekit:
+        condition: service_started
+
+volumes:
+  redis_data:
+  caddy_data:
+  caddy_config:

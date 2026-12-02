@@ -1,0 +1,13 @@
+# TLS reverse proxy for the Alif media host.
+# The site address and the ACME account email come from environment variables
+# set by docker-compose.prod.yml (Caddy {$VAR} placeholders). Caddy obtains a
+# Let's Encrypt certificate automatically and redirects HTTP to HTTPS.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$LIVEKIT_DOMAIN} {
+	# LiveKit signaling over WebSocket; Caddy proxies upgrades automatically.
+	reverse_proxy livekit:7880
+}

@@ -84,6 +84,8 @@ Run one API replica with this stack and back up `postgres_data` and `api_uploads
 
 For a new media stack, clone the repository on the media host and work in [`deploy/livekit/`](deploy/livekit/). The [Compose file](deploy/livekit/docker-compose.yml) runs LiveKit, Redis, and one Egress worker. A room-composite recording needs dedicated CPU and memory headroom; start by validating one recording at a time.
 
+**Quick path:** run `bash deploy/livekit/deploy.sh` on the media host instead of the manual steps. It installs missing prerequisites (Docker + Compose v2, `openssl`, `curl`), creates `deploy/livekit/.env` from [`deploy/livekit/.env.prod.example`](deploy/livekit/.env.prod.example) with generated LiveKit credentials, renders the webhook URL and the Egress S3 settings into `deploy/livekit/runtime/`, and starts Redis, LiveKit, Egress, and a Caddy container that obtains the certificate for `wss://<LIVEKIT_DOMAIN>` automatically. It refuses to run on a host that already runs the single-server `alif-prod` stack. Afterwards, copy the generated `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` pair to the API host's environment (with `LIVEKIT_URL` and the Egress S3 variables) and redeploy the API. Re-running is safe. The manual flow below remains for hosts that already run their own TLS proxy.
+
 ```bash
 cd deploy/livekit
 umask 077
