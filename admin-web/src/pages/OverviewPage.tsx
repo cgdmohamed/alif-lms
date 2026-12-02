@@ -191,7 +191,7 @@ export function OverviewPage({
                   type="button"
                   variant="ghost"
                   size="sm"
-                   className="w-full min-w-0 justify-start whitespace-normal px-0 text-start leading-normal text-primary"
+                   className="h-auto min-h-10 w-full min-w-0 justify-start whitespace-normal px-3 py-2 text-start leading-normal text-primary"
                   onClick={() => onNavigate(tile.tab)}
                 >
                    <span className="min-w-0 flex-1 wrap-anywhere">عرض {tile.label}</span>

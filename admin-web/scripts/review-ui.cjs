@@ -15,7 +15,7 @@ const routes = [
   ['overview', 'نظرة عامة'], ['schools', 'المدارس'], ['billing', 'الفوترة والتراخيص'],
   ['announcements', 'الإعلانات'], ['staff', 'فريق المنصة'], ['instructors', 'المحاضرون'],
   ['audit', 'سجل التدقيق'], ['reports', 'التقارير'], ['library', 'مكتبة الدورات'], ['live', 'اللقاءات'],
-];
+].filter(([name]) => !process.env.UI_REVIEW_TARGETS || process.env.UI_REVIEW_TARGETS.split(',').includes(name));
 const results = [];
 const runtimeErrors = [];
 const apiErrors = [];
@@ -70,8 +70,22 @@ async function main() {
     await page.locator('input[type=password]').fill(process.env.PLATFORM_OWNER_PASSWORD);
     await page.getByRole('button', { name: 'دخول', exact: true }).click();
     await page.locator('.app-header').waitFor();
+    const sidebar = page.locator('aside');
+    const footer = sidebar.locator('[data-slot="sidebar-footer"]');
+    const sidebarBox = await sidebar.boundingBox();
+    const footerBox = await footer.boundingBox();
+    assert.ok(Math.abs(sidebarBox.y + sidebarBox.height - footerBox.y - footerBox.height) < 2, 'Collapse control belongs at the bottom of the sidebar');
     for (const [name, label] of routes) {
       await navigate(label);
+      assert.equal(await page.locator('aside nav > [data-slot="badge"]').count(), 0, 'Sidebar must not repeat the header role badge');
+      if (name === 'overview') {
+        const padding = await page.locator('main').getByRole('button', { name: 'عرض الدورات', exact: true }).evaluate(el => ({
+          start: parseFloat(getComputedStyle(el).paddingInlineStart),
+          end: parseFloat(getComputedStyle(el).paddingInlineEnd),
+          block: parseFloat(getComputedStyle(el).paddingBlockStart),
+        }));
+        assert.ok(padding.start >= 12 && padding.end >= 12 && padding.block >= 8, 'Widget links need inset padding on both sides');
+      }
       await capture(name);
       if (name === 'schools') {
         const create = page.locator('main').getByRole('button', { name: 'مدرسة جديدة', exact: true }).first();
@@ -98,6 +112,18 @@ async function main() {
           await school.click();
           await page.getByRole('tab', { name: 'نظرة عامة', exact: true }).waitFor();
           await page.getByRole('tab', { name: 'نظرة عامة', exact: true }).click();
+          const tabsRoot = page.locator('[data-slot="tabs"]').first();
+          assert.equal(await tabsRoot.getAttribute('dir'), 'rtl', 'Radix tabs must receive RTL, not only CSS direction');
+          const firstTab = page.getByRole('tab', { name: 'نظرة عامة', exact: true });
+          const secondTab = page.getByRole('tab', { name: 'الفريق المدرسي', exact: true });
+          const firstBox = await firstTab.boundingBox();
+          const secondBox = await secondTab.boundingBox();
+          assert.ok(firstBox.x > secondBox.x, 'The first tab must be on the right');
+          await firstTab.focus();
+          await firstTab.press('ArrowLeft');
+          assert.ok(await secondTab.evaluate(el => el === document.activeElement), 'ArrowLeft moves forward through RTL tabs');
+          await secondTab.press('ArrowRight');
+          assert.ok(await firstTab.evaluate(el => el === document.activeElement), 'ArrowRight moves back through RTL tabs');
           await capture('school360');
         }
       }

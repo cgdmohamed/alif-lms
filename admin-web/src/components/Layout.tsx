@@ -27,7 +27,7 @@ import type { GlobalRole, Me, PlatformPermission, SearchSelection, Session } fro
 import { useAuth } from '../auth/AuthProvider';
 import { GlobalSearch, type SearchIntent } from './GlobalSearch';
 import { NotificationBell } from './NotificationPanel';
-import { Badge, Button } from './ui';
+import { Button } from './ui';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from './ui/dialog';
 import { DropdownMenu } from 'radix-ui';
 import alifLogo from '../../../mobile/assets/images/alif-logo.png';
@@ -271,8 +271,7 @@ export function Layout({
     : (ROLE_LABELS[globalRole ?? ''] ?? 'مستخدم');
 
   const navigation = (compact: boolean) => (
-    <nav aria-label="القائمة الرئيسية" className="app-nav flex h-full min-h-0 flex-col gap-3 overflow-y-auto">
-      {!compact && <Badge tone="info" className="w-fit max-w-full shrink-0 truncate">{contextLabel}</Badge>}
+    <nav aria-label="القائمة الرئيسية" className="app-nav flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
       {NAV_SECTIONS.map((section) => {
         const sectionTabs = TABS.filter((tab) => section.keys.includes(tab.key) && tabs.includes(tab.key));
         if (!sectionTabs.length) return null;
@@ -378,12 +377,12 @@ export function Layout({
 
       <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[var(--nav-width)_minmax(0,1fr)]" style={{ '--nav-width': collapsed ? '72px' : '256px' } as CSSProperties}>
         <aside className="sticky top-[72px] hidden h-[calc(100dvh-72px)] min-h-0 flex-col border-e bg-card lg:flex">
-          <div className="flex justify-end px-3 pt-3">
+          {navigation(collapsed)}
+          <div data-slot="sidebar-footer" className="mt-auto flex shrink-0 justify-end border-t p-3">
             <Button type="button" variant="ghost" size="icon" aria-label={collapsed ? 'توسيع القائمة الرئيسية' : 'طي القائمة الرئيسية'} aria-expanded={!collapsed} onClick={() => setCollapsed(!collapsed)}>
               {collapsed ? <PanelRightOpen aria-hidden /> : <PanelRightClose aria-hidden />}
             </Button>
           </div>
-          {navigation(collapsed)}
         </aside>
         <main className="app-main ambient-surface" id="main-content" tabIndex={-1}>
           <div className="app-container">{children}</div>

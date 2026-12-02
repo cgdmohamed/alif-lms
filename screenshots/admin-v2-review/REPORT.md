@@ -247,3 +247,31 @@ screen-specific review. All actual page files are accounted for above.
    unsaved-edit protection before accepting affected focused workspaces.
 7. Historical `DESIGN.md` content is preserved but explicitly superseded; do not
    use its Liquid Glass direction for subsequent V2 work.
+
+## Browser annotation follow-up
+
+- Removed the redundant role badge above sidebar navigation. Account role/school
+  context remains in the header; navigation permissions are unchanged.
+- Moved the desktop collapse/expand control to a fixed footer at the bottom of
+  the sidebar, outside the scrollable navigation area.
+- Fixed the shared Tabs root's direction. Radix previously defaulted to LTR even
+  though the document was Arabic RTL, reversing both visible order and keyboard
+  behavior. Tabs now receive the document direction (or an explicit override);
+  the tab list aligns to logical start and panels remain full width.
+- Dashboard widget links now use 12px inline / 8px block padding, a 40px minimum
+  hit height, and automatic height for wrapped labels.
+- Added browser assertions for badge removal, computed link padding, rightmost
+  first tab, and RTL ArrowLeft/ArrowRight focus movement.
+- Student 360 activity log now uses an RTL-aware semantic timeline with consistent
+  outline icons, separated event descriptions, and isolated semantic timestamps.
+  The API's actual events and their order remain unchanged.
+- Verification: production build and typecheck passed. The targeted browser run
+  (`UI_REVIEW_TARGETS=overview,schools`) passed at 1440/1024/390/320px, including
+  padding, RTL keyboard order, footer position, error/retry, and focus assertions;
+  no uncaught browser errors or failed API responses were recorded.
+- The first broader follow-up run reached its final retry check but encountered
+  HTTP 429 responses from the unchanged local API limit; that run is not claimed
+  as a pass. The smaller targeted run passed without changing the limit.
+- Live user-tab inspection confirmed eight timeline events with eight semantic
+  timestamps, RTL tab order, no repeated sidebar badge, the footer at the sidebar
+  bottom, and no document overflow. Evidence: `notes-fixes/`.

@@ -4,12 +4,14 @@ import { cn } from "cn"
 
 function Tabs({
   className,
+  dir = document.documentElement.dir === "ltr" ? "ltr" : "rtl",
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Root>) {
   return (
     <TabsPrimitive.Root
       data-slot="tabs"
-      className={cn("flex min-w-0 w-full flex-col gap-4", className)}
+      dir={dir}
+      className={cn("flex min-w-0 w-full flex-col items-stretch gap-4 text-start", className)}
       {...props}
     />
   )
@@ -20,7 +22,7 @@ function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimi
     <TabsPrimitive.List
       data-slot="tabs-list"
       className={cn(
-        "inline-flex w-fit max-w-full flex-wrap items-center justify-start gap-2 rounded-lg bg-muted p-1 text-muted-foreground",
+        "inline-flex w-fit max-w-full flex-wrap items-center justify-start self-start gap-2 rounded-lg bg-muted p-1 text-muted-foreground",
         className
       )}
       {...props}
