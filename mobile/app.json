@@ -47,9 +47,6 @@
     },
     "plugins": [
       "expo-status-bar",
-      ["expo-dev-client", {
-        "android": { "skipOnboarding": true, "showMenuAtLaunch": false }
-      }],
       "expo-notifications",
       "@livekit/react-native-expo-plugin",
       "@config-plugins/react-native-webrtc",

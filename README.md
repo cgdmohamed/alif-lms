@@ -12,7 +12,7 @@ This guide takes you from DNS and credentials to logging in on Android, hosting 
 | LiveKit, Redis, and Egress | Your media host; public signaling at `wss://livekit.aliffuture.com` |
 | Recording storage | A private Amazon S3 bucket |
 | Admin dashboard | A static host, for example `https://admin.aliffuture.com` |
-| Android QA APK | Built by Codemagic; connects to the public API |
+| Android app | Built with Expo (local release build or Codemagic Production APK/AAB); connects to the public API |
 
 You can use one VPS with two stacks if it has capacity for a live class and a recording. Use the existing HTTPS proxy for both hostnames when sharing a VPS. With two VPSs, put Coolify/API/PostgreSQL on one and LiveKit/Redis/Egress on the other; each points to the other's public hostname, and Redis and PostgreSQL stay private. If you already run LiveKit and Egress, reuse them and apply the settings below to that deployment.
 
@@ -180,9 +180,20 @@ Publish `admin-web/dist/` over HTTPS with a fallback to `index.html` for client 
 
 ### 7. Build and connect the Android app
 
-Connect the repository in Codemagic, start a new build from `main`, and choose **Android QA (standalone APK, no signing upload)**. Download `app-release.apk` from the build artifacts. This workflow uses Expo's bundled debug key, needs no signing upload or variable group, and runs without Metro. It installs as `com.alif.platform.qa` and connects to the Coolify API above.
+Two ways to get an app that runs without Metro:
 
-Install it on a test device and sign in with the student access code. If you change the public API host, update `EXPO_PUBLIC_API_URL` in [`codemagic.yaml`](codemagic.yaml) and build a new APK. The [Android testing reference](docs/ANDROID_TESTING.md) covers Preview and Production signing and device checks.
+- **Local release APK (quick path, no Codemagic needed):** from `mobile/`, with Node 24 and the Android SDK installed:
+
+  ```bash
+  npm --prefix ../shared/activities ci
+  npm ci
+  EXPO_PUBLIC_API_URL=https://api.aliffuture.com/api/v1 npx expo run:android --variant release
+  ```
+
+  The command prebuilds the native project, builds a release APK signed with the generated debug key, and installs it on the connected device. It installs as `com.alif.platform`, opens directly, and connects to the Coolify API above.
+- **Codemagic Production (signed and managed):** connect this repository in Codemagic, start a new build from `main`, and choose **Android Production (signed APK and AAB)**. Set `EXPO_PUBLIC_API_URL` (HTTPS, `/api/v1`) and `ANDROID_VERSION_CODE` in the `alif_android_production` group and upload the production keystore once; the workflow returns a signed APK for devices and an AAB for Google Play.
+
+Install it on a test device and sign in with the student access code. If you change the public API host, set `EXPO_PUBLIC_API_URL` accordingly when building (`mobile/.env` locally, or the Codemagic production group) and build a new APK. The [Android testing reference](docs/ANDROID_TESTING.md) covers Development (debug/Metro) builds and device checks.
 
 ### 8. Verify the whole setup
 

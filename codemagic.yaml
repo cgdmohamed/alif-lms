@@ -109,11 +109,19 @@ definitions:
         ./gradlew :app:assembleRelease
         "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs \
           app/build/outputs/apk/release/app-release.apk
+    - &assemble_bundle
+      name: Build release bundle
+      working_directory: mobile/android
+      script: |
+        set -euo pipefail
+        ./gradlew :app:bundleRelease
+        LC_ALL=C jarsigner -verify app/build/outputs/bundle/release/app-release.aab > aab-signature.txt
+        grep -F 'jar verified.' aab-signature.txt
 
 workflows:
   android-development:
     <<: *android
-    name: Android Development (Dev Client APK)
+    name: Android Development (Debug APK)
     environment:
       <<: *tools
       groups: [alif_android_development]
@@ -129,47 +137,9 @@ workflows:
     artifacts:
       - mobile/android/app/build/outputs/apk/debug/*.apk
 
-  android-qa:
-    <<: *android
-    name: Android QA (standalone APK, no signing upload)
-    environment:
-      <<: *tools
-      vars:
-        APP_VARIANT: qa
-        EXPO_PUBLIC_API_URL: "https://api.aliffuture.com/api/v1"
-        ANDROID_VERSION_CODE: "1"
-    scripts:
-      - *sdk
-      - *install
-      - *prebuild
-      # Expo Prebuild's release variant uses its debug keystore by default.
-      - *assemble_apk
-    artifacts:
-      - mobile/android/app/build/outputs/apk/release/*.apk
-
-  android-preview:
-    <<: *android
-    name: Android Preview (signed standalone APK)
-    environment:
-      <<: *tools
-      android_signing: [alif_android_preview]
-      vars:
-        APP_VARIANT: preview
-        EXPO_PUBLIC_API_URL: "https://api.aliffuture.com/api/v1"
-        ANDROID_VERSION_CODE: "1"
-    scripts:
-      - *sdk
-      - *install
-      - *prebuild
-      - *signing
-      - *assemble_apk
-    artifacts:
-      - mobile/android/app/build/outputs/apk/release/*.apk
-      - mobile/android/app/build/outputs/mapping/release/mapping.txt
-
   android-production:
     <<: *android
-    name: Android Production (signed Google Play AAB)
+    name: Android Production (signed APK and AAB)
     environment:
       <<: *tools
       groups: [alif_android_production]
@@ -181,13 +151,9 @@ workflows:
       - *install
       - *prebuild
       - *signing
-      - name: Build release bundle
-        working_directory: mobile/android
-        script: |
-          set -euo pipefail
-          ./gradlew :app:bundleRelease
-          LC_ALL=C jarsigner -verify app/build/outputs/bundle/release/app-release.aab > aab-signature.txt
-          grep -F 'jar verified.' aab-signature.txt
+      - *assemble_apk
+      - *assemble_bundle
     artifacts:
+      - mobile/android/app/build/outputs/apk/release/*.apk
       - mobile/android/app/build/outputs/bundle/release/*.aab
       - mobile/android/app/build/outputs/mapping/release/mapping.txt

@@ -32,14 +32,13 @@ npx expo start --web --port 19006
 
 ### Expo Go غير مدعوم للبث
 
-بسبب غياب وحدة WebRTC الأصلية، لا يمكن تشغيل ميزة اللايف داخل **Expo Go**. استخدم APK من مسار Android Development في Codemagic أو ابنِ عميل التطوير محلياً:
+بسبب غياب وحدة WebRTC الأصلية، لا يمكن تشغيل ميزة اللايف داخل **Expo Go**. ابنِ نسخة التطوير محلياً على الجهاز/المحاكي:
 
 ```bash
 npm run android
-npx expo start --dev-client
 ```
 
-بعد اكتمال أول build، ثبّت التطبيق على الجهاز/المحاكي واستخدم `npx expo start --dev-client`.
+يبني الأمر نسخة debug ويثبّتها على الجهاز المتصل ويشغّل Metro معها. في الجلسات التالية شغّل `npx expo start` وافتح التطبيق؛ Expo CLI يضبط `adb reverse` تلقائياً لأجهزة USB، وقائمة التطوير (هزّ الجهاز أو `adb shell input keyevent 82`) تتيح ضبط خادم Metro عبر Wi-Fi.
 
 ### بيانات الاعتماد والهوية
 
@@ -53,7 +52,7 @@ npx expo start --dev-client
 
 ### المتطلبات الخارجية قبل أول build
 
-1. بيانات توقيع Android لمساري Preview وProduction في Codemagic.
+1. بيانات توقيع Android لمسار Production في Codemagic (لنسخة APK/AAB موقّعة)، أو مفتاح الـ debug المولَّد محلياً لنسخة release محلية.
 2. معرّف مشروع Expo وبيانات Firebase مطلوبة لاختبار الدفع الأصلي.
 3. ضبط متغيرات LiveKit في `server/.env` على السيرفر.
 

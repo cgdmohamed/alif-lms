@@ -541,8 +541,9 @@ cat <<EOF
    - S3 bucket CORS must allow GET/HEAD from https://${ADMIN_DOMAIN}
      (deploy/livekit/s3-cors.example.json) and the lifecycle policy
      (deploy/livekit/s3-lifecycle.example.json).
-   - Android builds: point EXPO_PUBLIC_API_URL in codemagic.yaml at
-     https://${API_DOMAIN}/api/v1 and rebuild the APK.
+   - Android builds: set EXPO_PUBLIC_API_URL to https://${API_DOMAIN}/api/v1
+     when building the APK (mobile/.env locally, or the
+     alif_android_production group in Codemagic).
    - Backups: the docker volumes ${COMPOSE_NAME}_postgres_data and
      ${COMPOSE_NAME}_api_uploads hold your data.
    - Once the owner can sign in, you may remove PLATFORM_OWNER_EMAIL and

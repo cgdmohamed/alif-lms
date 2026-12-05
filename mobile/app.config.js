@@ -5,9 +5,6 @@ function withAndroidWindowPolicy(config) {
   config = withAndroidManifest(config, (config) => {
     const activity = AndroidConfig.Manifest.getMainActivityOrThrow(config.modResults);
     activity.$['android:screenOrientation'] = 'unspecified';
-    // Drop the earlier launcher-only setting when regenerating an existing Android project.
-    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(config.modResults);
-    AndroidConfig.Manifest.removeMetaDataItemFromMainApplication(application, 'DEV_CLIENT_TRY_TO_LAUNCH_LAST_BUNDLE');
     return config;
   });
   return withMainActivity(config, (config) => {
@@ -54,21 +51,21 @@ function withAndroidWindowPolicy(config) {
 
 module.exports = ({ config }) => {
   const variant = process.env.APP_VARIANT || 'development';
-  if (!['development', 'qa', 'preview', 'production'].includes(variant)) {
+  if (!['development', 'production'].includes(variant)) {
     throw new Error(`Unknown APP_VARIANT: ${variant}`);
   }
-  const standalone = variant !== 'development';
+  const production = variant === 'production';
   const apiUrl = process.env.EXPO_PUBLIC_API_URL?.trim();
-  if (standalone) {
+  if (production) {
     const url = apiUrl && URL.canParse(apiUrl) ? new URL(apiUrl) : null;
     if (!url || url.protocol !== 'https:' || url.pathname.replace(/\/$/, '') !== '/api/v1'
       || url.username || url.password || url.search || url.hash) {
-      throw new Error('A standalone build needs EXPO_PUBLIC_API_URL=https://<host>/api/v1');
+      throw new Error('A production build needs EXPO_PUBLIC_API_URL=https://<host>/api/v1');
     }
   }
   const versionCode = Number(process.env.ANDROID_VERSION_CODE ?? 1);
   if (!Number.isInteger(versionCode) || versionCode < 1 || versionCode > 2100000000
-    || (standalone && !process.env.ANDROID_VERSION_CODE)) {
+    || (production && !process.env.ANDROID_VERSION_CODE)) {
     throw new Error('Set ANDROID_VERSION_CODE to a positive Google Play version code.');
   }
 
@@ -79,7 +76,6 @@ module.exports = ({ config }) => {
     version,
     android: {
       ...config.android,
-      ...(variant === 'qa' && { package: `${config.android.package}.qa` }),
       versionCode,
       ...(googleServicesFile && { googleServicesFile }),
     },

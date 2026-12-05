@@ -2,6 +2,8 @@
 
 The source-only Mobile V2 baseline was pushed as `f371407` before the Android and tablet changes.
 
+> **Update (December 2026):** `expo-dev-client` was removed after this report was written. The app now has two variants only — Development (plain debug build, Metro) and Production (release, standalone) — both installed as `com.alif.platform`. Rows below that describe the current workflow set and build terminology were updated; the PASS/FAIL evidence cells remain the historical record of what was actually tested.
+
 ## Screen review
 
 The web checks used the local backend and a seeded student at `http://localhost:19006`. Local captures are in `screenshots/android-responsive-web/`: 393×852 phone, 600×960 and 800×1280 portrait tablet, and 1280×800 landscape tablet. **PASS** in the web column means that the route rendered and its document width matched the viewport at all four sizes. It does not qualify the Android layout.
@@ -28,11 +30,11 @@ The native smoke used the Development APK on an Android 16 AOSP emulator with Me
 | Acceptance criterion | Status | Evidence or remaining requirement |
 |---|---|---|
 | Source-only push to `main` | PASS | `f371407`; excluded `TODO.md` and prior screenshots. |
-| Development APK, signed Preview APK, signed Production AAB workflows | PASS for configuration | YAML parses with all three workflows. The repo had no existing Codemagic iOS workflow. No publish step. |
-| Environment URLs, signing, versions, artifacts | PASS for configuration | HTTPS and version-code validation for standalone builds; separate Codemagic groups and keystore references. Hosted runs need real group values and keys. |
+| Development debug APK and signed Production APK/AAB workflows | PASS for configuration | YAML parses with both workflows (`android-development`, `android-production`). The repo has no Codemagic iOS workflow. No publish step. |
+| Environment URLs, signing, versions, artifacts | PASS for configuration | HTTPS and version-code validation for production builds; separate Codemagic groups and keystore references. Hosted runs need real group values and keys. |
 | Expo CNG, npm lockfile, no generated Android/iOS sources tracked | PASS | Clean `npm ci` and Expo Prebuild passed; native outputs are ignored. |
-| Expo / RN / JDK / Gradle / SDK / native dependencies | PASS for local Development compilation | Expo Doctor 20/20; Node 24/JDK 17; Gradle 9.4.1, compile SDK 37, target SDK 36, minimum SDK 24, NDK 27.1.12297006. Android JS export and Dev Client APK passed. Windows required Ninja 1.13.2 for long paths. |
-| Local Dev Client APK | PASS for build, signature and emulator installation | `mobile/android/app/build/outputs/apk/debug/app-debug.apk`; Android APK signature v2 verified, `arm64-v8a` and `x86_64`. `adb install` succeeded on API 36. The rebuilt APK label is `الف المستقبل`. |
+| Expo / RN / JDK / Gradle / SDK / native dependencies | PASS for local Development compilation | Expo Doctor 20/20; Node 24/JDK 17; Gradle 9.4.1, compile SDK 37, target SDK 36, minimum SDK 24, NDK 27.1.12297006. Android JS export and Development (debug) APK passed. Windows required Ninja 1.13.2 for long paths. |
+| Local Development (debug) APK | PASS for build, signature and emulator installation | `mobile/android/app/build/outputs/apk/debug/app-debug.apk`; Android APK signature v2 verified, `arm64-v8a` and `x86_64`. `adb install` succeeded on API 36. The rebuilt APK label is `الف المستقبل`. |
 | Icons, adaptive icon, splash, permissions, deep link configuration | PASS for configuration | Prebuild generated resources and the `alif` URI registration; JavaScript route checks and the AAPT2 orientation-resource link passed. Native presentation and intent delivery require device checks. |
 | Tablet breakpoints, portrait-first layouts, landscape and Android 16 policy | PASS for sampled tablet rotation and resizing; compact phone rotation lock NOT TESTED conclusively | Compact `<600`, medium `600–839`, expanded `≥840`. Both simulated tablet widths rotated on Android 16. The separate phone rotation check did not reach its assertion. |
 | RTL, long/mixed text, increased fonts, keyboard, edge-to-edge, 48dp targets, TalkBack | PASS for sampled emulator layouts and login keyboard; remaining checks NOT TESTED | Home and schedule were captured at default and increased font settings; TalkBack, exhaustive touch-target measurements, and mixed-text stress cases remain. |
@@ -46,7 +48,7 @@ The native smoke used the Development APK on an Android 16 AOSP emulator with Me
 
 ## Native matrix
 
-| Target | Development | Standalone Preview / Production |
+| Target | Development (debug, Metro) | Production (release, standalone) |
 |---|---|---|
 | Phone emulator | PASS for install, Metro, login, course, Back and schedule | BLOCKED — signed artifact unavailable |
 | Physical Android phone | BLOCKED — no attached device | BLOCKED — device and signed artifact unavailable |
