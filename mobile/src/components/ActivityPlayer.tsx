@@ -89,6 +89,7 @@ export function ActivityPlayer({
   const config = (liveLaunch?.config ?? question?.activityConfig ?? lesson?.activityConfig) as
     | ActivityConfig
     | undefined;
+  const effectiveLocked = locked || Boolean(liveLaunch?.closedAt);
   const [answer, setAnswer] = useState<ActivityAnswer>(() =>
     initialAnswer ?? (config ? emptyAnswer(config.kind) : { kind: 'OPEN', text: '' }),
   );
@@ -134,7 +135,7 @@ export function ActivityPlayer({
   if (!config) return null;
 
   function patch(patchValue: Partial<ActivityAnswer>) {
-    if (locked) return;
+    if (effectiveLocked) return;
     answerTouchedRef.current = true;
     setAnswer((current) => updateAnswer(current, patchValue));
   }
@@ -269,7 +270,7 @@ export function ActivityPlayer({
     : null;
 
   return (
-    <View style={[localStyles.card, question && localStyles.embeddedCard]}>
+    <View style={[localStyles.card, question && localStyles.embeddedCard, liveLaunch && localStyles.liveCard]}>
       <View style={localStyles.header}>
         <View style={localStyles.headerIcon}>
           <Icon name={KIND_ICONS[config.kind]} size={22} color={colors.primary} />
@@ -283,30 +284,40 @@ export function ActivityPlayer({
           <Text style={localStyles.kind}>{KIND_LABELS[config.kind]}</Text>
         </View>
         {remaining !== null ? (
-          <View style={localStyles.timer}>
+          <View style={localStyles.timer} accessibilityLabel={`الوقت المتبقي ${formatSeconds(remaining)}`}>
             <Icon name="clock" size={14} color={colors.primary} />
-            <Text accessibilityLiveRegion="polite" style={localStyles.timerText}>
+            <Text style={localStyles.timerText}>
               {formatSeconds(remaining)}
             </Text>
           </View>
         ) : null}
       </View>
-      <ScrollView
-        nestedScrollEnabled
-        keyboardShouldPersistTaps="handled"
-        pointerEvents={locked ? 'none' : 'auto'}
-        style={[localStyles.fields, locked && localStyles.lockedFields]}
-      >
-        {result ? null : fields}
-      </ScrollView>
+      {liveLaunch?.closedAt ? <Banner tone="info" message="انتهى النشاط — يمكنك مراجعة إجابتك." /> : null}
+      {liveLaunch ? (
+        <View
+          pointerEvents={effectiveLocked ? 'none' : 'auto'}
+          style={[localStyles.liveFields, effectiveLocked && localStyles.lockedFields]}
+        >
+          {result ? null : fields}
+        </View>
+      ) : (
+        <ScrollView
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          pointerEvents={effectiveLocked ? 'none' : 'auto'}
+          style={[localStyles.fields, effectiveLocked && localStyles.lockedFields]}
+        >
+          {result ? null : fields}
+        </ScrollView>
+      )}
       {error ? <Banner tone="error" message={error} /> : null}
       {result && !question && result.resultStatus === 'GRADED' && result.scorePercent != null ? (
         <ResultSummary percent={result.scorePercent} earned={result.score} possible={result.maxScore} correct={result.correctItems} total={result.totalItems} />
       ) : statusMessage && !question ? <Banner tone="info" message={statusMessage} /> : null}
-      {question || result || locked ? null : (
+      {question || result || effectiveLocked ? null : (
         <AppButton label="إرسال" icon="send" busy={busy} onPress={() => void submit()} />
       )}
-      {result && !question ? (
+      {result && !question && !effectiveLocked ? (
         <AppButton
           label="محاولة جديدة"
           variant="quiet"
@@ -345,6 +356,15 @@ const localStyles = StyleSheet.create({
     gap: space.md,
     ...elevation.soft,
   },
+  // The live bottom sheet already supplies the surface and vertical scrolling.
+  liveCard: {
+    borderWidth: 0,
+    backgroundColor: 'transparent',
+    padding: 0,
+    marginBottom: 0,
+    shadowOpacity: 0,
+    elevation: 0,
+  },
   // Quiz questions already sit inside a panel; keep one visual surface there.
   embeddedCard: {
     borderWidth: 0,
@@ -355,20 +375,21 @@ const localStyles = StyleSheet.create({
     shadowOpacity: 0,
     elevation: 0,
   },
-  header: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
   headerIcon: {
     width: 40,
     height: 40,
+    flexShrink: 0,
     borderRadius: radius.sm,
     backgroundColor: colors.selected,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerCopy: { flex: 1, gap: space.xs },
+  headerCopy: { flex: 1, flexBasis: 160, minWidth: 0, gap: space.xs },
   title: {
     fontFamily: font.bold,
     fontSize: fontSize.card,
-    lineHeight: 25,
+    lineHeight: lineHeight.card,
     color: colors.deep,
     textAlign: 'right',
   },
@@ -381,6 +402,7 @@ const localStyles = StyleSheet.create({
   },
   timer: {
     flexDirection: 'row',
+    flexShrink: 0,
     alignItems: 'center',
     gap: space.xs,
     borderRadius: radius.pill,
@@ -394,6 +416,7 @@ const localStyles = StyleSheet.create({
     color: colors.primary,
   },
   fields: { maxHeight: 320, gap: space.xs },
+  liveFields: { gap: space.xs },
   lockedFields: { opacity: 0.72 },
   field: { gap: space.xs, marginBottom: space.sm },
   label: {

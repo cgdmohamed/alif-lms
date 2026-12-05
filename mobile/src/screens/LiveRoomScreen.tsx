@@ -143,6 +143,9 @@ const localStyles = StyleSheet.create({
     gap: space.xs,
   },
   titleBlock: { flexGrow: 1, flexBasis: 150, minWidth: 0, gap: 2 },
+  titleBlockCompact: { flexBasis: 0 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs, flexShrink: 0 },
+  statusRowCompact: { width: '100%', minHeight: 32, justifyContent: 'flex-start' },
   title: {
     fontFamily: font.bold,
     color: '#fff',
@@ -197,6 +200,7 @@ const localStyles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.14)',
   },
+  topActionWide: { width: 56, height: 56, borderRadius: radius.md },
   waiting: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.md, padding: space.xl },
   waitingIcon: {
     width: 72,
@@ -259,6 +263,7 @@ const localStyles = StyleSheet.create({
     height: 130,
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
+  controlsShadeWide: { height: 172 },
   controls: {
     position: 'absolute',
     left: 0,
@@ -266,6 +271,7 @@ const localStyles = StyleSheet.create({
     bottom: 0,
   },
   controlsContent: {
+    flexGrow: 1,
     flexDirection: 'row',
     alignItems: 'flex-end',
     justifyContent: 'center',
@@ -288,6 +294,9 @@ const localStyles = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.16)',
   },
+  controlCompact: { width: 58, minWidth: minTouch, paddingHorizontal: 2 },
+  controlWide: { minWidth: 72, minHeight: 80 },
+  controlIconWide: { width: 56, height: 56, borderRadius: 28 },
   controlIconOn: { backgroundColor: '#fff' },
   controlIconDanger: { backgroundColor: colors.danger },
   controlLabel: {
@@ -297,6 +306,7 @@ const localStyles = StyleSheet.create({
     lineHeight: lineHeight.tiny,
     textAlign: 'center',
   },
+  controlLabelWide: { fontSize: fontSize.label, lineHeight: lineHeight.label },
   infoRow: { paddingVertical: space.sm, borderBottomWidth: 1, borderColor: colors.border, gap: 2 },
   infoLabel: {
     fontFamily: font.regular,
@@ -343,25 +353,32 @@ function Control({
   disabled?: boolean;
   onPress: () => void;
 }) {
+  const { compact } = useResponsive();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled, selected: active }}
       disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [localStyles.control, pressed && { opacity: 0.7 }, disabled && { opacity: 0.4 }]}
+      style={({ pressed }) => [
+        localStyles.control,
+        compact ? localStyles.controlCompact : localStyles.controlWide,
+        pressed && { opacity: 0.7 },
+        disabled && { opacity: 0.4 },
+      ]}
     >
       <View
         style={[
           localStyles.controlIcon,
+          !compact && localStyles.controlIconWide,
           active && localStyles.controlIconOn,
           danger && localStyles.controlIconDanger,
         ]}
       >
-        <Icon name={icon} size={21} color="#fff" />
+        <Icon name={icon} size={compact ? 21 : 28} color={active && !danger ? colors.deep : '#fff'} />
       </View>
-      <Text style={localStyles.controlLabel}>{label}</Text>
+      <Text numberOfLines={2} style={[localStyles.controlLabel, !compact && localStyles.controlLabelWide]}>{label}</Text>
     </Pressable>
   );
 }
@@ -623,11 +640,38 @@ export function LiveRoomScreen({
   const canModerate = participantRole !== 'LEARNER' || me?.globalRole === 'PLATFORM_OWNER';
   const liveNow = !sessionEnded && (sessionState.status === 'LIVE' || rtc.status === 'connected');
   const pipStyle = landscape || !compact
-    ? { width: 160, height: 92, bottom: insets.bottom + 90 }
+    ? { width: 160, height: 92, bottom: insets.bottom + 156 }
     : { width: 116, height: 84, bottom: insets.bottom + 90 };
   const topPadding = insets.top + space.sm;
-  const compactChrome = width < 360 || fontScale > 1.3;
-  const shadeHeight = topPadding + (compactChrome ? 160 : 110);
+  const compactChrome = compact || fontScale > 1.3;
+  const shadeHeight = topPadding + (compactChrome ? 150 : 124);
+  const infoAction = (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="معلومات اللقاء"
+      onPress={() => setSheet('info')}
+      style={[localStyles.topAction, !compact && localStyles.topActionWide]}
+    >
+      <Icon name="info" size={compact ? 20 : 24} color="#fff" />
+    </Pressable>
+  );
+  const sessionStatus = (
+    <View style={[localStyles.statusRow, compact && localStyles.statusRowCompact]}>
+      <View style={[localStyles.livePill, !liveNow && { backgroundColor: 'rgba(255,255,255,0.18)' }]}>
+        <View style={[localStyles.liveDot, sessionEnded && { backgroundColor: 'rgba(255,255,255,0.55)' }]} />
+        <Text style={localStyles.liveText}>
+          {sessionEnded ? 'انتهى' : liveNow ? 'مباشر' : 'قريباً'}
+        </Text>
+      </View>
+      {QUALITY_TEXT[rtc.quality] ? (
+        <View style={localStyles.quality}>
+          <Icon name="signal" size={compact ? 14 : 16} color="#fff" />
+          <Text style={localStyles.qualityText}>{QUALITY_TEXT[rtc.quality]}</Text>
+        </View>
+      ) : null}
+      <ElapsedText style={localStyles.elapsed} startedAt={sessionState.startedAt} />
+    </View>
+  );
 
   return (
     <View {...rtlViewProps} style={[localStyles.room, docked && !chromeHidden && split && localStyles.roomSplit]}>
@@ -670,8 +714,7 @@ export function LiveRoomScreen({
             </View>
           </View>
         ) : stageTrack ? (
-          <RtcVideoView track={stageTrack} style={localStyles.stageVideo}
-            fit={compact && !rtc.screenShareTrack ? 'cover' : 'contain'} />
+          <RtcVideoView track={stageTrack} style={localStyles.stageVideo} fit="contain" />
         ) : (
           <View style={localStyles.waiting}>
             <View style={localStyles.waitingIcon}>
@@ -718,12 +761,12 @@ export function LiveRoomScreen({
                     accessibilityRole="button"
                     accessibilityLabel="مغادرة اللقاء"
                     onPress={leave}
-                    style={localStyles.topAction}
+                    style={[localStyles.topAction, !compact && localStyles.topActionWide]}
                   >
-                    <Icon name="back" size={20} color="#fff" />
+                    <Icon name="back" size={compact ? 20 : 24} color="#fff" />
                   </Pressable>
                 ) : null}
-                <View style={localStyles.titleBlock}>
+                <View style={[localStyles.titleBlock, compact && localStyles.titleBlockCompact]}>
                   <Text numberOfLines={1} style={localStyles.title}>
                     {sessionState.course?.title ?? 'لقاء مباشر'}
                   </Text>
@@ -732,31 +775,13 @@ export function LiveRoomScreen({
                     {refreshing ? ' · جارٍ التحديث…' : ''}
                   </Text>
                 </View>
-                <View style={[localStyles.livePill, !liveNow && { backgroundColor: 'rgba(255,255,255,0.18)' }]}>
-                  <View style={[localStyles.liveDot, sessionEnded && { backgroundColor: 'rgba(255,255,255,0.55)' }]} />
-                  <Text style={localStyles.liveText}>
-                    {sessionEnded ? 'انتهى' : liveNow ? 'مباشر' : 'قريباً'}
-                  </Text>
-                </View>
-                {QUALITY_TEXT[rtc.quality] ? (
-                  <View style={localStyles.quality}>
-                    <Icon name="signal" size={14} color="#fff" />
-                    <Text style={localStyles.qualityText}>{QUALITY_TEXT[rtc.quality]}</Text>
-                  </View>
-                ) : null}
-                <ElapsedText style={localStyles.elapsed} startedAt={sessionState.startedAt} />
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="معلومات اللقاء"
-                  onPress={() => setSheet('info')}
-                  style={localStyles.topAction}
-                >
-                  <Icon name="info" size={20} color="#fff" />
-                </Pressable>
+                {compact ? infoAction : null}
+                {sessionStatus}
+                {!compact ? infoAction : null}
               </View>
             </View>
 
-            <View style={localStyles.controlsShade} />
+            <View style={[localStyles.controlsShade, !compact && localStyles.controlsShadeWide]} />
             <ScrollView
               {...rtlViewProps}
               horizontal
@@ -764,7 +789,14 @@ export function LiveRoomScreen({
               style={localStyles.controls}
               contentContainerStyle={[
                 localStyles.controlsContent,
-                { paddingBottom: insets.bottom + space.sm },
+                {
+                  paddingBottom: insets.bottom + space.sm,
+                  paddingHorizontal: compact ? space.sm : space.xl,
+                  gap: compact ? 0 : space.xl,
+                  justifyContent: compact
+                    ? !rtc.canPublish && width >= 348 ? 'space-between' : 'flex-start'
+                    : 'center',
+                },
               ]}
             >
               {sessionEnded ? (
@@ -776,6 +808,7 @@ export function LiveRoomScreen({
                       <Control
                         icon={rtc.micEnabled ? 'mic' : 'micOff'}
                         label="مايك"
+                        active={rtc.micEnabled}
                         onPress={() => void rtc.toggleMic()}
                       />
                       <Control
@@ -841,7 +874,7 @@ export function LiveRoomScreen({
         </View>
       ) : null}
 
-      <BottomSheet visible={sheet !== 'none' && !docked} close={closeSheet}
+      <BottomSheet visible={sheet !== 'none' && !docked} close={closeSheet} fullWidth={!compact}
         title={sheet === 'questions' ? 'الأسئلة والمشاركة'
           : sheet === 'participants' ? 'المشاركون'
           : sheet === 'recording' ? 'تسجيل اللقاء'

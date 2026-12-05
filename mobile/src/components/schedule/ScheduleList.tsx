@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { formatScheduleDateTime, scheduleBadge } from '../../api/schedule';
+import { formatScheduleDateTime, formatScheduleTime, scheduleBadge } from '../../api/schedule';
 import type { LiveSessionStatus } from '../../api/types';
 import { statusInfo } from '../../theme/status';
 import { rtlViewProps } from '../../webRtl';
@@ -8,6 +8,7 @@ import { Badge } from '../ui';
 import { Icon } from '../Icon';
 import { Text } from '../ui/Typography';
 import { colors, elevation, font, fontSize, lineHeight, minTouch, radius, space, styles } from '../../theme';
+import { useResponsive } from '../../hooks/useResponsive';
 
 /** One interactive row in a schedule list. Shared by upcoming, past and day views. */
 export type ScheduleEntry = {
@@ -21,6 +22,8 @@ export type ScheduleEntry = {
   monthName: string;
   /** Full date/time kept for the card's accessible name. */
   dateLabel: string;
+  /** Short visible clock time; the date badge already carries day and month. */
+  timeLabel?: string;
   status: LiveSessionStatus;
   hasRecording?: boolean;
   /** False when no linked LIVE_RECORDING lesson exists yet. */
@@ -39,7 +42,10 @@ export type ScheduleEntry = {
 
 /** A single schedule card. LiveScreen's SessionCard reuses this exact layout. */
 export function ScheduleCard({ entry }: { entry: ScheduleEntry }) {
-  const label = `${entry.title}، الدورة ${entry.courseName}، ${entry.dateLabel}، ${statusInfo(entry.status).label}`;
+  const { width, fontScale } = useResponsive();
+  const stackedHead = width < 340 || fontScale > 1.3;
+  const showCourse = entry.courseName !== entry.title;
+  const label = `${entry.title}${showCourse ? `، الدورة ${entry.courseName}` : ''}، ${entry.dateLabel}، ${statusInfo(entry.status).label}`;
   const showRecording = entry.status === 'ENDED' && entry.hasRecording && entry.showRecordingLink !== false;
   return (
     <View style={localStyles.card}>
@@ -59,15 +65,21 @@ export function ScheduleCard({ entry }: { entry: ScheduleEntry }) {
           style={localStyles.cardPressLayer}
         />
       )}
-      <View style={localStyles.content} pointerEvents="none">
-        <View {...rtlViewProps} style={localStyles.head}>
+      <View style={localStyles.content} pointerEvents={entry.onPress ? 'none' : 'box-none'}>
+        <View {...rtlViewProps} style={[localStyles.head, stackedHead && localStyles.headStacked]}>
           <View style={localStyles.dateBadge} accessible={false}>
             <Text style={localStyles.badgeDay} numberOfLines={1}>{entry.dayNumber}</Text>
             <Text style={localStyles.badgeMonth} numberOfLines={1}>{entry.monthName}</Text>
           </View>
-          <View style={localStyles.headCopy}>
+          <View style={[localStyles.headCopy, stackedHead && localStyles.headCopyStacked]}>
             <Text style={localStyles.title} numberOfLines={2}>{entry.title}</Text>
-            <Text style={styles.tiny}>الدورة: {entry.courseName}</Text>
+            {showCourse ? <Text style={styles.tiny}>الدورة: {entry.courseName}</Text> : null}
+            {entry.timeLabel ? (
+              <View style={localStyles.timeRow}>
+                <Icon name="clock" size={13} color={colors.muted} />
+                <Text style={localStyles.time}>{entry.timeLabel}</Text>
+              </View>
+            ) : null}
           </View>
           <Badge status={entry.status} icon style={localStyles.badge} />
         </View>
@@ -141,6 +153,7 @@ export function sessionToEntry(
     dayNumber: badge.dayNumber,
     monthName: badge.monthName,
     dateLabel: formatScheduleDateTime(session.scheduledAt),
+    timeLabel: formatScheduleTime(session.scheduledAt),
     status: session.status,
     hasRecording: session.hasRecording,
     recordingAvailable,
@@ -171,10 +184,12 @@ const localStyles = StyleSheet.create({
   cardPressed: { backgroundColor: colors.selected, borderRadius: radius.lg, opacity: 0.7 },
   content: { gap: space.sm },
   pressed: { opacity: 0.75 },
-  head: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.md },
+  head: { flexDirection: 'row', flexWrap: 'nowrap', alignItems: 'center', gap: space.md },
+  headStacked: { flexWrap: 'wrap' },
   dateBadge: {
     width: 56,
     minHeight: 60,
+    flexShrink: 0,
     borderRadius: radius.md,
     backgroundColor: colors.selected,
     alignItems: 'center',
@@ -195,7 +210,17 @@ const localStyles = StyleSheet.create({
     color: colors.primary,
     textAlign: 'center',
   },
-  headCopy: { flex: 1, flexBasis: 140, minWidth: 0, gap: space.xs },
+  headCopy: { flex: 1, flexBasis: 0, minWidth: 0, gap: space.xs },
+  headCopyStacked: { flexBasis: 140 },
+  timeRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  time: {
+    fontFamily: font.regular,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    color: colors.muted,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
   title: {
     fontFamily: font.bold,
     fontSize: fontSize.card,
@@ -204,7 +229,7 @@ const localStyles = StyleSheet.create({
     color: colors.deep,
     textAlign: 'right',
   },
-  badge: { alignSelf: 'flex-start' },
+  badge: { alignSelf: 'flex-start', flexShrink: 0 },
   footer: { gap: space.xs },
   actions: {
     flexDirection: 'row',

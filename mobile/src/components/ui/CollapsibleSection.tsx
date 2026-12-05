@@ -22,7 +22,7 @@ export function CollapsibleSection({
     <View style={localStyles.section}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={title}
+        accessibilityLabel={`${title}${count != null ? ` (${count})` : ''}`}
         accessibilityState={{ expanded }}
         onPress={() => setExpanded((value) => !value)}
         style={({ pressed }) => [localStyles.header, pressed && localStyles.pressed]}

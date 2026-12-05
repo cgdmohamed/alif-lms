@@ -1,6 +1,42 @@
 const { AndroidConfig, CodeGenerator, withAndroidManifest, withMainActivity } = require('expo/config-plugins');
 const { version } = require('./package.json');
 
+function withAndroidImmersiveMode(config) {
+  return withMainActivity(config, (config) => {
+    if (config.modResults.language !== 'kt') {
+      throw new Error('Android immersive mode requires a Kotlin MainActivity.');
+    }
+    const immersivePolicy = CodeGenerator.mergeContents({
+      src: config.modResults.contents,
+      tag: 'alif-android-immersive-mode',
+      anchor: /override fun onCreate\(/,
+      offset: 0,
+      comment: '//',
+      newSrc: `  private fun applyImmersiveMode() {
+    val controller = androidx.core.view.WindowInsetsControllerCompat(window, window.decorView)
+    controller.systemBarsBehavior =
+      androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+    controller.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+  }
+
+  override fun onWindowFocusChanged(hasFocus: Boolean) {
+    super.onWindowFocusChanged(hasFocus)
+    if (hasFocus) applyImmersiveMode()
+  }
+`,
+    });
+    config.modResults.contents = CodeGenerator.mergeContents({
+      src: immersivePolicy.contents,
+      tag: 'alif-android-initial-immersive-mode',
+      anchor: /super\.onCreate\(null\)/,
+      offset: 1,
+      comment: '//',
+      newSrc: '    applyImmersiveMode()',
+    }).contents;
+    return config;
+  });
+}
+
 function withAndroidWindowPolicy(config) {
   config = withAndroidManifest(config, (config) => {
     const activity = AndroidConfig.Manifest.getMainActivityOrThrow(config.modResults);
@@ -71,7 +107,7 @@ module.exports = ({ config }) => {
 
   const projectId = process.env.EXPO_PROJECT_ID?.trim();
   const googleServicesFile = process.env.GOOGLE_SERVICES_FILE;
-  return withAndroidWindowPolicy({
+  return withAndroidImmersiveMode(withAndroidWindowPolicy({
     ...config,
     version,
     android: {
@@ -84,5 +120,5 @@ module.exports = ({ config }) => {
       ...(apiUrl && { apiUrl }),
       ...(projectId && { eas: { projectId } }),
     },
-  });
+  }));
 };

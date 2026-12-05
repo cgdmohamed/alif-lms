@@ -14,6 +14,7 @@ import {
   type TextInstance,
 } from 'react-native';
 import { Text } from './src/components/ui/Typography';
+import { NavigationBar } from 'expo-navigation-bar';
 import {
   initialWindowMetrics,
   SafeAreaProvider,
@@ -51,6 +52,7 @@ import { useNotificationTaps } from './src/notifications/useNotificationTaps';
 import { AssignmentsScreen } from './src/screens/AssignmentsScreen';
 import { CourseDetailScreen } from './src/screens/CourseDetailScreen';
 import { CoursesScreen } from './src/screens/CoursesScreen';
+import { DesignLab } from './src/screens/DesignLab';
 import { LessonScreen } from './src/screens/LessonScreen';
 import { NotificationsScreen } from './src/screens/NotificationsScreen';
 import { QuizzesScreen } from './src/screens/QuizzesScreen';
@@ -75,6 +77,7 @@ type Route =
   | { key: 'course'; courseId: string }
   | { key: 'lesson'; courseId: string; lessonId: string }
   | { key: 'live' }
+  | { key: 'designLab' }
   | { key: 'schedule' }
   | { key: 'notifications' }
   | { key: 'room'; session: LiveSession; token: RtcToken }
@@ -85,10 +88,11 @@ const TITLES: Record<Route['key'], string> = {
   course: 'تفاصيل الدورة',
   lesson: 'الدرس',
   room: 'غرفة اللقاء',
+  designLab: 'مختبر التصميم',
 };
 
 function isStackRoute(route: Route): boolean {
-  return route.key === 'course' || route.key === 'lesson' || route.key === 'room';
+  return route.key === 'course' || route.key === 'lesson' || route.key === 'room' || route.key === 'designLab';
 }
 
 function BootSplash() {
@@ -129,9 +133,10 @@ function Navigator() {
   const { session, me, ready } = useAuth();
   const insets = useSafeAreaInsets();
   const { fontScale, compact, content } = useResponsive();
-  // A real stack: every entry keeps its own back target. Switching tabs resets
-  // the stack so a deep link can never leave a stale previous screen behind.
+  // Detail screens use a real stack. Main-tab history stays separate so Android
+  // back can revisit tabs without leaving stale detail routes on a deep link.
   const [stack, setStack] = useState<Route[]>([{ key: 'courses' }]);
+  const [tabHistory, setTabHistory] = useState<MobileTabKey[]>([]);
   const [transition, setTransition] = useState<ScreenEntryMode>('tab');
   const route = stack[stack.length - 1];
   const screenEntry = useScreenEntry(
@@ -155,8 +160,12 @@ function Navigator() {
 
   const switchTab = useCallback((key: MobileTabKey) => {
     setTransition('tab');
+    if (!isStackRoute(route) && route.key !== key) {
+      const currentTab = route.key as MobileTabKey;
+      setTabHistory((current) => [...current, currentTab]);
+    }
     setStack([{ key }]);
-  }, []);
+  }, [route]);
 
   /** Deep links enter on top of their logical back target, never on a stale route. */
   const openLinkedRoute = useCallback((next: Route, backTarget: MobileTabKey) => {
@@ -166,8 +175,18 @@ function Navigator() {
 
   const back = useCallback(() => {
     setTransition('pop');
-    setStack((current) => (current.length > 1 ? current.slice(0, -1) : current));
-  }, []);
+    if (stack.length > 1) {
+      setStack((current) => current.slice(0, -1));
+      return;
+    }
+    const previousTab = tabHistory[tabHistory.length - 1];
+    if (previousTab) {
+      setTabHistory((current) => current.slice(0, -1));
+      setStack([{ key: previousTab }]);
+      return;
+    }
+    if (route.key !== 'courses') setStack([{ key: 'courses' }]);
+  }, [route.key, stack.length, tabHistory]);
 
   const leaveRoom = useCallback(() => {
     if (route.key === 'room') {
@@ -274,6 +293,10 @@ function Navigator() {
     let active = true;
     let receivedEvent = false;
     const openLink = (url: string) => {
+      if (__DEV__ && url === 'alif://design-lab') {
+        pushRoute({ key: 'designLab' });
+        return;
+      }
       const target = resolveAppLink(url);
       if (target) setPending({ target, data: {} });
     };
@@ -307,19 +330,32 @@ function Navigator() {
   useEffect(() => {
     if (!ready || !session || isStackRoute(route)) return;
     const routes = visibleMobileRoutes(me, session);
-    if (!routes.includes(route.key as MobileTabKey)) setStack([{ key: visibleMobileTabs(me, session)[0] }]);
+    if (!routes.includes(route.key as MobileTabKey)) {
+      setTabHistory([]);
+      setStack([{ key: visibleMobileTabs(me, session)[0] }]);
+    }
   }, [ready, session, me, route.key]);
 
-  // Android hardware back joins the same stack behavior as the header button.
+  // Never carry one signed-in user's tab history into another user's session.
+  useEffect(() => setTabHistory([]), [session?.user.id]);
+
+  // Sheets and room-local chrome handle back first. The app then pops detail
+  // routes, revisits main tabs, and only lets Android exit at the Courses root.
   useEffect(() => {
-    if (Platform.OS !== 'android' || !isStackRoute(route)) return;
+    if (Platform.OS !== 'android') return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (route.key === 'room') leaveRoom();
-      else back();
-      return true;
+      if (route.key === 'room') {
+        leaveRoom();
+        return true;
+      }
+      if (isStackRoute(route) || tabHistory.length > 0 || route.key !== 'courses') {
+        back();
+        return true;
+      }
+      return false;
     });
     return () => subscription.remove();
-  }, [back, leaveRoom, route]);
+  }, [back, leaveRoom, route, tabHistory.length]);
 
   useEffect(() => {
     setCourseTitle('');
@@ -455,6 +491,7 @@ function Navigator() {
         {route.key === 'room' && (
           <LiveRoomScreen session={route.session} token={route.token} onLeave={leaveRoom} />
         )}
+        {__DEV__ && route.key === 'designLab' && <DesignLab onClose={back} />}
         {route.key === 'notifications' && (
           <NotificationsScreen
             refreshKey={refreshKey}
@@ -518,6 +555,8 @@ export default function App() {
   return (
     <ErrorBoundary>
       <SafeAreaProvider initialMetrics={initialWindowMetrics}>
+            {Platform.OS === 'android' && <NavigationBar hidden />}
+
         {fontsReady ? (
           <AuthProvider>
             <Navigator />

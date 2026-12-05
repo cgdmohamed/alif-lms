@@ -149,11 +149,11 @@ export function LiveScreen({
       ) : null}
 
       {past.length > 0 || initial ? (
-        <CollapsibleSection title="اللقاءات السابقة" count={past.length} defaultExpanded={initial}>
+        <CollapsibleSection title="اللقاءات السابقة" count={past.length}>
           {past.length === 0 ? (
             <EmptyState icon="clock" title="لا توجد لقاءات سابقة" reason="ستظهر اللقاءات المنتهية هنا بعد انعقادها." />
           ) : (
-            past.map(renderCard)
+            <View style={localStyles.section}>{past.map(renderCard)}</View>
           )}
         </CollapsibleSection>
       ) : null}

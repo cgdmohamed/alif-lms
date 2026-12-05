@@ -19,6 +19,7 @@ export function BottomSheet({
   centerTitle = false,
   ghostClose = false,
   backdropColor,
+  fullWidth = false,
 }: {
   visible: boolean;
   title: string;
@@ -27,6 +28,8 @@ export function BottomSheet({
   centerTitle?: boolean;
   ghostClose?: boolean;
   backdropColor?: string;
+  /** Meeting-room sheets can use the full tablet stage instead of a centered 680dp panel. */
+  fullWidth?: boolean;
 }) {
   const insets = useSafeAreaInsets();
   const { compact, width, height } = useResponsive();
@@ -61,14 +64,14 @@ export function BottomSheet({
     }}
   >
     <KeyboardAvoidingView style={[styles.overlay, backdropColor && { backgroundColor: backdropColor }, {
-      paddingLeft: insets.left + (compact ? 0 : space.lg),
-      paddingRight: insets.right + (compact ? 0 : space.lg),
+      paddingLeft: insets.left + (compact || fullWidth ? 0 : space.lg),
+      paddingRight: insets.right + (compact || fullWidth ? 0 : space.lg),
       paddingTop: insets.top,
     }]}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Pressable style={StyleSheet.absoluteFill} accessible={false} focusable={false} onPress={close} />
       <Animated.View {...rtlViewProps} accessibilityViewIsModal aria-modal role="dialog"
-        accessibilityLabel={title} style={[styles.sheet, landscape && styles.landscapeSheet, { paddingBottom: insets.bottom + space.lg,
+        accessibilityLabel={title} onAccessibilityEscape={close} style={[styles.sheet, fullWidth && styles.fullWidthSheet, landscape && styles.landscapeSheet, { paddingBottom: insets.bottom + space.lg,
           opacity: entry, transform: [{ translateY: entry.interpolate({ inputRange: [0, 1], outputRange: [motion.translate.sheet, 0] }) }],
         }]}>
         <View style={styles.handle} accessible={false} />
@@ -96,6 +99,7 @@ const styles = StyleSheet.create({
   overlay: { flex: 1, justifyContent: 'flex-end', backgroundColor: 'rgba(5,4,94,0.35)' },
   sheet: { width: '100%', maxWidth: layout.sheetMaxWidth, maxHeight: '88%', alignSelf: 'center', backgroundColor: colors.surface,
     borderTopStartRadius: 28, borderTopEndRadius: 28, paddingHorizontal: space.lg },
+  fullWidthSheet: { maxWidth: '100%' },
   landscapeSheet: { maxHeight: '100%' },
   handle: { alignSelf: 'center', width: 44, height: 4, borderRadius: 2, backgroundColor: colors.border, marginTop: space.sm },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginVertical: space.sm },
