@@ -8,6 +8,7 @@ import {
   View,
   type TextStyle,
 } from 'react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { Text } from '../components/ui/Typography';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LIVE_ACTIVITY_EVENT, type ActivityAnswer, type LiveActivitySummary } from '@alif/activities';
@@ -50,6 +51,9 @@ const QUALITY_TEXT: Record<RtcQuality, string> = {
   lost: 'منقطع',
   unknown: '',
 };
+
+/** Tagged keep-awake holder so the room releases exactly what it took. */
+const KEEP_AWAKE_TAG = 'alif-live-room';
 
 function credentialsFrom(token: RtcToken): Credentials {
   return {
@@ -463,6 +467,19 @@ export function LiveRoomScreen({
   }, [session.id]);
 
   const sessionEnded = sessionState.status === 'ENDED' || sessionState.status === 'CANCELLED';
+
+  // A live meeting is watched, not touched: without an explicit holder the OS
+  // screen timeout dims and locks the student's screen mid-lesson. Hold the
+  // screen awake for the whole room (waiting state included) and hand the
+  // timer back on unmount or once the meeting reaches a terminal status, so
+  // the ended screen never needlessly drains the battery.
+  useEffect(() => {
+    if (sessionEnded) return;
+    void activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    return () => {
+      void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
+    };
+  }, [sessionEnded]);
 
   // Announce terminal/live transitions politely; the room chrome stays visual only.
   useEffect(() => {

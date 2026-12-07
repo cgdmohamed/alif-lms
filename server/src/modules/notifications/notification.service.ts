@@ -7,6 +7,7 @@ import {
   type Notification,
 } from '@prisma/client';
 import Expo from 'expo-server-sdk';
+import type { ExpoPushMessage } from 'expo-server-sdk';
 import { sendNotification, setVapidDetails } from 'web-push';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { env } from '../../env.js';
@@ -31,6 +32,8 @@ type NotificationRow = Notification;
 
 const expo = new Expo({ accessToken: env.EXPO_PUSH_ACCESS_TOKEN });
 const webPushEnabled = Boolean(env.VAPID_PUBLIC_KEY && env.VAPID_PRIVATE_KEY);
+/** Receipts are polled once, shortly after the tickets were issued. */
+const RECEIPT_DELAY_MS = 20_000;
 if (webPushEnabled) {
   setVapidDetails(
     env.VAPID_SUBJECT,
@@ -302,6 +305,8 @@ async function deliverPush(notificationId: string) {
   const title = notification.title;
   const body = notification.body;
 
+  const expoMessages: ExpoPushMessage[] = [];
+  const expoSubscriptionIds: string[] = [];
   for (const subscription of notification.user.pushSubscriptions) {
     if (subscription.platform === 'WEB') {
       if (!webPushEnabled || !subscription.endpoint || !subscription.keys) continue;
@@ -321,24 +326,61 @@ async function deliverPush(notificationId: string) {
     }
 
     if (!Expo.isExpoPushToken(subscription.token)) continue;
-    try {
-      const tickets = await expo.sendPushNotificationsAsync([
-        {
-          to: subscription.token,
-          title,
-          body,
-          data,
-          sound: 'default',
-        },
-      ]);
-      if (tickets.some((ticket) => ticket.status === 'ok')) await touchSubscription(subscription.id);
-      if (tickets.some((ticket) => ticket.status === 'error')) {
-        logger.warn({ tickets, subscriptionId: subscription.id }, 'Expo push ticket failed');
-      }
-    } catch (error) {
-      logger.warn({ err: error, subscriptionId: subscription.id }, 'Expo push delivery failed');
-    }
+    expoMessages.push({ to: subscription.token, title, body, data, sound: 'default' });
+    // Tickets and receipts are index-aligned with the messages sent.
+    expoSubscriptionIds.push(subscription.id);
   }
+
+  if (expoMessages.length === 0) return;
+  try {
+    // One batched call covers every native recipient of this notification.
+    const tickets = await expo.sendPushNotificationsAsync(expoMessages);
+    const receipts = new Map<string, string>();
+    tickets.forEach((ticket, index) => {
+      const subscriptionId = expoSubscriptionIds[index];
+      if (ticket.status === 'ok') {
+        // lastUsedAt is telemetry only; never let it fail the fanout.
+        void touchSubscription(subscriptionId).catch(() => undefined);
+        if (ticket.id) receipts.set(ticket.id, subscriptionId);
+      } else {
+        logger.warn({ ticket, subscriptionId }, 'Expo push ticket failed');
+      }
+    });
+    scheduleReceiptCheck(receipts);
+  } catch (error) {
+    logger.warn({ err: error }, 'Expo push delivery failed');
+  }
+}
+
+/**
+ * Expo tickets only mean "accepted for delivery"; the receipt says what FCM/APNs
+ * actually answered. Receipts are rarely ready immediately, so check once after
+ * a short delay. `DeviceNotRegistered` tokens can never deliver again and are
+ * revoked instead of being retried on every future fanout.
+ */
+function scheduleReceiptCheck(subscriptionsByTicketId: Map<string, string>): void {
+  if (subscriptionsByTicketId.size === 0) return;
+  const timer = setTimeout(() => {
+    void (async () => {
+      try {
+        const receipts = await expo.getPushNotificationReceiptsAsync([
+          ...subscriptionsByTicketId.keys(),
+        ]);
+        for (const [ticketId, subscriptionId] of subscriptionsByTicketId) {
+          const receipt = receipts[ticketId];
+          if (!receipt || receipt.status === 'ok') continue;
+          const reason = receipt.status === 'error' ? receipt.message : 'unknown error';
+          logger.warn({ subscriptionId, ticketId, reason }, 'Expo push receipt failed');
+          if (receipt.status === 'error' && receipt.details?.error === 'DeviceNotRegistered') {
+            await revokeSubscriptionById(subscriptionId);
+          }
+        }
+      } catch (error) {
+        logger.warn({ err: error }, 'Expo push receipt fetch failed');
+      }
+    })();
+  }, RECEIPT_DELAY_MS);
+  timer.unref();
 }
 
 async function touchSubscription(id: string) {

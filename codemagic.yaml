@@ -67,6 +67,9 @@ definitions:
       script: |
         set -euo pipefail
         : "${EXPO_PUBLIC_API_URL:?Set EXPO_PUBLIC_API_URL for this Codemagic workflow}"
+        if [[ -z "${EXPO_PROJECT_ID:-}" ]]; then
+          echo "WARNING: EXPO_PROJECT_ID is not set; the built app cannot register Expo push tokens and its inbox will show the push-unavailable banner. Add EXPO_PROJECT_ID (and GOOGLE_SERVICES_JSON) to the workflow environment group to enable push."
+        fi
         if [[ -n "${GOOGLE_SERVICES_JSON:-}" ]]; then
           printf '%s' "$GOOGLE_SERVICES_JSON" > google-services.json
           export GOOGLE_SERVICES_FILE=./google-services.json

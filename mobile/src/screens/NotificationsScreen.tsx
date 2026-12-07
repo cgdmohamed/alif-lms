@@ -340,13 +340,24 @@ export function NotificationsScreen({
     onOpen(item);
   };
 
-  const pushRecovery = pushAccess.permissionDenied
-    ? {
-        message: 'إشعارات الدفع متوقفة على هذا الجهاز. لن تصلك تنبيهات اللقاءات والتكليفات.',
-        actionLabel: pushAccess.canRequest ? 'تفعيل الإشعارات' : 'فتح إعدادات الإشعارات',
-        onAction: () => void (pushAccess.canRequest ? pushAccess.request() : pushAccess.openSettings()),
-      }
-    : null;
+  const pushRecovery =
+    pushAccess.status === 'denied'
+      ? {
+          message: 'إشعارات الدفع متوقفة على هذا الجهاز. لن تصلك تنبيهات اللقاءات والتكليفات.',
+          actionLabel: pushAccess.canRequest ? 'تفعيل الإشعارات' : 'فتح إعدادات الإشعارات',
+          onAction: () => void (pushAccess.canRequest ? pushAccess.request() : pushAccess.openSettings()),
+        }
+      : pushAccess.status === 'unconfigured'
+        ? {
+            // Deliberately informational: nothing the student can fix here. The
+            // build needs an Expo projectId and Firebase/FCM credentials to
+            // carry pushes; in-app notifications keep arriving meanwhile.
+            message:
+              'تعذّر تفعيل إشعارات الدفع على هذا الجهاز (قد يحتاج البناء إعداد Expo Push وFirebase). ستصلك التنبيهات داخل التطبيق فقط.',
+            actionLabel: undefined,
+            onAction: undefined,
+          }
+        : null;
 
   const initial = loading && items.length === 0;
   const visibleItems = filterNotifications(items, typeFilter, unreadOnly);
