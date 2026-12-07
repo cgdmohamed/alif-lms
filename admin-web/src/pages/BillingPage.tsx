@@ -143,7 +143,17 @@ export function BillingPage({
     setModalNotice(null);
     setError(null);
     setSelected(invoice);
-  }, []);
+    // List rows omit the per-course breakdown; fetch the canonical detail so
+    // the modal always shows the line items. Failures keep the row's basics.
+    if (invoice.offer === undefined) {
+      const query = needsSchoolFilter ? `?schoolId=${invoice.schoolId}` : '';
+      api<Invoice>(`/billing/invoices/${invoice.id}${query}`)
+        .then((detail) => {
+          setSelected((current) => (current && current.id === invoice.id ? detail : current));
+        })
+        .catch(() => undefined);
+    }
+  }, [needsSchoolFilter]);
 
   const load = useCallback(() => {
     const current = ++request.current;
@@ -1001,18 +1011,62 @@ export function BillingPage({
           <div className="kv-list">
             <div><span className="muted">المدرسة</span><strong>{selected.school?.name ?? '—'}</strong></div>
             <div><span className="muted">الحالة</span><StatusBadge status={selected.status} domain="invoice" /></div>
-            <div><span className="muted">المجموع الفرعي</span><strong>{formatSar(selected.subtotalHalalas)}</strong></div>
-            <div><span className="muted">الخصم</span><strong>{selected.discountHalalas ? formatSar(selected.discountHalalas) : '—'}</strong></div>
-            {selected.discountReason && <div><span className="muted">سبب الخصم</span><strong>{selected.discountReason}</strong></div>}
-            <div><span className="muted">الضريبة 15٪</span><strong>{formatSar(selected.vatAmountHalalas)}</strong></div>
-            <div><span className="muted">الإجمالي</span><strong>{formatSar(selected.totalHalalas)}</strong></div>
-            <div><span className="muted">المدفوع المحسوب</span><strong><bdi>{formatSar(selected.paidAmountHalalas)}</bdi></strong></div>
-            <div><span className="muted">المتبقي</span><strong><bdi>{formatSar(selected.totalHalalas - selected.paidAmountHalalas)}</bdi></strong></div>
-            <div><span className="muted">تاريخ الاستحقاق</span><strong>{selected.dueAt ? formatDate(selected.dueAt) : '—'}</strong></div>
-            {selected.voidedAt && <div><span className="muted">تاريخ الإلغاء</span><strong>{formatDate(selected.voidedAt)}</strong></div>}
+            <div><span className="muted">تاريخ الإصدار</span><strong><bdi>{formatDate(selected.issuedAt ?? selected.createdAt)}</bdi></strong></div>
+            <div><span className="muted">تاريخ الاستحقاق</span><strong><bdi>{selected.dueAt ? formatDate(selected.dueAt) : '—'}</bdi></strong></div>
+            {selected.voidedAt && <div><span className="muted">تاريخ الإلغاء</span><strong><bdi>{formatDate(selected.voidedAt)}</bdi></strong></div>}
             {selected.voidReason && <div><span className="muted">سبب الإلغاء</span><strong>{selected.voidReason}</strong></div>}
             <div><span className="muted">مرجع التحويل</span><strong dir="ltr">{selected.paymentReference}</strong></div>
             <div><span className="muted">الحساب البنكي</span><strong dir="ltr">{selected.bankAccountRef}</strong></div>
+          </div>
+
+          <h3>بنود الاشتراك</h3>
+          {selected.offer?.items?.length ? (
+            <div className="table-wrap">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>الدورة</TableHead>
+                    <TableHead>المقاعد</TableHead>
+                    <TableHead>الأشهر</TableHead>
+                    <TableHead>سعر المقعد</TableHead>
+                    <TableHead>إجمالي البند</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {selected.offer.items.map((item) => (
+                    <TableRow key={item.course?.id ?? item.course?.title}>
+                      <TableCell>{item.course?.title ?? '—'}</TableCell>
+                      <TableCell dir="ltr">{item.seats}</TableCell>
+                      <TableCell dir="ltr">{item.periodMonths}</TableCell>
+                      <TableCell><bdi>{formatSar(item.unitPriceHalalas)}</bdi></TableCell>
+                      <TableCell><bdi>{formatSar(item.seats * item.periodMonths * item.unitPriceHalalas)}</bdi></TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <Empty>لا توجد بنود تفصيلية لهذه الفاتورة.</Empty>
+          )}
+
+          <h3>الملخص المالي</h3>
+          <div className="kv-list">
+            <div><span className="muted">المجموع الفرعي</span><strong><bdi>{formatSar(selected.subtotalHalalas)}</bdi></strong></div>
+            {selected.discountHalalas > 0 && (
+              <div>
+                <span className="muted">
+                  الخصم{selected.discountReason ? ` — ${selected.discountReason}` : ''}
+                </span>
+                <strong><bdi>{formatSar(selected.discountHalalas)}</bdi></strong>
+              </div>
+            )}
+            <div>
+              <span className="muted">الضريبة {selected.vatBasisPoints ? `(${selected.vatBasisPoints / 100}%)` : '15٪'}</span>
+              <strong><bdi>{formatSar(selected.vatAmountHalalas)}</bdi></strong>
+            </div>
+            <div><span className="muted">الإجمالي</span><strong><bdi>{formatSar(selected.totalHalalas)}</bdi></strong></div>
+            <div><span className="muted">المدفوع المحسوب</span><strong><bdi>{formatSar(selected.paidAmountHalalas)}</bdi></strong></div>
+            <div><span className="muted">المتبقي</span><strong><bdi>{formatSar(selected.totalHalalas - selected.paidAmountHalalas)}</bdi></strong></div>
           </div>
 
           <h3>الدفعات</h3>
@@ -1189,6 +1243,15 @@ export function BillingPage({
 
           <div className="form-actions border-t pt-4">
             <ModalCancel disabled={busy}>إغلاق</ModalCancel>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void downloadPdf(selected)}
+            >
+              <Download className="size-4" aria-hidden />
+              تنزيل PDF
+            </Button>
             {canManageBilling && selected.status === 'DRAFT' && (
               <Button type="button" disabled={busy} onClick={() => setPendingPublish(true)}>
                 نشر الفاتورة

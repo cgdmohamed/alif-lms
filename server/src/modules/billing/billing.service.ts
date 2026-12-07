@@ -39,6 +39,19 @@ const invoiceInclude = {
   school: { select: { id: true, name: true, code: true, vatNumber: true, address: true } },
   installments: installmentInclude,
   licenses: true,
+  // The invoice detail (admin modal and PDF) shows the per-course breakdown.
+  offer: {
+    select: {
+      items: {
+        select: {
+          seats: true,
+          periodMonths: true,
+          unitPriceHalalas: true,
+          course: { select: { id: true, title: true } },
+        },
+      },
+    },
+  },
 };
 
 function addMonths(date: Date, months: number): Date {

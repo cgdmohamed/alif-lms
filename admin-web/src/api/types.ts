@@ -938,6 +938,7 @@ export type Invoice = {
   discountHalalas: number;
   discountBasisPoints?: number;
   discountReason?: string;
+  vatBasisPoints?: number;
   vatAmountHalalas: number;
   totalHalalas: number;
   paidAmountHalalas: number;
@@ -949,6 +950,15 @@ export type Invoice = {
   voidReason?: string;
   createdAt: string;
   school?: { id: string; name: string; code: string; vatNumber?: string; address?: string };
+  /** Per-course breakdown, present in the detail response. */
+  offer?: {
+    items: Array<{
+      seats: number;
+      periodMonths: number;
+      unitPriceHalalas: number;
+      course?: { id: string; title: string };
+    }>;
+  };
   installments: Installment[];
   licenses?: License[];
 };

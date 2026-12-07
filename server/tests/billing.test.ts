@@ -3,7 +3,11 @@ import { LicenseStatus } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma, withSystem } from '../src/db.js';
 import { createOffer, issueInvoice, recordInstallment } from '../src/modules/billing/billing.service.js';
-import { buildInvoicePdf } from '../src/modules/billing/invoice-pdf.service.js';
+import {
+  buildInvoicePdf,
+  formatInvoiceAmount,
+  tokenizeLogical,
+} from '../src/modules/billing/invoice-pdf.service.js';
 import { hashPassword } from '../src/utils/password.js';
 
 const unique = randomUUID().slice(0, 8);
@@ -60,6 +64,10 @@ describe('manual billing flow', () => {
       globalRole: 'PLATFORM_OWNER',
     });
     expect(pdf.subarray(0, 4).toString()).toBe('%PDF');
+    // The platform brand font must be embedded so Arabic and Latin render in
+    // the admin identity, and ToUnicode keeps the text extractable.
+    expect(pdf.includes('Tajarib')).toBe(true);
+    expect(pdf.includes('ToUnicode')).toBe(true);
 
     const partial = await recordInstallment(
       invoice.id,
@@ -105,5 +113,35 @@ describe('manual billing flow', () => {
         ownerId,
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe('invoice pdf arabic/latin rendering', () => {
+  it('arranges logical words in visual RTL order and keeps latin runs ltr', () => {
+    // Arabic words reverse as whole tokens; the latin reference stays ltr and
+    // ends up at the visual left of the line.
+    const tokens = tokenizeLogical('الدفعات المسجلة INV-2026').map((token) => token.text);
+    expect(tokens).toEqual(['INV-2026', ' ', 'المسجلة', ' ', 'الدفعات']);
+  });
+
+  it('keeps a numeric token in order under the arabic currency word', () => {
+    expect(tokenizeLogical('162,092.50 ر.س').map((token) => token.text)).toEqual([
+      'ر.س',
+      ' ',
+      '162,092.50',
+    ]);
+  });
+
+  it('mirrors parens inside arabic tokens so fontkit lands them correctly', () => {
+    // The mirrored pair is reversed by fontkit, so the reader meets a
+    // right-facing opening paren on the right side of the group.
+    const tokens = tokenizeLogical('خصم (سنوي)').map((token) => token.text);
+    expect(tokens[0]).toBe(')سنوي(');
+    expect(tokens).toEqual([')سنوي(', ' ', 'خصم']);
+  });
+
+  it('groups amount digits with two decimals', () => {
+    expect(formatInvoiceAmount(16_209_250)).toBe('162,092.50 ر.س');
+    expect(formatInvoiceAmount(50)).toBe('0.50 ر.س');
   });
 });

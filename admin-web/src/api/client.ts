@@ -522,7 +522,9 @@ export const courseRunsApi = {
 };
 
 export const sarToHalalas = (sar: string | number): number => Math.round(Number(sar) * 100);
-export const formatSar = (halalas: number): string => `${(halalas / 100).toFixed(2)} ر.س`;
+/** Grouped digits keep invoice-scale amounts readable at a glance. */
+export const formatSar = (halalas: number): string =>
+  `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(halalas / 100)} ر.س`;
 /** Arabic labels with ASCII digits (0123456789) on every locale. */
 export const formatDate = (value?: string): string =>
   value
