@@ -79,7 +79,7 @@
 - [ ] `INDIVIDUALS_ENABLED=true` (أو اتركه افتراضياً)
 - [ ] `EXPO_PUBLIC_INDIVIDUAL_AUTH=true` في بناء الموبايل الجديد
 - [ ] `CORS_ORIGIN` يشمل نطاق الموقع العام
-- [ ] اختبر: `curl https://api.your-domain/api/v1/health` يرجع `200`
+- [ ] اختبر: `curl https://api.your-domain/health` يرجع `200` (المسار على جذر النطاق، لا تحت `/api/v1`)
 - [ ] اختبر: افتح `https://your-domain/individuals` — صفحة الدورات تظهر
 - [ ] اختبر: سجّل حساباً جديداً → أكّد البريد → اشترِ دورة → أكّد الدفع من اللوحة → نزّل الفاتورة
 
@@ -105,7 +105,37 @@
 | العرض | الحل |
 | --- | --- |
 | «الخدمة غير متاحة مؤقتاً» (403) | `INDIVIDUALS_ENABLED=false` — اضبطه `true` وأعد التشغيل |
-| بريد التأكيد لا يصل | افحص `SMTP_*` — بدونها تُسجَّل الرسائل بدل الإرسال (وضع التطوير) |
+| بريد التأكيد لا يصل | افحص `SMTP_HOST` — **بدون SMTP لا يمكن استرجاع رابط التأكيد** (انظر أدناه) |
 | الفاتورة بلا QR | `PLATFORM_VAT_NUMBER` غير مضبوط |
 | وضع «متعلم مستقل» غير ظاهر بالموبايل | `EXPO_PUBLIC_INDIVIDUAL_AUTH` غير مضبوط في بناء التطبيق |
 | المتعلم يرى «لا توجد صلاحية فعّالة» | المستحق انتهى — جدّده من «متعلمو الأفراد» أو من صفحة «طلباتي» |
+
+### بيئة التطوير بدون SMTP
+
+المرسل البريدي في وضع الاختبار (`NODE_ENV=test`) يحفظ الرسائل في مصفوفة داخلية لا تُطبع في السجل — **رابط تأكيد البريد غير قابل للاسترجاع** من السيرفر الخارجي. لتجربة تدفق الشراء محلياً (تسجيل → تأكيد → شراء)، لديك ثلاث خيارات:
+
+1. **اضبط SMTP حقيقي** — أي مزود SMTP (Gmail، Mailtrap، Brevo، الخ) في `server/.env`:
+   ```
+   SMTP_HOST=smtp.mailtrap.io
+   SMTP_PORT=2525
+   SMTP_USER=your-inbox
+   SMTP_PASSWORD=your-password
+   SMTP_FROM=no-reply@alif.local
+   ```
+   ثم ستجد رسالة التأكيد في صندوق Mailtrap مثلاً.
+
+2. **استخرج التوكن مباشرة من قاعدة البيانات** — توكن التأكيد مخزّن مُهشّراً (SHA-256) فلا يمكن استخراجه، لكن يمكنك **إنشاء حساب عبر الخدمات الموجودة** ثم تحديث `emailVerifiedAt` يدوياً:
+   ```sql
+   -- في psql بعد التسجيل:
+   UPDATE "DirectCustomer" SET "emailVerifiedAt" = NOW() WHERE email = 'your-email@test.local';
+   ```
+   ثم سجّل الدخول مباشرة (التأكيد لم يعد مطلوباً).
+
+3. **استخدم خدمة البريد المحلية** — شغّل MailHog أو Papercut كحاوية Docker بجانب السيرفر واضبط `SMTP_HOST=localhost`:
+   ```bash
+   docker run -d -p 1025:1025 -p 8025:8025 mailhog/mailhog
+   # ثم في server/.env:
+   SMTP_HOST=localhost
+   SMTP_PORT=1025
+   ```
+   افتح `http://localhost:8025` وسترى رسائل التأكيد.
