@@ -125,6 +125,22 @@ export const envSchema = z.object({
   NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   NOTIFICATION_SCAN_MS: z.coerce.number().int().positive().default(60000),
   WS_HEARTBEAT_MS: z.coerce.number().int().positive().default(30000),
+  /** Unified platform (v3.2): individuals-channel kill switch. */
+  INDIVIDUALS_ENABLED: z
+    .enum(['true', 'false'])
+    .default('true')
+    .transform((value) => value === 'true'),
+  /** Public base URL used in customer email links (verification/reset). */
+  STOREFRONT_URL: z.string().optional(),
+  /**
+   * Optional SMTP for transactional customer email (verification, reset).
+   * Unset means emails are captured/logged instead of sent — dev-friendly.
+   */
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASSWORD: z.string().optional(),
+  SMTP_FROM: z.string().default('no-reply@alif.local'),
 }).superRefine((value, ctx) => {
   let livekitUrl: URL | undefined;
   try {

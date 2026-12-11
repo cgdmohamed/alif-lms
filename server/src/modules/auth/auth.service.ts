@@ -14,6 +14,7 @@ import type { AuthContext } from '../../types/auth.js';
 import { permissionsForRoles, type PlatformPermission } from '../../utils/permissions.js';
 import { effectiveGlobalRoles } from '../../utils/roles.js';
 import { normalizeStudentCode } from '../../utils/student-code.js';
+import { assertAttemptAllowed, recordFailure, recordSuccess } from '../../utils/login-backoff.js';
 import { realtime } from '../realtime/realtime.js';
 import { notifySecurityChanged } from '../notifications/notification.events.js';
 import type {
@@ -35,12 +36,19 @@ export type SessionDto = {
     globalRoles: GlobalRole[];
     schoolId?: string;
     schoolRole?: MembershipRole;
+    /** Present on individual (B2C) learner sessions only (modules/individuals). */
+    scope?: 'individual';
+    learnerProfileId?: string;
   };
 };
 
 export type RequestMeta = { ip?: string; userAgent?: string };
 type LoginMethod = 'PASSWORD' | 'STUDENT_CODE';
-type IssueOptions = { audit?: { method: LoginMethod; meta: RequestMeta } };
+type IssueOptions = {
+  audit?: { method: LoginMethod; meta: RequestMeta };
+  /** Individual (B2C) learner session context (modules/individuals). */
+  individual?: { learnerProfileId: string };
+};
 
 export type AccountSession = {
   id: string;
@@ -95,7 +103,7 @@ function buildContext(
   };
 }
 
-async function issueSession(
+export async function issueSession(
   tx: Tx,
   user: User,
   membership?: { schoolId: string; role: MembershipRole },
@@ -116,6 +124,7 @@ async function issueSession(
       userId: user.id,
       tokenHash: hashToken(refreshToken),
       expiresAt: tokenExpiry(refreshToken),
+      ...(options.individual ? { learnerProfileId: options.individual.learnerProfileId } : {}),
     },
     select: { id: true },
   });
@@ -123,6 +132,9 @@ async function issueSession(
   // Let requireAuth identify the browser's own session without exposing the token hash.
   const accessToken = signAccessToken({
     ...buildContext(user, roles, membership),
+    ...(options.individual
+      ? { scope: 'individual', learnerProfileId: options.individual.learnerProfileId }
+      : {}),
     sessionId: stored.id,
   });
 
@@ -152,6 +164,9 @@ async function issueSession(
       globalRole: user.globalRole,
       globalRoles: roles,
       ...(membership ? { schoolId: membership.schoolId, schoolRole: membership.role } : {}),
+      ...(options.individual
+        ? { scope: 'individual', learnerProfileId: options.individual.learnerProfileId }
+        : {}),
     },
   } satisfies SessionDto;
 }
@@ -188,27 +203,41 @@ export async function login(input: LoginInput, meta: RequestMeta = {}): Promise<
 
 export async function studentLogin(input: StudentLoginInput, meta: RequestMeta = {}): Promise<SessionDto> {
   const code = normalizeStudentCode(input.code);
+  // Online-guessing guard: per-code exponential lockout in front of the
+  // lookup; failures are audited without ever storing the code itself.
+  const key = `student:${code}`;
+  assertAttemptAllowed(key);
 
-  return withSystem(async (tx) => {
-    const membership = await tx.schoolMembership.findUnique({
-      where: { studentCode: code },
-      include: { user: true },
-    });
+  const membership = await withSystem((tx) =>
+    tx.schoolMembership.findUnique({ where: { studentCode: code }, include: { user: true } }),
+  );
 
-    if (
-      !membership ||
-      membership.role !== 'STUDENT' ||
-      membership.status !== 'ACTIVE' ||
-      !membership.user
-    ) {
-      throw unauthorized('رمز الطالب غير صالح');
-    }
+  if (
+    !membership ||
+    membership.role !== 'STUDENT' ||
+    membership.status !== 'ACTIVE' ||
+    !membership.user
+  ) {
+    recordFailure(key);
+    // Best-effort audit outside the failing path; the code value never enters the log.
+    await withSystem((tx) =>
+      writeAudit(tx, {
+        action: 'STUDENT_LOGIN_FAILED',
+        targetType: 'Auth',
+        metadata: { ip: meta.ip ?? null, userAgent: meta.userAgent ?? null },
+      }),
+    ).catch(() => undefined);
+    throw unauthorized('رمز الطالب غير صالح');
+  }
 
-    return issueSession(tx, membership.user, {
+  recordSuccess(key);
+  const user = membership.user;
+  return withSystem((tx) =>
+    issueSession(tx, user, {
       schoolId: membership.schoolId,
       role: membership.role,
-    }, { audit: { method: 'STUDENT_CODE', meta } });
-  });
+    }, { audit: { method: 'STUDENT_CODE', meta } }),
+  );
 }
 
 export async function refresh(refreshToken: string): Promise<SessionDto> {
@@ -224,6 +253,19 @@ export async function refresh(refreshToken: string): Promise<SessionDto> {
     const user = await tx.user.findUnique({ where: { id: userId } });
     if (!user) throw unauthorized();
 
+    // Individual learner sessions keep their profile context only while
+    // ownership still holds; otherwise the session dies here (plan v3.1,
+    // correction 3). Staff/student refreshes behave exactly as before.
+    let individual: { learnerProfileId: string } | undefined;
+    if (stored.learnerProfileId) {
+      const profile = await tx.learnerProfile.findUnique({
+        where: { id: stored.learnerProfileId },
+        select: { id: true, userId: true },
+      });
+      if (!profile || profile.userId !== user.id) throw unauthorized('الجلسة منتهية');
+      individual = { learnerProfileId: profile.id };
+    }
+
     await tx.refreshToken.update({
       where: { id: stored.id },
       data: { revokedAt: new Date() },
@@ -235,7 +277,7 @@ export async function refresh(refreshToken: string): Promise<SessionDto> {
       orderBy: { createdAt: 'asc' },
     });
 
-    return issueSession(tx, user, memberships[0]);
+    return issueSession(tx, user, memberships[0], { individual });
   });
 }
 

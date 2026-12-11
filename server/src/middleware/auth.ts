@@ -1,9 +1,13 @@
 import { MembershipRole, SchoolStatus } from '@prisma/client';
 import type { RequestHandler } from 'express';
 import { withSystem, type DbContext } from '../db.js';
-import type { AccessTokenPayload } from '../types/auth.js';
+import type { AccessTokenPayload, CustomerAuthContext } from '../types/auth.js';
 import { forbidden, notFound, unauthorized } from '../utils/http-error.js';
-import { verifyAccessToken } from '../utils/jwt.js';
+import {
+  verifyAccessToken,
+  verifyCustomerAccessToken,
+  type CustomerAccessTokenPayload,
+} from '../utils/jwt.js';
 import {
   hasPlatformPermission,
   type PlatformPermission,
@@ -308,3 +312,47 @@ export function requireAuthContext(req: { auth?: { userId: string; schoolId?: st
   if (!req.auth.schoolId) throw forbidden('لا يوجد سياق مدرسة في هذه الجلسة');
   return { userId: req.auth.userId, schoolId: req.auth.schoolId };
 }
+
+/**
+ * Buyer sessions (modules/individuals): a distinct token surface
+ * (`scope: 'customer'`) that requireAuth rejects and vice versa. The refresh
+ * row is re-checked per request so revocation takes effect immediately.
+ */
+export const requireCustomer: RequestHandler = async (req, _res, next) => {
+  const header = req.headers.authorization;
+  if (!header?.startsWith('Bearer ')) {
+    next(unauthorized());
+    return;
+  }
+
+  let auth: CustomerAccessTokenPayload;
+  try {
+    auth = verifyCustomerAccessToken(header.slice(7));
+  } catch {
+    next(unauthorized('التوكن غير صالح أو منتهي'));
+    return;
+  }
+  req.customer = { customerId: auth.customerId, sessionId: auth.sessionId } satisfies CustomerAuthContext;
+
+  try {
+    const session = await withSystem((tx) =>
+      tx.customerRefreshToken.findFirst({
+        where: {
+          id: auth.sessionId,
+          customerId: auth.customerId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+        select: { id: true },
+      }),
+    );
+    if (!session) {
+      next(unauthorized('الجلسة منتهية'));
+      return;
+    }
+    next();
+  } catch {
+    // Fail closed without exposing database errors to the client.
+    next(unauthorized('تعذر التحقق من صلاحيات الجلسة'));
+  }
+};

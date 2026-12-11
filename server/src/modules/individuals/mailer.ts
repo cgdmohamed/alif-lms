@@ -1,0 +1,86 @@
+import nodemailer, { type Transporter } from 'nodemailer';
+import { env } from '../../env.js';
+
+let transporter: Transporter | null = null;
+
+/**
+ * Capture mode: when SMTP is not configured (or NODE_ENV=test), emails are
+ * recorded here instead of being sent, keeping the flows assertable in CI
+ * without ever exposing raw tokens in API responses.
+ */
+const sentForTests: Array<{ to: string; subject: string; url?: string }> = [];
+
+function baseUrl(): string {
+  return (env.STOREFRONT_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
+}
+
+function getTransporter(): Transporter | null {
+  if (!env.SMTP_HOST) return null;
+  if (!transporter) {
+    transporter = nodemailer.createTransport({
+      host: env.SMTP_HOST,
+      port: env.SMTP_PORT,
+      secure: env.SMTP_PORT === 465,
+      auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASSWORD } : undefined,
+    });
+  }
+  return transporter;
+}
+
+function layout(title: string, bodyHtml: string): string {
+  return `<!doctype html>
+<html lang="ar" dir="rtl"><head><meta charset="utf-8"><title>${title}</title></head>
+<body style="font-family:Tahoma,Arial,sans-serif;line-height:1.9;max-width:560px;margin:40px auto;padding:0 16px;color:#1e1b4b">
+<h2 style="color:#312e81">${title}</h2>
+${bodyHtml}
+<p style="color:#6b7280;font-size:13px">منصة ألف — لا تشارك هذا البريد مع أي شخص.</p>
+</body></html>`;
+}
+
+function buttonHtml(url: string, label: string): string {
+  return `<p style="text-align:center;margin:28px 0"><a href="${url}" style="background:#4f46e5;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-weight:600">${label}</a></p>`;
+}
+
+async function send(to: string, subject: string, html: string, url?: string): Promise<void> {
+  if (env.NODE_ENV === 'test' || !env.SMTP_HOST) {
+    sentForTests.push({ to, subject, url });
+    return;
+  }
+  const transport = getTransporter();
+  if (!transport) return;
+  await transport.sendMail({ from: env.SMTP_FROM, to, subject, html });
+}
+
+export async function sendVerificationEmail(to: string, name: string, token: string): Promise<void> {
+  const url = `${baseUrl()}/individuals/verify-email?token=${token}`;
+  await send(
+    to,
+    'تأكيد بريدك الإلكتروني — منصة ألف',
+    layout(
+      'تأكيد البريد الإلكتروني',
+      `<p>مرحباً ${name}،</p><p>شكراً لإنشاء حسابك في «ألف للأفراد». اضغط الزر أدناه لتأكيد بريدك الإلكتروني؛ التأكيد مطلوب قبل الشراء وتسجيل الدخول من التطبيق.</p>${buttonHtml(url, 'تأكيد البريد الآن')}`,
+    ),
+    url,
+  );
+}
+
+export async function sendPasswordResetEmail(to: string, name: string, token: string): Promise<void> {
+  const url = `${baseUrl()}/individuals/reset-password?token=${token}`;
+  await send(
+    to,
+    'إعادة تعيين كلمة المرور — منصة ألف',
+    layout(
+      'إعادة تعيين كلمة المرور',
+      `<p>مرحباً ${name}،</p><p>طلبت إعادة تعيين كلمة مرور حسابك. الرابط صالح لمدة ساعة واحدة ولمرة واحدة فقط؛ إن لم تطلب ذلك فتجاهل هذا البريد.</p>${buttonHtml(url, 'تعيين كلمة مرور جديدة')}`,
+    ),
+    url,
+  );
+}
+
+export function __getSentEmailsForTests(): ReadonlyArray<{ to: string; subject: string; url?: string }> {
+  return sentForTests;
+}
+
+export function __clearSentEmailsForTests(): void {
+  sentForTests.length = 0;
+}

@@ -1,9 +1,17 @@
 import '../src/env.js';
 import { withSystem, prisma } from '../src/db.js';
 import { env } from '../src/env.js';
+import { ensureDirectSchool } from '../src/modules/individuals/direct-school.js';
 import { hashPassword } from '../src/utils/password.js';
 
 async function main() {
+  // The virtual school is an internal compatibility tenant (unified plan):
+  // seeded idempotently so individual learners always have a home tenant.
+  await withSystem(async (tx) => {
+    await ensureDirectSchool(tx);
+  });
+  console.log('مدرسة «التعلم الفردي» (توافق داخلي) جاهزة');
+
   const email = env.PLATFORM_OWNER_EMAIL;
   const password = env.PLATFORM_OWNER_PASSWORD;
   if (!email || !password) {

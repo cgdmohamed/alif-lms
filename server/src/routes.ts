@@ -9,6 +9,7 @@ import { authRouter } from './modules/auth/auth.routes.js';
 import { executionResultsRouter } from './modules/execution-results/execution-results.routes.js';
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { courseRunsRouter } from './modules/course-runs/course-runs.routes.js';
+import { individualAuthRouter, storefrontRouter } from './modules/individuals/individuals.routes.js';
 import { instructorRouter } from './modules/instructor/instructor.routes.js';
 import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
@@ -25,6 +26,10 @@ import { staffRouter } from './modules/staff/staff.routes.js';
 export const apiRouter = Router();
 
 apiRouter.use('/auth', authRouter);
+// Individuals channel (unified plan PR-1): standalone prefixes with their own
+// guards, rate limits, and kill switch; no /schools interception concerns.
+apiRouter.use('/auth/individual', individualAuthRouter);
+apiRouter.use('/storefront', storefrontRouter);
 apiRouter.use('/profiles', profilesRouter);
 // Mounted before schoolsRouter, whose platform-owner guard would otherwise
 // intercept every /schools/* path from school admins and teachers.

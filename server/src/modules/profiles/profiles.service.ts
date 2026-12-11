@@ -447,7 +447,11 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
       ]);
 
     const noteAuthorNames = await trustedNoteAuthorNames(notes.map((note) => note.authorId));
-    const actorIds = [...new Set(activity.map((item) => item.actorId))];
+    // Customer-actor audit rows have no staff actor; they never appear in a
+    // school 360 anyway, but the lookup stays null-safe.
+    const actorIds = [
+      ...new Set(activity.map((item) => item.actorId).filter((id): id is string => Boolean(id))),
+    ];
     const actors = actorIds.length
       ? await tx.user.findMany({
           where: { id: { in: actorIds } },
@@ -555,7 +559,7 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
         id: item.id,
         action: item.action,
         targetType: item.targetType,
-        actorName: actorNames.get(item.actorId) ?? '—',
+        actorName: item.actorId ? actorNames.get(item.actorId) ?? '—' : '—',
         createdAt: item.createdAt,
       })),
       documents: documents.map((document) => ({

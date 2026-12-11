@@ -84,8 +84,15 @@ describe('PR-1 platform staff roles', () => {
   it('denies permissions by default and grants staff actions only to owner/operations', () => {
     expect(permissionsForRoles([GlobalRole.PLATFORM_OWNER])).toContain('STAFF_CREATE');
     expect(permissionsForRoles([GlobalRole.PLATFORM_OPERATIONS])).toContain('STAFF_READ');
+    // Unified plan PR-1: operations can view the individuals channel but never manage it.
+    expect(permissionsForRoles([GlobalRole.PLATFORM_OPERATIONS])).not.toContain('INDIVIDUALS_MANAGE');
     expect(permissionsForRoles([GlobalRole.PLATFORM_CONTENT_MANAGER])).toEqual([]);
-    expect(permissionsForRoles([GlobalRole.PLATFORM_FINANCE])).toEqual(['FINANCE_MANAGE']);
+    // Finance owns the individuals sales workspace alongside billing (plan v3.2 §3.5).
+    expect(permissionsForRoles([GlobalRole.PLATFORM_FINANCE])).toEqual([
+      'FINANCE_MANAGE',
+      'INDIVIDUALS_READ',
+      'INDIVIDUALS_MANAGE',
+    ]);
     expect(permissionsForRoles([GlobalRole.PLATFORM_INSTRUCTOR])).toEqual([]);
     expect(permissionsForRoles([GlobalRole.NONE])).toEqual([]);
   });
@@ -188,7 +195,11 @@ describe('PR-1 platform staff roles', () => {
       .set('Authorization', `Bearer ${freshToken}`);
     expect(freshMe.status).toBe(200);
     expect(freshMe.body.globalRoles).toEqual([GlobalRole.PLATFORM_FINANCE]);
-    expect(freshMe.body.permissions).toEqual(['FINANCE_MANAGE']);
+    expect(freshMe.body.permissions).toEqual([
+      'FINANCE_MANAGE',
+      'INDIVIDUALS_READ',
+      'INDIVIDUALS_MANAGE',
+    ]);
     const denied = await request(api)
       .get('/api/v1/staff')
       .set('Authorization', `Bearer ${freshToken}`);
