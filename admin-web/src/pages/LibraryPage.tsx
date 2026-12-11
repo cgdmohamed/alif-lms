@@ -53,6 +53,9 @@ const emptyCourseForm = () => ({
   categoryIds: [] as string[],
   status: 'DRAFT' as CourseStatus,
   cover: null as File | null,
+  directPurchaseEnabled: false,
+  directPriceSar: '',
+  directPeriodMonths: '',
 });
 
 const CONTENT_KIND_LABELS: Record<LessonKind, string> = {
@@ -292,6 +295,13 @@ export function LibraryPage({
               lengthLabel: courseForm.lengthLabel,
               categoryIds: courseForm.categoryIds,
               status: courseForm.status,
+              ...(courseForm.directPurchaseEnabled
+                ? {
+                    directPurchaseEnabled: true,
+                    directPriceHalalas: Math.round(parseFloat(courseForm.directPriceSar || '0') * 100),
+                    directPeriodMonths: parseInt(courseForm.directPeriodMonths || '0', 10),
+                  }
+                : { directPurchaseEnabled: false }),
             },
           });
           if (courseForm.cover) {
@@ -307,6 +317,11 @@ export function LibraryPage({
           data.append('lengthLabel', courseForm.lengthLabel);
           data.append('categoryIds', JSON.stringify(courseForm.categoryIds));
           data.append('status', courseForm.status);
+          data.append('directPurchaseEnabled', String(courseForm.directPurchaseEnabled));
+          if (courseForm.directPurchaseEnabled) {
+            data.append('directPriceHalalas', String(Math.round(parseFloat(courseForm.directPriceSar || '0') * 100)));
+            data.append('directPeriodMonths', courseForm.directPeriodMonths);
+          }
           data.append('cover', courseForm.cover as File);
           await apiUpload<Course>('/library/courses', data);
         }
@@ -485,6 +500,13 @@ export function LibraryPage({
         categoryIds: course?.categories?.map((category) => category.id) ?? [],
         status: course?.status ?? 'DRAFT',
         cover: null,
+        directPurchaseEnabled: (course as { directPurchaseEnabled?: boolean })?.directPurchaseEnabled ?? false,
+        directPriceSar: (course as { directPriceHalalas?: number })?.directPriceHalalas
+          ? String((course as { directPriceHalalas?: number }).directPriceHalalas! / 100)
+          : '',
+        directPeriodMonths: (course as { directPeriodMonths?: number })?.directPeriodMonths
+          ? String((course as { directPeriodMonths?: number }).directPeriodMonths)
+          : '',
       });
     }
     if (next === 'cover') setCoverFile(null);
@@ -1276,6 +1298,43 @@ export function LibraryPage({
                 previewType={editingCourse?.coverType ?? 'IMAGE'}
                 onChange={(cover) => setCourseForm({ ...courseForm, cover })}
               />
+            </div>
+            <div className="space-y-1.5 rounded-lg border p-3">
+              <label className="flex items-center gap-2 text-sm font-medium">
+                <input
+                  type="checkbox"
+                  checked={courseForm.directPurchaseEnabled}
+                  onChange={(e) => setCourseForm({ ...courseForm, directPurchaseEnabled: e.target.checked })}
+                  className="accent-primary"
+                />
+                تفعيل البيع المباشر (قناة «ألف للأفراد»)
+              </label>
+              {courseForm.directPurchaseEnabled ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <Field label="سعر المقعد (ر.س)">
+                    <Input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      disabled={busy}
+                      placeholder="مثال: 500"
+                      value={courseForm.directPriceSar}
+                      onChange={(e) => setCourseForm({ ...courseForm, directPriceSar: e.target.value })}
+                    />
+                  </Field>
+                  <Field label="مدة الوصول (أشهر)">
+                    <Input
+                      type="number"
+                      min="1"
+                      max="36"
+                      disabled={busy}
+                      placeholder="مثال: 3"
+                      value={courseForm.directPeriodMonths}
+                      onChange={(e) => setCourseForm({ ...courseForm, directPeriodMonths: e.target.value })}
+                    />
+                  </Field>
+                </div>
+              ) : null}
             </div>
             <Field label="الحالة">
               <NativeSelect

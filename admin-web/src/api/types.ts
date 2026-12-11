@@ -19,7 +19,9 @@ export type PlatformPermission =
   | 'STAFF_UPDATE'
   | 'STAFF_DEACTIVATE'
   | 'SCHOOL_MANAGE'
-  | 'FINANCE_MANAGE';
+  | 'FINANCE_MANAGE'
+  | 'INDIVIDUALS_READ'
+  | 'INDIVIDUALS_MANAGE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
