@@ -8,6 +8,7 @@ import {
   verifyCustomerAccessToken,
   type CustomerAccessTokenPayload,
 } from '../utils/jwt.js';
+import { isIndividualsEnabled } from '../modules/individuals/individuals.constants.js';
 import {
   hasPlatformPermission,
   type PlatformPermission,
@@ -28,6 +29,14 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     return;
   }
   req.auth = auth;
+
+  // Kill switch (unified plan §12): individual tokens stop working the moment
+  // the channel is disabled. School tokens carry no individual scope and are
+  // never blocked here, so disabling the channel leaves school sessions alone.
+  if (auth.scope === 'individual' && !isIndividualsEnabled()) {
+    next(forbidden('الخدمة غير متاحة مؤقتاً'));
+    return;
+  }
 
   try {
     // Revoked/expired refresh sessions must stop working immediately, not only

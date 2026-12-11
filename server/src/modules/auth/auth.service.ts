@@ -1,6 +1,6 @@
 import { Prisma, type GlobalRole, type MembershipRole, type User } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
-import { badRequest, conflict, notFound, unauthorized } from '../../utils/http-error.js';
+import { badRequest, conflict, forbidden, notFound, unauthorized } from '../../utils/http-error.js';
 import { comparePassword, hashPassword } from '../../utils/password.js';
 import { writeAudit } from '../../utils/audit.js';
 import {
@@ -15,6 +15,7 @@ import { permissionsForRoles, type PlatformPermission } from '../../utils/permis
 import { effectiveGlobalRoles } from '../../utils/roles.js';
 import { normalizeStudentCode } from '../../utils/student-code.js';
 import { assertAttemptAllowed, recordFailure, recordSuccess } from '../../utils/login-backoff.js';
+import { isIndividualsEnabled } from '../individuals/individuals.constants.js';
 import { realtime } from '../realtime/realtime.js';
 import { notifySecurityChanged } from '../notifications/notification.events.js';
 import type {
@@ -258,6 +259,10 @@ export async function refresh(refreshToken: string): Promise<SessionDto> {
     // correction 3). Staff/student refreshes behave exactly as before.
     let individual: { learnerProfileId: string } | undefined;
     if (stored.learnerProfileId) {
+      // Kill switch: individual refreshes stop with the channel, while school
+      // refreshes never consult it. The stored row is left untouched, so
+      // re-enabling the channel resumes the session without data loss.
+      if (!isIndividualsEnabled()) throw forbidden('الخدمة غير متاحة مؤقتاً');
       const profile = await tx.learnerProfile.findUnique({
         where: { id: stored.learnerProfileId },
         select: { id: true, userId: true },

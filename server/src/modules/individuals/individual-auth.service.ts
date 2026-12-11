@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { User } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
 import { writeAudit } from '../../utils/audit.js';
-import { notFound } from '../../utils/http-error.js';
+import { forbidden, notFound } from '../../utils/http-error.js';
 import { hashPassword } from '../../utils/password.js';
 import { issueSession } from '../auth/auth.service.js';
 import { ensureDirectSchool } from './direct-school.js';
@@ -59,6 +59,14 @@ export async function selectLearnerProfile(customerId: string, input: SelectLear
   return withSystem(async (tx) => {
     const profile = await tx.learnerProfile.findUnique({ where: { id: input.learnerProfileId } });
     if (!profile || profile.ownerId !== customerId) throw notFound('الملف غير موجود');
+    // Email verification is the gate for ISSUING learner sessions. An
+    // unverified customer session stays usable only for identity housekeeping
+    // (e.g. resending the verification email), never for learning access.
+    const owner = await tx.directCustomer.findUnique({
+      where: { id: customerId },
+      select: { emailVerifiedAt: true },
+    });
+    if (!owner?.emailVerifiedAt) throw forbidden('يجب تأكيد بريدك الإلكتروني أولاً');
     const user = await ensureLearnerIdentity(tx, profile);
     const school = await ensureDirectSchool(tx);
     const session = await issueSession(

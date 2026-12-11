@@ -252,9 +252,15 @@ export async function resetCustomerPassword(input: ResetPasswordInput): Promise<
       where: { id: stored.customerId },
       data: { passwordHash: await hashPassword(input.newPassword) },
     });
-    // A password change ends every open customer session.
+    // A password change ends every open customer session AND every learner
+    // session owned by this customer: account recovery must also close an
+    // attacker's already-issued learner access, which lives in RefreshToken.
     await tx.customerRefreshToken.updateMany({
       where: { customerId: stored.customerId, revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    await tx.refreshToken.updateMany({
+      where: { learnerProfile: { ownerId: stored.customerId }, revokedAt: null },
       data: { revokedAt: new Date() },
     });
     await writeAudit(tx, {

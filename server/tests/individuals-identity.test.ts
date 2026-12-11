@@ -91,6 +91,7 @@ afterAll(async () => {
           { email: { startsWith: 'direct.', endsWith: '@direct.alif.internal' } },
           { email: staffEmail },
           { email: { startsWith: `locked-student-${unique}` } },
+          { email: { startsWith: `switch-student-${unique}` } },
         ],
       },
       select: { id: true },
@@ -398,12 +399,35 @@ describe('individuals identity (unified plan PR-1)', () => {
     const token = new URL(resetUrl).searchParams.get('token') as string;
 
     const before = await loginCustomer(customerB, 'OtherPass123!');
+
+    // An attacker holding the old credentials may already own a learner
+    // session; password recovery must end that access too (review fix 2).
+    const meBefore = await request(app)
+      .get('/api/v1/storefront/me')
+      .set('Authorization', `Bearer ${before.session.accessToken}`);
+    const learnerProfileId = (meBefore.body.profiles as Array<{ id: string }>)[0].id;
+    const learner = await request(app)
+      .post('/api/v1/auth/individual/select-profile')
+      .set('Authorization', `Bearer ${before.session.accessToken}`)
+      .send({ learnerProfileId });
+    expect(learner.status).toBe(200);
+
     const reset = await request(app)
       .post('/api/v1/storefront/auth/reset-password')
       .send({ token, newPassword: 'NewPass456!' });
     expect(reset.status).toBe(204);
 
-    // Every open session died with the password change.
+    // Every open session died with the password change — including the learner
+    // sessions living in the separate RefreshToken table.
+    const learnerAccess = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${learner.body.accessToken}`);
+    expect(learnerAccess.status).toBe(401);
+    const learnerRefresh = await request(app)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: learner.body.refreshToken });
+    expect(learnerRefresh.status).toBe(401);
+
     const oldSession = await request(app)
       .get('/api/v1/storefront/me')
       .set('Authorization', `Bearer ${before.session.accessToken}`);
@@ -424,6 +448,53 @@ describe('individuals identity (unified plan PR-1)', () => {
       .post('/api/v1/storefront/auth/reset-password')
       .send({ token, newPassword: 'Again789!' });
     expect(replay.status).toBe(400);
+  });
+
+  it('select-profile enforces email verification; unverified access only resends', async () => {
+    __clearSentEmailsForTests();
+    const email = `buyer-${unique}-${randomUUID().slice(0, 6)}@test.local`;
+    const signup = await request(app).post('/api/v1/storefront/auth/signup').send({
+      email,
+      password: 'Password123!',
+      name: 'غير مؤكد كامل',
+      policyVersion: POLICY_VERSION,
+    });
+    expect(signup.status).toBe(201);
+    const auth = `Bearer ${signup.body.accessToken}`;
+
+    // Unverified customer access is retained for identity housekeeping:
+    // resending the verification email and preparing learner profiles.
+    const resend = await request(app)
+      .post('/api/v1/storefront/auth/resend-verification')
+      .set('Authorization', auth);
+    expect(resend.status).toBe(204);
+    const created = await request(app)
+      .post('/api/v1/storefront/me/learner-profiles')
+      .set('Authorization', auth)
+      .send({ name: 'ابن غير المؤكد' });
+    expect(created.status).toBe(201);
+
+    // ...but it can never mint a learner session (review fix 1).
+    const blocked = await request(app)
+      .post('/api/v1/auth/individual/select-profile')
+      .set('Authorization', auth)
+      .send({ learnerProfileId: created.body.id });
+    expect(blocked.status).toBe(403);
+    expect(blocked.body.error.message).toBe('يجب تأكيد بريدك الإلكتروني أولاً');
+
+    // Verifying unlocks the exact same flow.
+    const emails = __getSentEmailsForTests();
+    const token = new URL(emails[emails.length - 1]?.url ?? '').searchParams.get('token') as string;
+    const verify = await request(app)
+      .post('/api/v1/storefront/auth/verify-email')
+      .send({ token });
+    expect(verify.status).toBe(204);
+    const select = await request(app)
+      .post('/api/v1/auth/individual/select-profile')
+      .set('Authorization', auth)
+      .send({ learnerProfileId: created.body.id });
+    expect(select.status).toBe(200);
+    expect(select.body.user.scope).toBe('individual');
   });
 
   it('student code login gets exponential backoff per code', async () => {
@@ -468,8 +539,47 @@ describe('individuals identity (unified plan PR-1)', () => {
   });
 
   it('the kill switch disables the channel without touching data', async () => {
+    // Issue a learner session while the channel is enabled.
+    const customer = await loginCustomer(customerA);
+    const list = await request(app)
+      .get('/api/v1/storefront/me/learner-profiles')
+      .set('Authorization', `Bearer ${customer.session.accessToken}`);
+    const learner = await request(app)
+      .post('/api/v1/auth/individual/select-profile')
+      .set('Authorization', `Bearer ${customer.session.accessToken}`)
+      .send({ learnerProfileId: list.body[0].id });
+    expect(learner.status).toBe(200);
+
+    // A school student exists for the unaffected-channel comparison.
+    const schoolCode = `BKO${unique}S`;
+    const studentCode = generateStudentCode();
+    await withSystem(async (tx) => {
+      const school = await tx.school.create({ data: { name: 'مدرسة أثناء التعطيل', code: schoolCode } });
+      const student = await tx.user.create({
+        data: {
+          email: `switch-student-${unique}@test.local`,
+          name: 'طالب التعطيل',
+          passwordHash: await hashPassword(randomUUID()),
+          globalRole: 'NONE',
+        },
+      });
+      await tx.schoolMembership.create({
+        data: { userId: student.id, schoolId: school.id, role: 'STUDENT', status: 'ACTIVE', studentCode },
+      });
+    });
+
     setIndividualsEnabledForTests(false);
     try {
+      // Existing individual access dies on authenticated routes (review fix 3)…
+      const learnerMe = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${learner.body.accessToken}`);
+      expect(learnerMe.status).toBe(403);
+      // …and the shared refresh endpoint refuses to re-issue individual sessions.
+      const learnerRefresh = await request(app)
+        .post('/api/v1/auth/refresh')
+        .send({ refreshToken: learner.body.refreshToken });
+      expect(learnerRefresh.status).toBe(403);
       const login = await request(app)
         .post('/api/v1/auth/individual/login')
         .send({ email: customerA, password: 'Password123!' });
@@ -483,14 +593,27 @@ describe('individuals identity (unified plan PR-1)', () => {
           policyVersion: POLICY_VERSION,
         });
       expect(signup.status).toBe(403);
-      // School student login keeps working while the channel is off.
-      const state = await withSystem((tx) =>
-        tx.schoolMembership.findUnique({ where: { studentCode: 'ALF-AAAA-BBBB' } }),
-      );
-      expect(state).toBeNull();
+      // School sessions are completely unaffected by the channel switch.
+      const studentLogin = await request(app)
+        .post('/api/v1/auth/student-login')
+        .send({ code: studentCode });
+      expect(studentLogin.status).toBe(200);
+      const studentMe = await request(app)
+        .get('/api/v1/auth/me')
+        .set('Authorization', `Bearer ${studentLogin.body.accessToken}`);
+      expect(studentMe.status).toBe(200);
     } finally {
       setIndividualsEnabledForTests(true);
     }
+    // No data was touched: the individual session resumes where it left off.
+    const learnerMeAfter = await request(app)
+      .get('/api/v1/auth/me')
+      .set('Authorization', `Bearer ${learner.body.accessToken}`);
+    expect(learnerMeAfter.status).toBe(200);
+    const learnerRefreshAfter = await request(app)
+      .post('/api/v1/auth/refresh')
+      .send({ refreshToken: learner.body.refreshToken });
+    expect(learnerRefreshAfter.status).toBe(200);
     const restored = await request(app)
       .post('/api/v1/auth/individual/login')
       .send({ email: customerA, password: 'Password123!' });
