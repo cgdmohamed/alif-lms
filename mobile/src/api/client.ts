@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Constants from 'expo-constants';
+import * as SecureStore from 'expo-secure-store';
+import { Platform } from 'react-native';
 import { getDeviceId } from './deviceId';
 import type {
   NotificationDto,
@@ -35,10 +37,21 @@ function notify() {
   listeners.forEach((listener) => listener());
 }
 
+/**
+ * Session tokens live in the OS keychain (expo-secure-store) on native
+ * platforms; the web build keeps AsyncStorage since SecureStore is native-only.
+ */
+const isNative = Platform.OS === 'ios' || Platform.OS === 'android';
+
 export async function initSession(): Promise<Session | null> {
   try {
-    const raw = await AsyncStorage.getItem(SESSION_KEY);
-    session = raw ? (JSON.parse(raw) as Session) : null;
+    if (isNative) {
+      const raw = await SecureStore.getItemAsync(SESSION_KEY);
+      session = raw ? (JSON.parse(raw) as Session) : null;
+    } else {
+      const raw = await AsyncStorage.getItem(SESSION_KEY);
+      session = raw ? (JSON.parse(raw) as Session) : null;
+    }
   } catch {
     session = null;
   }
@@ -58,8 +71,14 @@ export function subscribeSession(listener: Listener): () => void {
 export async function saveSession(next: Session | null): Promise<void> {
   session = next;
   try {
-    if (next) await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(next));
-    else await AsyncStorage.removeItem(SESSION_KEY);
+    const raw = next ? JSON.stringify(next) : null;
+    if (isNative) {
+      if (raw) await SecureStore.setItemAsync(SESSION_KEY, raw);
+      else await SecureStore.deleteItemAsync(SESSION_KEY);
+    } else {
+      if (raw) await AsyncStorage.setItem(SESSION_KEY, raw);
+      else await AsyncStorage.removeItem(SESSION_KEY);
+    }
   } catch {
     // Keep the in-memory session even if persistent storage is unavailable.
   }
@@ -141,6 +160,35 @@ export async function api<T>(path: string, options: ApiOptions = {}, retry = tru
   if (response.status === 401 && options.auth !== false && retry) {
     if (await refreshSession()) return api<T>(path, options, false);
     await saveSession(null);
+  }
+  if (!response.ok) throw await parseError(response);
+  if (response.status === 204) return null as T;
+  return (await response.json()) as T;
+}
+
+/**
+ * One-off call with an explicit bearer token. Used for the individual
+ * profile-selection exchange: the customer token is attached here inline
+ * and never published through saveSession — publishing it would trigger
+ * /auth/me (which 401s on customer tokens), the school refresh path, and
+ * the Navigator's isStudentSession on a session without `user`.
+ */
+export async function apiWithToken<T>(
+  path: string,
+  token: string,
+  options: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: options.method ?? 'POST',
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    });
+  } catch {
+    throw new ApiError('تعذر الاتصال بالسيرفر. تحقق من عنوان API والشبكة.', 0, 'NETWORK');
   }
   if (!response.ok) throw await parseError(response);
   if (response.status === 204) return null as T;

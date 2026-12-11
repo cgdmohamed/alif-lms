@@ -5,48 +5,123 @@ import {
   Platform,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '../components/ui/Typography';
 import { AppButton, ErrorBanner } from '../components/ui';
+import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { AccessCodeInput } from '../components/auth/AccessCodeInput';
+import { LearnerPickerSheet, type LearnerProfileOption } from '../components/auth/LearnerPickerSheet';
 import { AmbientBackground } from '../components/AmbientBackground';
 import { isValidStudentCode, normalizeStudentCode } from '../auth/code';
 import { useAuth } from '../auth/AuthProvider';
+import { saveSession, api, apiWithToken } from '../api/client';
+import type { Session } from '../api/types';
 import {
   colors,
   font,
   fontSize,
   lineHeight,
   primaryTouch,
+  radius,
   space,
   styles,
 } from '../theme';
 import { useResponsive } from '../hooks/useResponsive';
 import { rtlViewProps } from '../webRtl';
 
+/** Build-time feature flag; absent/false hides the individual mode. */
+const INDIVIDUAL_AUTH_ENABLED = process.env.EXPO_PUBLIC_INDIVIDUAL_AUTH === 'true';
+
+type AuthMode = 'school' | 'individual';
+
+type IndividualLoginResult = {
+  session: Session;
+  profiles: LearnerProfileOption[];
+};
+
 export function LoginScreen() {
   const r = useResponsive();
   const { login } = useAuth();
   const insets = useSafeAreaInsets();
+  const [mode, setMode] = useState<AuthMode>('school');
   const [code, setCode] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [pickerVisible, setPickerVisible] = useState(false);
+  const [pendingCustomerSession, setPendingCustomerSession] = useState<Session | null>(null);
+  const [pendingProfiles, setPendingProfiles] = useState<LearnerProfileOption[]>([]);
 
-  const valid = isValidStudentCode(code);
+  const valid = mode === 'school' ? isValidStudentCode(code) : email.trim().length > 3 && password.length > 0;
 
   const submit = async () => {
     if (!valid || busy) return;
     setBusy(true);
     setError(null);
     try {
-      // Lowercase letters and spaces are accepted and normalized before login.
-      await login(normalizeStudentCode(code));
+      if (mode === 'school') {
+        // Lowercase letters and spaces are accepted and normalized before login.
+        await login(normalizeStudentCode(code));
+      } else {
+        await submitIndividual();
+      }
     } catch (err) {
       setError(err);
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** Individual flow: login → auto-select or picker → learner session. */
+  const submitIndividual = async () => {
+    const result = await api<IndividualLoginResult>('/auth/individual/login', {
+      method: 'POST',
+      body: { email: email.trim().toLowerCase(), password },
+      auth: false,
+    });
+    if (result.profiles.length === 1) {
+      // Auto-select: the customer token is used inline, never published.
+      // Publishing it would trigger /auth/me (401), the school refresh
+      // path, and isStudentSession on a session without `user`.
+      const learnerSession = await apiWithToken<Session>(
+        '/auth/individual/select-profile',
+        result.session.accessToken,
+        { method: 'POST', body: { learnerProfileId: result.profiles[0].id } },
+      );
+      await saveSession(learnerSession);
+    } else {
+      // Store the customer session for the picker's use after selection.
+      setPendingCustomerSession(result.session);
+      setPendingProfiles(result.profiles);
+      setPickerVisible(true);
+    }
+  };
+
+  /** Called by the LearnerPickerSheet when the parent picks a profile. */
+  const handleProfileSelect = async (profileId: string) => {
+    if (!pendingCustomerSession) return;
+    setBusy(true);
+    setPickerVisible(false);
+    try {
+      // The customer token is used inline via apiWithToken — never saveSession'd,
+      // because publishing it would trigger the school /auth/me + refresh path
+      // on a session the server would reject.
+      const learnerSession = await apiWithToken<Session>(
+        '/auth/individual/select-profile',
+        pendingCustomerSession.accessToken,
+        { method: 'POST', body: { learnerProfileId: profileId } },
+      );
+      await saveSession(learnerSession);
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+      setPendingCustomerSession(null);
+      setPendingProfiles([]);
     }
   };
 
@@ -84,20 +159,81 @@ export function LoginScreen() {
           </View>
 
           <View style={[localStyles.form, !r.compact && localStyles.tabletForm, r.split && localStyles.splitForm]}>
-            <Text style={localStyles.label} accessibilityRole="header">رمز الدخول</Text>
-            <AccessCodeInput
-              value={code}
-              onChange={(next) => {
-                setCode(next);
-                setError(null);
-              }}
-              onSubmit={() => void submit()}
-              disabled={busy}
-              invalid={Boolean(error)}
-            />
-            <Text style={localStyles.helper}>
-              الرمز مكوّن من ALF ثم ٨ أحرف. يمكنك لصقه أو كتابته بحروف صغيرة أو بمسافات.
-            </Text>
+            {INDIVIDUAL_AUTH_ENABLED ? (
+              <SegmentedControl<AuthMode>
+                options={[
+                  { value: 'school', label: 'طالب مدرسة' },
+                  { value: 'individual', label: 'متعلم مستقل' },
+                ]}
+                value={mode}
+                onChange={(next) => {
+                  setMode(next);
+                  setError(null);
+                }}
+                accessibilityLabel="طريقة تسجيل الدخول"
+                style={localStyles.modeSwitch}
+              />
+            ) : null}
+
+            {mode === 'school' ? (
+              <>
+                <Text style={localStyles.label} accessibilityRole="header">رمز الدخول</Text>
+                <AccessCodeInput
+                  value={code}
+                  onChange={(next) => {
+                    setCode(next);
+                    setError(null);
+                  }}
+                  onSubmit={() => void submit()}
+                  disabled={busy}
+                  invalid={Boolean(error)}
+                />
+                <Text style={localStyles.helper}>
+                  الرمز مكوّن من ALF ثم ٨ أحرف. يمكنك لصقه أو كتابته بحروف صغيرة أو بمسافات.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={localStyles.label} accessibilityRole="header">حساب «ألف للأفراد»</Text>
+                <View style={localStyles.inputGroup}>
+                  <Text style={localStyles.inputLabel}>البريد الإلكتروني</Text>
+                  <TextInput
+                    style={[localStyles.input, Boolean(error) && localStyles.inputError]}
+                    value={email}
+                    onChangeText={(next) => {
+                      setEmail(next);
+                      setError(null);
+                    }}
+                    autoCapitalize="none"
+                    autoComplete="email"
+                    keyboardType="email-address"
+                    placeholder="you@example.com"
+                    placeholderTextColor={colors.muted}
+                    editable={!busy}
+                    accessibilityLabel="البريد الإلكتروني"
+                  />
+                </View>
+                <View style={localStyles.inputGroup}>
+                  <Text style={localStyles.inputLabel}>كلمة المرور</Text>
+                  <TextInput
+                    style={[localStyles.input, Boolean(error) && localStyles.inputError]}
+                    value={password}
+                    onChangeText={(next) => {
+                      setPassword(next);
+                      setError(null);
+                    }}
+                    secureTextEntry
+                    placeholder="••••••••"
+                    placeholderTextColor={colors.muted}
+                    editable={!busy}
+                    accessibilityLabel="كلمة المرور"
+                  />
+                </View>
+                <Text style={localStyles.helper}>
+                  سجّل الدخول بحسابك الذي اشتريت به، ثم اختر ملف التعلم.
+                </Text>
+              </>
+            )}
 
             {error ? (
               <ErrorBanner error={error} fallback="تعذر الدخول. حاول مرة أخرى." onRetry={() => void submit()} />
@@ -110,7 +246,7 @@ export function LoginScreen() {
                 onPress={() => void submit()}
                 disabled={!valid}
                 busy={busy}
-                hint={!valid ? 'أكمل رمز الدخول أولاً' : 'تسجيل الدخول إلى حساب الطالب'}
+                hint={!valid ? (mode === 'school' ? 'أكمل رمز الدخول أولاً' : 'أدخل البريد وكلمة المرور') : 'تسجيل الدخول'}
                 style={localStyles.submit}
               />
             </View>
@@ -121,6 +257,18 @@ export function LoginScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <LearnerPickerSheet
+        visible={pickerVisible}
+        profiles={pendingProfiles}
+        onSelect={(profileId) => void handleProfileSelect(profileId)}
+        close={() => {
+          setPickerVisible(false);
+          setPendingCustomerSession(null);
+          setPendingProfiles([]);
+        }}
+        busy={busy}
+      />
     </View>
   );
 }
@@ -149,6 +297,9 @@ const localStyles = StyleSheet.create({
     width: '100%',
     gap: space.md,
   },
+  modeSwitch: {
+    marginBottom: space.sm,
+  },
   label: {
     fontFamily: font.medium,
     fontSize: fontSize.label,
@@ -156,6 +307,30 @@ const localStyles = StyleSheet.create({
     fontWeight: '500',
     color: colors.deep,
     textAlign: 'center',
+  },
+  inputGroup: {
+    gap: space.xs,
+  },
+  inputLabel: {
+    fontFamily: font.regular,
+    fontSize: fontSize.tiny,
+    lineHeight: lineHeight.tiny,
+    color: colors.muted,
+  },
+  input: {
+    fontFamily: font.regular,
+    fontSize: fontSize.body,
+    lineHeight: lineHeight.body,
+    color: colors.deep,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+    paddingVertical: space.sm,
+    minHeight: primaryTouch,
+  },
+  inputError: {
+    borderColor: colors.danger,
   },
   helper: {
     fontFamily: font.regular,

@@ -12,6 +12,7 @@ import {
 import { Text } from '../components/ui/Typography';
 import { api, resolveMediaUrl } from '../api/client';
 import type { Course, Paginated, StudentProfile } from '../api/types';
+import { isIndividualSession } from '../auth/roles';
 import { useAuth } from '../auth/AuthProvider';
 import { normalizeProgress, ProgressBar } from '../components/ui/Progress';
 import { Icon } from '../components/Icon';
@@ -35,6 +36,7 @@ export function CoursesScreen(props: {
   const { me, session } = useAuth();
   const r = useResponsive();
   const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
+  const isIndividual = isIndividualSession(me, session);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [profileFailed, setProfileFailed] = useState(false);
   const [profileRefresh, setProfileRefresh] = useState(0);
@@ -112,8 +114,10 @@ export function CoursesScreen(props: {
       <View style={r.split ? localStyles.dashboardColumn : undefined}>
       <WelcomeCard
         name={me?.name}
-        schoolName={me?.memberships.find((membership) => membership.role === 'STUDENT')?.school.name
-          ?? me?.memberships[0]?.school.name}
+        schoolName={isIndividual
+          ? 'ألف للأفراد'
+          : me?.memberships.find((membership) => membership.role === 'STUDENT')?.school.name
+            ?? me?.memberships[0]?.school.name}
         details={studentProfile
           ? [
             `${studentProfile.summary.accessibleCourses} دورات متاحة`,

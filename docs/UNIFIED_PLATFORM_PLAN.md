@@ -378,8 +378,8 @@ Finance staff (INDIVIDUALS_MANAGE, Individuals workspace)
 | --- | --- | --- | --- | --- |
 | PR-1 Individual Authentication & Learner Profiles | `pr-1-identity-profiles` | **Merged — PR #34 approved** | [#34](https://github.com/cgdmohamed/alif-lms/pull/34) | Approved |
 | PR-2 Entitlements & Course Access Resolver | `pr-2-entitlements-resolver` | **Merged — PR #35 approved** | [#35](https://github.com/cgdmohamed/alif-lms/pull/35) | Approved |
-| PR-3 Course Catalog, Orders & Cash Payment | `pr-3-catalog-orders-cash` | **In review — PR #36** (implementation complete, awaiting owner review) | [#36](https://github.com/cgdmohamed/alif-lms/pull/36) | — |
-| PR-4 Mobile Login Switch & Learning Integration | `pr-4-mobile-auth-switch` | Not started | — | — |
+| PR-3 Course Catalog, Orders & Cash Payment | `pr-3-catalog-orders-cash` | **Merged — PR #36 approved** | [#36](https://github.com/cgdmohamed/alif-lms/pull/36) | Approved |
+| PR-4 Mobile Login Switch & Learning Integration | `pr-4-mobile-auth-switch` | **In review — PR #37** (implementation complete, awaiting owner review) | [#37](https://github.com/cgdmohamed/alif-lms/pull/37) | — |
 | PR-5 Unified Website & Checkout | `pr-5-website-checkout` | Not started | — | — |
 | PR-6 Admin Workspace & Sales Management | `pr-6-admin-workspace` | Not started | — | — |
 | PR-7 QA, Security, Regression & Deployment Readiness | `pr-7-qa-regression-deploy` | Not started | — | — |
