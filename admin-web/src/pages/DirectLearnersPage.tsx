@@ -72,11 +72,26 @@ export function DirectLearnersPage() {
     // catalog: the catalog is kill-switch-gated and only shows purchasable
     // courses, while manual grants can target ANY existing course and must
     // work even when the individuals channel is disabled (review fix 3).
-    api<{ items: Array<{ id: string; title: string; status: string }> }>(
-      '/library/courses?page=1&pageSize=200',
-    )
-      .then((result) => setCourses(result.items))
-      .catch(() => setCourses([]));
+    // Consume all pages: the server's shared pagination caps pageSize at 100,
+    // so a single oversized request 400s and the picker stays empty.
+    let active = true;
+    const all: Array<{ id: string; title: string; status: string }> = [];
+    const loadCourses = async () => {
+      let current = 1;
+      let totalPages = 1;
+      do {
+        const result = await api<{
+          items: Array<{ id: string; title: string; status: string }>;
+          totalPages: number;
+        }>(`/library/courses?page=${current}&pageSize=100`);
+        all.push(...result.items);
+        totalPages = result.totalPages;
+        current += 1;
+      } while (current <= totalPages);
+      if (active) setCourses(all);
+    };
+    loadCourses().catch(() => { if (active) setCourses([]); });
+    return () => { active = false; };
   }, []);
 
   const submitGrant = async () => {
