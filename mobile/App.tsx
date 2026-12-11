@@ -33,7 +33,7 @@ import type {
   Session,
 } from './src/api/types';
 import { AuthProvider, useAuth } from './src/auth/AuthProvider';
-import { isStudentSession } from './src/auth/roles';
+import { isLearnerSession } from './src/auth/roles';
 import { AmbientBackground } from './src/components/AmbientBackground';
 import { ErrorBoundary, ScreenHeader } from './src/components/ui';
 import { useScreenEntry, type ScreenEntryMode } from './src/components/ui/motion';
@@ -116,7 +116,8 @@ function BootSplash() {
 
 /** Every tab-like route the role may open, including header-only destinations. */
 function visibleMobileRoutes(me: Me | null, session: Session | null): MobileTabKey[] {
-  if (isStudentSession(me, session)) {
+  // Both school students and individual learners consume content the same way.
+  if (isLearnerSession(me, session)) {
     return ['courses', 'quizzes', 'assignments', 'schedule', 'live', 'notifications', 'profile'];
   }
   return ['courses', 'schedule', 'live', 'notifications', 'profile'];

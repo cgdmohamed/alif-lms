@@ -4,7 +4,7 @@ import { Text } from '../components/ui/Typography';
 import { api, formatDate } from '../api/client';
 import type { AccessDenialReason, StudentProfile } from '../api/types';
 import { useAuth } from '../auth/AuthProvider';
-import { isStudentSession } from '../auth/roles';
+import { isIndividualSession, isStudentSession } from '../auth/roles';
 import {
   AppButton,
   Badge,
@@ -248,6 +248,7 @@ export function ProfileScreen() {
   const { me, session, logout } = useAuth();
   const wide = r.split;
   const isStudent = isStudentSession(me, session);
+  const isIndividual = isIndividualSession(me, session);
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [loading, setLoading] = useState(isStudent);
   const [refreshing, setRefreshing] = useState(false);
@@ -269,9 +270,11 @@ export function ProfileScreen() {
   const staffRole = globalRoles.find((role) => role.startsWith('PLATFORM_') && role !== 'NONE');
   const roleLabel = staffRole
     ? ROLE_LABELS[staffRole]
-    : isStudent
-      ? 'طالب'
-      : ROLE_LABELS[identity?.schoolRole ?? ''] ?? ROLE_LABELS[identity?.globalRole ?? ''] ?? 'عضو المدرسة';
+    : isIndividual
+      ? 'متعلم مستقل'
+      : isStudent
+        ? 'طالب'
+        : ROLE_LABELS[identity?.schoolRole ?? ''] ?? ROLE_LABELS[identity?.globalRole ?? ''] ?? 'عضو المدرسة';
 
   const hasProgress = useMemo(
     () => Boolean(profile?.courses.some((course) => normalizeProgress(course.progress?.pct) !== null)),
