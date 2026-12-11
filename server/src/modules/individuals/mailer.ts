@@ -41,14 +41,26 @@ function buttonHtml(url: string, label: string): string {
   return `<p style="text-align:center;margin:28px 0"><a href="${url}" style="background:#4f46e5;color:#fff;text-decoration:none;padding:12px 28px;border-radius:8px;font-weight:600">${label}</a></p>`;
 }
 
-async function send(to: string, subject: string, html: string, url?: string): Promise<void> {
+async function send(
+  to: string,
+  subject: string,
+  html: string,
+  url?: string,
+  attachment?: { filename: string; content: Buffer },
+): Promise<void> {
   if (env.NODE_ENV === 'test' || !env.SMTP_HOST) {
     sentForTests.push({ to, subject, url });
     return;
   }
   const transport = getTransporter();
   if (!transport) return;
-  await transport.sendMail({ from: env.SMTP_FROM, to, subject, html });
+  await transport.sendMail({
+    from: env.SMTP_FROM,
+    to,
+    subject,
+    html,
+    ...(attachment ? { attachments: [attachment] } : {}),
+  });
 }
 
 export async function sendVerificationEmail(to: string, name: string, token: string): Promise<void> {
@@ -74,6 +86,29 @@ export async function sendPasswordResetEmail(to: string, name: string, token: st
       `<p>مرحباً ${name}،</p><p>طلبت إعادة تعيين كلمة مرور حسابك. الرابط صالح لمدة ساعة واحدة ولمرة واحدة فقط؛ إن لم تطلب ذلك فتجاهل هذا البريد.</p>${buttonHtml(url, 'تعيين كلمة مرور جديدة')}`,
     ),
     url,
+  );
+}
+
+export async function sendOrderPaidEmail(
+  to: string,
+  name: string,
+  order: {
+    orderNumber: string;
+    invoiceNumber: string;
+    courseTitle: string;
+    totalLabel: string;
+  },
+  invoicePdf?: Buffer,
+): Promise<void> {
+  await send(
+    to,
+    `تم تأكيد دفع طلبك ${order.orderNumber} — منصة ألف`,
+    layout(
+      'تم تأكيد الدفع نقداً',
+      `<p>مرحباً ${name}،</p><p>تم تأكيد استلام الدفع للطلب <b>${order.orderNumber}</b> (الفاتورة <b>${order.invoiceNumber}</b>) لدورة «${order.courseTitle}» بإجمالي <b>${order.totalLabel}</b>. ملفات التعلّم المرتبطة بالطلب صارت فعّالة الآن، ويمكن للمتعلمين الدخول من التطبيق بحسابك واختيار ملفهم.</p><p>تجد الفاتورة الضريبية مرفقة بهذا البريد، ويمكن تنزيلها لاحقاً من صفحة «طلباتي».</p>`,
+    ),
+    undefined,
+    invoicePdf ? { filename: `invoice-${order.invoiceNumber}.pdf`, content: invoicePdf } : undefined,
   );
 }
 

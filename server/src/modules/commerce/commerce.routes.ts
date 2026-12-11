@@ -1,0 +1,187 @@
+import type { Request, RequestHandler } from 'express';
+import { Router } from 'express';
+import { requireAuth, requireCustomer, requirePlatformPermission } from '../../middleware/auth.js';
+import { asyncHandler } from '../../middleware/error.js';
+import { validate } from '../../middleware/validate.js';
+import type { CustomerAuthContext } from '../../types/auth.js';
+import { forbidden, unauthorized } from '../../utils/http-error.js';
+import { isIndividualsEnabled } from '../individuals/individuals.constants.js';
+import { getPurchasableCourse, listPurchasableCourses } from './catalog.service.js';
+import {
+  adminGetOrder,
+  adminListOrders,
+  buildOrderInvoicePdf,
+  cancelOrder,
+  confirmOrderPayment,
+  createDirectOrder,
+  createRenewalOrder,
+  getMyOrder,
+  listMyOrders,
+  manualGrant,
+  refundOrder,
+  revokeOrderAccess,
+} from './direct-orders.service.js';
+import {
+  adminOrdersQuerySchema,
+  cancelOrderSchema,
+  confirmPaymentSchema,
+  createDirectOrderSchema,
+  createRenewalOrderSchema,
+  manualGrantSchema,
+  refundOrderSchema,
+  revokeOrderSchema,
+  type AdminOrdersQuery,
+} from './commerce.schemas.js';
+
+function customer(req: Request): CustomerAuthContext {
+  if (!req.customer) throw unauthorized();
+  return req.customer;
+}
+
+function staff(req: Request): { userId: string } {
+  if (!req.auth) throw unauthorized();
+  return { userId: req.auth.userId };
+}
+
+/** Kill switch gates the channel-facing surfaces; admin stays open (finance
+ * must manage existing orders even while the channel is off). */
+const individualsEnabledGuard: RequestHandler = (_req, _res, next) => {
+  if (!isIndividualsEnabled()) {
+    next(forbidden('الخدمة غير متاحة مؤقتاً'));
+    return;
+  }
+  next();
+};
+
+// Public storefront catalog (no auth; safe DTO only).
+const catalogRouter = Router();
+catalogRouter.use(individualsEnabledGuard);
+catalogRouter.get(
+  '/courses',
+  asyncHandler(async (_req, res) => {
+    res.json(await listPurchasableCourses());
+  }),
+);
+catalogRouter.get(
+  '/courses/:id',
+  asyncHandler(async (req, res) => {
+    res.json(await getPurchasableCourse(req.params.id));
+  }),
+);
+
+// Customer orders (buyer session; ownership enforced in the services).
+const customerOrdersRouter = Router();
+customerOrdersRouter.use(individualsEnabledGuard, requireCustomer);
+customerOrdersRouter.post(
+  '/',
+  validate(createDirectOrderSchema),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await createDirectOrder(customer(req).customerId, req.body));
+  }),
+);
+customerOrdersRouter.post(
+  '/renewal',
+  validate(createRenewalOrderSchema),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await createRenewalOrder(customer(req).customerId, req.body));
+  }),
+);
+customerOrdersRouter.get(
+  '/',
+  asyncHandler(async (req, res) => {
+    const page = Number(req.query.page ?? 1);
+    const pageSize = Math.min(Number(req.query.pageSize ?? 20), 100);
+    res.json(await listMyOrders(customer(req).customerId, page, pageSize));
+  }),
+);
+customerOrdersRouter.get(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    res.json(await getMyOrder(customer(req).customerId, req.params.id));
+  }),
+);
+customerOrdersRouter.get(
+  '/:id/invoice.pdf',
+  asyncHandler(async (req, res) => {
+    const order = await getMyOrder(customer(req).customerId, req.params.id);
+    const { buffer, filename } = await buildOrderInvoicePdf(order.id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.send(buffer);
+  }),
+);
+
+// Admin: reads need INDIVIDUALS_READ, every mutation needs INDIVIDUALS_MANAGE.
+const adminRouter = Router();
+adminRouter.use(requireAuth);
+adminRouter.get(
+  '/orders',
+  requirePlatformPermission('INDIVIDUALS_READ'),
+  validate(adminOrdersQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    const query = req.query as unknown as AdminOrdersQuery;
+    res.json(await adminListOrders(query));
+  }),
+);
+adminRouter.get(
+  '/orders/:id',
+  requirePlatformPermission('INDIVIDUALS_READ'),
+  asyncHandler(async (req, res) => {
+    res.json(await adminGetOrder(req.params.id));
+  }),
+);
+adminRouter.get(
+  '/orders/:id/invoice.pdf',
+  requirePlatformPermission('INDIVIDUALS_READ'),
+  asyncHandler(async (req, res) => {
+    const { buffer, filename } = await buildOrderInvoicePdf(req.params.id);
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', `inline; filename="${filename}"`);
+    res.send(buffer);
+  }),
+);
+adminRouter.post(
+  '/orders/:id/confirm-payment',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(confirmPaymentSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await confirmOrderPayment(req.params.id, staff(req).userId, req.body));
+  }),
+);
+adminRouter.post(
+  '/orders/:id/cancel',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(cancelOrderSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await cancelOrder(req.params.id, staff(req).userId, req.body));
+  }),
+);
+adminRouter.post(
+  '/orders/:id/refund',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(refundOrderSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await refundOrder(req.params.id, staff(req).userId, req.body));
+  }),
+);
+adminRouter.post(
+  '/orders/:id/revoke-access',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(revokeOrderSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await revokeOrderAccess(req.params.id, staff(req).userId, req.body));
+  }),
+);
+adminRouter.post(
+  '/entitlements/manual-grant',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(manualGrantSchema),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await manualGrant(staff(req).userId, req.body));
+  }),
+);
+
+export const commerceRouter = Router();
+commerceRouter.use('/catalog', catalogRouter);
+commerceRouter.use('/orders', customerOrdersRouter);
+commerceRouter.use('/admin', adminRouter);
