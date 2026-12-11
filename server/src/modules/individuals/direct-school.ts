@@ -1,4 +1,4 @@
-import { prisma, type Tx } from '../../db.js';
+import { withSystem, type Tx } from '../../db.js';
 import { DIRECT_SCHOOL_CODE, DIRECT_SCHOOL_NAME } from './individuals.constants.js';
 
 /**
@@ -15,13 +15,17 @@ let cachedDirectSchoolId: string | null | undefined;
  * Resolves the direct tenant's school id (null before it exists). Used by
  * the Course Access Resolver dispatch and by the direct-tenant branches in
  * discovery; cached because every access evaluation depends on it.
+ *
+ * The lookup MUST run with platform context: the application client runs
+ * under RLS, and an unscoped query sees no school at all — caching null and
+ * silently disabling the resolver dispatch on any process (or replica) that
+ * did not run ensureDirectSchool itself.
  */
 export async function getDirectSchoolId(): Promise<string | null> {
   if (cachedDirectSchoolId === undefined) {
-    const school = await prisma.school.findFirst({
-      where: { isDirectTenant: true },
-      select: { id: true },
-    });
+    const school = await withSystem((tx) =>
+      tx.school.findFirst({ where: { isDirectTenant: true }, select: { id: true } }),
+    );
     cachedDirectSchoolId = school?.id ?? null;
   }
   return cachedDirectSchoolId;
@@ -48,4 +52,9 @@ export async function ensureDirectSchool(tx: Tx): Promise<{ id: string }> {
   });
   cachedDirectSchoolId = created.id;
   return created;
+}
+
+/** Test-only hook: simulates a freshly started process (cold cache). */
+export function __resetDirectSchoolCacheForTests(): void {
+  cachedDirectSchoolId = undefined;
 }

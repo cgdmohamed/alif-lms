@@ -11,7 +11,11 @@ import {
   revokeOrderEntitlements,
 } from '../src/modules/individuals/entitlement.service.js';
 import { ensureLearnerIdentity } from '../src/modules/individuals/individual-auth.service.js';
-import { ensureDirectSchool, getDirectSchoolId } from '../src/modules/individuals/direct-school.js';
+import {
+  __resetDirectSchoolCacheForTests,
+  ensureDirectSchool,
+  getDirectSchoolId,
+} from '../src/modules/individuals/direct-school.js';
 import { generateStudentCode } from '../src/utils/student-code.js';
 import { hashPassword } from '../src/utils/password.js';
 
@@ -243,6 +247,23 @@ afterAll(async () => {
 });
 
 describe('individual entitlements & course access resolver (unified plan PR-2)', () => {
+  it('resolver dispatch survives a cold process cache (review fix)', async () => {
+    // A freshly started process — or any replica that never handled
+    // profile selection — must still resolve the tenant. The lookup runs
+    // under withSystem; an unscoped application-client query sees no school
+    // through the RLS school_read policy and would cache null forever.
+    __resetDirectSchoolCacheForTests();
+    const resolved = await getDirectSchoolId();
+    expect(resolved).toBe(directId);
+
+    // And the dispatch immediately works with the cold cache restored.
+    const profile = await withSystem((tx) =>
+      tx.learnerProfile.findUniqueOrThrow({ where: { id: profileAId } }),
+    );
+    const access = await accessAs(profile.userId as string, course1Id);
+    expect(access.allowed).toBe(true);
+  });
+
   it('runtime predicate: startsAt <= now < expiresAt and not revoked', async () => {
     const profile = await withSystem((tx) =>
       tx.learnerProfile.findUniqueOrThrow({ where: { id: profileAId } }),
