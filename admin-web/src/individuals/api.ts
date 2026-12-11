@@ -1,0 +1,191 @@
+/**
+ * Lightweight API client for the individuals storefront. Manages the buyer
+ * (customer) session separately from the staff session — different storage
+ * key, different refresh endpoint, different token scope.
+ */
+
+const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '')
+  ?? 'http://localhost:4000/api/v1';
+
+const SESSION_KEY = 'alif.customer.session';
+
+export type CustomerSession = {
+  accessToken: string;
+  refreshToken: string;
+  customer: {
+    id: string;
+    email: string;
+    name: string;
+    emailVerifiedAt: string | null;
+  };
+};
+
+export type LearnerProfile = {
+  id: string;
+  name: string;
+  grade: string | null;
+  userId: string | null;
+  createdAt: string;
+};
+
+export type StorefrontCourse = {
+  id: string;
+  title: string;
+  description: string | null;
+  coverUrl: string | null;
+  targetAudience: string;
+  lengthLabel: string;
+  categories: string[];
+  moduleCount: number;
+  lessonCount: number;
+  durationSeconds: number;
+  modules?: Array<{ title: string; lessonCount: number }>;
+  pricing: {
+    unitPriceHalalas: number;
+    vatBasisPoints: number;
+    subtotalHalalas: number;
+    vatAmountHalalas: number;
+    totalHalalas: number;
+    periodMonths: number;
+  };
+};
+
+export type DirectOrder = {
+  id: string;
+  number: string;
+  status: 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'REFUNDED' | 'REVOKED';
+  kind: 'PURCHASE' | 'RENEWAL';
+  quantity: number;
+  unitPriceHalalas: number;
+  vatBasisPoints: number;
+  vatAmountHalalas: number;
+  totalHalalas: number;
+  periodMonths: number;
+  paymentMethod: 'CASH';
+  paymentNote: string | null;
+  receiptRef: string | null;
+  invoiceNumber: string | null;
+  paidAt: string | null;
+  createdAt: string;
+  course: { id: string; title: string };
+  seats: Array<{
+    id: string;
+    learnerProfileId: string;
+    learnerName: string;
+    accessExpiresAt: string;
+  }>;
+};
+
+let session: CustomerSession | null = null;
+
+export function getCustomerSession(): CustomerSession | null {
+  if (!session) {
+    try {
+      const raw = localStorage.getItem(SESSION_KEY);
+      session = raw ? (JSON.parse(raw) as CustomerSession) : null;
+    } catch {
+      session = null;
+    }
+  }
+  return session;
+}
+
+export function saveCustomerSession(next: CustomerSession | null): void {
+  session = next;
+  try {
+    if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+    else localStorage.removeItem(SESSION_KEY);
+  } catch {
+    // Keep in-memory even if localStorage is unavailable.
+  }
+}
+
+async function refreshCustomerSession(): Promise<CustomerSession | null> {
+  const current = getCustomerSession();
+  if (!current?.refreshToken) return null;
+  try {
+    const response = await fetch(`${API_URL}/storefront/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: current.refreshToken }),
+    });
+    if (!response.ok) {
+      saveCustomerSession(null);
+      return null;
+    }
+    const next = (await response.json()) as CustomerSession;
+    saveCustomerSession(next);
+    return next;
+  } catch {
+    return null;
+  }
+}
+
+export class StorefrontError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+    public readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
+async function parseStorefrontError(response: Response): Promise<StorefrontError> {
+  try {
+    const body = await response.json();
+    return new StorefrontError(
+      response.status,
+      body?.error?.message ?? 'تعذر إكمال الطلب. حاول مرة أخرى.',
+      body?.error?.code,
+    );
+  } catch {
+    return new StorefrontError(response.status, 'تعذر إكمال الطلب. حاول مرة أخرى.');
+  }
+}
+
+export async function storeApi<T>(
+  path: string,
+  options: { method?: string; body?: unknown; auth?: boolean } = {},
+  retry = true,
+): Promise<T> {
+  const current = getCustomerSession();
+  const headers: Record<string, string> = {};
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  const useAuth = options.auth !== false && current?.accessToken;
+  if (useAuth) headers.Authorization = `Bearer ${current!.accessToken}`;
+
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: options.method ?? 'GET',
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    });
+  } catch {
+    throw new StorefrontError(0, 'تعذر الاتصال بالسيرفر. تحقق من الشبكة.', 'NETWORK');
+  }
+
+  if (response.status === 401 && useAuth && retry) {
+    const refreshed = await refreshCustomerSession();
+    if (refreshed) return storeApi<T>(path, options, false);
+    saveCustomerSession(null);
+  }
+  if (!response.ok) throw await parseStorefrontError(response);
+  if (response.status === 204) return null as T;
+  return (await response.json()) as T;
+}
+
+/** Downloads a binary file (invoice PDF) with the customer token. */
+export async function storeDownload(path: string): Promise<Blob> {
+  const current = getCustomerSession();
+  const headers: Record<string, string> = {};
+  if (current?.accessToken) headers.Authorization = `Bearer ${current.accessToken}`;
+  const response = await fetch(`${API_URL}${path}`, { headers });
+  if (!response.ok) throw await parseStorefrontError(response);
+  return response.blob();
+}
+
+export function formatHalalas(halalas: number): string {
+  return `${(halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+}
