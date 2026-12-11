@@ -212,21 +212,6 @@ Install it on a test device and sign in with the student access code. If you cha
 
 Back up the database and upload volumes, protect your S3 data with a lifecycle policy, and keep a secure copy of deployment secrets. Re-run the live and recording checks after changes to the proxy, LiveKit, Egress, or storage.
 
-### Individuals channel («ألف للأفراد»)
-
-The individuals channel shares the same API, dashboard build, and mobile app — no separate deployment. Set these additional environment variables:
-
-| Variable | Used for |
-| --- | --- |
-| `INDIVIDUALS_ENABLED` | Channel kill switch (`true`/`false`). When `false`, buyer signup/login and catalog return 403; admin order management stays available. |
-| `PLATFORM_VAT_NUMBER` | Platform VAT number printed on direct-sale invoices and embedded in the ZATCA QR (TLV base64). Without it, invoices generate without the QR. |
-| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | Transactional email: buyer email verification, order-paid confirmation with the invoice attached. **SMTP is required for the interactive signup-to-purchase flow** — without it, verification links are captured in-memory (tests only) and cannot be retrieved. See the three local-development options in [`docs/STOREFRONT.md`](docs/STOREFRONT.md#بيئة-التطوير-بدون-smtp). |
-| `STOREFRONT_URL` | Public base URL used in email links (e.g. `https://your-domain`). |
-
-Mobile app: add `EXPO_PUBLIC_INDIVIDUAL_AUTH=true` to the build environment to show the «متعلم مستقل» login mode. Without it, the app behaves identically to before.
-
-Full operations guide: [`docs/STOREFRONT.md`](docs/STOREFRONT.md) · Architecture decisions: [`docs/adr/README.md`](docs/adr/README.md)
-
 ## Run locally
 
 Prerequisites: Node.js 24, npm, and Docker with Compose. Use a fresh local database volume for `alif_platform`; never point these commands at the legacy `alif` database or reuse `infra_postgres_data`.
