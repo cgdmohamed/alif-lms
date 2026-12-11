@@ -20,7 +20,7 @@ Workflow: one phase at a time · branch from latest `main` · PR with test resul
 
 | Phase | Branch | Status |
 | --- | --- | --- |
-| PR-1 Individual Authentication & Learner Profiles | `pr-1-identity-profiles` | **In review** — implementation complete, PR open | — |
+| PR-1 Individual Authentication & Learner Profiles | `pr-1-identity-profiles` | **In review — PR #34** | [#34](https://github.com/cgdmohamed/alif-lms/pull/34) |
 | PR-2 Entitlements & Course Access Resolver | `pr-2-entitlements-resolver` | Not started |
 | PR-3 Course Catalog, Orders & Cash Payment | `pr-3-catalog-orders-cash` | Not started |
 | PR-4 Mobile Login Switch & Learning Integration | `pr-4-mobile-auth-switch` | Not started |
