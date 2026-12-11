@@ -317,6 +317,8 @@ model User {
   ledCourseRuns           CourseRun[]              @relation("CourseRunLeadInstructor")
   courseRunMemberships    CourseRunMember[]        @relation("CourseRunMemberStudent")
   additionalCourseRuns    CourseRunInstructor[]    @relation("CourseRunAdditionalInstructor")
+  /// Compatibility identity owned by a B2C learner profile (unified plan PR-1).
+  learnerProfile          LearnerProfile?         @relation("LearnerProfileUser")
 
   @@index([globalRole, name])
 }
@@ -345,10 +347,18 @@ model RefreshToken {
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
+  /**
+   * Individual (B2C) learner sessions: the profile this session belongs to.
+   * Refresh re-issues the individual context only while ownership still holds;
+   * deleting the profile cascades its sessions away.
+   */
+  learnerProfileId String?   @db.Uuid
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  learnerProfile LearnerProfile? @relation(fields: [learnerProfileId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([learnerProfileId])
 }
 
 model School {
@@ -363,6 +373,12 @@ model School {
   contactEmail             String?
   status                   SchoolStatus     @default(ACTIVE)
   liveDeliveryMode         LiveDeliveryMode @default(BOTH)
+  /**
+   * Marks the platform-owned compatibility tenant for individual (B2C)
+   * learners. Never managed like a real school; holds no codes, licenses,
+   * assignments, or seats (unified plan PR-1).
+   */
+  isDirectTenant           Boolean          @default(false)
   /**
    * Explicit primary admin; replacement happens in one audited transaction.
    */
@@ -1311,15 +1327,22 @@ model LiveModerationAction {
 model AuditLog {
   id         String   @id @default(uuid()) @db.Uuid
   schoolId   String?  @db.Uuid
-  actorId    String   @db.Uuid
+  /**
+   * Staff/student actor. Null for commerce/identity events performed by a
+   * DirectCustomer (unified plan PR-1).
+   */
+  actorId         String?  @db.Uuid
+  /// DirectCustomer actor for commerce/identity events.
+  actorCustomerId String?  @db.Uuid
   action     String
   targetType String
   targetId   String?
   metadata   Json?
   createdAt  DateTime @default(now())
 
-  school School? @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  actor  User    @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  school        School?         @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  actor         User?           @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  actorCustomer DirectCustomer? @relation("CommerceActor", fields: [actorCustomerId], references: [id], onDelete: SetNull)
 
   @@index([schoolId, createdAt])
   @@index([actorId, createdAt])
@@ -1429,4 +1452,89 @@ model PushSubscription {
   user User @relation("UserPushSubscriptions", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, platform])
+}
+
+// ------------------------- Individuals (B2C) ---------------------------------
+// Unified platform PR-1: buyer accounts, learner profiles, customer sessions,
+// and one-time email tokens. Entitlements land in PR-2; commerce in PR-3.
+
+/**
+ * Web/mobile buyer account. Kept strictly separate from the school-scoped
+ * `User` surface; customers authenticate with email/password through their
+ * own endpoints and never log in with student codes.
+ */
+model DirectCustomer {
+  id               String    @id @default(uuid()) @db.Uuid
+  email            String    @unique
+  name             String
+  passwordHash     String
+  phone            String?
+  emailVerifiedAt  DateTime?
+  /// Terms + privacy acceptance snapshot at signup.
+  policyVersion    String?
+  policyAcceptedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  learnerProfiles LearnerProfile[]
+  refreshTokens   CustomerRefreshToken[]
+  emailTokens     CustomerEmailToken[]
+  auditLogs       AuditLog[]            @relation("CommerceActor")
+}
+
+/** Customer-owned session; mirrors RefreshToken but never links to User. */
+model CustomerRefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  customerId String    @db.Uuid
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  customer DirectCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+/**
+ * One-time hashed tokens for email verification and password reset.
+ * Raw tokens exist only inside the emailed links, never in API responses.
+ */
+model CustomerEmailToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  customerId String    @db.Uuid
+  /// VERIFY_EMAIL | RESET_PASSWORD
+  purpose    String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  customer DirectCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, purpose])
+}
+
+/**
+ * A customer-owned learner (self-learner or a child). Course consumption
+ * happens through entitlements (PR-2) attached to a lazily created
+ * compatibility `User` inside the virtual school; no student code is ever
+ * issued for this identity.
+ */
+model LearnerProfile {
+  id        String    @id @default(uuid()) @db.Uuid
+  /// Explicit customer-to-learner ownership (parents own many).
+  ownerId   String    @db.Uuid
+  name      String
+  /// Compatibility identity; created on first individual login or grant.
+  userId    String?   @unique @db.Uuid
+  grade     String?   @db.VarChar(50)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  owner    DirectCustomer @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  user     User?          @relation("LearnerProfileUser", fields: [userId], references: [id])
+  sessions RefreshToken[]
+
+  @@index([ownerId])
 }

@@ -31,7 +31,7 @@
 
 > `NONE` عنصر نائب توافق ولا يُسنَد كدور فريق. قد يحمل الموظف أكثر من دور من الأدوار الخمسة `PLATFORM_OWNER` و`PLATFORM_OPERATIONS` و`PLATFORM_CONTENT_MANAGER` و`PLATFORM_FINANCE` و`PLATFORM_INSTRUCTOR`؛ الصلاحيات مصفوفة ثابتة في الكود وتُمنح بالاستبعاد الافتراضي (deny by default)، ولا توجد جداول صلاحيات أو محرك RBAC ديناميكي. المالك والعمليات فقط يحصلان على `STAFF_READ`/`STAFF_CREATE`/`STAFF_UPDATE`/`STAFF_DEACTIVATE` و`SCHOOL_MANAGE`؛ و`FINANCE_MANAGE` للمالك والمالية فقط، أما بقية الأدوار فلا تحصل على هذه الصلاحيات. لا يمنح `SCHOOL_MANAGE` أو `FINANCE_MANAGE` تجاوز RLS تلقائياً، و`dbContext().isPlatform` يبقى حصراً لـ `PLATFORM_OWNER`؛ تفتح مسارات المالية قراءةً موسّعة بعد فحص نطاق صريح.
 
-> تُعاد قراءة الدور العام (`globalRole`) وروابط الأدوار (`globalRoles`) ودور المدرسة (`schoolRole`) من قاعدة البيانات في كل طلب مصادَقة؛ لذلك تسري ترقية أو سحب الصلاحية في الطلب التالي دون انتظار إعادة تسجيل الدخول. انظر «المصادقة» في `docs/ARCHITECTURE.md`.
+> تُعاد قراءة الدور العام (`globalRole`) وروابط الأدوار (`globalRoles`) ودور المدرسة (`schoolRole`) من قاعدة البيانات في كل طلب مصادَقة؛ لذلك تسري ترقية أو سحب الصلاحية في الطلب التالي دون انتظار إعادة تسجيل الدخول. انظر «المصادقة» في `docs/ARCHITECTURE.md`. صلاحيتا `INDIVIDUALS_READ` و`INDIVIDUALS_MANAGE` (قناة «ألف للأفراد»، الخطة الموحدة PR-1) تُمنحان للمالية مع `FINANCE_MANAGE`، والقراءة وحدها (`INDIVIDUALS_READ`) لموظف العمليات؛ وقد جُهزتا هنا لاستخدام مسارات `/storefront/admin/*` في المراحل القادمة.
 
 ---
 
@@ -1193,3 +1193,74 @@ curl -s http://localhost:4000/api/v1/schools -H "Authorization: Bearer $TOKEN"
 curl -s http://localhost:4000/api/v1/library/courses -H "Authorization: Bearer $TOKEN"
 curl -s http://localhost:4000/api/v1/live/sessions -H "Authorization: Bearer $TOKEN"
 ```
+
+---
+
+## الأفراد — الهوية والحسابات `/storefront` و`/auth/individual` (قناة «ألف للأفراد»)
+
+قناة الشراء الفردي (الخطة الموحدة PR-1): حساب مشترٍ منفصل تماماً عن مستخدمي المدارس (`DirectCustomer`) يُصدَّق بالبريد وكلمة المرور، وملفات تعلّم مملوكة له (`LearnerProfile`)، وجلسة متعلّم مستقلة عبر التوكن نفسه الذي يستخدمه طلاب المدارس بعد اختيار الملف. **الطلاب الفرديون لا يستخدمون رمز الدخول إطلاقاً.**
+
+- توكن المشتري (`scope: 'customer'`) سطح مصادقة مستقل: يرفضه `requireAuth` ويرفض توكن الموظفَ `requireCustomer`، وتُعاد قراءة الجلسة من قاعدة البيانات في كل طلب.
+- إيقاف القناة كلياً: `INDIVIDUALS_ENABLED=false` فيعود كل مسارات القناة `403` «الخدمة غير متاحة مؤقتاً» دون المساس بأي بيانات.
+- حماية التخمين: حد معدل أضيق على مسارات المصادقة (30 طلباً/15 دقيقة لكل IP خارج الاختبارات) مع إقفال تدريجي داخل الذاكرة لكل بريد مشترٍ ولكل رمز طالب مدرسي بعد 5 محاولات فاشلة (`429 TOO_MANY_ATTEMPTS`)، ورسائل خطأ موحدة لا تكشف وجود البريد.
+- كل حدث هوية يُسجَّل في `AuditLog` بعمود الفاعل الجديد `actorCustomerId` (الفاعل الموظف أصبح يقبل `null`).
+
+### `POST /storefront/auth/signup` (عام)
+
+```json
+{ "email": "buyer@example.com", "password": "••••••••", "name": "اسم المشتري", "phone": "05...", "policyVersion": "2026-12-11" }
+```
+
+ينشئ الحساب مع لقطة قبول الشروط وسياسة الخصوصية (`policyVersion` يجب أن يطابق النسخة الحالية وإلا `400`)، ويصدر جلسة مشترٍ، ويرسل رابط تأكيد البريد. الاستجابة `201`:
+
+```json
+{ "accessToken": "...", "refreshToken": "...", "needsVerification": true, "customer": { "id": "uuid", "email": "buyer@example.com", "name": "اسم المشتري", "phone": null, "emailVerifiedAt": null, "policyVersion": "2026-12-11", "createdAt": "..." } }
+```
+
+> التوكن الخام للتأكيد يظهر فقط داخل رابط البريد؛ لا يُعاد أبداً في أي استجابة API. البريد المكرر `409`.
+
+### `POST /storefront/auth/verify-email` (عام)
+
+```json
+{ "token": "..." }
+```
+
+ يؤكد البريد (`204`)؛ الرابط أحادي الاستخدام وينتهي بعد 24 ساعة (`400` بعدها أو عند إعادة الاستخدام).
+
+### `POST /storefront/auth/login` و`POST /auth/individual/login` (عام)
+
+```json
+{ "email": "buyer@example.com", "password": "••••••••" }
+```
+
+قبل تأكيد البريد يُعاد `403` «يجب تأكيد بريدك الإلكتروني أولاً». بعده يُعيد جلسة المشتري مع ملفاته:
+
+```json
+{ "session": { "accessToken": "...", "refreshToken": "...", "customer": { "...": "كما في signup" } }, "profiles": [ { "id": "uuid", "name": "ابني الأول", "grade": null, "userId": "uuid أو null", "createdAt": "..." } ] }
+```
+
+### `POST /auth/individual/select-profile` (توكن مشترٍ)
+
+```json
+{ "learnerProfileId": "uuid" }
+```
+
+يصدر جلسة المتعلّم الفردي: نفس شكل استجابة `/auth/student-login` تماماً (`schoolRole: "STUDENT"` مع عضوية مدرسة «التعلم الفردي — منصة ألف» التوافقية الداخلية — **بلا رمز دخول**) مع الحقلين الإضافيين `scope: "individual"` و`learnerProfileId`. تعمل هذه الجلسة على كل مسارات التعلم القائمة كما هي (الـ RLS وجلسة `requireAuth` لا يتغيران)، و`POST /auth/refresh` يعيد إصدار سياق الفردي بعد التحقق من ملكية الملف، وحذف الملف يُسقط جلساته فوراً. ملف غريب يُعاد `404` كأنه غير موجود.
+
+### `GET /storefront/me` (توكن مشترٍ)
+
+البيانات: `customer` كما في signup (مع `emailVerifiedAt`) و`profiles` كما في login.
+
+### `GET|POST /storefront/me/learner-profiles` و `PATCH /storefront/me/learner-profiles/:id` (توكن مشترٍ)
+
+إنشاء/تعديل ملفات التعلم (`name` و`grade` اختياري في التعديل)، بحد أقصى 10 ملفات لكل مشترٍ (`409` بعده). التعديل على ملف مشترٍ آخر `404`.
+
+### `POST /storefront/auth/forgot-password` و`POST /storefront/auth/reset-password` (عام)
+
+`forgot-password` يعيد `{ "sent": true }` دائماً — سواء وُجد البريد أم لا (لا يمكن تعداد الحسابات) — ويرسل رابط إعادة التعيين (ساعة واحدة، أحادي الاستخدام). `reset-password` يغيّر كلمة المرور (`204`) ويُنهي فوراً كل جلسات المشترٍ المفتوحة.
+
+### `POST /storefront/auth/refresh` و`POST /storefront/auth/logout` (عام)
+
+دوران توكن المشترٍ وإبطال الجلسة، بنفس دلالات `/auth/refresh` و`/auth/logout`.
+
+> البنية: `DirectCustomer` و`CustomerRefreshToken` و`CustomerEmailToken` و`LearnerProfile` جداول جديدة بسياسات RLS حصرية بسياق المنصة، وعمود `RefreshToken.learnerProfileId` يحفظ انتماء جلسة المتعلّم لملفه. التجارة (الطلبات/الدفع النقدي/الفواتير) تُضاف في PR-3، والمسارات الإدارية في PR-6.

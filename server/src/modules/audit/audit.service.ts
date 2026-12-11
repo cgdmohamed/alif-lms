@@ -43,7 +43,10 @@ export type AuditLogDto = {
   action: string;
   targetType: string;
   targetId: string | null;
-  actorId: string;
+  /** Staff/student actor; null on customer-actor commerce events. */
+  actorId: string | null;
+  /** DirectCustomer actor (unified plan); null on staff events. */
+  actorCustomerId: string | null;
   actorName: string;
   schoolId: string | null;
   createdAt: string;
@@ -103,6 +106,7 @@ export async function listAuditLogs(
           targetType: true,
           targetId: true,
           actorId: true,
+          actorCustomerId: true,
           schoolId: true,
           createdAt: true,
           metadata: true,
@@ -110,14 +114,25 @@ export async function listAuditLogs(
       }),
       tx.auditLog.count({ where }),
     ]);
-    const actorIds = [...new Set(rows.map((row) => row.actorId))];
-    const actors = actorIds.length
-      ? await tx.user.findMany({
-          where: { id: { in: actorIds } },
-          select: { id: true, name: true },
-        })
-      : [];
+    const actorIds = [
+      ...new Set(rows.map((row) => row.actorId).filter((id): id is string => Boolean(id))),
+    ];
+    const customerActorIds = [
+      ...new Set(rows.map((row) => row.actorCustomerId).filter((id): id is string => Boolean(id))),
+    ];
+    const [actors, customerActors] = await Promise.all([
+      actorIds.length
+        ? tx.user.findMany({ where: { id: { in: actorIds } }, select: { id: true, name: true } })
+        : Promise.resolve([]),
+      customerActorIds.length
+        ? tx.directCustomer.findMany({
+            where: { id: { in: customerActorIds } },
+            select: { id: true, name: true },
+          })
+        : Promise.resolve([]),
+    ]);
     const names = new Map(actors.map((actor) => [actor.id, actor.name]));
+    const customerNames = new Map(customerActors.map((actor) => [actor.id, actor.name]));
     return paginate(
       rows.map((row) => ({
         id: row.id,
@@ -125,7 +140,12 @@ export async function listAuditLogs(
         targetType: row.targetType,
         targetId: row.targetId,
         actorId: row.actorId,
-        actorName: names.get(row.actorId) ?? 'مستخدم',
+        actorCustomerId: row.actorCustomerId,
+        actorName: row.actorId
+          ? names.get(row.actorId) ?? 'مستخدم'
+          : row.actorCustomerId
+            ? customerNames.get(row.actorCustomerId) ?? 'عميل'
+            : 'النظام',
         schoolId: row.schoolId,
         createdAt: row.createdAt.toISOString(),
         metadata: publicMetadata(row.metadata),
