@@ -23,6 +23,9 @@ const STATUS_COLOR: Record<string, string> = {
 
 export function MyOrdersPage() {
   const [orders, setOrders] = useState<DirectOrder[] | null>(null);
+  const [totalPages, setTotalPages] = useState(1);
+  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [profiles, setProfiles] = useState<LearnerProfile[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,15 +38,39 @@ export function MyOrdersPage() {
     }
     let active = true;
     Promise.all([
-      storeApi<{ items: DirectOrder[] }>('/storefront/orders'),
+      storeApi<{ items: DirectOrder[]; total: number; page: number; pageSize: number; totalPages: number }>(
+        '/storefront/orders?page=1&pageSize=20',
+      ),
       storeApi<LearnerProfile[]>('/storefront/me/learner-profiles'),
     ])
       .then(([ordersResult, profilesResult]) => {
-        if (active) { setOrders(ordersResult.items); setProfiles(profilesResult); }
+        if (active) {
+          setOrders(ordersResult.items);
+          setTotalPages(ordersResult.totalPages);
+          setProfiles(profilesResult);
+        }
       })
       .catch((err) => { if (active) setError(err instanceof Error ? err.message : 'تعذر تحميل الطلبات.'); });
     return () => { active = false; };
   }, [session]);
+
+  const loadMore = async () => {
+    if (loadingMore || page >= totalPages) return;
+    setLoadingMore(true);
+    try {
+      const next = page + 1;
+      const fresh = await storeApi<{ items: DirectOrder[]; total: number; page: number; pageSize: number; totalPages: number }>(
+        `/storefront/orders?page=${next}&pageSize=20`,
+      );
+      setOrders((current) => [...(current ?? []), ...fresh.items]);
+      setPage(next);
+      setTotalPages(fresh.totalPages);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل المزيد.');
+    } finally {
+      setLoadingMore(false);
+    }
+  };
 
   if (!session) return null;
 
@@ -61,14 +88,18 @@ export function MyOrdersPage() {
     }
   };
 
-  const renewOrder = async (courseId: string, profileId: string) => {
+  const renewSeat = async (courseId: string, profileId: string) => {
     try {
       await storeApi<DirectOrder>('/storefront/orders/renewal', {
         method: 'POST',
         body: { courseId, seats: [{ learnerProfileId: profileId }] },
       });
-      const fresh = await storeApi<{ items: DirectOrder[] }>('/storefront/orders');
+      const fresh = await storeApi<{ items: DirectOrder[]; total: number; page: number; pageSize: number; totalPages: number }>(
+        '/storefront/orders?page=1&pageSize=20',
+      );
       setOrders(fresh.items);
+      setTotalPages(fresh.totalPages);
+      setPage(1);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر إنشاء طلب التجديد.');
     }
@@ -140,18 +171,29 @@ export function MyOrdersPage() {
                 </div>
               </div>
 
-              {/* Seats */}
+              {/* Seats with per-seat renewal (review fix 4) */}
               <div className="mt-4">
                 <h3 className="text-xs font-bold text-[#6c757d]">المقاعد</h3>
                 <div className="mt-1 space-y-1">
                   {order.seats.map((seat) => (
                     <div key={seat.id} className="flex items-center justify-between rounded-lg bg-[#eef2ff] px-3 py-2 text-sm">
                       <span className="text-[#1e1b4b]">{seat.learnerName}</span>
-                      <span className="text-xs text-[#6c757d]">
-                        {order.status === 'PAID'
-                          ? `حتى ${new Date(seat.accessExpiresAt).toLocaleDateString('ar-SA')}`
-                          : '—'}
-                      </span>
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs text-[#6c757d]">
+                          {order.status === 'PAID'
+                            ? `حتى ${new Date(seat.accessExpiresAt).toLocaleDateString('ar-SA')}`
+                            : '—'}
+                        </span>
+                        {order.status === 'PAID' ? (
+                          <button
+                            type="button"
+                            onClick={() => void renewSeat(order.course.id, seat.learnerProfileId)}
+                            className="rounded-lg border border-[#4f46e5] px-2 py-1 text-xs font-medium text-[#4f46e5]"
+                          >
+                            تجديد هذا المقعد
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -168,15 +210,6 @@ export function MyOrdersPage() {
                     تنزيل الفاتورة
                   </button>
                 ) : null}
-                {order.status === 'PAID' ? (
-                  <button
-                    type="button"
-                    onClick={() => void renewOrder(order.course.id, order.seats[0]?.learnerProfileId ?? profiles[0]?.id ?? '')}
-                    className="rounded-lg border border-[#4f46e5] px-4 py-2 text-sm font-medium text-[#4f46e5]"
-                  >
-                    تجديد الوصول
-                  </button>
-                ) : null}
                 {order.status === 'PENDING_PAYMENT' ? (
                   <span className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-amber-800">
                     الدفع نقداً في مقر منصة ألف — سيُفعّل الوصول فور التأكيد
@@ -185,6 +218,19 @@ export function MyOrdersPage() {
               </div>
             </div>
           ))}
+        </div>
+      ) : null}
+      {/* Load more (review fix 3) */}
+      {orders && page < totalPages ? (
+        <div className="text-center">
+          <button
+            type="button"
+            onClick={() => void loadMore()}
+            disabled={loadingMore}
+            className="rounded-xl border border-[#4f46e5] px-6 py-2 text-sm font-medium text-[#4f46e5] disabled:opacity-50"
+          >
+            {loadingMore ? 'جارٍ التحميل...' : 'تحميل المزيد من الطلبات'}
+          </button>
         </div>
       ) : null}
     </div>

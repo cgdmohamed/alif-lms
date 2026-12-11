@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { storeApi, getCustomerSession } from '../api';
+import { storeApi, getCustomerSession, saveCustomerSession } from '../api';
 import { navigate } from '../IndividualsApp';
 
 export function VerifyEmailPage({ token }: { token: string }) {
@@ -10,7 +10,29 @@ export function VerifyEmailPage({ token }: { token: string }) {
     if (!token) return;
     let active = true;
     storeApi<void>('/storefront/auth/verify-email', { method: 'POST', body: { token }, auth: false })
-      .then(() => { if (active) { setState('done'); navigate('/individuals/orders'); } })
+      .then(async () => {
+        if (!active) return;
+        setState('done');
+        // The 204 response doesn't carry the updated customer — fetch the
+        // fresh profile and update the saved session so the checkout gate
+        // (session.customer.emailVerifiedAt) passes immediately without
+        // requiring a second login (review fix 1).
+        try {
+          const me = await storeApi<{
+            customer: { id: string; email: string; name: string; emailVerifiedAt: string | null; phone: string | null };
+          }>('/storefront/me');
+          const current = getCustomerSession();
+          if (current && me.customer) {
+            saveCustomerSession({
+              ...current,
+              customer: { ...current.customer, emailVerifiedAt: me.customer.emailVerifiedAt },
+            });
+          }
+        } catch {
+          // The verification itself succeeded; a failed me-refresh is non-fatal.
+        }
+        if (active) navigate('/individuals/orders');
+      })
       .catch((err) => { if (active) { setState('error'); setMessage(err instanceof Error ? err.message : 'رابط غير صالح.'); } });
     return () => { active = false; };
   }, [token]);

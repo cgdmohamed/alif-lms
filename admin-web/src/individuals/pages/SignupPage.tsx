@@ -9,11 +9,14 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const canSubmit = name.trim().length >= 2 && email.trim().length > 3 && password.length >= 8 && termsAccepted;
+
   const submit = async () => {
-    if (busy || !name.trim() || !email.trim() || password.length < 8) return;
+    if (busy || !canSubmit) return;
     setBusy(true);
     setError(null);
     try {
@@ -68,7 +71,12 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
           />
 
           <label className="flex items-start gap-2 text-xs text-[#6c757d]">
-            <input type="checkbox" defaultChecked className="mt-1 accent-[#4f46e5]" required />
+            <input
+              type="checkbox"
+              checked={termsAccepted}
+              onChange={(e) => setTermsAccepted(e.target.checked)}
+              className="mt-1 accent-[#4f46e5]"
+            />
             <span>أوافق على الشروط وسياسة الخصوصية</span>
           </label>
 
@@ -77,7 +85,7 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
           <button
             type="button"
             onClick={() => void submit()}
-            disabled={busy || !name.trim() || !email.trim() || password.length < 8}
+            disabled={busy || !canSubmit}
             className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-lg font-bold text-white transition-colors hover:bg-[#312e81] disabled:opacity-50"
           >
             {busy ? 'جارٍ الإنشاء...' : 'إنشاء الحساب'}
