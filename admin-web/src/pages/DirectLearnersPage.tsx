@@ -37,31 +37,28 @@ export function DirectLearnersPage() {
 
   const load = useCallback(async () => {
     try {
-      // The admin storefront API doesn't expose a bulk learner-profile listing
-      // endpoint yet — this page queries the orders and extracts unique profiles.
-      // A dedicated admin endpoint can join this in PR-7 if needed.
-      const ordersResult = await api<{ items: Array<{ seats: Array<{ learnerProfileId: string; learnerName: string }> }> }>(
-        '/storefront/admin/orders?pageSize=100',
-      );
+      // Consume ALL order pages so no learner is invisible (review fix 2).
+      // The admin list has no bulk-learner endpoint; we aggregate from every page.
       const seen = new Map<string, string>();
-      for (const order of ordersResult.items) {
-        for (const seat of order.seats) {
-          if (!seen.has(seat.learnerProfileId)) {
-            seen.set(seat.learnerProfileId, seat.learnerName);
+      let current = 1;
+      let totalPages = 1;
+      do {
+        const result = await api<{
+          items: Array<{ seats: Array<{ learnerProfileId: string; learnerName: string }> }>;
+          totalPages: number;
+        }>(`/storefront/admin/orders?page=${current}&pageSize=100`);
+        for (const order of result.items) {
+          for (const seat of order.seats) {
+            if (!seen.has(seat.learnerProfileId)) {
+              seen.set(seat.learnerProfileId, seat.learnerName);
+            }
           }
         }
-      }
-      // Fetch full profiles via entitlements (the admin API has no bulk profile
-      // endpoint; use what we have for now).
+        totalPages = result.totalPages;
+        current += 1;
+      } while (current <= totalPages);
       setProfiles(Array.from(seen.entries()).map(([id, name]) => ({
-        id,
-        ownerId: '',
-        name,
-        grade: null,
-        userId: null,
-        createdAt: '',
-        owner: { id: '', name: '', email: '' },
-        entitlements: [],
+        id, name, ownerId: '', grade: null, userId: null, createdAt: '', owner: { id: '', name: '', email: '' }, entitlements: [],
       })));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل المتعلمين.');
@@ -71,9 +68,14 @@ export function DirectLearnersPage() {
   useEffect(() => { void load(); }, [load]);
 
   useEffect(() => {
-    // Load purchasable courses for the manual grant dropdown.
-    api<Array<{ id: string; title: string }>>('/storefront/catalog/courses')
-      .then(setCourses)
+    // Use the platform-owner library listing, not the public storefront
+    // catalog: the catalog is kill-switch-gated and only shows purchasable
+    // courses, while manual grants can target ANY existing course and must
+    // work even when the individuals channel is disabled (review fix 3).
+    api<{ items: Array<{ id: string; title: string; status: string }> }>(
+      '/library/courses?page=1&pageSize=200',
+    )
+      .then((result) => setCourses(result.items))
       .catch(() => setCourses([]));
   }, []);
 
