@@ -25,8 +25,8 @@ Workflow: one phase at a time · branch from latest `main` · PR with test resul
 | PR-3 Course Catalog, Orders & Cash Payment | `pr-3-catalog-orders-cash` | **Merged — PR #36 approved** | [#36](https://github.com/cgdmohamed/alif-lms/pull/36) |
 | PR-4 Mobile Login Switch & Learning Integration | `pr-4-mobile-auth-switch` | **Merged — PR #37 approved** | [#37](https://github.com/cgdmohamed/alif-lms/pull/37) |
 | PR-5 Unified Website & Checkout | `pr-5-website-checkout` | **Merged — PR #38 approved** | [#38](https://github.com/cgdmohamed/alif-lms/pull/38) |
-| PR-6 Admin Workspace & Sales Management | `pr-6-admin-workspace` | **In review — PR #39** | [#39](https://github.com/cgdmohamed/alif-lms/pull/39) |
-| PR-7 QA, Security, Regression & Deployment Readiness | `pr-7-qa-regression-deploy` | Not started |
+| PR-6 Admin Workspace & Sales Management | `pr-6-admin-workspace` | **Merged — PR #39 approved** | [#39](https://github.com/cgdmohamed/alif-lms/pull/39) |
+| PR-7 QA, Security, Regression & Deployment Readiness | `pr-7-qa-regression-deploy` | **In review** — implementation complete, PR open | — |
 | PR-8 Moyasar Integration | `pr-8-moyasar` | Deferred by design (future independent enhancement) |
 
 Key invariants (security/data integrity — never simplify away): individual auth = email/password + learner profiles (never student codes); access = runtime entitlements `startsAt <= now < expiresAt ∧ revokedAt IS NULL` (never licenses); virtual school = internal compatibility layer only; per-order/per-seat idempotent provisioning with targeted refund revocation; D11 in-tenant isolation; `INDIVIDUALS_ENABLED` / `EXPO_PUBLIC_INDIVIDUAL_AUTH` kill switches; financial records never hard-deleted.
