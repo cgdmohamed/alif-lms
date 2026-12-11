@@ -166,6 +166,35 @@ export async function api<T>(path: string, options: ApiOptions = {}, retry = tru
   return (await response.json()) as T;
 }
 
+/**
+ * One-off call with an explicit bearer token. Used for the individual
+ * profile-selection exchange: the customer token is attached here inline
+ * and never published through saveSession — publishing it would trigger
+ * /auth/me (which 401s on customer tokens), the school refresh path, and
+ * the Navigator's isStudentSession on a session without `user`.
+ */
+export async function apiWithToken<T>(
+  path: string,
+  token: string,
+  options: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      method: options.method ?? 'POST',
+      headers,
+      ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+    });
+  } catch {
+    throw new ApiError('تعذر الاتصال بالسيرفر. تحقق من عنوان API والشبكة.', 0, 'NETWORK');
+  }
+  if (!response.ok) throw await parseError(response);
+  if (response.status === 204) return null as T;
+  return (await response.json()) as T;
+}
+
 /** Multipart call for assignment file hand-ins, with the same token refresh as api(). */
 export async function apiForm<T>(path: string, form: FormData, retry = true): Promise<T> {
   const headers: Record<string, string> = {};

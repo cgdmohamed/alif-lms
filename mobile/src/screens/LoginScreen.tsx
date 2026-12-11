@@ -17,9 +17,8 @@ import { LearnerPickerSheet, type LearnerProfileOption } from '../components/aut
 import { AmbientBackground } from '../components/AmbientBackground';
 import { isValidStudentCode, normalizeStudentCode } from '../auth/code';
 import { useAuth } from '../auth/AuthProvider';
-import { saveSession } from '../api/client';
+import { saveSession, api, apiWithToken } from '../api/client';
 import type { Session } from '../api/types';
-import { api } from '../api/client';
 import {
   colors,
   font,
@@ -85,15 +84,17 @@ export function LoginScreen() {
       auth: false,
     });
     if (result.profiles.length === 1) {
-      // Auto-select the only profile.
-      await saveSession(result.session);
-      const learnerSession = await api<Session>('/auth/individual/select-profile', {
-        method: 'POST',
-        body: { learnerProfileId: result.profiles[0].id },
-      });
+      // Auto-select: the customer token is used inline, never published.
+      // Publishing it would trigger /auth/me (401), the school refresh
+      // path, and isStudentSession on a session without `user`.
+      const learnerSession = await apiWithToken<Session>(
+        '/auth/individual/select-profile',
+        result.session.accessToken,
+        { method: 'POST', body: { learnerProfileId: result.profiles[0].id } },
+      );
       await saveSession(learnerSession);
     } else {
-      // Store for the picker; the user picks in the sheet.
+      // Store the customer session for the picker's use after selection.
       setPendingCustomerSession(result.session);
       setPendingProfiles(result.profiles);
       setPickerVisible(true);
@@ -106,11 +107,14 @@ export function LoginScreen() {
     setBusy(true);
     setPickerVisible(false);
     try {
-      await saveSession(pendingCustomerSession);
-      const learnerSession = await api<Session>('/auth/individual/select-profile', {
-        method: 'POST',
-        body: { learnerProfileId: profileId },
-      });
+      // The customer token is used inline via apiWithToken — never saveSession'd,
+      // because publishing it would trigger the school /auth/me + refresh path
+      // on a session the server would reject.
+      const learnerSession = await apiWithToken<Session>(
+        '/auth/individual/select-profile',
+        pendingCustomerSession.accessToken,
+        { method: 'POST', body: { learnerProfileId: profileId } },
+      );
       await saveSession(learnerSession);
     } catch (err) {
       setError(err);
