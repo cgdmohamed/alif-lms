@@ -17,6 +17,12 @@ export type AuthContext = {
   scope?: 'individual';
   /** The learner profile this session acts for (individual sessions only). */
   learnerProfileId?: string;
+  /**
+   * RUNTIME ONLY — set by requireAuth after re-reading the membership; never
+   * signed into tokens (buildContext never copies it). True when this
+   * session's school is the direct compatibility tenant (plan D11).
+   */
+  isDirectTenant?: boolean;
 };
 
 /** Buyer (customer) session context; a separate token surface from staff. */

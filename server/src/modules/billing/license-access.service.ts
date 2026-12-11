@@ -2,6 +2,8 @@ import { AssignmentTarget, LicenseStatus, MembershipRole, MembershipStatus } fro
 import type { License } from '@prisma/client';
 import type { DbContext, Tx } from '../../db.js';
 import { conflict, forbidden } from '../../utils/http-error.js';
+import { getDirectSchoolId } from '../individuals/direct-school.js';
+import { individualCourseAccess } from '../individuals/individual-access.provider.js';
 
 type ActiveLicense = License | null;
 
@@ -15,7 +17,7 @@ export type SeatUsage = {
 
 export type CourseAccess = {
   allowed: boolean;
-  reason?: 'NO_LICENSE' | 'OVER_CAPACITY' | 'NOT_ASSIGNED';
+  reason?: 'NO_LICENSE' | 'OVER_CAPACITY' | 'NOT_ASSIGNED' | 'NO_ENTITLEMENT';
   license: ActiveLicense;
   seats: number;
   used: number;
@@ -185,6 +187,16 @@ export async function evaluateCourseAccess(
   const { schoolId, courseId, userId, schoolRole } = params;
   const requireAssignment = params.requireAssignment ?? schoolRole === MembershipRole.STUDENT;
 
+  // Unified plan ADR-003: the direct compatibility tenant dispatches to the
+  // IndividualAccessProvider — entitlements are the authority, and the
+  // assignment requirement never applies to them. Every school tenant keeps
+  // the license + assignment logic below byte-for-byte (pinned by
+  // tests/access-golden.test.ts).
+  const directSchoolId = await getDirectSchoolId();
+  if (schoolId && directSchoolId && schoolId === directSchoolId) {
+    return individualCourseAccess(tx, userId, courseId);
+  }
+
   const license = await findActiveLicense(tx, schoolId, courseId);
   const studentIds = license
     ? await listEffectiveStudentIds(tx, schoolId, courseId)
@@ -210,6 +222,7 @@ const ACCESS_MESSAGES: Record<NonNullable<CourseAccess['reason']>, string> = {
   NO_LICENSE: 'المدرسة لا تملك ترخيصاً فعّالاً لهذه الدورة',
   OVER_CAPACITY: 'تم تجاوز عدد المقاعد المرخصة لهذه الدورة',
   NOT_ASSIGNED: 'لم يتم تعيينك لهذه الدورة',
+  NO_ENTITLEMENT: 'لا توجد صلاحية فعّالة لهذه الدورة',
 };
 
 /** Single source of truth for Arabic denial messages across library, billing and live. */

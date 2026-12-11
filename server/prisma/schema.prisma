@@ -254,6 +254,12 @@ enum PushPlatform {
   ANDROID
 }
 
+/// Origin of an individual learner's course entitlement (unified plan PR-2).
+enum EntitlementSource {
+  ORDER
+  MANUAL
+}
+
 // ---------------------------- Platform -------------------------------------
 
 model User {
@@ -544,6 +550,8 @@ model Course {
   categories        CourseCategoryLink[]
   accessRequests    CourseAccessRequest[]
   courseRuns        CourseRun[]
+  /// Individual (B2C) entitlement grants attached to this course (PR-2+).
+  entitlements      CourseEntitlement[]
 
   @@index([status, createdAt])
 }
@@ -1535,6 +1543,40 @@ model LearnerProfile {
   owner    DirectCustomer @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   user     User?          @relation("LearnerProfileUser", fields: [userId], references: [id])
   sessions RefreshToken[]
+  entitlements CourseEntitlement[]
 
   @@index([ownerId])
+}
+
+/**
+ * ONE ROW PER GRANT — purchase (PR-3), renewal, or manual staff grant. Runtime
+ * authorization only requires startsAt <= now < expiresAt AND revokedAt IS
+ * NULL (plan v3.2 §3.4); the scheduler never gates access, and refund
+ * revocation targets rows via sourceSeatId so unrelated grants survive.
+ */
+model CourseEntitlement {
+  id               String            @id @default(uuid()) @db.Uuid
+  /// Stable idempotency key per grant operation (seat:<seatId> | manual:<uuid>).
+  grantKey         String            @unique
+  learnerProfileId String            @db.Uuid
+  courseId         String            @db.Uuid
+  source           EntitlementSource
+  /// ORDER grants: the exact seat of origin — refunds revoke only these rows.
+  sourceSeatId     String?           @unique @db.Uuid
+  /// MANUAL provenance note (actor/reference).
+  sourceRef        String?
+  status           String            @default("ACTIVE") // ACTIVE | REVOKED
+  startsAt         DateTime          @default(now())
+  /// Runtime gate: access requires now() < expiresAt.
+  expiresAt        DateTime
+  grantedAt        DateTime          @default(now())
+  revokedAt        DateTime?
+  revocationReason String?
+
+  learnerProfile LearnerProfile @relation(fields: [learnerProfileId], references: [id], onDelete: Restrict)
+  course         Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+
+  @@index([learnerProfileId, courseId])
+  @@index([expiresAt])
+  @@index([courseId])
 }

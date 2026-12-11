@@ -752,13 +752,52 @@ function playbackMimeType(url: string): string {
   return 'video/mp4';
 }
 
+/**
+ * Unified plan (discovery audit): direct-tenant learners authorize playback
+ * through course entitlements — their purchased course's live sessions can
+ * belong to any school tenant, so school visibility rules do not apply to
+ * them. School and platform callers keep the existing getSession path with
+ * its visibility checks, byte-for-byte.
+ */
+async function resolvePlaybackSession(id: string, auth: AuthContext) {
+  if (auth.isDirectTenant !== true) return getSession(id, auth);
+  // Entitlement rows are platform-context only; the read is trusted and the
+  // authorization is the explicit runtime entitlement check below.
+  const row = await withSystem((tx) =>
+    tx.liveSession.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        courseId: true,
+        status: true,
+        roomName: true,
+        recordingKey: true,
+        scheduledAt: true,
+        startedAt: true,
+        endedAt: true,
+      },
+    }),
+  );
+  if (!row) throw notFound('الجلسة غير موجودة');
+  const access = await withSystem((tx) =>
+    evaluateCourseAccess(tx, {
+      schoolId: auth.schoolId as string,
+      courseId: row.courseId,
+      userId: auth.userId,
+      schoolRole: 'STUDENT',
+    }),
+  );
+  if (!access.allowed) throw forbidden(courseAccessDenialMessage(access.reason));
+  return row;
+}
+
 /** Resolves a player URL server-side so no channel, token, or recording key reaches the UI. */
 export async function getPlaybackSource(
   id: string,
   auth: AuthContext,
   forceRefresh = false,
 ): Promise<LivePlaybackSource> {
-  const session = await getSession(id, auth);
+  const session = await resolvePlaybackSession(id, auth);
   const empty: LivePlaybackSource = { url: null, kind: null, mimeType: null };
 
   if (session.status === 'LIVE') {

@@ -28,6 +28,8 @@ import {
   assertCourseContentAccess,
   evaluateCourseAccess,
 } from '../billing/license-access.service.js';
+import { entitledCourseFilter } from '../individuals/individual-access.provider.js';
+import { getDirectSchoolId } from '../individuals/direct-school.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { createSessionInTx } from '../live/live.service.js';
@@ -96,7 +98,13 @@ async function activeSeatTotals(tx: Tx, courseId: string, schoolId?: string) {
 }
 
 /** Seat totals are global: run them with platform context so RLS cannot scope them to one school. */
-function courseSeats(courseId: string, schoolId?: string) {
+async function courseSeats(courseId: string, schoolId?: string) {
+  // Seat metering is license-based and meaningless for the direct tenant;
+  // individual discovery shows entitlement state instead (plan correction 4).
+  const directSchoolId = await getDirectSchoolId();
+  if (schoolId && directSchoolId && schoolId === directSchoolId) {
+    return { totalStudents: 0, schoolStudents: 0 };
+  }
   return withSystem((tx) => activeSeatTotals(tx, courseId, schoolId));
 }
 
@@ -119,6 +127,15 @@ export async function listCourses(ctx: DbContext, paging: Pagination, categoryId
   // A signed-in student with no school must never fall back to the public catalog.
   if (isStudent && !studentSchoolId) return paginate([], 0, paging);
 
+  // Unified plan (discovery audit): direct-tenant students discover courses
+  // through entitlements — the license filter below would hide everything
+  // for them. The per-row evaluateCourseAccess filter agrees because the
+  // resolver dispatches on the same predicate.
+  const directSchoolId = await getDirectSchoolId();
+  const isDirectStudent = Boolean(
+    studentSchoolId && directSchoolId && studentSchoolId === directSchoolId,
+  );
+
   const now = new Date();
   const result = await withDb(ctx, async (tx) => {
     const where = {
@@ -126,16 +143,19 @@ export async function listCourses(ctx: DbContext, paging: Pagination, categoryId
       ...(categoryId ? { categories: { some: { categoryId } } } : {}),
       // Students only browse courses their school licenses; the assignment check
       // below narrows this further to courses actually opened to that student.
+      // Direct-tenant students browse their entitled courses instead.
       ...(studentSchoolId
-        ? {
-            licenses: {
-              some: {
-                schoolId: studentSchoolId,
-                status: LicenseStatus.ACTIVE,
-                expiresAt: { gt: now },
+        ? isDirectStudent
+          ? entitledCourseFilter(ctx.userId as string, now)
+          : {
+              licenses: {
+                some: {
+                  schoolId: studentSchoolId,
+                  status: LicenseStatus.ACTIVE,
+                  expiresAt: { gt: now },
+                },
               },
-            },
-          }
+            }
         : {}),
     };
     const findOptions = {
