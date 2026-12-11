@@ -66,7 +66,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       const membership = auth.schoolId
         ? await tx.schoolMembership.findFirst({
             where: { userId: auth.userId, schoolId: auth.schoolId, status: 'ACTIVE' },
-            select: { role: true },
+            select: { role: true, school: { select: { isDirectTenant: true } } },
           })
         : null;
       return { user, session, membership };
@@ -89,6 +89,9 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
     }
     if (state.membership) {
       auth.schoolRole = state.membership.role;
+      // Runtime-only flag (never signed): drives the D11 restrictive policies
+      // and the direct-tenant branches in discovery and playback.
+      auth.isDirectTenant = state.membership.school.isDirectTenant;
     } else if (auth.globalRole === 'PLATFORM_OWNER') {
       // Owner flows rely on carrying the school id even without a membership.
       delete auth.schoolRole;
@@ -207,7 +210,13 @@ export const requireSchoolStaff: RequestHandler = (req, _res, next) => {
 };
 
 export function dbContext(req: {
-  auth?: { userId: string; globalRole: string; schoolId?: string; schoolRole?: MembershipRole };
+  auth?: {
+    userId: string;
+    globalRole: string;
+    schoolId?: string;
+    schoolRole?: MembershipRole;
+    isDirectTenant?: boolean;
+  };
 }): DbContext {
   if (!req.auth) throw unauthorized();
   return {
@@ -215,6 +224,7 @@ export function dbContext(req: {
     schoolId: req.auth.schoolId,
     schoolRole: req.auth.schoolRole,
     isPlatform: req.auth.globalRole === 'PLATFORM_OWNER',
+    isDirect: req.auth.isDirectTenant === true,
   };
 }
 

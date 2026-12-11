@@ -16,6 +16,8 @@ export type DbContext = {
   schoolId?: string;
   schoolRole?: MembershipRole;
   isPlatform?: boolean;
+  /** True when schoolId is the direct compatibility tenant (plan D11). */
+  isDirect?: boolean;
 };
 
 export type Tx = Prisma.TransactionClient;
@@ -31,6 +33,9 @@ export async function withDb<T>(ctx: DbContext, fn: (tx: Tx) => Promise<T>): Pro
     await tx.$executeRaw`SELECT set_config('app.current_school_id', ${ctx.schoolId ?? ''}, true)`;
     await tx.$executeRaw`SELECT set_config('app.current_school_role', ${ctx.schoolRole ?? ''}, true)`;
     await tx.$executeRaw`SELECT set_config('app.is_platform', ${ctx.isPlatform ? 'on' : 'off'}, true)`;
+    // Direct-tenant sessions carry the flag so the RESTRICTIVE ownership
+    // policies (plan D11) can confine each learner to their own rows.
+    await tx.$executeRaw`SELECT set_config('app.is_direct', ${ctx.isDirect ? 'on' : 'off'}, true)`;
     return fn(tx);
   });
 }

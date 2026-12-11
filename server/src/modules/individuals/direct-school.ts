@@ -1,4 +1,4 @@
-import type { Tx } from '../../db.js';
+import { prisma, type Tx } from '../../db.js';
 import { DIRECT_SCHOOL_CODE, DIRECT_SCHOOL_NAME } from './individuals.constants.js';
 
 /**
@@ -7,13 +7,37 @@ import { DIRECT_SCHOOL_CODE, DIRECT_SCHOOL_NAME } from './individuals.constants.
  * It never issues student codes, licenses, assignments, or seats, and it is
  * never managed like a real school (plan v3.2, ADR-004).
  */
+
+/** Process-local cache; the tenant id never changes after creation. */
+let cachedDirectSchoolId: string | null | undefined;
+
+/**
+ * Resolves the direct tenant's school id (null before it exists). Used by
+ * the Course Access Resolver dispatch and by the direct-tenant branches in
+ * discovery; cached because every access evaluation depends on it.
+ */
+export async function getDirectSchoolId(): Promise<string | null> {
+  if (cachedDirectSchoolId === undefined) {
+    const school = await prisma.school.findFirst({
+      where: { isDirectTenant: true },
+      select: { id: true },
+    });
+    cachedDirectSchoolId = school?.id ?? null;
+  }
+  return cachedDirectSchoolId;
+}
+
+/** Idempotently ensures the compatibility tenant exists. */
 export async function ensureDirectSchool(tx: Tx): Promise<{ id: string }> {
   const existing = await tx.school.findFirst({
     where: { isDirectTenant: true },
     select: { id: true },
   });
-  if (existing) return existing;
-  return tx.school.create({
+  if (existing) {
+    cachedDirectSchoolId = existing.id;
+    return existing;
+  }
+  const created = await tx.school.create({
     data: {
       name: DIRECT_SCHOOL_NAME,
       code: DIRECT_SCHOOL_CODE,
@@ -22,4 +46,6 @@ export async function ensureDirectSchool(tx: Tx): Promise<{ id: string }> {
     },
     select: { id: true },
   });
+  cachedDirectSchoolId = created.id;
+  return created;
 }
