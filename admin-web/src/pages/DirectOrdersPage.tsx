@@ -93,6 +93,24 @@ export function DirectOrdersPage() {
 
   useEffect(() => { void load(); }, [load]);
 
+  const openDetail = (order: DirectOrderDto) => {
+    // Reset all action inputs so a previous order's note/reference/reason
+    // never bleeds into this one's financial and audit records.
+    setSelected(order);
+    setConfirmNote('');
+    setConfirmRef('');
+    setRefundReason('');
+    setRevokeReason('');
+  };
+
+  const closeDetail = () => {
+    setSelected(null);
+    setConfirmNote('');
+    setConfirmRef('');
+    setRefundReason('');
+    setRevokeReason('');
+  };
+
   const action = async (orderId: string, path: string, body?: unknown) => {
     setBusy(true);
     setError(null);
@@ -101,11 +119,7 @@ export function DirectOrdersPage() {
         method: 'POST',
         ...(body ? { body } : {}),
       });
-      setSelected(null);
-      setConfirmNote('');
-      setConfirmRef('');
-      setRefundReason('');
-      setRevokeReason('');
+      closeDetail();
       await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : `تعذر ${path}.`);
@@ -168,7 +182,7 @@ export function DirectOrdersPage() {
                 <tr
                   key={order.id}
                   className="cursor-pointer border-b transition-colors hover:bg-muted/30"
-                  onClick={() => setSelected(order)}
+                  onClick={() => openDetail(order)}
                 >
                   <td className="p-3 font-mono text-xs">{order.number}</td>
                   <td className="p-3">{order.customer.name}</td>
@@ -223,7 +237,7 @@ export function DirectOrdersPage() {
       {selected ? (
         <Modal
           title={`الطلب ${selected.number}`}
-          onClose={() => setSelected(null)}
+          onClose={closeDetail}
           footer={
             <div className="flex flex-wrap gap-2">
               {selected.status === 'PENDING_PAYMENT' ? (
