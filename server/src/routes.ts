@@ -30,9 +30,11 @@ apiRouter.use('/auth', authRouter);
 // Individuals channel (unified plan PR-1): standalone prefixes with their own
 // guards, rate limits, and kill switch; no /schools interception concerns.
 apiRouter.use('/auth/individual', individualAuthRouter);
-// Storefront: identity (PR-1) + commerce (PR-3) under /storefront.
-apiRouter.use('/storefront', storefrontRouter);
+// Storefront: commerce (PR-3) MUST mount before the identity router so admin
+// operations stay available while the channel kill switch is active; the
+// identity router's unconditional guard would 403 everything under /storefront.
 apiRouter.use('/storefront', commerceRouter);
+apiRouter.use('/storefront', storefrontRouter);
 apiRouter.use('/profiles', profilesRouter);
 // Mounted before schoolsRouter, whose platform-owner guard would otherwise
 // intercept every /schools/* path from school admins and teachers.

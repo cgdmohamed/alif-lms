@@ -94,50 +94,60 @@ export async function buildDirectInvoicePdf(data: DirectInvoiceData): Promise<Bu
   const right = doc.page.width - MARGIN;
   const contentWidth = right - left;
 
+  // Measured, forward-advancing token layout (same pattern as the school
+  // invoices in billing/invoice-pdf.service.ts). tokenizeLogical already
+  // returns visual order, so the cursor advances forward by each token's
+  // measured width; alignment only decides the starting position.
+  const measure = (value: string, font: 'Tajarib' | 'Tajarib-Bold' = 'Tajarib', size = 10): number => {
+    return tokenizeLogical(value).reduce(
+      (sum, token) => sum + doc.font(font).fontSize(size).widthOfString(token.text),
+      0,
+    );
+  };
+
   const draw = (
-    value: string,
+    value: unknown,
+    x: number,
+    y: number,
     options: {
-      x: number;
-      y: number;
       width?: number;
       font?: 'Tajarib' | 'Tajarib-Bold';
       size?: number;
       color?: string;
       align?: 'right' | 'center' | 'left';
-    },
+    } = {},
   ) => {
     const font = options.font ?? 'Tajarib';
     const size = options.size ?? 10;
     const color = options.color ?? TEXT;
+    const align = options.align ?? 'right';
     const width = options.width ?? contentWidth;
-    const tokens = tokenizeLogical(value);
-    let cursor = options.align === 'right' ? options.x + width : options.x;
+    const text = String(value ?? '—');
+    const tokens = tokenizeLogical(text);
+    const total = measure(text, font, size);
+    let cursor =
+      align === 'right'
+        ? x + width - total
+        : align === 'center'
+          ? x + (width - total) / 2
+          : x;
+    if (align === 'right' && total > width) cursor = x;
+    doc.fillColor(color);
     for (const token of tokens) {
-      const tokenWidth = doc.font(font).fontSize(size).widthOfString(token.text);
-      if (options.align === 'center') cursor = options.x + (width - measureText(value, font, size)) / 2;
-      if (options.align === 'left') cursor = options.x;
-      doc.fillColor(color).text(token.text, token.ltr ? cursor : cursor - tokenWidth, options.y, {
-        lineBreak: false,
-        width: tokenWidth + 2,
-      });
-      cursor += token.ltr ? tokenWidth + 2 : -(tokenWidth + 2);
+      doc
+        .font(font)
+        .fontSize(size)
+        .text(token.text, cursor, y, { lineBreak: false });
+      cursor += doc.font(font).fontSize(size).widthOfString(token.text);
     }
+    doc.font(font);
   };
-
-  function measureText(value: string, font: 'Tajarib' | 'Tajarib-Bold', size: number): number {
-    return tokenizeLogical(value).reduce(
-      (sum, token) => sum + doc.font(font).fontSize(size).widthOfString(token.text) + 2,
-      -2,
-    );
-  }
 
   // Header: brand on the right, invoice title on the left.
   doc.image(logoImage, right - 46, MARGIN - 6, { width: 38 });
-  draw(SELLER_NAME, { x: right - 200 - 6, y: MARGIN - 4, width: 200 - 46 - 8, size: 12, font: 'Tajarib-Bold', align: 'right', color: BRAND });
-  draw('فاتورة ضريبية مبسطة', { x: left, y: MARGIN - 4, width: contentWidth / 2, size: 14, font: 'Tajarib-Bold', align: 'left' });
-  draw(STATUS_LABEL[data.status] ?? data.status, {
-    x: left,
-    y: MARGIN + 20,
+  draw(SELLER_NAME, right - 200 - 46 - 8, MARGIN - 4, { width: 200 - 46, size: 12, font: 'Tajarib-Bold', align: 'right', color: BRAND });
+  draw('فاتورة ضريبية مبسطة', left, MARGIN - 4, { width: contentWidth / 2, size: 14, font: 'Tajarib-Bold', align: 'left' });
+  draw(STATUS_LABEL[data.status] ?? data.status, left, MARGIN + 20, {
     width: contentWidth / 2,
     size: 10,
     align: 'left',
@@ -152,9 +162,9 @@ export async function buildDirectInvoicePdf(data: DirectInvoiceData): Promise<Bu
   // Invoice meta rows.
   let y = MARGIN + 52;
   const metaRow = (label: string, value: string) => {
-    draw(`${label}:`, { x: left, y, width: contentWidth, size: 10, font: 'Tajarib-Bold', align: 'right' });
-    // The value sits to the left of the label column.
-    draw(value, { x: left, y, width: contentWidth - measureText(`${label}:`, 'Tajarib-Bold', 10) - 10, size: 10, align: 'right', color: MUTED });
+    const labelWidth = measure(`${label}:`, 'Tajarib-Bold', 10);
+    draw(`${label}:`, right - labelWidth, y, { width: labelWidth, size: 10, font: 'Tajarib-Bold', align: 'right' });
+    draw(value, right - labelWidth - 10 - 160, y, { width: 160, size: 10, align: 'right', color: MUTED });
     y += 18;
   };
   metaRow('رقم الفاتورة', data.invoiceNumber);
@@ -164,7 +174,7 @@ export async function buildDirectInvoicePdf(data: DirectInvoiceData): Promise<Bu
 
   // Customer block.
   y += 8;
-  draw('بيانات المشتري', { x: left, y, width: contentWidth, size: 11, font: 'Tajarib-Bold', align: 'right' });
+  draw('بيانات المشتري', left, y, { width: contentWidth, size: 11, font: 'Tajarib-Bold', align: 'right' });
   y += 18;
   metaRow('الاسم', data.customerName);
   metaRow('البريد', data.customerEmail);
@@ -181,7 +191,7 @@ export async function buildDirectInvoicePdf(data: DirectInvoiceData): Promise<Bu
   let colX = right;
   doc.rect(left, tableTop, contentWidth, 24).fill(BRAND);
   for (const column of columns) {
-    draw(column.key, { x: colX - column.width + 6, y: tableTop + 7, width: column.width - 12, size: 9.5, font: 'Tajarib-Bold', align: 'right', color: '#ffffff' });
+    draw(column.key, colX - column.width + 6, tableTop + 7, { width: column.width - 12, size: 9.5, font: 'Tajarib-Bold', align: 'right', color: '#ffffff' });
     colX -= column.width;
   }
   y = tableTop + 24;
@@ -194,7 +204,7 @@ export async function buildDirectInvoicePdf(data: DirectInvoiceData): Promise<Bu
     formatInvoiceAmount(data.subtotalHalalas),
   ];
   columns.forEach((column, index) => {
-    draw(cells[index], { x: colX - column.width + 6, y: y + 8, width: column.width - 12, size: 9.5, align: 'right' });
+    draw(cells[index], colX - column.width + 6, y + 8, { width: column.width - 12, size: 9.5, align: 'right' });
     colX -= column.width;
   });
   y += 26;
@@ -203,8 +213,8 @@ export async function buildDirectInvoicePdf(data: DirectInvoiceData): Promise<Bu
   // Financial summary.
   y += 12;
   const summaryRow = (label: string, value: string, strong = false) => {
-    draw(label, { x: left, y, width: contentWidth - 140, size: strong ? 11 : 10, font: strong ? 'Tajarib-Bold' : 'Tajarib', align: 'right' });
-    draw(value, { x: right - 140, y, width: 140, size: strong ? 11 : 10, font: strong ? 'Tajarib-Bold' : 'Tajarib', align: 'right', color: strong ? BRAND : TEXT });
+    draw(label, left, y, { width: contentWidth - 140, size: strong ? 11 : 10, font: strong ? 'Tajarib-Bold' : 'Tajarib', align: 'right' });
+    draw(value, right - 140, y, { width: 140, size: strong ? 11 : 10, font: strong ? 'Tajarib-Bold' : 'Tajarib', align: 'right', color: strong ? BRAND : TEXT });
     y += 18;
   };
   summaryRow('المجموع الفرعي', formatInvoiceAmount(data.subtotalHalalas));
@@ -228,15 +238,13 @@ export async function buildDirectInvoicePdf(data: DirectInvoiceData): Promise<Bu
     const qrImage = await QRCode.toBuffer(payload, { type: 'png', width: 132 });
     const qrY = doc.page.height - MARGIN - 132 - 18;
     doc.image(qrImage, left, qrY, { width: 132 });
-    draw('رمز التحقق الضريبي', { x: left, y: qrY + 134, width: 132, size: 8, color: MUTED, align: 'center' });
+    draw('رمز التحقق الضريبي', left, qrY + 134, { width: 132, size: 8, color: MUTED, align: 'center' });
   } else {
     // Missing configuration must be visible to finance, not silent.
     console.warn('PLATFORM_VAT_NUMBER غير مضبوط — تم توليد الفاتورة بدون رمز ZATCA');
   }
 
-  draw('هذه فاتورة ضريبية مبسطة صادرة إلكترونياً من منصة ألف.', {
-    x: left,
-    y: doc.page.height - MARGIN - 14,
+  draw('هذه فاتورة ضريبية مبسطة صادرة إلكترونياً من منصة ألف.', left, doc.page.height - MARGIN - 14, {
     width: contentWidth,
     size: 8.5,
     color: MUTED,

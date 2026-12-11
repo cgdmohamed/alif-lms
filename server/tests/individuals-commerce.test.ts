@@ -9,6 +9,7 @@ import {
   buildDirectInvoicePdf,
 } from '../src/modules/commerce/direct-invoice.service.js';
 import { ensureDirectSchool } from '../src/modules/individuals/direct-school.js';
+import { setIndividualsEnabledForTests } from '../src/modules/individuals/individuals.constants.js';
 import { generateStudentCode } from '../src/utils/student-code.js';
 import { hashPassword } from '../src/utils/password.js';
 import { comparePassword } from '../src/utils/password.js';
@@ -635,5 +636,59 @@ describe('individuals commerce (unified plan PR-3)', () => {
     await expect(
       withSystem((tx) => tx.directCustomer.delete({ where: { id: customer.id } })),
     ).rejects.toThrow();
+  });
+
+  it('admin operations stay available while the channel kill switch is off', async () => {
+    // Create a pending order while the channel is enabled.
+    const pending = await request(app)
+      .post('/api/v1/storefront/orders')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ courseId, seats: [{ learnerProfileId: customerProfileA }] });
+    expect(pending.status).toBe(201);
+
+    // Disable the channel: finance must still manage existing orders.
+    setIndividualsEnabledForTests(false);
+    try {
+      // Admin list works.
+      const adminList = await request(app)
+        .get('/api/v1/storefront/admin/orders')
+        .set('Authorization', `Bearer ${financeToken}`);
+      expect(adminList.status).toBe(200);
+      expect(adminList.body.items.length).toBeGreaterThan(0);
+
+      // Admin confirm works.
+      const confirm = await request(app)
+        .post(`/api/v1/storefront/admin/orders/${pending.body.id}/confirm-payment`)
+        .set('Authorization', `Bearer ${financeToken}`)
+        .send({ paymentNote: 'تأكيد أثناء التعطيل' });
+      expect(confirm.status).toBe(200);
+      expect(confirm.body.status).toBe('PAID');
+
+      // Admin refund works too.
+      const refund = await request(app)
+        .post(`/api/v1/storefront/admin/orders/${pending.body.id}/refund`)
+        .set('Authorization', `Bearer ${financeToken}`)
+        .send({ refundReason: 'إلغاء أثناء التعطيل' });
+      expect(refund.status).toBe(200);
+      expect(refund.body.status).toBe('REFUNDED');
+
+      // Customer-facing surfaces stay blocked.
+      const catalog = await request(app).get('/api/v1/storefront/catalog/courses');
+      expect(catalog.status).toBe(403);
+      const newOrder = await request(app)
+        .post('/api/v1/storefront/orders')
+        .set('Authorization', `Bearer ${customerToken}`)
+        .send({ courseId, seats: [{ learnerProfileId: customerProfileA }] });
+      expect(newOrder.status).toBe(403);
+      const login = await request(app)
+        .post('/api/v1/auth/individual/login')
+        .send({ email: customerEmail, password: 'Password123!' });
+      expect(login.status).toBe(403);
+    } finally {
+      setIndividualsEnabledForTests(true);
+    }
+    // Everything resumes.
+    const restored = await request(app).get('/api/v1/storefront/catalog/courses');
+    expect(restored.status).toBe(200);
   });
 });
