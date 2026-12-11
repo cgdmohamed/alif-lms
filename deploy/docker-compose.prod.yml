@@ -68,6 +68,16 @@ services:
       JWT_ACCESS_SECRET: *jwt_access
       JWT_REFRESH_SECRET: *jwt_refresh
       CORS_ORIGIN: ${CORS_ORIGIN:?Set CORS_ORIGIN}
+      # Individuals channel (unified plan v3.2): kill switch, VAT for ZATCA QR,
+      # transactional email (verification + order-paid), and public URL for links.
+      INDIVIDUALS_ENABLED: ${INDIVIDUALS_ENABLED:-true}
+      PLATFORM_VAT_NUMBER: ${PLATFORM_VAT_NUMBER:-}
+      STOREFRONT_URL: ${STOREFRONT_URL:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-no-reply@alif.local}
       # The API talks to LiveKit through the public HTTPS hostname (Caddy),
       # matching the documented setup and any future split of the stacks.
       LIVEKIT_URL: wss://${LIVEKIT_DOMAIN:?Set LIVEKIT_DOMAIN}
