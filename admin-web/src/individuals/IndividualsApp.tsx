@@ -5,6 +5,7 @@ import { CourseDetailPage } from './pages/CourseDetailPage';
 import { SignupPage } from './pages/SignupPage';
 import { LoginPage } from './pages/LoginPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
+import { ActivationPage } from './pages/ActivationPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CheckoutPage } from './pages/CheckoutPage';
@@ -25,6 +26,7 @@ type Route =
   | { page: 'signup' }
   | { page: 'login' }
   | { page: 'verify-email'; token: string }
+  | { page: 'activation'; token: string }
   | { page: 'forgot-password' }
   | { page: 'reset-password'; token: string }
   | { page: 'checkout'; courseId: string }
@@ -40,6 +42,7 @@ function parseRoute(): Route {
   if (path === '/individuals/signup') return { page: 'signup' };
   if (path === '/individuals/login') return { page: 'login' };
   if (path === '/individuals/verify-email') return { page: 'verify-email', token: params.get('token') ?? '' };
+  if (path === '/individuals/activate') return { page: 'activation', token: params.get('token') ?? '' };
   if (path === '/individuals/forgot-password') return { page: 'forgot-password' };
   if (path === '/individuals/reset-password') return { page: 'reset-password', token: params.get('token') ?? '' };
   if (path.startsWith('/individuals/checkout/')) {
@@ -68,6 +71,7 @@ export default function IndividualsApp() {
       case 'signup': return <SignupPage onAuth={refreshAuth} />;
       case 'login': return <LoginPage onAuth={refreshAuth} />;
       case 'verify-email': return <VerifyEmailPage token={route.token} />;
+      case 'activation': return <ActivationPage token={route.token} />;
       case 'forgot-password': return <ForgotPasswordPage />;
       case 'reset-password': return <ResetPasswordPage token={route.token} />;
       case 'checkout': return <CheckoutPage courseId={route.courseId} onAuth={refreshAuth} />;

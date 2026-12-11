@@ -1,0 +1,304 @@
+import { randomUUID } from 'node:crypto';
+import type { Express } from 'express';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import request from 'supertest';
+import { createApp } from '../src/app.js';
+import { prisma, withSystem } from '../src/db.js';
+import { ensureDirectSchool } from '../src/modules/individuals/direct-school.js';
+import { hashPassword, comparePassword } from '../src/utils/password.js';
+import { __clearSentEmailsForTests, __getSentEmailsForTests } from '../src/modules/individuals/mailer.js';
+
+const unique = randomUUID().slice(0, 8);
+const app: Express = createApp();
+
+let directId: string;
+let courseId: string;
+let financeEmail = `onb-finance-${unique}@test.local`;
+let financeToken = '';
+let outsiderEmail = `onb-outsider-${unique}@test.local`;
+let outsiderToken = '';
+
+async function loginStaff(email: string, password: string): Promise<string> {
+  const login = await request(app).post('/api/v1/auth/login').send({ email, password });
+  expect(login.status).toBe(200);
+  return login.body.accessToken as string;
+}
+
+beforeAll(async () => {
+  __clearSentEmailsForTests();
+  await withSystem(async (tx) => {
+    const direct = await ensureDirectSchool(tx);
+    directId = direct.id;
+
+    // A purchasable course for the cash order path.
+    const course = await tx.course.create({
+      data: {
+        title: `دورة تهيئة العملاء ${unique}`,
+        status: 'PUBLISHED',
+        directPurchaseEnabled: true,
+        directPriceHalalas: 50_000,
+        directPeriodMonths: 3,
+      },
+    });
+    courseId = course.id;
+
+    // Finance staff with INDIVIDUALS_* permissions.
+    await tx.user.create({
+      data: {
+        email: financeEmail,
+        name: 'المالية',
+        passwordHash: await hashPassword('Finance123!'),
+        globalRole: 'PLATFORM_FINANCE',
+        globalRoles: { create: { role: 'PLATFORM_FINANCE' } },
+      },
+    });
+    // Staff without INDIVIDUALS permissions.
+    await tx.user.create({
+      data: {
+        email: outsiderEmail,
+        name: 'بدون صلاحيات',
+        passwordHash: await hashPassword('NoPerm123!'),
+        globalRole: 'NONE',
+      },
+    });
+  });
+  financeToken = await loginStaff(financeEmail, 'Finance123!');
+  outsiderToken = await loginStaff(outsiderEmail, 'NoPerm123!');
+});
+
+afterAll(async () => {
+  await withSystem(async (tx) => {
+    // Clean onboarding customers by email prefix.
+    const customers = await tx.directCustomer.findMany({
+      where: { email: { contains: `onb-${unique}` } },
+      select: { id: true },
+    });
+    for (const customer of customers) {
+      // FK RESTRICT ordering: seats and entitlements reference profiles.
+      await tx.directOrderSeat.deleteMany({ where: { order: { customerId: customer.id } } });
+      await tx.directOrder.deleteMany({ where: { customerId: customer.id } });
+      await tx.courseEntitlement.deleteMany({
+        where: { learnerProfile: { ownerId: customer.id } },
+      });
+      await tx.learnerProfile.deleteMany({ where: { ownerId: customer.id } });
+      await tx.customerEmailToken.deleteMany({ where: { customerId: customer.id } });
+      await tx.customerRefreshToken.deleteMany({ where: { customerId: customer.id } });
+      await tx.auditLog.deleteMany({ where: { actorCustomerId: customer.id } });
+      await tx.directCustomer.delete({ where: { id: customer.id } });
+    }
+    // Compatibility users.
+    await tx.user.deleteMany({
+      where: { email: { startsWith: 'direct.', endsWith: '@direct.alif.internal' } },
+    });
+    await tx.course.deleteMany({ where: { id: courseId } });
+    // Staff cleanup.
+    for (const email of [financeEmail, outsiderEmail]) {
+      const user = await tx.user.findUnique({ where: { email } });
+      if (user) {
+        await tx.auditLog.deleteMany({ where: { actorId: user.id } });
+        await tx.user.delete({ where: { id: user.id } });
+      }
+    }
+  });
+  await prisma.$disconnect();
+});
+
+describe('staff-assisted account onboarding (PR-9)', () => {
+  it('creates a customer with learners, optional order, and activation email', async () => {
+    const email = `onb-${unique}-a@test.local`;
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({
+        name: 'أم أحمد',
+        email,
+        learners: [
+          { name: 'أحمد', grade: 'الخامس' },
+          { name: 'سارة', grade: 'الثالث' },
+        ],
+        order: { courseId, seats: [{ learnerIndex: 0 }] },
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.email).toBe(email);
+    expect(res.body.learners).toHaveLength(2);
+    expect(res.body.orderId).toBeTruthy();
+
+    // The order is PENDING_PAYMENT.
+    const order = await withSystem((tx) =>
+      tx.directOrder.findUnique({ where: { id: res.body.orderId } }),
+    );
+    expect(order?.status).toBe('PENDING_PAYMENT');
+
+    // The customer is NOT verified (staff never marks verified).
+    const customer = await withSystem((tx) =>
+      tx.directCustomer.findUnique({ where: { email } }),
+    );
+    expect(customer?.emailVerifiedAt).toBeNull();
+
+    // Activation email was sent.
+    const emails = __getSentEmailsForTests();
+    const activationEmail = emails.find((e) => e.to === email);
+    expect(activationEmail).toBeTruthy();
+    expect(activationEmail?.url).toContain('/individuals/activate?token=');
+
+    // Learner profiles exist.
+    const profiles = await withSystem((tx) =>
+      tx.learnerProfile.findMany({ where: { owner: { email } } }),
+    );
+    expect(profiles).toHaveLength(2);
+  });
+
+  it('rejects duplicate email and enforces the learner profile cap', async () => {
+    const email = `onb-${unique}-b@test.local`;
+    // Create first.
+    const first = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ name: 'أول', email, learners: [{ name: 'ابن' }] });
+    expect(first.status).toBe(201);
+
+    // Duplicate.
+    const dup = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ name: 'ثاني', email, learners: [{ name: 'ابن' }] });
+    expect(dup.status).toBe(409);
+
+    // Cap: 11 learners.
+    const over = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({
+        name: 'كثير',
+        email: `onb-${unique}-c@test.local`,
+        learners: Array.from({ length: 11 }, (_, i) => ({ name: `متعلّم ${i + 1}` })),
+      });
+    expect(over.status).toBe(400);
+  });
+
+  it('rejects staff without INDIVIDUALS_MANAGE', async () => {
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${outsiderToken}`)
+      .send({ name: 'غير مصرح', email: `onb-${unique}-x@test.local`, learners: [{ name: 'ابن' }] });
+    expect(res.status).toBe(403);
+  });
+
+  it('activates the account through the emailed token (public, no staff auth)', async () => {
+    const email = `onb-${unique}-d@test.local`;
+    const create = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ name: 'قابل للتفعيل', email, learners: [{ name: 'المتعلم' }] });
+    expect(create.status).toBe(201);
+
+    // Extract the token from the captured email URL.
+    const emails = __getSentEmailsForTests();
+    const activationEmail = emails.filter((e) => e.to === email).pop();
+    expect(activationEmail?.url).toBeTruthy();
+    const token = new URL(activationEmail!.url as string).searchParams.get('token') as string;
+
+    // The buyer sets their password through the public activation endpoint.
+    const activate = await request(app)
+      .post('/api/v1/storefront/onboarding/activate')
+      .send({ token, newPassword: 'NewPassword123!' });
+    expect(activate.status).toBe(204);
+
+    // The customer is now verified with a real password.
+    const customer = await withSystem(async (tx) =>
+      tx.directCustomer.findUnique({ where: { email } }),
+    );
+    expect(customer?.emailVerifiedAt).toBeTruthy();
+    expect(await comparePassword('NewPassword123!', customer!.passwordHash)).toBe(true);
+
+    // Token is single-use.
+    const replay = await request(app)
+      .post('/api/v1/storefront/onboarding/activate')
+      .send({ token, newPassword: 'Another123!' });
+    expect(replay.status).toBe(400);
+
+    // The buyer can now log in.
+    const login = await request(app)
+      .post('/api/v1/auth/individual/login')
+      .send({ email, password: 'NewPassword123!' });
+    expect(login.status).toBe(200);
+  });
+
+  it('bulk imports customers from CSV with grouping, grants, and duplicate detection', async () => {
+    const csv = [
+      'customer_name,customer_email,learner_name,grade,course_id,period_months',
+      `أحمد, onb-${unique}-e@test.local, ابن الأول, الخامس, ${courseId}, 3`,
+      `أحمد, onb-${unique}-e@test.local, ابنة الثانية, الثالث, ${courseId}, 3`,
+      `فاطمة, onb-${unique}-f@test.local, نفسها, , , 6`,
+      `مكرر, onb-${unique}-a@test.local, ابن, , , 3`,
+    ].join('\n');
+
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ csv });
+    expect(res.status).toBe(200);
+    expect(res.body.created).toBe(2);
+    expect(res.body.failed).toBe(1);
+    expect(res.body.errors).toHaveLength(1);
+    expect(res.body.errors[0].reason).toContain('موجود');
+
+    // The grouped customer has 2 learner profiles.
+    const grouped = await withSystem(async (tx) => {
+      const customer = await tx.directCustomer.findUnique({
+        where: { email: `onb-${unique}-e@test.local` },
+      });
+      return customer
+        ? {
+            profiles: await tx.learnerProfile.count({ where: { ownerId: customer.id } }),
+            entitlements: await tx.courseEntitlement.count({
+              where: { learnerProfile: { ownerId: customer.id }, courseId },
+            }),
+          }
+        : null;
+    });
+    expect(grouped?.profiles).toBe(2);
+    // Both learners got grants from the course_id column.
+    expect(grouped?.entitlements).toBe(2);
+
+    // The no-course customer has no entitlements.
+    const noCourse = await withSystem(async (tx) => {
+      const customer = await tx.directCustomer.findUnique({
+        where: { email: `onb-${unique}-f@test.local` },
+      });
+      return customer
+        ? await tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: customer.id } } })
+        : -1;
+    });
+    expect(noCourse).toBe(0);
+  });
+
+  it('resends the activation email for an unverified customer only', async () => {
+    const email = `onb-${unique}-g@test.local`;
+    const create = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ name: 'إعادة إرسال', email, learners: [{ name: 'المتعلم' }] });
+    expect(create.status).toBe(201);
+
+    // Resend for unverified works.
+    const resend = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/resend-activation')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ customerId: create.body.customerId });
+    expect(resend.status).toBe(204);
+
+    // Now verify the customer and try to resend again.
+    await withSystem((tx) =>
+      tx.directCustomer.update({
+        where: { email },
+        data: { emailVerifiedAt: new Date() },
+      }),
+    );
+    const resendAgain = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/resend-activation')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ customerId: create.body.customerId });
+    expect(resendAgain.status).toBe(400);
+  });
+});

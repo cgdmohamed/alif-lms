@@ -112,6 +112,19 @@ export async function sendOrderPaidEmail(
   );
 }
 
+export async function sendActivationEmail(to: string, name: string, token: string): Promise<void> {
+  const url = `${baseUrl()}/individuals/activate?token=${token}`;
+  await send(
+    to,
+    'فعّل حسابك في منصة ألف — منصة ألف',
+    layout(
+      'فعّل حسابك',
+      `<p>مرحباً ${name}،</p><p>أنشأ فريق منصة ألف حساباً لك في «ألف للأفراد». اضغط الزر أدناه لاختيار كلمة المرور وتفعيل حسابك؛ الرابط صالح لمدة 48 ساعة ولمرة واحدة فقط.</p>${buttonHtml(url, 'اختر كلمة المرور وفعّل الحساب')}`,
+    ),
+    url,
+  );
+}
+
 export function __getSentEmailsForTests(): ReadonlyArray<{ to: string; subject: string; url?: string }> {
   return sentForTests;
 }

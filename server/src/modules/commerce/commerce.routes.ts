@@ -22,14 +22,24 @@ import {
   revokeOrderAccess,
 } from './direct-orders.service.js';
 import {
+  createCustomerOnboarded,
+  importCustomersOnboarded,
+  resendActivation,
+  setActivationPassword,
+} from '../individuals/onboarding.service.js';
+import {
   adminOrdersQuerySchema,
   cancelOrderSchema,
   confirmPaymentSchema,
+  createCustomerSchema,
   createDirectOrderSchema,
   createRenewalOrderSchema,
+  importCustomersSchema,
   manualGrantSchema,
   refundOrderSchema,
+  resendActivationSchema,
   revokeOrderSchema,
+  setActivationPasswordSchema,
   type AdminOrdersQuery,
 } from './commerce.schemas.js';
 
@@ -181,7 +191,45 @@ adminRouter.post(
   }),
 );
 
+// Staff-assisted onboarding (plan v3.2 extension, PR-9).
+adminRouter.post(
+  '/onboarding/create-customer',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(createCustomerSchema),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await createCustomerOnboarded(staff(req).userId, req.body));
+  }),
+);
+adminRouter.post(
+  '/onboarding/import-customers',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(importCustomersSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await importCustomersOnboarded(staff(req).userId, req.body));
+  }),
+);
+adminRouter.post(
+  '/onboarding/resend-activation',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(resendActivationSchema),
+  asyncHandler(async (req, res) => {
+    await resendActivation(staff(req).userId, req.body.customerId);
+    res.status(204).send();
+  }),
+);
+
 export const commerceRouter = Router();
+// Public activation endpoint: the buyer sets their password through the emailed
+// link. No staff auth — the hashed single-use token is the authorization.
+commerceRouter.post(
+  '/onboarding/activate',
+  individualsEnabledGuard,
+  validate(setActivationPasswordSchema),
+  asyncHandler(async (req, res) => {
+    await setActivationPassword(req.body);
+    res.status(204).send();
+  }),
+);
 commerceRouter.use('/catalog', catalogRouter);
 commerceRouter.use('/orders', customerOrdersRouter);
 commerceRouter.use('/admin', adminRouter);
