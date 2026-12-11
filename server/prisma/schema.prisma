@@ -260,6 +260,25 @@ enum EntitlementSource {
   MANUAL
 }
 
+/// Cash is the only individuals payment method in the initial release (PR-3);
+/// Moyasar joins additively in PR-8.
+enum DirectPaymentMethod {
+  CASH
+}
+
+enum DirectOrderKind {
+  PURCHASE
+  RENEWAL
+}
+
+enum DirectOrderStatus {
+  PENDING_PAYMENT
+  PAID
+  CANCELLED
+  REFUNDED
+  REVOKED
+}
+
 // ---------------------------- Platform -------------------------------------
 
 model User {
@@ -536,6 +555,10 @@ model Course {
   lengthLabel    String          @default("")
   status         CourseStatus    @default(DRAFT)
   createdById    String?         @db.Uuid
+  /// Individuals channel (plan v3.2 PR-3): direct-purchase storefront pricing.
+  directPurchaseEnabled Boolean  @default(false)
+  directPriceHalalas    Int?
+  directPeriodMonths   Int?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -552,6 +575,8 @@ model Course {
   courseRuns        CourseRun[]
   /// Individual (B2C) entitlement grants attached to this course (PR-2+).
   entitlements      CourseEntitlement[]
+  /// Individual (B2C) cash orders for this course (PR-3).
+  directOrders      DirectOrder[]
 
   @@index([status, createdAt])
 }
@@ -1485,6 +1510,7 @@ model DirectCustomer {
   updatedAt        DateTime  @updatedAt
 
   learnerProfiles LearnerProfile[]
+  orders          DirectOrder[]
   refreshTokens   CustomerRefreshToken[]
   emailTokens     CustomerEmailToken[]
   auditLogs       AuditLog[]            @relation("CommerceActor")
@@ -1544,6 +1570,7 @@ model LearnerProfile {
   user     User?          @relation("LearnerProfileUser", fields: [userId], references: [id])
   sessions RefreshToken[]
   entitlements CourseEntitlement[]
+  orderSeats   DirectOrderSeat[]
 
   @@index([ownerId])
 }
@@ -1575,8 +1602,73 @@ model CourseEntitlement {
 
   learnerProfile LearnerProfile @relation(fields: [learnerProfileId], references: [id], onDelete: Restrict)
   course         Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  /// The order seat this entitlement was granted for (ORDER grants only).
+  seat           DirectOrderSeat?
 
   @@index([learnerProfileId, courseId])
   @@index([expiresAt])
   @@index([courseId])
+}
+
+/// A buyer's cash order in the individuals channel (plan v3.2 §5). Financial
+/// rows are never hard-deleted: customer/course FKs are RESTRICT.
+model DirectOrder {
+  id                   String              @id @default(uuid()) @db.Uuid
+  /// Human-readable sequential reference: DO-<year>-<seq>.
+  number               String              @unique
+  customerId           String              @db.Uuid
+  courseId             String              @db.Uuid
+  kind                 DirectOrderKind     @default(PURCHASE)
+  /// Seats purchased; invariant: quantity == seats.length (set at creation).
+  quantity             Int
+  unitPriceHalalas     Int
+  vatBasisPoints       Int                 @default(1500)
+  vatAmountHalalas     Int
+  totalHalalas         Int
+  periodMonths         Int
+  paymentMethod         DirectPaymentMethod @default(CASH)
+  status               DirectOrderStatus   @default(PENDING_PAYMENT)
+  /// Cash confirmation details recorded by finance staff.
+  paymentNote          String?             @db.VarChar(500)
+  receiptRef           String?             @db.VarChar(120)
+  paymentConfirmedById String?             @db.Uuid
+  /// Sequential invoice reference: DI-<year>-<seq>, set on first PAID.
+  invoiceNumber        String?             @unique
+  refundedAt           DateTime?
+  refundAmountHalalas  Int?
+  refundReason        String?             @db.VarChar(500)
+  paidAt               DateTime?
+  /// Idempotency marker: confirmation is the only PENDING_PAYMENT → PAID
+  /// transition and provisions exactly once.
+  provisionedAt       DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  customer DirectCustomer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  course   Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  seats    DirectOrderSeat[]
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([courseId])
+  @@index([createdAt])
+}
+
+/// One row per purchased seat. The entitlement granted at confirmation is
+/// linked here; targeted refunds revoke exactly this seat's grant.
+model DirectOrderSeat {
+  id               String    @id @default(uuid()) @db.Uuid
+  orderId          String    @db.Uuid
+  learnerProfileId String    @db.Uuid
+  /// Set at confirmation: the entitlement granted for this seat.
+  entitlementId    String?   @unique @db.Uuid
+  accessExpiresAt  DateTime
+  createdAt        DateTime  @default(now())
+
+  order          DirectOrder        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  learnerProfile LearnerProfile     @relation(fields: [learnerProfileId], references: [id], onDelete: Restrict)
+  entitlement    CourseEntitlement? @relation(fields: [entitlementId], references: [id])
+
+  @@index([orderId])
+  @@index([accessExpiresAt])
 }

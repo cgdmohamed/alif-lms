@@ -10,6 +10,7 @@ import { executionResultsRouter } from './modules/execution-results/execution-re
 import { billingRouter } from './modules/billing/billing.routes.js';
 import { courseRunsRouter } from './modules/course-runs/course-runs.routes.js';
 import { individualAuthRouter, storefrontRouter } from './modules/individuals/individuals.routes.js';
+import { commerceRouter } from './modules/commerce/commerce.routes.js';
 import { instructorRouter } from './modules/instructor/instructor.routes.js';
 import { libraryRouter } from './modules/library/library.routes.js';
 import { liveRouter } from './modules/live/live.routes.js';
@@ -29,6 +30,10 @@ apiRouter.use('/auth', authRouter);
 // Individuals channel (unified plan PR-1): standalone prefixes with their own
 // guards, rate limits, and kill switch; no /schools interception concerns.
 apiRouter.use('/auth/individual', individualAuthRouter);
+// Storefront: commerce (PR-3) MUST mount before the identity router so admin
+// operations stay available while the channel kill switch is active; the
+// identity router's unconditional guard would 403 everything under /storefront.
+apiRouter.use('/storefront', commerceRouter);
 apiRouter.use('/storefront', storefrontRouter);
 apiRouter.use('/profiles', profilesRouter);
 // Mounted before schoolsRouter, whose platform-owner guard would otherwise

@@ -141,6 +141,8 @@ export const envSchema = z.object({
   SMTP_USER: z.string().optional(),
   SMTP_PASSWORD: z.string().optional(),
   SMTP_FROM: z.string().default('no-reply@alif.local'),
+  /** Platform VAT registration number for direct-sale invoices + ZATCA QR. */
+  PLATFORM_VAT_NUMBER: z.string().optional(),
 }).superRefine((value, ctx) => {
   let livekitUrl: URL | undefined;
   try {

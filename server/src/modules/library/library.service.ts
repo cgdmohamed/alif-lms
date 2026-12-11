@@ -1127,6 +1127,17 @@ async function savedCourse(tx: Tx, courseId: string) {
   return toCatalogCourse(course, await activeSeatTotals(tx, courseId));
 }
 
+/** Enabling direct purchase requires a price and an access period. */
+function assertDirectPricing(input: {
+  directPurchaseEnabled?: boolean;
+  directPriceHalalas?: number | null;
+  directPeriodMonths?: number | null;
+}) {
+  if (input.directPurchaseEnabled && (input.directPriceHalalas == null || input.directPeriodMonths == null)) {
+    throw badRequest('فعّل البيع المباشر بتحديد السعر والمدة');
+  }
+}
+
 export function createCourse(
   input: CreateCourseInput,
   actorId: string,
@@ -1134,6 +1145,7 @@ export function createCourse(
 ) {
   return withSystem(async (tx) => {
     if (!cover?.key) throw badRequest('ارفع غلاف الدورة أولاً');
+    assertDirectPricing(input);
     const course = await tx.course.create({
       data: {
         title: input.title,
@@ -1144,6 +1156,9 @@ export function createCourse(
         coverType: cover.type,
         status: input.status,
         createdById: actorId,
+        directPurchaseEnabled: input.directPurchaseEnabled,
+        directPriceHalalas: input.directPriceHalalas ?? null,
+        directPeriodMonths: input.directPeriodMonths ?? null,
       },
     });
     await replaceCourseCategories(tx, course.id, input.categoryIds);
@@ -1162,6 +1177,14 @@ export async function updateCourse(courseId: string, input: UpdateCourseInput) {
   return withSystem(async (tx) => {
     const existing = await tx.course.findUnique({ where: { id: courseId } });
     if (!existing) throw notFound('الدورة غير موجودة');
+    // Partial updates may enable purchase while relying on stored pricing.
+    if (input.directPurchaseEnabled) {
+      assertDirectPricing({
+        directPurchaseEnabled: true,
+        directPriceHalalas: input.directPriceHalalas ?? existing.directPriceHalalas,
+        directPeriodMonths: input.directPeriodMonths ?? existing.directPeriodMonths,
+      });
+    }
     const { categoryIds, ...data } = input;
     await tx.course.update({ where: { id: courseId }, data });
     await replaceCourseCategories(tx, courseId, categoryIds);

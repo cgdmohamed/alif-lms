@@ -40,6 +40,10 @@ export const createCourseSchema = z.object({
   lengthLabel: z.string().trim().min(1).max(120),
   categoryIds: categoryIdsSchema,
   status: z.nativeEnum(CourseStatus).default(CourseStatus.DRAFT),
+  /// Individuals channel pricing (plan v3.2 PR-3); enabling requires both.
+  directPurchaseEnabled: z.boolean().default(false),
+  directPriceHalalas: z.number().int().min(0).optional(),
+  directPeriodMonths: z.number().int().min(1).max(36).optional(),
 });
 
 export const updateCourseSchema = createCourseSchema.partial();
