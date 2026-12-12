@@ -382,7 +382,8 @@ Finance staff (INDIVIDUALS_MANAGE, Individuals workspace)
 | PR-4 Mobile Login Switch & Learning Integration | `pr-4-mobile-auth-switch` | **Merged — PR #37 approved** | [#37](https://github.com/cgdmohamed/alif-lms/pull/37) | Approved |
 | PR-5 Unified Website & Checkout | `pr-5-website-checkout` | **Merged — PR #38 approved** | [#38](https://github.com/cgdmohamed/alif-lms/pull/38) | Approved |
 | PR-6 Admin Workspace & Sales Management | `pr-6-admin-workspace` | **Merged — PR #39 approved** | [#39](https://github.com/cgdmohamed/alif-lms/pull/39) | Approved |
-| PR-7 QA, Security, Regression & Deployment Readiness | `pr-7-qa-regression-deploy` | **In review — PR #40** (implementation complete, awaiting owner review) | [#40](https://github.com/cgdmohamed/alif-lms/pull/40) | — |
+| PR-7 QA, Security, Regression & Deployment Readiness | `pr-7-qa-regression-deploy` | **Merged — PR #40 approved** | [#40](https://github.com/cgdmohamed/alif-lms/pull/40) | Approved |
+| PR-9 Staff-Assisted Account Onboarding | `pr-9-onboarding` | **In progress** — implementing | — | — |
 | PR-8 Moyasar Integration (future) | `pr-8-moyasar` | Deferred by design (§0) | — | — |
 
 ---

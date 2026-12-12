@@ -11,7 +11,9 @@ let transporter: Transporter | null = null;
 const sentForTests: Array<{ to: string; subject: string; url?: string }> = [];
 
 function baseUrl(): string {
-  return (env.STOREFRONT_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
+  const configured = env.STOREFRONT_URL?.trim();
+  const base = configured ? configured : 'http://localhost:5173';
+  return base.replace(/\/+$/, '');
 }
 
 function getTransporter(): Transporter | null {
@@ -109,6 +111,19 @@ export async function sendOrderPaidEmail(
     ),
     undefined,
     invoicePdf ? { filename: `invoice-${order.invoiceNumber}.pdf`, content: invoicePdf } : undefined,
+  );
+}
+
+export async function sendActivationEmail(to: string, name: string, token: string): Promise<void> {
+  const url = `${baseUrl()}/individuals/activate?token=${token}`;
+  await send(
+    to,
+    'فعّل حسابك في منصة ألف — منصة ألف',
+    layout(
+      'فعّل حسابك',
+      `<p>مرحباً ${name}،</p><p>أنشأ فريق منصة ألف حساباً لك في «ألف للأفراد». اضغط الزر أدناه لاختيار كلمة المرور وتفعيل حسابك؛ الرابط صالح لمدة 48 ساعة ولمرة واحدة فقط.</p>${buttonHtml(url, 'اختر كلمة المرور وفعّل الحساب')}`,
+    ),
+    url,
   );
 }
 

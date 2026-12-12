@@ -131,7 +131,14 @@ export const envSchema = z.object({
     .default('true')
     .transform((value) => value === 'true'),
   /** Public base URL used in customer email links (verification/reset). */
-  STOREFRONT_URL: z.string().optional(),
+  STOREFRONT_URL: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
+    z
+      .string()
+      .url()
+      .refine((value) => /^https?:\/\//i.test(value), 'STOREFRONT_URL must be an absolute http(s) URL')
+      .optional(),
+  ),
   /**
    * Optional SMTP for transactional customer email (verification, reset).
    * Unset means emails are captured/logged instead of sent — dev-friendly.
@@ -166,6 +173,13 @@ export const envSchema = z.object({
         message: production ? 'LIVEKIT_URL must use wss in production' : 'LIVEKIT_URL must use ws(s) or http(s)',
       });
     }
+  }
+  if (value.SMTP_HOST && !value.STOREFRONT_URL) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['STOREFRONT_URL'],
+      message: 'STOREFRONT_URL is required when SMTP_HOST is configured (absolute public URL for email links)',
+    });
   }
   if (
     Boolean(value.EGRESS_S3_ACCESS_KEY) !== Boolean(value.EGRESS_S3_SECRET_ACCESS_KEY)
