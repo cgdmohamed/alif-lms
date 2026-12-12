@@ -522,4 +522,17 @@ describe('staff-assisted account onboarding (PR-9)', () => {
     });
     expect(entitlements).toBe(1);
   });
+
+  it('bulk import does not skip a headerless row whose email contains "email"', async () => {
+    const csv = `Buyer Name, buyer.email-${unique}@test.local, Learner One, , , 3`;
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ csv });
+    expect(res.status).toBe(200);
+    expect(res.body.created).toBe(1);
+    expect(res.body.failed).toBe(0);
+    const created = await withSystem((tx) => tx.directCustomer.findUnique({ where: { email: `buyer.email-${unique}@test.local` } }));
+    expect(created).toBeTruthy();
+  });
 });

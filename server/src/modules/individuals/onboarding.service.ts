@@ -312,9 +312,33 @@ export async function importCustomersOnboarded(
     .filter(Boolean);
   if (lines.length === 0) throw badRequest('ملف CSV فارغ');
 
-  // Skip the header row if present.
-  const first = lines[0]?.toLowerCase() ?? '';
-  if (first.includes('email') || first.includes('الإيميل') || first.includes('البريد')) {
+  // Skip the header row if present. Match expected column labels (not
+  // substrings) so a real email like buyer.email@example.com is never treated
+  // as a header.
+  const firstCols = (lines[0] ?? '')
+    .toLowerCase()
+    .split(',')
+    .map((v) => v.trim());
+  const headerLabels = new Set([
+    'customer_name',
+    'customer_email',
+    'learner_name',
+    'grade',
+    'course_id',
+    'period_months',
+    'name',
+    'email',
+    'learner',
+    'اسم العميل',
+    'البريد الإلكتروني',
+    'البريد',
+    'اسم المتعلم',
+    'الصف',
+    'معرف الدورة',
+    'مدة الاشتراك',
+  ]);
+  const looksLikeHeader = firstCols.some((col) => headerLabels.has(col));
+  if (looksLikeHeader) {
     lines.shift();
   }
 
