@@ -442,4 +442,65 @@ describe('staff-assisted account onboarding (PR-9)', () => {
     expect(entO).toBe(0);
     expect(res.body.errors.some((e) => String(e.reason).includes('مدة الاشتراك غير صالحة'))).toBe(true);
   });
+
+  it('activation rejects a stale/resent token after account is already verified', async () => {
+    const email = `onb-${unique}-p@test.local`;
+    const create = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ name: 'Stale token', email, learners: [{ name: 'Learner' }] });
+    expect(create.status).toBe(201);
+
+    const firstEmail = __getSentEmailsForTests().filter((e) => e.to === email).pop();
+    const firstToken = new URL(firstEmail!.url as string).searchParams.get('token') as string;
+
+    // Resend to generate a second token.
+    const resend = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/resend-activation')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ customerId: create.body.customerId });
+    expect(resend.status).toBe(204);
+    const secondEmail = __getSentEmailsForTests().filter((e) => e.to === email).pop();
+    const secondToken = new URL(secondEmail!.url as string).searchParams.get('token') as string;
+    expect(secondToken).not.toBe(firstToken);
+
+    // Activate with the newer token.
+    const activate = await request(app)
+      .post('/api/v1/storefront/onboarding/activate')
+      .send({ token: secondToken, newPassword: 'NewPassword123!' });
+    expect(activate.status).toBe(204);
+
+    // The stale first token must NOT overwrite the activated password.
+    const stale = await request(app)
+      .post('/api/v1/storefront/onboarding/activate')
+      .send({ token: firstToken, newPassword: 'Hacked123!' });
+    expect(stale.status).toBe(400);
+
+    const login = await request(app)
+      .post('/api/v1/auth/individual/login')
+      .send({ email, password: 'NewPassword123!' });
+    expect(login.status).toBe(200);
+    const bad = await request(app)
+      .post('/api/v1/auth/individual/login')
+      .send({ email, password: 'Hacked123!' });
+    expect(bad.status).toBe(401);
+  });
+
+  it('bulk import reports malformed course_id as row error without aborting valid rows', async () => {
+    const csv = [
+      'customer_name,customer_email,learner_name,grade,course_id,period_months',
+      `BadCourse, onb-${unique}-q@test.local, Learner, , not-a-uuid, 3`,
+      `Good, onb-${unique}-r@test.local, Learner, , , 3`,
+    ].join('\n');
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ csv });
+    expect(res.status).toBe(200);
+    // malformed course_id is a row-level error
+    expect(res.body.errors.some((e) => String(e.reason).includes('معرّف الدورة غير صالح'))).toBe(true);
+    // unrelated valid customer still created
+    const good = await withSystem((tx) => tx.directCustomer.findUnique({ where: { email: `onb-${unique}-r@test.local` } }));
+    expect(good).toBeTruthy();
+  });
 });

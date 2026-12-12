@@ -335,11 +335,21 @@ export async function importCustomersOnboarded(
     groups.get(key)!.push(row);
   }
 
-  // Resolve course IDs once (they're stable UUIDs).
+  // Resolve course IDs once (they're stable UUIDs). Validate format first so a
+  // malformed value becomes a row-level error (not a DB UUID-parse failure that
+  // aborts the whole import).
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
   const courseIds = new Set<string>();
+  const invalidCourseIdRows = new Set<number>();
   for (const rows of groups.values()) {
     for (const row of rows) {
-      if (row.courseId) courseIds.add(row.courseId);
+      if (!row.courseId) continue;
+      if (!UUID_RE.test(row.courseId)) {
+        errors.push({ line: row.line, reason: `معرّف الدورة غير صالح (يجب أن يكون UUID): ${row.courseId}` });
+        invalidCourseIdRows.add(row.line);
+        continue;
+      }
+      courseIds.add(row.courseId);
     }
   }
   const courses = courseIds.size > 0
@@ -406,6 +416,9 @@ export async function importCustomersOnboarded(
 
           // Optional grant if course_id is provided.
           if (row.courseId) {
+            if (invalidCourseIdRows.has(row.line)) {
+              continue;
+            }
             const course = courseById.get(row.courseId);
             if (!course) {
               errors.push({ line: row.line, reason: `الدورة غير موجودة: ${row.courseId}` });
@@ -505,7 +518,27 @@ export async function setActivationPassword(input: { token: string; newPassword:
     if (!stored || stored.purpose !== 'SET_PASSWORD' || stored.usedAt || stored.expiresAt <= new Date()) {
       throw badRequest('رابط التفعيل غير صالح أو منتهي');
     }
+    const customer = await tx.directCustomer.findUnique({
+      where: { id: stored.customerId },
+      select: { id: true, emailVerifiedAt: true },
+    });
+    if (!customer) throw badRequest('رابط التفعيل غير صالح أو منتهي');
+    // Reject activation once the account is verified so a stale/resent token
+    // cannot overwrite an activated (or recovered) password.
+    if (customer.emailVerifiedAt) {
+      throw badRequest('الحساب مفعّل بالفعل. استخدم تسجيل الدخول أو استعادة كلمة المرور.');
+    }
     await tx.customerEmailToken.update({ where: { id: stored.id }, data: { usedAt: new Date() } });
+    // Consume all other outstanding activation tokens for this customer.
+    await tx.customerEmailToken.updateMany({
+      where: {
+        customerId: stored.customerId,
+        purpose: 'SET_PASSWORD',
+        usedAt: null,
+        id: { not: stored.id },
+      },
+      data: { usedAt: new Date() },
+    });
     await tx.directCustomer.update({
       where: { id: stored.customerId },
       data: {
@@ -518,6 +551,7 @@ export async function setActivationPassword(input: { token: string; newPassword:
       where: { customerId: stored.customerId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    // Revoke learner sessions too (same pattern as reset).
     await tx.refreshToken.updateMany({
       where: { learnerProfile: { ownerId: stored.customerId }, revokedAt: null },
       data: { revokedAt: new Date() },
