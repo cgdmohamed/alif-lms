@@ -18,7 +18,7 @@ export function ActivationPage({ token }: { token: string }) {
     setBusy(true);
     setError(null);
     try {
-      await storeApi<void>('/onboarding/activate', {
+      await storeApi<void>('/storefront/onboarding/activate', {
         method: 'POST',
         body: { token, newPassword },
         auth: false,
