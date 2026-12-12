@@ -32,6 +32,65 @@ type ActivationResult = {
 };
 
 /**
+ * Admin customer listing: returns ALL DirectCustomer rows (not just those with
+ * orders), with the actual emailVerifiedAt so activation status is accurate.
+ * Paginated, with the real learner profile count per customer.
+ */
+export async function adminListCustomers(
+  page: number,
+  pageSize: number,
+): Promise<{
+  items: Array<{
+    id: string;
+    email: string;
+    name: string;
+    phone: string | null;
+    emailVerifiedAt: Date | null;
+    createdAt: Date;
+    learnerCount: number;
+  }>;
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+}> {
+  return withSystem(async (tx) => {
+    const [rows, total] = await Promise.all([
+      tx.directCustomer.findMany({
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          phone: true,
+          emailVerifiedAt: true,
+          createdAt: true,
+          _count: { select: { learnerProfiles: true } },
+        },
+      }),
+      tx.directCustomer.count(),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        email: row.email,
+        name: row.name,
+        phone: row.phone,
+        emailVerifiedAt: row.emailVerifiedAt,
+        createdAt: row.createdAt,
+        learnerCount: row._count.learnerProfiles,
+      })),
+      total,
+      page,
+      pageSize,
+      totalPages: Math.max(1, Math.ceil(total / pageSize)),
+    };
+  });
+}
+
+/**
  * Staff-assisted customer onboarding: creates the customer (unverified, placeholder
  * password), learner profiles, optional cash order and/or free grants, and an
  * activation token. The buyer proves email ownership by setting their password
@@ -84,11 +143,26 @@ export async function createCustomerOnboarded(
     // Optional cash order (real financial record, confirmed separately by finance).
     let orderId: string | undefined;
     if (input.order) {
+      // Reuse the shared purchasability check so onboarding can never sell
+      // a draft/archived course that retains its direct-purchase settings.
       const course = await tx.course.findUnique({
         where: { id: input.order.courseId },
-        select: { id: true, title: true, directPurchaseEnabled: true, directPriceHalalas: true, directPeriodMonths: true, status: true },
+        select: {
+          id: true,
+          title: true,
+          status: true,
+          directPurchaseEnabled: true,
+          directPriceHalalas: true,
+          directPeriodMonths: true,
+        },
       });
-      if (!course || !course.directPurchaseEnabled || course.directPriceHalalas == null || course.directPeriodMonths == null) {
+      if (
+        !course ||
+        course.status !== 'PUBLISHED' ||
+        !course.directPurchaseEnabled ||
+        course.directPriceHalalas == null ||
+        course.directPeriodMonths == null
+      ) {
         throw badRequest('الدورة غير متاحة للشراء المباشر');
       }
       // Build the seat list for createDirectOrder.
@@ -136,15 +210,34 @@ export async function createCustomerOnboarded(
       for (const grant of input.grants) {
         const profile = learners[grant.learnerIndex];
         if (!profile) throw badRequest(`المتعلم رقم ${grant.learnerIndex + 1} غير موجود`);
+        // Grants reference a courseId directly (same as the manual grant endpoint).
         const course = await tx.course.findUnique({
-          where: { id: input.order?.courseId ?? '' },
-          select: { id: true },
-        }).catch(() => null);
-        // Grants use courseIndex into the learners array's course list — but
-        // the schema references a courseIndex that maps to the order's courseId
-        // or a standalone course. For KISS, grants reference the same courseId
-        // as the order (or we skip complex multi-course grants in onboarding).
-        // The manual grant endpoint already handles arbitrary courses.
+          where: { id: grant.courseId },
+          select: { id: true, title: true },
+        });
+        if (!course) throw badRequest(`الدورة غير موجودة: ${grant.courseId}`);
+        await ensureLearnerIdentity(tx, { ...profile, userId: null });
+        const expiresAt = addMonths(new Date(), grant.periodMonths);
+        await grantCourseEntitlement(tx, {
+          learnerProfileId: profile.id,
+          courseId: course.id,
+          source: 'MANUAL',
+          grantKey: `onboarding:${randomUUID()}`,
+          sourceRef: `staff:${staffUserId}`,
+          expiresAt,
+        });
+        grantCount++;
+        await writeAudit(tx, {
+          actorId: staffUserId,
+          action: 'ENTITLEMENT_GRANTED',
+          targetType: 'CourseEntitlement',
+          targetId: profile.id,
+          metadata: {
+            courseId: course.id,
+            periodMonths: grant.periodMonths,
+            via: 'staff-onboarding',
+          },
+        });
       }
     }
 
@@ -252,6 +345,16 @@ export async function importCustomersOnboarded(
 
   // Per-customer transaction (same pattern as school student import).
   for (const [email, rows] of groups.entries()) {
+    // Validate the grouped distinct learner count BEFORE committing (review fix #5).
+    const distinctLearners = new Set(rows.map((r) => r.learnerName));
+    if (distinctLearners.size > MAX_LEARNER_PROFILES) {
+      errors.push({
+        line: rows[0].line,
+        reason: `الإيميل ${email} يحتاج ${distinctLearners.size} ملفات تعلم (الحد ${MAX_LEARNER_PROFILES})`,
+      });
+      failed++;
+      continue;
+    }
     try {
       const result = await withSystem(async (tx) => {
         const existing = await tx.directCustomer.findUnique({ where: { email } });
@@ -270,21 +373,28 @@ export async function importCustomersOnboarded(
         });
 
         let grantCount = 0;
-        const seenLearners = new Set<string>();
+        // Map learner names to created profile IDs so repeated rows (same
+        // learner, different courses) reuse the profile instead of skipping
+        // the grant (review fix #4). Also track the compat identity userId so
+        // ensureLearnerIdentity is not re-run with a stale null userId.
+        const learnerByName = new Map<string, { id: string; userId: string | null }>();
         for (const row of rows) {
-          if (seenLearners.has(row.learnerName)) continue;
-          seenLearners.add(row.learnerName);
-          const profile = await tx.learnerProfile.create({
-            data: { ownerId: customer.id, name: row.learnerName, grade: row.grade || null },
-            select: { id: true, name: true },
-          });
-          await writeAudit(tx, {
-            actorId: staffUserId,
-            action: 'LEARNER_PROFILE_CREATED',
-            targetType: 'LearnerProfile',
-            targetId: profile.id,
-            metadata: { name: profile.name, via: 'bulk-onboarding' },
-          });
+          let profile = learnerByName.get(row.learnerName);
+          if (!profile) {
+            const created = await tx.learnerProfile.create({
+              data: { ownerId: customer.id, name: row.learnerName, grade: row.grade || null },
+              select: { id: true, name: true, userId: true },
+            });
+            profile = { id: created.id, userId: created.userId };
+            learnerByName.set(row.learnerName, profile);
+            await writeAudit(tx, {
+              actorId: staffUserId,
+              action: 'LEARNER_PROFILE_CREATED',
+              targetType: 'LearnerProfile',
+              targetId: created.id,
+              metadata: { name: created.name, via: 'bulk-onboarding' },
+            });
+          }
 
           // Optional grant if course_id is provided.
           if (row.courseId) {
@@ -295,7 +405,12 @@ export async function importCustomersOnboarded(
             }
             const months = parseInt(row.periodMonths, 10) || 3;
             const expiresAt = addMonths(new Date(), months);
-            await ensureLearnerIdentity(tx, { ...profile, userId: null });
+            const identity = await ensureLearnerIdentity(tx, {
+              id: profile.id,
+              name: row.learnerName,
+              userId: profile.userId,
+            });
+            profile.userId = identity.id;
             await grantCourseEntitlement(tx, {
               learnerProfileId: profile.id,
               courseId: course.id,
@@ -331,13 +446,13 @@ export async function importCustomersOnboarded(
           action: 'CUSTOMER_ONBOARDED',
           targetType: 'DirectCustomer',
           targetId: customer.id,
-          metadata: { email, learners: seenLearners.size, grants: grantCount, via: 'bulk' },
+          metadata: { email, learners: learnerByName.size, grants: grantCount, via: 'bulk' },
         });
 
         // Send activation email post-commit (non-blocking).
         void sendActivationEmail(email, customer.name, token).catch(() => undefined);
 
-        return { email, learners: seenLearners.size, grants: grantCount };
+        return { email, learners: learnerByName.size, grants: grantCount };
       });
       results.push(result);
       created++;

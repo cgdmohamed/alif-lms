@@ -301,4 +301,98 @@ describe('staff-assisted account onboarding (PR-9)', () => {
       .send({ customerId: create.body.customerId });
     expect(resendAgain.status).toBe(400);
   });
+
+  it('lists ALL customers (including no-order) with real verification status', async () => {
+    const email = `onb-${unique}-h@test.local`;
+    const create = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ name: 'بدون طلب', email, learners: [{ name: 'المتعلم' }] });
+    expect(create.status).toBe(201);
+
+    const list = await request(app)
+      .get('/api/v1/storefront/admin/onboarding/customers?page=1&pageSize=100')
+      .set('Authorization', `Bearer ${financeToken}`);
+    expect(list.status).toBe(200);
+    const items = list.body.items as Array<{ id: string; email: string; emailVerifiedAt: string | null; learnerCount: number }>;
+    const noOrder = items.find((c) => c.email === email);
+    expect(noOrder).toBeTruthy();
+    expect(noOrder?.emailVerifiedAt).toBeNull();
+    expect(noOrder?.learnerCount).toBe(1);
+
+    const verified = items.find((c) => c.email === `onb-${unique}-g@test.local`);
+    expect(verified).toBeTruthy();
+    expect(verified?.emailVerifiedAt).toBeTruthy();
+  });
+
+  it('creates a manual grant from the grants array (not silently ignored)', async () => {
+    const email = `onb-${unique}-i@test.local`;
+    const create = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({
+        name: 'منح مجانية',
+        email,
+        learners: [{ name: 'المتعلم' }],
+        grants: [{ courseId, learnerIndex: 0, periodMonths: 2 }],
+      });
+    expect(create.status).toBe(201);
+    expect(create.body.grantCount).toBe(1);
+    const entitlements = await withSystem((tx) =>
+      tx.courseEntitlement.count({ where: { learnerProfile: { owner: { email } }, courseId, source: 'MANUAL' } }),
+    );
+    expect(entitlements).toBe(1);
+  });
+
+  it('bulk import: repeated learner gets grants for each course row, and >10 learners is rejected', async () => {
+    const csv = [
+      'customer_name,customer_email,learner_name,grade,course_id,period_months',
+      `متعدد, onb-${unique}-j@test.local, نفس المتعلم, الخامس, ${courseId}, 3`,
+      `متعدد, onb-${unique}-j@test.local, نفس المتعلم, الخامس, ${courseId}, 6`,
+    ].join('\n');
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ csv });
+    expect(res.status).toBe(200);
+    expect(res.body.created).toBe(1);
+    const state = await withSystem(async (tx) => {
+      const customer = await tx.directCustomer.findUnique({ where: { email: `onb-${unique}-j@test.local` } });
+      if (!customer) return null;
+      return {
+        profiles: await tx.learnerProfile.count({ where: { ownerId: customer.id } }),
+        entitlements: await tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: customer.id } } }),
+      };
+    });
+    expect(state?.profiles).toBe(1);
+    expect(state?.entitlements).toBe(2);
+
+    const big = ['customer_name,customer_email,learner_name,grade,course_id,period_months'];
+    for (let i = 0; i < 11; i++) big.push(`كبير, onb-${unique}-k@test.local, متعلم ${i}, , , 3`);
+    const over = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ csv: big.join('\n') });
+    expect(over.status).toBe(200);
+    expect(over.body.created).toBe(0);
+    expect(over.body.failed).toBe(1);
+    expect(over.body.errors[0].reason).toContain('الحد');
+    const created = await withSystem((tx) => tx.directCustomer.findUnique({ where: { email: `onb-${unique}-k@test.local` } }));
+    expect(created).toBeNull();
+  });
+
+  it('rejects creating an order for a draft course (purchasability guard)', async () => {
+    await withSystem((tx) => tx.course.update({ where: { id: courseId }, data: { status: 'DRAFT' } }));
+    try {
+      const res = await request(app)
+        .post('/api/v1/storefront/admin/onboarding/create-customer')
+        .set('Authorization', `Bearer ${financeToken}`)
+        .send({ name: 'مسودة', email: `onb-${unique}-draft@test.local`, learners: [{ name: 'متعلم' }], order: { courseId, seats: [{ learnerIndex: 0 }] } });
+      expect(res.status).toBe(400);
+      const created = await withSystem((tx) => tx.directCustomer.findUnique({ where: { email: `onb-${unique}-draft@test.local` } }));
+      expect(created).toBeNull();
+    } finally {
+      await withSystem((tx) => tx.course.update({ where: { id: courseId }, data: { status: 'PUBLISHED' } }));
+    }
+  });
 });

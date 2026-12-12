@@ -11,7 +11,7 @@ type CustomerRow = {
   phone: string | null;
   emailVerifiedAt: string | null;
   createdAt: string;
-  learners: Array<{ id: string; name: string; grade: string | null }>;
+  learnerCount: number;
 };
 
 type CourseOption = { id: string; title: string };
@@ -21,7 +21,10 @@ const CSV_TEMPLATE = `customer_name,customer_email,learner_name,grade,course_id,
 أحمد محمد,ahmed@example.com,ابنته,الثالث,,3
 فاطمة علي,fatima@example.com,نفسها,,,6`;
 
-// formatDate available for future columns: (value) => value ? new Date(value).toLocaleDateString('ar-SA') : '—'
+function formatDate(value: string | null): string {
+  if (!value) return '—';
+  return new Date(value).toLocaleDateString('ar-SA');
+}
 
 export function DirectCustomersPage() {
   const [customers, setCustomers] = useState<CustomerRow[] | null>(null);
@@ -45,19 +48,10 @@ export function DirectCustomersPage() {
 
   const load = useCallback(async () => {
     try {
-      // The admin storefront API has no bulk customer listing yet — the
-      // orders list is the source for now. A dedicated endpoint is future PR work.
-      const ordersResult = await api<{
-        items: Array<{ customer: { id: string; email: string; name: string } }>;
-        totalPages: number;
-      }>('/storefront/admin/orders?page=1&pageSize=100');
-      const seen = new Map<string, { id: string; email: string; name: string }>();
-      for (const order of ordersResult.items) {
-        if (!seen.has(order.customer.id)) seen.set(order.customer.id, order.customer);
-      }
-      setCustomers(Array.from(seen.values()).map((c) => ({
-        ...c, phone: null, emailVerifiedAt: null, createdAt: '', learners: [],
-      })));
+      const result = await api<{ items: CustomerRow[] }>(
+        '/storefront/admin/onboarding/customers?page=1&pageSize=100',
+      );
+      setCustomers(result.items);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل العملاء.');
     }
@@ -171,6 +165,8 @@ export function DirectCustomersPage() {
               <tr>
                 <th className="p-3 text-right font-medium">العميل</th>
                 <th className="p-3 text-right font-medium">البريد</th>
+                <th className="p-3 text-right font-medium">المتعلمون</th>
+                <th className="p-3 text-right font-medium">تاريخ الإنشاء</th>
                 <th className="p-3 text-right font-medium">الحالة</th>
                 <th className="p-3 text-right font-medium">إجراءات</th>
               </tr>
@@ -180,6 +176,8 @@ export function DirectCustomersPage() {
                 <tr key={customer.id} className="border-b">
                   <td className="p-3 font-medium">{customer.name}</td>
                   <td className="p-3" dir="ltr">{customer.email}</td>
+                  <td className="p-3">{customer.learnerCount}</td>
+                  <td className="p-3">{formatDate(customer.createdAt)}</td>
                   <td className="p-3">
                     <Badge variant={customer.emailVerifiedAt ? 'default' : 'secondary'}>
                       {customer.emailVerifiedAt ? 'مُفعّل' : 'بانتظار التفعيل'}

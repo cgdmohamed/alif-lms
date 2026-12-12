@@ -79,7 +79,7 @@ export const createCustomerSchema = z.object({
   grants: z
     .array(
       z.object({
-        courseIndex: z.number().int().min(0).max(9),
+        courseId: z.string().uuid(),
         learnerIndex: z.number().int().min(0).max(9),
         periodMonths: z.number().int().min(1).max(36),
       }),

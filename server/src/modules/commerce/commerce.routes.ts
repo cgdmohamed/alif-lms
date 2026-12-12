@@ -22,6 +22,7 @@ import {
   revokeOrderAccess,
 } from './direct-orders.service.js';
 import {
+  adminListCustomers,
   createCustomerOnboarded,
   importCustomersOnboarded,
   resendActivation,
@@ -192,6 +193,15 @@ adminRouter.post(
 );
 
 // Staff-assisted onboarding (plan v3.2 extension, PR-9).
+adminRouter.get(
+  '/onboarding/customers',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  asyncHandler(async (req, res) => {
+    const page = Math.max(1, Number(req.query.page ?? 1) || 1);
+    const pageSize = Math.min(100, Math.max(1, Number(req.query.pageSize ?? 20) || 20));
+    res.json(await adminListCustomers(page, pageSize));
+  }),
+);
 adminRouter.post(
   '/onboarding/create-customer',
   requirePlatformPermission('INDIVIDUALS_MANAGE'),
