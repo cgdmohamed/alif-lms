@@ -1,15 +1,22 @@
-# سجل التغييرات
+# Changelog
 
 ## Unreleased
 
-- PR-9 — تهيئة حسابات العملاء بمساعدة الموظفين (Onboarding) (#41): تمكين المالية من إنشاء حسابات مشترين/متعلمين نيابةً عنهم دون التسجيل الذاتي، مع إعادة استخدام هوية الأفراد والمستحقات والطلبات النقدية والبريد.
-  - **إنشاء يدوي** (`POST /storefront/admin/onboarding/create-customer`, `INDIVIDUALS_MANAGE`): ينشئ `DirectCustomer` غير مؤكد (بلا كلمة مرور دائمة)، وملفات تعلم (حد 10)، وطلباً نقدياً اختيارياً (`PENDING_PAYMENT`) و/أو منحاً يدوية (`MANUAL` مستقلة عن الطلبات). لا يضع الموظف كلمة مرور ولا يعلّم البريد مؤكداً.
-  - **تفعيل الحساب**: توكن تفعيل مُهشَّر أحادي الاستخدام (48 ساعة، `CustomerEmailToken` purpose=`SET_PASSWORD`) يُرسل بعد الـ commit. صفحة `/individuals/activate` العامة تستدعي `POST /storefront/onboarding/activate` (بلا مصادقة موظف) لتعيين كلمة المرور، وختم `emailVerifiedAt` بإثبات ملكية البريد، وإبطال جلسات المشتري/المتعلم وتوكنات التفعيل المعلّقة الأخرى. الروابط القديمة/المُعاد إرسالها تُرفض بعد التفعيل (حماية من سباق/إعادة استخدام).
-  - **استيراد CSV جماعي** (`POST /storefront/admin/onboarding/import-customers`): تجميع الصفوف بنفس البريد في عميل واحد متعدد المتعلمين، معرفات دورات UUID ثابتة (مع تطبيع حالة الأحرف)، منح اختيارية (`course_id` + `period_months` 1-36)، تحقق صفّي، كشف تكرار الإيميل الموجود، معاملة واحدة لكل عميل، ونتائج نجاح/فشل لكل صف (نمط استيراد طلاب المدارس).
-  - **إعادة إرسال التفعيل** (`POST /storefront/admin/onboarding/resend-activation`): للعميل غير المؤكد فقط.
-  - **لوحة الإدارة**: تبويب «إدارة العملاء» (قسم الأفراد) مع قائمة عملاء حقيقية (ترقيم صفحات، حالة تفعيل فعلية، عدد المتعلمين)، إنشاء حساب، استيراد CSV بقالب قابل للتنزيل، وإعادة إرسال التفعيل. قائمة الدورات تختار كل الصفحات (لا سقف 100).
-  - **سلامة/تشغيل**: فحص قابلية شراء الدورة عند إنشاء الطلب (لا مسودة/مؤرشفة)، تحقق مدة CSV، رفض `course_id` غير UUID كخطأ صفّي دون إجهاض الاستيراد، اكتشاف ترويسة CSV بالتسميات (لا تطابق جزئي للبريد)، واشتراط `STOREFRONT_URL` مطلقاً عند تفعيل SMTP (وتطبيع الفراغ).
-  - **التحقق**: typecheck السيرفر/اللوحة ناجح؛ `tests/individuals-onboarding.test.ts` 16/16.
+- **PR-9 — Staff-assisted individual onboarding (#41):** Finance staff can now create buyer accounts and learner profiles for customers (no self-signup required). This reuses the existing individual identity, entitlements, cash-order, and email systems.
+
+  - **Manual creation** (`POST /storefront/admin/onboarding/create-customer`, `INDIVIDUALS_MANAGE`): Creates an unverified buyer account (no permanent password), one or more learner profiles (up to 10), and optionally a pending cash order (`PENDING_PAYMENT`) and/or manual free-access grants (`MANUAL`, separate from orders). Staff never set a password and never mark an email as verified.
+
+  - **Account activation:** After the account is created, the system emails a hashed, single-use activation link (48-hour expiry, `CustomerEmailToken`, purpose `SET_PASSWORD`). The buyer opens the public `/individuals/activate` page, which calls `POST /storefront/onboarding/activate` (no staff auth) to set their password. Only that token confirms email ownership (`emailVerifiedAt`). Activation also revokes existing customer/learner sessions and consumes any other outstanding activation tokens, so old or resent links can't take over an activated account.
+
+  - **Bulk CSV import** (`POST /storefront/admin/onboarding/import-customers`): Groups rows by email into one customer with multiple learners; uses stable course UUIDs (case-normalized); supports optional grants (`course_id` + `period_months`, 1–36); validates rows; treats an existing email as a per-customer failure (no silent merge); runs one transaction per customer; and returns per-row success/failure results (same pattern as school student import).
+
+  - **Resend activation** (`POST /storefront/admin/onboarding/resend-activation`): Available only for customers who haven't activated yet.
+
+  - **Admin workspace:** Added a “Customer Management” tab under Individuals with a real customer list (pagination, actual activation status, learner count), a create-customer form, CSV import with a downloadable template, and a resend-activation action. The course picker loads all pages (no 100-course limit).
+
+  - **Safety & operations:** Checks course purchasability before creating an order (draft/archived courses can't be sold), validates CSV durations, reports malformed non-UUID `course_id` values as row errors without aborting the whole import, detects CSV headers by column labels (not by matching “email” inside a real address), and requires an absolute `STOREFRONT_URL` when SMTP is configured (blank values are normalized).
+
+  - **Verification:** Server/admin-web typechecks passed; `tests/individuals-onboarding.test.ts` passed (16/16).
 
 - الخطة الموحدة PR-7 — جودة وأمن وانحدار وجاهزية النشر: تشغيل كامل للمجموعة **49 ملفاً: 405 ناجحاً و21 فاشلاً كلها في ملفات `recording-*` بفجوة بيئة سابقة (vitest 4 mock-constructor + ffmpeg)** — أثبتت مطابقة على `main` النظيف قبل دمج أي جزء؛ typecheck للسيرفر واللوحة والموبايل الثلاثة ناجح. **سجل قرارات العمارة**: `docs/adr/README.md` يوثّق 11 قراراً (ADR-001 حتى ADR-011) من المنصة الموحدة إلى مصرف الوصول إلى المستحقات المستقلة إلى سلامة جلسة التحديث — أول توثيق ADR في المستودع. **دليل التشغيل**: `docs/STOREFRONT.md` جديد كامل — نظرة عامة على القناة، جدول متغيرات البيئة، سير عمل المالية اليومي (تأكيد/استرجاع/إيقاف/منح يدوي) خطوة بخطوة، قائمة تحقق النشر، توثيق ZATCA QR بحقول TLV الأربعة، وجدول استكشاف الأخطاء. **README**: قسم جديد «Individuals channel» بجدول متغيرات البيئة الإضافية مع روابط لدليل التشغيل وقرارات العمارة. **ARCHITECTURE.md**: تحديث الفقرة الأولى لتوثيق القناتين (مدارس + أفراد) والمستأجر التوافقي ومصرف الوصول والمستحقات كوقت تشغيل، مع إحالة لـ `docs/adr/` و`docs/STOREFRONT.md`. لا كود جديد في هذا الجزء — توثيق وتحقق وجاهزية فقط.
 

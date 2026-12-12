@@ -227,7 +227,7 @@ The individuals channel shares the same API, dashboard build, and mobile app —
 | `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | Transactional email: buyer email verification, order-paid confirmation with the invoice attached. **SMTP is required for the interactive signup-to-purchase flow** — without it, verification links are captured in-memory (tests only) and cannot be retrieved. See the three local-development options in [`docs/STOREFRONT.md`](docs/STOREFRONT.md#بيئة-التطوير-بدون-smtp). |
 | `STOREFRONT_URL` | Absolute public `http(s)` base URL used in email links (e.g. `https://your-domain`). Required when SMTP is configured; blank falls back to `http://localhost:5173` only for local dev/test. |
 
-- **Staff-assisted onboarding:** finance staff (`INDIVIDUALS_MANAGE`) can create buyer accounts + learner profiles manually or via CSV from the admin workspace (*الأفراد → إدارة العملاء*). The system sends a single-use activation/set-password link (48h); staff never set passwords or mark email verified. See [`docs/STOREFRONT.md`](docs/STOREFRONT.md).
+- **Staff-assisted onboarding:** Finance staff (`INDIVIDUALS_MANAGE`) can create buyer accounts and learner profiles from the admin workspace (*Individuals → Customer Management*), either one at a time or by CSV import. The system emails the buyer a single-use “set your password / activate your account” link (valid for 48 hours). Staff never set passwords and never mark an email as verified. See [`docs/STOREFRONT.md`](docs/STOREFRONT.md).
 
 Mobile app: add `EXPO_PUBLIC_INDIVIDUAL_AUTH=true` to the build environment to show the «متعلم مستقل» login mode. Without it, the app behaves identically to before.
 
