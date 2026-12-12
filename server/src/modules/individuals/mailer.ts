@@ -11,7 +11,9 @@ let transporter: Transporter | null = null;
 const sentForTests: Array<{ to: string; subject: string; url?: string }> = [];
 
 function baseUrl(): string {
-  return (env.STOREFRONT_URL ?? 'http://localhost:5173').replace(/\/+$/, '');
+  const configured = env.STOREFRONT_URL?.trim();
+  const base = configured ? configured : 'http://localhost:5173';
+  return base.replace(/\/+$/, '');
 }
 
 function getTransporter(): Transporter | null {
