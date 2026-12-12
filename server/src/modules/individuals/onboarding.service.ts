@@ -547,20 +547,37 @@ export async function setActivationPassword(input: { token: string; newPassword:
   const tokenHash = hashToken(input.token);
   await withSystem(async (tx) => {
     const stored = await tx.customerEmailToken.findUnique({ where: { tokenHash } });
-    if (!stored || stored.purpose !== 'SET_PASSWORD' || stored.usedAt || stored.expiresAt <= new Date()) {
+    if (!stored || stored.purpose !== 'SET_PASSWORD') {
       throw badRequest('رابط التفعيل غير صالح أو منتهي');
     }
+
+    // Atomically claim the token so concurrent requests with the same token
+    // cannot both proceed (only one update will match an unused, unexpired row).
+    const claimed = await tx.customerEmailToken.updateMany({
+      where: {
+        id: stored.id,
+        purpose: 'SET_PASSWORD',
+        usedAt: null,
+        expiresAt: { gt: new Date() },
+      },
+      data: { usedAt: new Date() },
+    });
+    if (claimed.count !== 1) {
+      throw badRequest('رابط التفعيل غير صالح أو منتهي');
+    }
+
+    // Serialize activation per customer to prevent concurrent different-token
+    // requests from both passing the verified check and overwriting password.
+    await tx.$queryRaw`SELECT id FROM "DirectCustomer" WHERE id = CAST(${stored.customerId} AS uuid) FOR UPDATE`;
     const customer = await tx.directCustomer.findUnique({
       where: { id: stored.customerId },
       select: { id: true, emailVerifiedAt: true },
     });
     if (!customer) throw badRequest('رابط التفعيل غير صالح أو منتهي');
-    // Reject activation once the account is verified so a stale/resent token
-    // cannot overwrite an activated (or recovered) password.
     if (customer.emailVerifiedAt) {
       throw badRequest('الحساب مفعّل بالفعل. استخدم تسجيل الدخول أو استعادة كلمة المرور.');
     }
-    await tx.customerEmailToken.update({ where: { id: stored.id }, data: { usedAt: new Date() } });
+
     // Consume all other outstanding activation tokens for this customer.
     await tx.customerEmailToken.updateMany({
       where: {
@@ -571,13 +588,18 @@ export async function setActivationPassword(input: { token: string; newPassword:
       },
       data: { usedAt: new Date() },
     });
-    await tx.directCustomer.update({
-      where: { id: stored.customerId },
+
+    const activated = await tx.directCustomer.updateMany({
+      where: { id: stored.customerId, emailVerifiedAt: null },
       data: {
         passwordHash: await hashPassword(input.newPassword),
         emailVerifiedAt: new Date(),
       },
     });
+    if (activated.count !== 1) {
+      throw badRequest('الحساب مفعّل بالفعل. استخدم تسجيل الدخول أو استعادة كلمة المرور.');
+    }
+
     // A password change ends every open session (same pattern as resetCustomerPassword).
     await tx.customerRefreshToken.updateMany({
       where: { customerId: stored.customerId, revokedAt: null },
