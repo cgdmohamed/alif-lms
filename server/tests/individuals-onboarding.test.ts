@@ -395,4 +395,51 @@ describe('staff-assisted account onboarding (PR-9)', () => {
       await withSystem((tx) => tx.course.update({ where: { id: courseId }, data: { status: 'PUBLISHED' } }));
     }
   });
+
+  it('manual grants: two grants for the same learnerIndex succeed (identity reused)', async () => {
+    const email = `onb-${unique}-m@test.local`;
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({
+        name: 'Duplicate grants',
+        email,
+        learners: [{ name: 'Learner One' }],
+        grants: [
+          { courseId, learnerIndex: 0, periodMonths: 2 },
+          { courseId, learnerIndex: 0, periodMonths: 3 },
+        ],
+      });
+    expect(res.status).toBe(201);
+    expect(res.body.grantCount).toBe(2);
+    const count = await withSystem((tx) =>
+      tx.courseEntitlement.count({ where: { learnerProfile: { owner: { email } }, courseId, source: 'MANUAL' } }),
+    );
+    expect(count).toBe(2);
+  });
+
+  it('bulk import rejects invalid period_months (negative/malformed) instead of granting', async () => {
+    const csv = [
+      'customer_name,customer_email,learner_name,grade,course_id,period_months',
+      `BadNeg, onb-${unique}-n@test.local, Learner, , ${courseId}, -1`,
+      `BadTxt, onb-${unique}-o@test.local, Learner, , ${courseId}, abc`,
+    ].join('\n');
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ csv });
+    expect(res.status).toBe(200);
+    // no entitlement was created for the invalid months
+    const entN = await withSystem(async (tx) => {
+      const c = await tx.directCustomer.findUnique({ where: { email: `onb-${unique}-n@test.local` } });
+      return c ? tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: c.id } } }) : -1;
+    });
+    const entO = await withSystem(async (tx) => {
+      const c = await tx.directCustomer.findUnique({ where: { email: `onb-${unique}-o@test.local` } });
+      return c ? tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: c.id } } }) : -1;
+    });
+    expect(entN).toBe(0);
+    expect(entO).toBe(0);
+    expect(res.body.errors.some((e) => String(e.reason).includes('مدة الاشتراك غير صالحة'))).toBe(true);
+  });
 });

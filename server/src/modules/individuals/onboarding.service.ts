@@ -206,7 +206,10 @@ export async function createCustomerOnboarded(
 
     // Optional free grants (MANUAL entitlements, separate from any order).
     let grantCount = 0;
-    if (input.grants) {
+    if (input.grants && input.grants.length > 0) {
+      // Ensure each learner identity once. Reusing the returned userId avoids a
+      // unique-email collision when multiple grants target the same learner.
+      const identityByProfile = new Map<string, string>();
       for (const grant of input.grants) {
         const profile = learners[grant.learnerIndex];
         if (!profile) throw badRequest(`المتعلم رقم ${grant.learnerIndex + 1} غير موجود`);
@@ -216,7 +219,12 @@ export async function createCustomerOnboarded(
           select: { id: true, title: true },
         });
         if (!course) throw badRequest(`الدورة غير موجودة: ${grant.courseId}`);
-        await ensureLearnerIdentity(tx, { ...profile, userId: null });
+        let learnerUserId = identityByProfile.get(profile.id) ?? null;
+        if (!learnerUserId) {
+          const identity = await ensureLearnerIdentity(tx, { ...profile, userId: null });
+          learnerUserId = identity.id;
+          identityByProfile.set(profile.id, learnerUserId);
+        }
         const expiresAt = addMonths(new Date(), grant.periodMonths);
         await grantCourseEntitlement(tx, {
           learnerProfileId: profile.id,
@@ -403,7 +411,15 @@ export async function importCustomersOnboarded(
               errors.push({ line: row.line, reason: `الدورة غير موجودة: ${row.courseId}` });
               continue;
             }
-            const months = parseInt(row.periodMonths, 10) || 3;
+            const monthsRaw = (row.periodMonths ?? '').trim();
+            const months = monthsRaw === '' ? 3 : Number(monthsRaw);
+            if (!Number.isInteger(months) || months < 1 || months > 36) {
+              errors.push({
+                line: row.line,
+                reason: `مدة الاشتراك غير صالحة: ${row.periodMonths} (المسموح 1-36 شهر)`,
+              });
+              continue;
+            }
             const expiresAt = addMonths(new Date(), months);
             const identity = await ensureLearnerIdentity(tx, {
               id: profile.id,

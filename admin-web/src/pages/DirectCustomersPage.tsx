@@ -38,6 +38,9 @@ export function DirectCustomersPage() {
   const [importResult, setImportResult] = useState<{
     created: number; failed: number; errors: Array<{ line: number; reason: string }>;
   } | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [total, setTotal] = useState(0);
 
   // Create form state.
   const [form, setForm] = useState({
@@ -46,18 +49,21 @@ export function DirectCustomersPage() {
     courseId: '',
   });
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetPage = 1) => {
     try {
-      const result = await api<{ items: CustomerRow[] }>(
-        '/storefront/admin/onboarding/customers?page=1&pageSize=100',
+      const result = await api<{ items: CustomerRow[]; total: number; page: number; totalPages: number }>(
+        `/storefront/admin/onboarding/customers?page=${targetPage}&pageSize=50`,
       );
       setCustomers(result.items);
+      setPage(result.page);
+      setTotal(result.total);
+      setTotalPages(result.totalPages);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل العملاء.');
     }
   }, []);
 
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(1); }, []);
 
   useEffect(() => {
     api<{ items: CourseOption[] }>('/library/courses?page=1&pageSize=100')
@@ -194,6 +200,19 @@ export function DirectCustomersPage() {
               ))}
             </tbody>
           </table>
+          <div className="flex items-center justify-between border-t p-3 text-sm">
+            <span className="text-muted-foreground">
+              {total} عميل — صفحة {page} من {totalPages}
+            </span>
+            <div className="flex gap-2">
+              <Button size="sm" variant="outline" disabled={page <= 1} onClick={() => void load(page - 1)}>
+                السابق
+              </Button>
+              <Button size="sm" variant="outline" disabled={page >= totalPages} onClick={() => void load(page + 1)}>
+                التالي
+              </Button>
+            </div>
+          </div>
         </div>
       )}
 
