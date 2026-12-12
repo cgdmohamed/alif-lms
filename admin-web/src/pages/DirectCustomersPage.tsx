@@ -66,9 +66,29 @@ export function DirectCustomersPage() {
   useEffect(() => { void load(1); }, []);
 
   useEffect(() => {
-    api<{ items: CourseOption[] }>('/library/courses?page=1&pageSize=100')
-      .then((result) => setCourses(result.items))
-      .catch(() => setCourses([]));
+    // Consume all pages (server caps pageSize at 100) so older purchasable
+    // courses remain selectable in the onboarding order picker.
+    let active = true;
+    const all: CourseOption[] = [];
+    const loadCourses = async () => {
+      let current = 1;
+      let totalPages = 1;
+      do {
+        const result = await api<{ items: CourseOption[]; totalPages: number }>(
+          `/library/courses?page=${current}&pageSize=100`,
+        );
+        all.push(...result.items);
+        totalPages = result.totalPages;
+        current += 1;
+      } while (current <= totalPages);
+      if (active) setCourses(all);
+    };
+    void loadCourses().catch(() => {
+      if (active) setCourses([]);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const createCustomer = async () => {

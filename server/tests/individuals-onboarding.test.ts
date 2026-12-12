@@ -503,4 +503,23 @@ describe('staff-assisted account onboarding (PR-9)', () => {
     const good = await withSystem((tx) => tx.directCustomer.findUnique({ where: { email: `onb-${unique}-r@test.local` } }));
     expect(good).toBeTruthy();
   });
+
+  it('bulk import accepts mixed-case course UUIDs for grants', async () => {
+    const csv = [
+      'customer_name,customer_email,learner_name,grade,course_id,period_months',
+      `Case, onb-${unique}-s@test.local, Learner, , ${courseId.toUpperCase()}, 3`,
+    ].join('\n');
+    const res = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ csv });
+    expect(res.status).toBe(200);
+    expect(res.body.created).toBe(1);
+    expect(res.body.errors).toHaveLength(0);
+    const entitlements = await withSystem(async (tx) => {
+      const c = await tx.directCustomer.findUnique({ where: { email: `onb-${unique}-s@test.local` } });
+      return c ? tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: c.id }, courseId } }) : -1;
+    });
+    expect(entitlements).toBe(1);
+  });
 });

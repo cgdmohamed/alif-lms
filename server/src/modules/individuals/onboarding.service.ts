@@ -330,7 +330,15 @@ export async function importCustomersOnboarded(
       continue;
     }
     const key = email.toLowerCase();
-    const row: CsvRow = { name, email: key, learnerName, grade: grade ?? '', courseId: courseId ?? '', periodMonths: periodMonths ?? '3', line: index + 2 };
+    const row: CsvRow = {
+      name,
+      email: key,
+      learnerName,
+      grade: grade ?? '',
+      courseId: (courseId ?? '').toLowerCase(),
+      periodMonths: periodMonths ?? '3',
+      line: index + 2,
+    };
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);
   }
@@ -349,13 +357,13 @@ export async function importCustomersOnboarded(
         invalidCourseIdRows.add(row.line);
         continue;
       }
-      courseIds.add(row.courseId);
+      courseIds.add(row.courseId.toLowerCase());
     }
   }
   const courses = courseIds.size > 0
     ? await withSystem((tx) => tx.course.findMany({ where: { id: { in: [...courseIds] } }, select: { id: true, title: true, status: true } }))
     : [];
-  const courseById = new Map(courses.map((c) => [c.id, c]));
+  const courseById = new Map(courses.map((c) => [c.id.toLowerCase(), c]));
 
   const results: Array<{ email: string; learners: number; grants: number }> = [];
   let created = 0;
