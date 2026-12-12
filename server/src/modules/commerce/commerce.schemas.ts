@@ -52,6 +52,60 @@ export const manualGrantSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
+export const createCustomerSchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  email: z.string().email(),
+  phone: z.string().trim().max(30).optional(),
+  learners: z
+    .array(
+      z.object({
+        name: z.string().trim().min(2).max(80),
+        grade: z.string().trim().max(50).optional(),
+      }),
+    )
+    .min(1, 'أضف متعلماً واحداً على الأقل')
+    .max(10),
+  /// Optional: create a pending cash order for specific seats.
+  order: z
+    .object({
+      courseId: z.string().uuid(),
+      seats: z
+        .array(z.object({ learnerIndex: z.number().int().min(0).max(9) }))
+        .min(1)
+        .max(10),
+    })
+    .optional(),
+  /// Optional: grant free access (MANUAL entitlements, no order row).
+  grants: z
+    .array(
+      z.object({
+        courseId: z.string().uuid(),
+        learnerIndex: z.number().int().min(0).max(9),
+        periodMonths: z.number().int().min(1).max(36),
+      }),
+    )
+    .max(10)
+    .optional(),
+});
+
+export const importCustomersSchema = z.object({
+  csv: z.string().min(1, 'املأ ملف CSV أولاً'),
+});
+
+export const setActivationPasswordSchema = z.object({
+  token: z.string().min(16),
+  newPassword: z.string().min(8).max(72),
+});
+
+export const resendActivationSchema = z.object({
+  customerId: z.string().uuid(),
+});
+
+export type CreateCustomerInput = z.infer<typeof createCustomerSchema>;
+export type ImportCustomersInput = z.infer<typeof importCustomersSchema>;
+export type SetActivationPasswordInput = z.infer<typeof setActivationPasswordSchema>;
+export type ResendActivationInput = z.infer<typeof resendActivationSchema>;
+
 export const adminOrdersQuerySchema = z.object({
   status: z.string().optional(),
   courseId: z.string().uuid().optional(),

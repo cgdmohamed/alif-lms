@@ -214,7 +214,11 @@ Back up the database and upload volumes, protect your S3 data with a lifecycle p
 
 ### Individuals channel («ألف للأفراد»)
 
-The individuals channel shares the same API, dashboard build, and mobile app — no separate deployment. Set these additional environment variables:
+The individuals channel shares the same API, dashboard build, and mobile app — no separate deployment.
+
+**Single-server (`deploy/deploy.sh`):** add the variables below to `deploy/.env` — the compose file (`deploy/docker-compose.prod.yml`) maps them into the API container automatically.
+
+**Coolify:** add each variable in the Coolify application's runtime environment for the `api` service. The Docker container only reads `process.env`; it never mounts `server/.env`.
 
 | Variable | Used for |
 | --- | --- |
