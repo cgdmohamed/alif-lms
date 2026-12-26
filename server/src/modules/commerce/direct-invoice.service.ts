@@ -67,6 +67,7 @@ export type DirectInvoiceData = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
+  DRAFT: 'مسودة',
   PENDING_PAYMENT: 'بانتظار الدفع',
   PAID: 'مدفوعة',
   CANCELLED: 'ملغاة',

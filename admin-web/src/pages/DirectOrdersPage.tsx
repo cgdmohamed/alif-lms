@@ -7,15 +7,15 @@ import {
 type DirectOrderDto = {
   id: string;
   number: string;
-  status: 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'REFUNDED' | 'REVOKED';
-  kind: 'PURCHASE' | 'RENEWAL';
+  status: 'DRAFT' | 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'REFUNDED' | 'REVOKED';
+  kind: 'PURCHASE' | 'RENEWAL' | 'GIFT';
   quantity: number;
   unitPriceHalalas: number;
   vatBasisPoints: number;
   vatAmountHalalas: number;
   totalHalalas: number;
   periodMonths: number;
-  paymentMethod: 'CASH';
+  paymentMethod: 'CASH' | 'GIFT';
   paymentNote: string | null;
   receiptRef: string | null;
   invoiceNumber: string | null;
@@ -36,6 +36,7 @@ type DirectOrderDto = {
 };
 
 const STATUS_LABEL: Record<string, string> = {
+  DRAFT: 'مسودة',
   PENDING_PAYMENT: 'بانتظار الدفع',
   PAID: 'مدفوعة',
   CANCELLED: 'ملغاة',
@@ -44,6 +45,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
+  DRAFT: 'outline',
   PENDING_PAYMENT: 'secondary',
   PAID: 'default',
   CANCELLED: 'outline',
@@ -54,6 +56,30 @@ const STATUS_VARIANT: Record<string, 'default' | 'secondary' | 'destructive' | '
 const KIND_LABEL: Record<string, string> = {
   PURCHASE: 'شراء',
   RENEWAL: 'تجديد',
+  GIFT: 'هدية',
+};
+
+type ManualMode = 'DRAFT' | 'PENDING_PAYMENT' | 'PAID' | 'GIFT';
+
+const MANUAL_MODES: Array<{ value: ManualMode; label: string; hint: string }> = [
+  { value: 'DRAFT', label: 'مسودة (غير مدفوعة)', hint: 'تُحفظ للمراجعة فقط، بلا وصول أو فاتورة.' },
+  { value: 'PENDING_PAYMENT', label: 'بانتظار الدفع', hint: 'تُسجّل بلا وصول حتى تأكيد الدفع من المبيعات.' },
+  { value: 'PAID', label: 'مدفوعة', hint: 'تأكيد نقدي فوري مع فاتورة وإتاحة الوصول مباشرة.' },
+  { value: 'GIFT', label: 'هدية', hint: 'بلا مبلغ أو فاتورة أو ضريبة — تمنح وصولاً مباشراً للمقاعد المختارة.' },
+];
+
+const isUnpaid = (status: DirectOrderDto['status']) =>
+  status === 'DRAFT' || status === 'PENDING_PAYMENT';
+
+type CustomerOption = { id: string; name: string; email: string };
+type LearnerOption = { id: string; name: string; grade: string | null };
+type CourseOption = {
+  id: string;
+  title: string;
+  status: string;
+  directPurchaseEnabled?: boolean;
+  directPriceHalalas?: number | null;
+  directPeriodMonths?: number | null;
 };
 
 function formatSar(halalas: number): string {
@@ -67,6 +93,7 @@ function formatDate(value: string | null): string {
 export function DirectOrdersPage() {
   const [orders, setOrders] = useState<DirectOrderDto[] | null>(null);
   const [status, setStatus] = useState('');
+  const [kindFilter, setKindFilter] = useState('');
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [error, setError] = useState<string | null>(null);
@@ -76,11 +103,23 @@ export function DirectOrdersPage() {
   const [confirmRef, setConfirmRef] = useState('');
   const [refundReason, setRefundReason] = useState('');
   const [revokeReason, setRevokeReason] = useState('');
+  const [manualOpen, setManualOpen] = useState(false);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [courses, setCourses] = useState<CourseOption[]>([]);
+  const [manualCustomerId, setManualCustomerId] = useState('');
+  const [manualCourseId, setManualCourseId] = useState('');
+  const [manualLearners, setManualLearners] = useState<LearnerOption[]>([]);
+  const [manualSeats, setManualSeats] = useState<string[]>([]);
+  const [manualMode, setManualMode] = useState<ManualMode>('PAID');
+  const [manualPeriodMonths, setManualPeriodMonths] = useState('');
+  const [manualNote, setManualNote] = useState('');
+  const [manualReceiptRef, setManualReceiptRef] = useState('');
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (targetPage = page) => {
     try {
-      const query = new URLSearchParams({ page: String(page), pageSize: '20' });
+      const query = new URLSearchParams({ page: String(targetPage), pageSize: '20' });
       if (status) query.set('status', status);
+      if (kindFilter) query.set('kind', kindFilter);
       const result = await api<{ items: DirectOrderDto[]; totalPages: number }>(
         `/storefront/admin/orders?${query.toString()}`,
       );
@@ -89,7 +128,7 @@ export function DirectOrdersPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر تحميل الطلبات.');
     }
-  }, [page, status]);
+  }, [page, status, kindFilter]);
 
   useEffect(() => { void load(); }, [load]);
 
@@ -122,22 +161,144 @@ export function DirectOrdersPage() {
     }
   };
 
+  const openManual = async () => {
+    setError(null);
+    setManualOpen(true);
+    try {
+      const allCustomers: CustomerOption[] = [];
+      let current = 1;
+      let totalPages = 1;
+      do {
+        const result = await api<{ items: CustomerOption[]; totalPages: number }>(
+          `/storefront/admin/onboarding/customers?page=${current}&pageSize=100`,
+        );
+        allCustomers.push(...result.items);
+        totalPages = result.totalPages;
+        current += 1;
+      } while (current <= totalPages);
+      setCustomers(allCustomers);
+
+      const allCourses: CourseOption[] = [];
+      current = 1;
+      totalPages = 1;
+      do {
+        const result = await api<{ items: CourseOption[]; totalPages: number }>(
+          `/library/courses?page=${current}&pageSize=100`,
+        );
+        allCourses.push(...result.items);
+        totalPages = result.totalPages;
+        current += 1;
+      } while (current <= totalPages);
+      setCourses(allCourses.filter((course) => (
+        course.status === 'PUBLISHED'
+        && course.directPurchaseEnabled
+        && course.directPriceHalalas != null
+        && course.directPeriodMonths != null
+      )));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر تحميل بيانات المبيعة اليدوية.');
+    }
+  };
+
+  useEffect(() => {
+    if (!manualCustomerId) {
+      setManualLearners([]);
+      setManualSeats([]);
+      return;
+    }
+    let active = true;
+    api<LearnerOption[]>(`/storefront/admin/onboarding/customers/${manualCustomerId}/learners`)
+      .then((rows) => {
+        if (active) {
+          setManualLearners(rows);
+          setManualSeats(rows.map((row) => row.id));
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err instanceof Error ? err.message : 'تعذر تحميل ملفات التعلم.');
+      });
+    return () => { active = false; };
+  }, [manualCustomerId]);
+
+  const closeManual = () => {
+    setManualOpen(false);
+    setManualCustomerId('');
+    setManualCourseId('');
+    setManualLearners([]);
+    setManualSeats([]);
+    setManualMode('PAID');
+    setManualPeriodMonths('');
+    setManualNote('');
+    setManualReceiptRef('');
+  };
+
+  const submitManual = async () => {
+    if (busy || !manualCustomerId || !manualCourseId || manualSeats.length === 0) return;
+    if (manualMode === 'GIFT' && manualPeriodMonths && !/^\d+$/.test(manualPeriodMonths.trim())) {
+      setError('أدخل عدد الأشهر كرقم صحيح.');
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api('/storefront/admin/orders/manual', {
+        method: 'POST',
+        body: {
+          mode: manualMode,
+          customerId: manualCustomerId,
+          courseId: manualCourseId,
+          seats: manualSeats.map((learnerProfileId) => ({ learnerProfileId })),
+          ...(manualMode === 'GIFT' && manualPeriodMonths.trim()
+            ? { periodMonths: Number(manualPeriodMonths.trim()) }
+            : {}),
+          ...((manualMode === 'PAID' || manualMode === 'GIFT') && manualNote.trim()
+            ? { paymentNote: manualNote.trim() }
+            : {}),
+          ...(manualMode === 'PAID' && manualReceiptRef.trim()
+            ? { receiptRef: manualReceiptRef.trim() }
+            : {}),
+        },
+      });
+      closeManual();
+      setPage(1);
+      await load(1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'تعذر إنشاء المبيعة.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">المبيعات المباشرة</h1>
-        <NativeSelect
-          value={status}
-          onChange={(e) => { setStatus(e.target.value); setPage(1); }}
-          className="w-40"
-        >
-          <option value="">كل الحالات</option>
-          <option value="PENDING_PAYMENT">بانتظار الدفع</option>
-          <option value="PAID">مدفوعة</option>
-          <option value="CANCELLED">ملغاة</option>
-          <option value="REFUNDED">مسترجعة</option>
-          <option value="REVOKED">موقوفة</option>
-        </NativeSelect>
+      <div className="flex items-center justify-between gap-3">
+        <h1 className="text-2xl font-bold">المبيعات</h1>
+        <div className="flex items-center gap-2">
+          <NativeSelect
+            value={status}
+            onChange={(e) => { setStatus(e.target.value); setPage(1); }}
+            className="w-40"
+          >
+            <option value="">كل الحالات</option>
+            <option value="DRAFT">مسودة</option>
+            <option value="PENDING_PAYMENT">بانتظار الدفع</option>
+            <option value="PAID">مدفوعة</option>
+            <option value="CANCELLED">ملغاة</option>
+            <option value="REFUNDED">مسترجعة</option>
+            <option value="REVOKED">موقوفة</option>
+          </NativeSelect>
+          <NativeSelect
+            value={kindFilter}
+            onChange={(e) => { setKindFilter(e.target.value); setPage(1); }}
+            className="w-36"
+          >
+            <option value="">كل الأنواع</option>
+            <option value="PURCHASE">شراء</option>
+            <option value="RENEWAL">تجديد</option>
+            <option value="GIFT">هدية</option>
+          </NativeSelect>
+          <Button size="sm" onClick={() => void openManual()}>إضافة مبيعة</Button>
+        </div>
       </div>
 
       {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
@@ -176,13 +337,16 @@ export function DirectOrdersPage() {
                   <td className="p-3 text-center">{order.quantity}</td>
                   <td className="p-3">{formatSar(order.totalHalalas)}</td>
                   <td className="p-3">
-                    <Badge variant={STATUS_VARIANT[order.status] ?? 'outline'}>
-                      {STATUS_LABEL[order.status] ?? order.status}
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-1">
+                      <Badge variant={STATUS_VARIANT[order.status] ?? 'outline'}>
+                        {STATUS_LABEL[order.status] ?? order.status}
+                      </Badge>
+                      {order.kind === 'GIFT' ? <Badge variant="secondary">هدية</Badge> : null}
+                    </div>
                   </td>
                   <td className="p-3 text-xs">{formatDate(order.createdAt)}</td>
                   <td className="p-3" onClick={(e) => e.stopPropagation()}>
-                    {order.status === 'PENDING_PAYMENT' ? (
+                    {isUnpaid(order.status) ? (
                       <Button
                         size="sm"
                         disabled={busy}
@@ -190,7 +354,7 @@ export function DirectOrdersPage() {
                       >
                         تأكيد الدفع
                       </Button>
-                    ) : order.status === 'PAID' && order.invoiceNumber ? (
+                    ) : order.status === 'PAID' && order.kind !== 'GIFT' && order.invoiceNumber ? (
                       <Button
                         size="sm"
                         variant="outline"
@@ -226,7 +390,7 @@ export function DirectOrdersPage() {
           onClose={() => setSelected(null)}
           footer={
             <div className="flex flex-wrap gap-2">
-              {selected.status === 'PENDING_PAYMENT' ? (
+              {isUnpaid(selected.status) ? (
                 <>
                   <Button
                     disabled={busy}
@@ -248,7 +412,7 @@ export function DirectOrdersPage() {
               ) : null}
               {selected.status === 'PAID' ? (
                 <>
-                  {selected.invoiceNumber ? (
+                  {selected.invoiceNumber && selected.kind !== 'GIFT' ? (
                     <Button
                       variant="outline"
                       disabled={busy}
@@ -257,13 +421,15 @@ export function DirectOrdersPage() {
                       تنزيل الفاتورة
                     </Button>
                   ) : null}
-                  <Button
-                    variant="destructive"
-                    disabled={busy || !refundReason.trim()}
-                    onClick={() => void action(selected.id, 'refund', { refundReason })}
-                  >
-                    استرجاع
-                  </Button>
+                  {selected.kind !== 'GIFT' ? (
+                    <Button
+                      variant="destructive"
+                      disabled={busy || !refundReason.trim()}
+                      onClick={() => void action(selected.id, 'refund', { refundReason })}
+                    >
+                      استرجاع
+                    </Button>
+                  ) : null}
                   <Button
                     variant="destructive"
                     disabled={busy || !revokeReason.trim()}
@@ -320,7 +486,7 @@ export function DirectOrdersPage() {
             </div>
 
             {/* Action inputs */}
-            {selected.status === 'PENDING_PAYMENT' ? (
+            {isUnpaid(selected.status) ? (
               <div className="space-y-2 border-t pt-3">
                 <Field label="ملاحظة الدفع (اختياري)">
                   <Input
@@ -340,13 +506,15 @@ export function DirectOrdersPage() {
             ) : null}
             {selected.status === 'PAID' ? (
               <div className="space-y-2 border-t pt-3">
-                <Field label="سبب الاسترجاع">
-                  <Input
-                    value={refundReason}
-                    onChange={(e) => setRefundReason(e.target.value)}
-                    placeholder="مثال: طلب المشتري"
-                  />
-                </Field>
+                {selected.kind !== 'GIFT' ? (
+                  <Field label="سبب الاسترجاع">
+                    <Input
+                      value={refundReason}
+                      onChange={(e) => setRefundReason(e.target.value)}
+                      placeholder="مثال: طلب المشتري"
+                    />
+                  </Field>
+                ) : null}
                 <Field label="سبب إيقاف الوصول (بلا استرجاع)">
                   <Input
                     value={revokeReason}
@@ -355,6 +523,126 @@ export function DirectOrdersPage() {
                   />
                 </Field>
               </div>
+            ) : null}
+          </div>
+        </Modal>
+      ) : null}
+
+      {/* Manual order modal */}
+      {manualOpen ? (
+        <Modal
+          title="إضافة مبيعة"
+          onClose={closeManual}
+          footer={
+            <Button
+              disabled={busy || !manualCustomerId || !manualCourseId || manualSeats.length === 0}
+              onClick={() => void submitManual()}
+            >
+              {busy ? 'جارٍ الحفظ...' : 'تأكيد المبيعة'}
+            </Button>
+          }
+        >
+          <div className="space-y-3">
+            <fieldset className="space-y-2">
+              <legend className="text-sm font-medium">نوع التسجيل</legend>
+              {MANUAL_MODES.map((option) => (
+                <label
+                  key={option.value}
+                  className="flex cursor-pointer items-start gap-2 rounded-md border p-2 text-sm"
+                >
+                  <input
+                    type="radio"
+                    name="manual-mode"
+                    value={option.value}
+                    checked={manualMode === option.value}
+                    onChange={() => setManualMode(option.value)}
+                    className="mt-0.5"
+                  />
+                  <span>
+                    <span className="font-medium">{option.label}</span>
+                    <span className="block text-xs text-muted-foreground">{option.hint}</span>
+                  </span>
+                </label>
+              ))}
+            </fieldset>
+            <Field label="المشتري">
+              <NativeSelect
+                value={manualCustomerId}
+                onChange={(e) => setManualCustomerId(e.target.value)}
+              >
+                <option value="">— اختر المشتري —</option>
+                {customers.map((customer) => (
+                  <option key={customer.id} value={customer.id}>
+                    {customer.name} ({customer.email})
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+            <Field label="الدورة">
+              <NativeSelect
+                value={manualCourseId}
+                onChange={(e) => setManualCourseId(e.target.value)}
+              >
+                <option value="">— اختر الدورة —</option>
+                {courses.map((course) => (
+                  <option key={course.id} value={course.id}>{course.title}</option>
+                ))}
+              </NativeSelect>
+            </Field>
+            {manualCustomerId ? (
+              <div className="space-y-1">
+                <p className="text-sm font-medium">ملفات التعلم (المقاعد)</p>
+                {manualLearners.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">لا توجد ملفات تعلم لهذا المشتري.</p>
+                ) : (
+                  manualLearners.map((learner) => (
+                    <label key={learner.id} className="flex items-center gap-2 rounded-md border p-2 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={manualSeats.includes(learner.id)}
+                        onChange={(e) => setManualSeats(
+                          e.target.checked
+                            ? [...manualSeats, learner.id]
+                            : manualSeats.filter((id) => id !== learner.id),
+                        )}
+                      />
+                      <span>{learner.name}</span>
+                      {learner.grade ? (
+                        <span className="text-xs text-muted-foreground">({learner.grade})</span>
+                      ) : null}
+                    </label>
+                  ))
+                )}
+              </div>
+            ) : null}
+            {manualMode === 'GIFT' ? (
+              <Field label="مدة الهدية بالأشهر (اختياري — الافتراضي مدة الدورة)">
+                <Input
+                  value={manualPeriodMonths}
+                  onChange={(e) => setManualPeriodMonths(e.target.value)}
+                  placeholder={courses.find((c) => c.id === manualCourseId)?.directPeriodMonths
+                    ? String(courses.find((c) => c.id === manualCourseId)?.directPeriodMonths)
+                    : 'مثال: 3'}
+                />
+              </Field>
+            ) : null}
+            {(manualMode === 'PAID' || manualMode === 'GIFT') ? (
+              <Field label={manualMode === 'GIFT' ? 'ملاحظة الهدية (اختياري)' : 'ملاحظة الدفع (اختياري)'}>
+                <Input
+                  value={manualNote}
+                  onChange={(e) => setManualNote(e.target.value)}
+                  placeholder={manualMode === 'GIFT' ? 'مثال: هدية أصحاب المصلحة' : 'مثال: استلام نقدي في المقر'}
+                />
+              </Field>
+            ) : null}
+            {manualMode === 'PAID' ? (
+              <Field label="مرجع الاستلام (اختياري)">
+                <Input
+                  value={manualReceiptRef}
+                  onChange={(e) => setManualReceiptRef(e.target.value)}
+                  placeholder="مثال: RCP-001"
+                />
+              </Field>
             ) : null}
           </div>
         </Modal>

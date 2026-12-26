@@ -14,6 +14,7 @@ import {
   cancelOrder,
   confirmOrderPayment,
   createDirectOrder,
+  createManualOrder,
   createRenewalOrder,
   getMyOrder,
   listMyOrders,
@@ -22,6 +23,7 @@ import {
   revokeOrderAccess,
 } from './direct-orders.service.js';
 import {
+  adminListCustomerLearners,
   adminListCustomers,
   createCustomerOnboarded,
   importCustomersOnboarded,
@@ -37,6 +39,7 @@ import {
   createRenewalOrderSchema,
   importCustomersSchema,
   manualGrantSchema,
+  manualOrderSchema,
   refundOrderSchema,
   resendActivationSchema,
   revokeOrderSchema,
@@ -152,6 +155,14 @@ adminRouter.get(
   }),
 );
 adminRouter.post(
+  '/orders/manual',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(manualOrderSchema),
+  asyncHandler(async (req, res) => {
+    res.status(201).json(await createManualOrder(staff(req).userId, req.body));
+  }),
+);
+adminRouter.post(
   '/orders/:id/confirm-payment',
   requirePlatformPermission('INDIVIDUALS_MANAGE'),
   validate(confirmPaymentSchema),
@@ -216,6 +227,13 @@ adminRouter.post(
   validate(importCustomersSchema),
   asyncHandler(async (req, res) => {
     res.json(await importCustomersOnboarded(staff(req).userId, req.body));
+  }),
+);
+adminRouter.get(
+  '/onboarding/customers/:customerId/learners',
+  requirePlatformPermission('INDIVIDUALS_READ'),
+  asyncHandler(async (req, res) => {
+    res.json(await adminListCustomerLearners(req.params.customerId));
   }),
 );
 adminRouter.post(

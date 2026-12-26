@@ -121,7 +121,7 @@ export function DirectLearnersPage() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-2xl font-bold">متعلمو الأفراد</h1>
+      <h1 className="text-2xl font-bold">الأفراد</h1>
 
       {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
 

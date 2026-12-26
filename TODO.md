@@ -34,4 +34,6 @@ Key invariants (security/data integrity — never simplify away): individual aut
 
 Deferred out of the initial release: Moyasar & online payment attempts, webhooks + automated reconciliation, automated refunds, coupons & marketing codes, accountless redemption + guest accounts, abandoned-checkout reminders, buyer notification center, conversion tracking (pixels/UTM/sale events), sales reports.
 
-Next action: owner gives the go → start PR-1 (`pr-1-identity-profiles`) → stop at its PR for review.
+Post-merge ops (main): admin «المبيعات» supports 4 manual order modes (مسودة/DRAFT, بانتظار الدفع/PENDING_PAYMENT, مدفوعة/PAID, هدية/GIFT). Gifts are zero-value tracked rows (no invoice/VAT) granting MANUAL entitlements; sales-report revenue rule = `status=PAID AND kind!=GIFT` (DRAFT/PENDING/GIFT/CANCELLED/REFUNDED/REVOKED never count as revenue). Additive migration `20261224000000_draft_gift_orders` applied.
+
+Next action: owner reviews/merges PR-9 (#41). PR-8 Moyasar remains deferred by design.

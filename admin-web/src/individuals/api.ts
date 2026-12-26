@@ -53,15 +53,15 @@ export type StorefrontCourse = {
 export type DirectOrder = {
   id: string;
   number: string;
-  status: 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'REFUNDED' | 'REVOKED';
-  kind: 'PURCHASE' | 'RENEWAL';
+  status: 'DRAFT' | 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'REFUNDED' | 'REVOKED';
+  kind: 'PURCHASE' | 'RENEWAL' | 'GIFT';
   quantity: number;
   unitPriceHalalas: number;
   vatBasisPoints: number;
   vatAmountHalalas: number;
   totalHalalas: number;
   periodMonths: number;
-  paymentMethod: 'CASH';
+  paymentMethod: 'CASH' | 'GIFT';
   paymentNote: string | null;
   receiptRef: string | null;
   invoiceNumber: string | null;

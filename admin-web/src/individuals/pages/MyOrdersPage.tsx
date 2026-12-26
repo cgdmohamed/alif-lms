@@ -6,6 +6,7 @@ import {
 import { navigate } from '../IndividualsApp';
 
 const STATUS_LABEL: Record<string, string> = {
+  DRAFT: 'مسودة',
   PENDING_PAYMENT: 'بانتظار الدفع',
   PAID: 'مدفوعة',
   CANCELLED: 'ملغاة',
@@ -14,6 +15,7 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const STATUS_COLOR: Record<string, string> = {
+  DRAFT: 'bg-gray-100 text-gray-600',
   PENDING_PAYMENT: 'bg-amber-100 text-amber-800',
   PAID: 'bg-green-100 text-green-800',
   CANCELLED: 'bg-gray-100 text-gray-600',

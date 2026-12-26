@@ -52,6 +52,21 @@ export const manualGrantSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
+/** Staff-recorded order for an existing customer in one of four modes. */
+export const manualOrderSchema = z.object({
+  mode: z.enum(['DRAFT', 'PENDING_PAYMENT', 'PAID', 'GIFT']),
+  customerId: z.string().uuid(),
+  courseId: z.string().uuid(),
+  seats: z
+    .array(z.object({ learnerProfileId: z.string().uuid() }))
+    .min(1, 'مقعد واحد على الأقل')
+    .max(10, 'لا يمكن بيع أكثر من 10 مقاعد في الطلب'),
+  /** Gift access duration; defaults to the course's directPeriodMonths. */
+  periodMonths: z.number().int().min(1).max(36).optional(),
+  paymentNote: z.string().trim().max(500).optional(),
+  receiptRef: z.string().trim().max(120).optional(),
+});
+
 export const createCustomerSchema = z.object({
   name: z.string().trim().min(2).max(120),
   email: z.string().email(),
@@ -107,7 +122,8 @@ export type SetActivationPasswordInput = z.infer<typeof setActivationPasswordSch
 export type ResendActivationInput = z.infer<typeof resendActivationSchema>;
 
 export const adminOrdersQuerySchema = z.object({
-  status: z.string().optional(),
+  status: z.enum(['DRAFT', 'PENDING_PAYMENT', 'PAID', 'CANCELLED', 'REFUNDED', 'REVOKED']).optional(),
+  kind: z.enum(['PURCHASE', 'RENEWAL', 'GIFT']).optional(),
   courseId: z.string().uuid().optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
@@ -122,4 +138,5 @@ export type CancelOrderInput = z.infer<typeof cancelOrderSchema>;
 export type RefundOrderInput = z.infer<typeof refundOrderSchema>;
 export type RevokeOrderInput = z.infer<typeof revokeOrderSchema>;
 export type ManualGrantInput = z.infer<typeof manualGrantSchema>;
+export type ManualOrderInput = z.infer<typeof manualOrderSchema>;
 export type AdminOrdersQuery = z.infer<typeof adminOrdersQuerySchema>;

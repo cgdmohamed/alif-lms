@@ -8,6 +8,7 @@ import {
   buildZatcaQrPayload,
   buildDirectInvoicePdf,
 } from '../src/modules/commerce/direct-invoice.service.js';
+import { isRevenueOrder, sumRevenue } from '../src/modules/commerce/direct-orders.service.js';
 import { ensureDirectSchool } from '../src/modules/individuals/direct-school.js';
 import { setIndividualsEnabledForTests } from '../src/modules/individuals/individuals.constants.js';
 import { generateStudentCode } from '../src/utils/student-code.js';
@@ -26,6 +27,7 @@ let periodMonths = 3;
 let financeEmail = `finance-${unique}@test.local`;
 let financeToken = '';
 let customerEmail = `buy-${unique}@test.local`;
+let customerId = '';
 let customerToken = '';
 let customerProfileA = '';
 let customerProfileB = '';
@@ -118,7 +120,7 @@ beforeAll(async () => {
     });
 
     // The buyer + two learner profiles.
-    await tx.directCustomer.create({
+    const customer = await tx.directCustomer.create({
       data: {
         email: customerEmail,
         name: 'مشترٍ نقدي',
@@ -128,6 +130,7 @@ beforeAll(async () => {
         policyAcceptedAt: new Date(),
       },
     });
+    customerId = customer.id;
   });
 
   financeToken = await loginStaff(financeEmail, 'Finance123!');
@@ -153,6 +156,9 @@ afterAll(async () => {
     });
     await tx.courseEntitlement.deleteMany({
       where: { grantKey: { startsWith: 'manual:' }, learnerProfile: { owner: { email: customerEmail } } },
+    });
+    await tx.courseEntitlement.deleteMany({
+      where: { grantKey: { startsWith: 'gift:' }, learnerProfile: { owner: { email: customerEmail } } },
     });
     await tx.directOrderSeat.deleteMany({
       where: { order: { customer: { email: customerEmail } } },
@@ -539,7 +545,7 @@ describe('individuals commerce (unified plan PR-3)', () => {
     // The customer's own PAID order (the renewal) has an invoice.
     const renewal = await withSystem((tx) =>
       tx.directOrder.findFirst({
-        where: { customer: { email: customerEmail }, status: 'PAID' },
+        where: { customer: { email: customerEmail }, status: 'PAID', invoiceNumber: { not: null } },
         orderBy: { createdAt: 'desc' },
       }),
     );
@@ -636,6 +642,228 @@ describe('individuals commerce (unified plan PR-3)', () => {
     await expect(
       withSystem((tx) => tx.directCustomer.delete({ where: { id: customer.id } })),
     ).rejects.toThrow();
+  });
+
+  it('staff can list a customer learner profiles and record a manual paid sale', async () => {
+
+    const learners = await request(app)
+      .get(`/api/v1/storefront/admin/onboarding/customers/${customerId}/learners`)
+      .set('Authorization', `Bearer ${financeToken}`);
+    expect(learners.status).toBe(200);
+    const learnerIds = learners.body.map((row: { id: string }) => row.id);
+    expect(learnerIds).toContain(customerProfileA);
+    expect(learnerIds).toContain(customerProfileB);
+    const missing = await request(app)
+      .get(`/api/v1/storefront/admin/onboarding/customers/${randomUUID()}/learners`)
+      .set('Authorization', `Bearer ${financeToken}`);
+    expect(missing.status).toBe(404);
+
+    // Buyer cannot call staff endpoints.
+    const forbidden = await request(app)
+      .post('/api/v1/storefront/admin/orders/manual')
+      .set('Authorization', `Bearer ${customerToken}`)
+      .send({ mode: 'PAID', customerId, courseId, seats: [{ learnerProfileId: customerProfileA }] });
+    expect(forbidden.status).toBe(401);
+
+    // Foreign learner profile cannot be sold to this customer.
+    const otherEmail = `other-buyer-${unique}@test.local`;
+    await createVerifiedCustomer(otherEmail);
+    const foreignProfile = await request(app)
+      .post('/api/v1/storefront/me/learner-profiles')
+      .set('Authorization', `Bearer ${await loginCustomer(otherEmail)}`)
+      .send({ name: 'طفل آخر' });
+    expect(foreignProfile.status).toBe(201);
+    const foreign = await request(app)
+      .post('/api/v1/storefront/admin/orders/manual')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ mode: 'PAID', customerId, courseId, seats: [{ learnerProfileId: foreignProfile.body.id }] });
+    expect(foreign.status).toBe(404);
+    await withSystem(async (tx) => {
+      await tx.learnerProfile.deleteMany({ where: { owner: { email: otherEmail } } });
+      await tx.directCustomer.delete({ where: { email: otherEmail } });
+    });
+
+    // Paid immediately, invoiced, and entitled.
+    const sale = await request(app)
+      .post('/api/v1/storefront/admin/orders/manual')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({
+        mode: 'PAID',
+        customerId,
+        courseId,
+        seats: [{ learnerProfileId: customerProfileA }],
+        paymentNote: 'نقدي في المقر',
+        receiptRef: 'RCP-MANUAL-1',
+      });
+    expect(sale.status).toBe(201);
+    expect(sale.body.status).toBe('PAID');
+    expect(sale.body.kind).toBe('PURCHASE');
+    expect(sale.body.quantity).toBe(1);
+    expect(sale.body.totalHalalas).toBe(Math.round(unitPriceHalalas * 1.15));
+    expect(sale.body.invoiceNumber).toMatch(/^DI-\d{4}-\d+/);
+    expect(sale.body.receiptRef).toBe('RCP-MANUAL-1');
+    expect(sale.body.number).toMatch(/^DO-\d{4}-\d+/);
+
+    const invoice = await request(app)
+      .get(`/api/v1/storefront/admin/orders/${sale.body.id}/invoice.pdf`)
+      .set('Authorization', `Bearer ${financeToken}`);
+    expect(invoice.status).toBe(200);
+
+    const entitlement = await withSystem(async (tx) => {
+      const seat = await tx.directOrderSeat.findFirstOrThrow({
+        where: { orderId: sale.body.id, learnerProfileId: customerProfileA },
+      });
+      return tx.courseEntitlement.findUnique({ where: { id: seat.entitlementId as string } });
+    });
+    expect(entitlement).not.toBeNull();
+    expect(entitlement?.revokedAt).toBeNull();
+    expect(entitlement?.expiresAt.getTime()).toBeGreaterThan(Date.now());
+
+    // Financial record supports the normal refund/revoke workflow.
+    const refund = await request(app)
+      .post(`/api/v1/storefront/admin/orders/${sale.body.id}/refund`)
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ refundReason: 'استرجاع مبيعة يدوية' });
+    expect(refund.status).toBe(200);
+    expect(refund.body.status).toBe('REFUNDED');
+  });
+
+  it('manual orders support DRAFT, PENDING_PAYMENT, GIFT and report-safe revenue rules', async () => {
+    const auth = { Authorization: `Bearer ${financeToken}` };
+    const base = { customerId, courseId, seats: [{ learnerProfileId: customerProfileB }] };
+
+    // 1. DRAFT: priced but unpaid, no access, no invoice.
+    const grantsBeforeDraft = await withSystem((tx) =>
+      tx.courseEntitlement.count({ where: { learnerProfileId: customerProfileB, courseId } }),
+    );
+    const draft = await request(app)
+      .post('/api/v1/storefront/admin/orders/manual')
+      .set(auth)
+      .send({ ...base, mode: 'DRAFT' });
+    expect(draft.status).toBe(201);
+    expect(draft.body.status).toBe('DRAFT');
+    expect(draft.body.kind).toBe('PURCHASE');
+    expect(draft.body.totalHalalas).toBe(Math.round(unitPriceHalalas * 1.15));
+    expect(draft.body.invoiceNumber).toBeNull();
+    const draftNoInvoice = await request(app)
+      .get(`/api/v1/storefront/admin/orders/${draft.body.id}/invoice.pdf`)
+      .set(auth);
+    expect(draftNoInvoice.status).toBe(400);
+    expect(await withSystem((tx) =>
+      tx.courseEntitlement.count({ where: { learnerProfileId: customerProfileB, courseId } }),
+    )).toBe(grantsBeforeDraft);
+
+    const draftList = await request(app)
+      .get('/api/v1/storefront/admin/orders?status=DRAFT')
+      .set(auth);
+    expect(draftList.body.items.map((o: { id: string }) => o.id)).toContain(draft.body.id);
+
+    // A draft can be confirmed into PAID (single transition + invoice + grant).
+    const confirmDraft = await request(app)
+      .post(`/api/v1/storefront/admin/orders/${draft.body.id}/confirm-payment`)
+      .set(auth)
+      .send({ paymentNote: 'مسودة مؤكدة' });
+    expect(confirmDraft.status).toBe(200);
+    expect(confirmDraft.body.status).toBe('PAID');
+    expect(confirmDraft.body.invoiceNumber).toMatch(/^DI-\d{4}-\d+/);
+    expect(await withSystem((tx) =>
+      tx.courseEntitlement.count({ where: { learnerProfileId: customerProfileB, courseId } }),
+    )).toBe(grantsBeforeDraft + 1);
+
+    // 2. PENDING_PAYMENT: normal unpaid order that can be cancelled.
+    const pending = await request(app)
+      .post('/api/v1/storefront/admin/orders/manual')
+      .set(auth)
+      .send({ ...base, mode: 'PENDING_PAYMENT' });
+    expect(pending.status).toBe(201);
+    expect(pending.body.status).toBe('PENDING_PAYMENT');
+    expect(pending.body.invoiceNumber).toBeNull();
+    const cancelPending = await request(app)
+      .post(`/api/v1/storefront/admin/orders/${pending.body.id}/cancel`)
+      .set(auth)
+      .send({ reason: 'إلغاء مسودة معلقة' });
+    expect(cancelPending.status).toBe(200);
+    expect(cancelPending.body.status).toBe('CANCELLED');
+
+    // 3. GIFT: zero-value order record + MANUAL entitlements, no invoice/VAT/email.
+    const gift = await request(app)
+      .post('/api/v1/storefront/admin/orders/manual')
+      .set(auth)
+      .send({ ...base, mode: 'GIFT', periodMonths: 2, paymentNote: 'هدية أصحاب المصلحة' });
+    expect(gift.status).toBe(201);
+    expect(gift.body.status).toBe('PAID');
+    expect(gift.body.kind).toBe('GIFT');
+    expect(gift.body.paymentMethod).toBe('GIFT');
+    expect(gift.body.periodMonths).toBe(2);
+    expect(gift.body.unitPriceHalalas).toBe(0);
+    expect(gift.body.vatAmountHalalas).toBe(0);
+    expect(gift.body.totalHalalas).toBe(0);
+    expect(gift.body.invoiceNumber).toBeNull();
+    expect(gift.body.paymentNote).toBe('هدية أصحاب المصلحة');
+    expect(isRevenueOrder(gift.body)).toBe(false);
+
+    const giftEntitlement = await withSystem(async (tx) => {
+      const seat = await tx.directOrderSeat.findFirstOrThrow({ where: { orderId: gift.body.id } });
+      return tx.courseEntitlement.findUniqueOrThrow({ where: { id: seat.entitlementId as string } });
+    });
+    expect(giftEntitlement.source).toBe('MANUAL');
+    expect(giftEntitlement.grantKey).toMatch(/^gift:/);
+    expect(giftEntitlement.revokedAt).toBeNull();
+
+    const giftNoInvoice = await request(app)
+      .get(`/api/v1/storefront/admin/orders/${gift.body.id}/invoice.pdf`)
+      .set(auth);
+    expect(giftNoInvoice.status).toBe(400);
+    const giftNoRefund = await request(app)
+      .post(`/api/v1/storefront/admin/orders/${gift.body.id}/refund`)
+      .set(auth)
+      .send({ refundReason: 'محاولة استرجاع هدية' });
+    expect(giftNoRefund.status).toBe(409);
+
+    const giftList = await request(app)
+      .get('/api/v1/storefront/admin/orders?kind=GIFT')
+      .set(auth);
+    expect(giftList.body.items.map((o: { id: string }) => o.id)).toContain(gift.body.id);
+    expect(giftList.body.items.every((o: { kind: string }) => o.kind === 'GIFT')).toBe(true);
+
+    // 4. Sales-report predicate: only PAID non-GIFT orders contribute revenue/VAT.
+    const all = await request(app)
+      .get('/api/v1/storefront/admin/orders?pageSize=100')
+      .set(auth);
+    expect(all.status).toBe(200);
+    const rows = all.body.items as Array<{
+      id: string;
+      status: 'DRAFT' | 'PENDING_PAYMENT' | 'PAID' | 'CANCELLED' | 'REFUNDED' | 'REVOKED';
+      kind: 'PURCHASE' | 'RENEWAL' | 'GIFT';
+      totalHalalas: number;
+      vatAmountHalalas: number;
+    }>;
+    const giftRow = rows.find((r) => r.id === gift.body.id);
+    expect(giftRow).toBeTruthy();
+    expect(giftRow?.status).toBe('PAID');
+    expect(giftRow?.kind).toBe('GIFT');
+    expect(isRevenueOrder(giftRow!)).toBe(false);
+    expect(isRevenueOrder({ status: 'DRAFT', kind: 'PURCHASE' })).toBe(false);
+    expect(isRevenueOrder({ status: 'PENDING_PAYMENT', kind: 'PURCHASE' })).toBe(false);
+    expect(isRevenueOrder({ status: 'CANCELLED', kind: 'PURCHASE' })).toBe(false);
+    const revenue = sumRevenue(rows);
+    const expected = rows.filter((r) => r.status === 'PAID' && r.kind !== 'GIFT');
+    expect(revenue.count).toBe(expected.length);
+    expect(revenue.revenueHalalas).toBe(expected.reduce((s, r) => s + r.totalHalalas, 0));
+    expect(revenue.vatHalalas).toBe(expected.reduce((s, r) => s + r.vatAmountHalalas, 0));
+    expect(revenue.netHalalas).toBe(revenue.revenueHalalas - revenue.vatHalalas);
+
+    // Gift access can be revoked without affecting any other grant.
+    const revokeGift = await request(app)
+      .post(`/api/v1/storefront/admin/orders/${gift.body.id}/revoke-access`)
+      .set(auth)
+      .send({ reason: 'إيقاف هدية' });
+    expect(revokeGift.status).toBe(200);
+    expect(revokeGift.body.status).toBe('REVOKED');
+    const revokedGiftEntitlement = await withSystem((tx) =>
+      tx.courseEntitlement.findUniqueOrThrow({ where: { id: giftEntitlement.id } }),
+    );
+    expect(revokedGiftEntitlement.revokedAt).not.toBeNull();
   });
 
   it('admin operations stay available while the channel kill switch is off', async () => {

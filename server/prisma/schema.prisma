@@ -260,18 +260,21 @@ enum EntitlementSource {
   MANUAL
 }
 
-/// Cash is the only individuals payment method in the initial release (PR-3);
+/// Cash is the payment method for sales; GIFT marks zero-value stakeholder gifts.
 /// Moyasar joins additively in PR-8.
 enum DirectPaymentMethod {
   CASH
+  GIFT
 }
 
 enum DirectOrderKind {
   PURCHASE
   RENEWAL
+  GIFT
 }
 
 enum DirectOrderStatus {
+  DRAFT
   PENDING_PAYMENT
   PAID
   CANCELLED

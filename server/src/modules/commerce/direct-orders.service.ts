@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { DirectOrderStatus, Prisma } from '@prisma/client';
+import type { DirectOrderKind, DirectOrderStatus, Prisma } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
 import { writeAudit } from '../../utils/audit.js';
 import { badRequest, conflict, notFound } from '../../utils/http-error.js';
@@ -17,6 +17,7 @@ import type {
   CreateDirectOrderInput,
   CreateRenewalOrderInput,
   ManualGrantInput,
+  ManualOrderInput,
   RefundOrderInput,
   RevokeOrderInput,
 } from './commerce.schemas.js';
@@ -137,7 +138,11 @@ async function resolveSeats(
   return resolved;
 }
 
-export async function createDirectOrder(customerId: string, input: CreateDirectOrderInput) {
+export async function createDirectOrder(
+  customerId: string,
+  input: CreateDirectOrderInput,
+  options?: { initialStatus?: 'DRAFT' | 'PENDING_PAYMENT' },
+) {
   return withSystem(async (tx) => {
     const course = await assertPurchasable(tx, input.courseId);
     const seats = await resolveSeats(tx, customerId, input.seats, true);
@@ -161,6 +166,7 @@ export async function createDirectOrder(customerId: string, input: CreateDirectO
         totalHalalas,
         periodMonths: course.directPeriodMonths,
         paymentMethod: 'CASH',
+        ...(options?.initialStatus ? { status: options.initialStatus } : {}),
       },
     });
     const provisionalExpiry = addMonths(new Date(), course.directPeriodMonths);
@@ -176,7 +182,7 @@ export async function createDirectOrder(customerId: string, input: CreateDirectO
       action: 'ORDER_CREATED',
       targetType: 'DirectOrder',
       targetId: order.id,
-      metadata: { number, courseId: course.id, quantity, totalHalalas },
+      metadata: { number, courseId: course.id, quantity, totalHalalas, status: order.status },
     });
     const detail = await loadOrder(tx, order.id);
     return toOrderDto(detail as NonNullable<OrderDetail>);
@@ -272,6 +278,7 @@ export async function adminListOrders(query: AdminOrdersQuery) {
       ...(query.status
         ? { status: query.status as DirectOrderStatus }
         : {}),
+      ...(query.kind ? { kind: query.kind as DirectOrderKind } : {}),
       ...(query.courseId ? { courseId: query.courseId } : {}),
       ...(query.from || query.to
         ? {
@@ -311,10 +318,10 @@ export async function adminGetOrder(orderId: string) {
 }
 
 /**
- * The single PENDING_PAYMENT → PAID transition: one transaction under the
- * order's advisory lock marks the payment, provisions one entitlement per
- * seat (idempotent by grantKey `seat:<seatId>`), stamps the sequential
- * invoice number, and audits everything. Replays conflict (409).
+ * The single unpaid → PAID transition (DRAFT or PENDING_PAYMENT): one
+ * transaction under the order's advisory lock marks the payment, provisions
+ * one entitlement per seat (idempotent by grantKey `seat:<seatId>`), stamps
+ * the sequential invoice number, and audits everything. Replays conflict (409).
  */
 export async function confirmOrderPayment(
   orderId: string,
@@ -325,7 +332,10 @@ export async function confirmOrderPayment(
     await lockDirectOrder(tx, orderId);
     const order = await loadOrder(tx, orderId);
     if (!order) throw notFound('الطلب غير موجود');
-    if (order.status !== 'PENDING_PAYMENT') throw conflict('تم تأكيد هذا الطلب مسبقاً');
+    if (order.status !== 'PENDING_PAYMENT' && order.status !== 'DRAFT') {
+      throw conflict('تم تأكيد هذا الطلب مسبقاً');
+    }
+    if (order.kind === 'GIFT') throw badRequest('لا يمكن تأكيد دفع هدية');
     const now = new Date();
 
     const grantedEntitlementIds: string[] = [];
@@ -438,12 +448,156 @@ export async function confirmOrderPayment(
   return detail.dto;
 }
 
+/**
+ * Staff-recorded order for an existing customer in one of four modes:
+ * DRAFT, PENDING_PAYMENT, PAID, GIFT. Paid/pending/draft reuse buyer order
+ * creation and cash confirmation so pricing, VAT, numbering, entitlements,
+ * audit and invoice email behave identically to the regular flow. Gifts are
+ * zero-value records with MANUAL entitlements and no invoice or payment email.
+ */
+export async function createManualOrder(staffUserId: string, input: ManualOrderInput) {
+  if (input.mode === 'GIFT') return createManualGiftOrder(staffUserId, input);
+  const order = await createDirectOrder(
+    input.customerId,
+    { courseId: input.courseId, seats: input.seats },
+    { initialStatus: input.mode === 'DRAFT' ? 'DRAFT' : 'PENDING_PAYMENT' },
+  );
+  if (input.mode === 'PAID') {
+    return confirmOrderPayment(order.id, staffUserId, {
+      paymentNote: input.paymentNote,
+      receiptRef: input.receiptRef,
+    });
+  }
+  return order;
+}
+
+/** Zero-value stakeholder gift: order record for «المبيعات», MANUAL grants. */
+async function createManualGiftOrder(staffUserId: string, input: ManualOrderInput) {
+  return withSystem(async (tx) => {
+    const course = await assertPurchasable(tx, input.courseId);
+    const seats = await resolveSeats(
+      tx,
+      input.customerId,
+      input.seats.map((seat) => ({ learnerProfileId: seat.learnerProfileId })),
+      false,
+    );
+    const periodMonths = input.periodMonths ?? course.directPeriodMonths;
+    const now = new Date();
+    const number = await nextNumber(tx, 'direct_order_number_seq', 'DO');
+    const order = await tx.directOrder.create({
+      data: {
+        number,
+        customerId: input.customerId,
+        courseId: course.id,
+        kind: 'GIFT',
+        status: 'PAID',
+        quantity: seats.length,
+        unitPriceHalalas: 0,
+        vatBasisPoints: 0,
+        vatAmountHalalas: 0,
+        totalHalalas: 0,
+        periodMonths,
+        paymentMethod: 'GIFT',
+        paidAt: now,
+        provisionedAt: now,
+        paymentConfirmedById: staffUserId,
+        ...(input.paymentNote ? { paymentNote: input.paymentNote } : {}),
+        ...(input.receiptRef ? { receiptRef: input.receiptRef } : {}),
+      },
+    });
+    const accessExpiresAt = addMonths(now, periodMonths);
+    const grantedEntitlementIds: string[] = [];
+    for (const seat of seats) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`alif:entitlement:${seat.learnerProfileId}:${course.id}`}, 0))`;
+      const profile = await tx.learnerProfile.findUniqueOrThrow({ where: { id: seat.learnerProfileId } });
+      await ensureLearnerIdentity(tx, profile);
+      const createdSeat = await tx.directOrderSeat.create({
+        data: { orderId: order.id, learnerProfileId: seat.learnerProfileId, accessExpiresAt },
+      });
+      const entitlement = await grantCourseEntitlement(tx, {
+        learnerProfileId: seat.learnerProfileId,
+        courseId: course.id,
+        source: 'MANUAL',
+        grantKey: `gift:${createdSeat.id}`,
+        sourceSeatId: createdSeat.id,
+        sourceRef: `gift:${order.number} staff:${staffUserId}`,
+        startsAt: now,
+        expiresAt: accessExpiresAt,
+      });
+      await tx.directOrderSeat.update({
+        where: { id: createdSeat.id },
+        data: { entitlementId: entitlement.id },
+      });
+      grantedEntitlementIds.push(entitlement.id);
+    }
+    await writeAudit(tx, {
+      actorId: staffUserId,
+      action: 'GIFT_ORDER_CREATED',
+      targetType: 'DirectOrder',
+      targetId: order.id,
+      metadata: { number, courseId: course.id, quantity: seats.length, periodMonths },
+    });
+    for (const entitlementId of grantedEntitlementIds) {
+      const entitlement = await tx.courseEntitlement.findUniqueOrThrow({ where: { id: entitlementId } });
+      await writeAudit(tx, {
+        actorId: staffUserId,
+        action: 'ENTITLEMENT_GRANTED',
+        targetType: 'CourseEntitlement',
+        targetId: entitlement.id,
+        metadata: {
+          learnerProfileId: entitlement.learnerProfileId,
+          courseId: entitlement.courseId,
+          expiresAt: entitlement.expiresAt.toISOString(),
+          source: 'MANUAL',
+          giftOrderNumber: order.number,
+        },
+      });
+    }
+    const detail = await loadOrder(tx, order.id);
+    return toOrderDto(detail as NonNullable<OrderDetail>);
+  });
+}
+
+/**
+ * Single source of truth for sales reports: only fulfilled paid sales count as
+ * revenue and VAT. DRAFT, PENDING_PAYMENT, GIFT, CANCELLED, REFUNDED and
+ * REVOKED never inflate revenue (refunds are represented by REFUNDED rows).
+ */
+export function isRevenueOrder(order: {
+  status: DirectOrderStatus;
+  kind: DirectOrderKind;
+}): boolean {
+  return order.status === 'PAID' && order.kind !== 'GIFT';
+}
+
+/** Aggregates revenue from a row set using isRevenueOrder. */
+export function sumRevenue(
+  orders: Array<{
+    status: DirectOrderStatus;
+    kind: DirectOrderKind;
+    totalHalalas: number;
+    vatAmountHalalas: number;
+  }>,
+): { revenueHalalas: number; vatHalalas: number; netHalalas: number; count: number } {
+  const revenue = orders.filter(isRevenueOrder);
+  const revenueHalalas = revenue.reduce((sum, row) => sum + row.totalHalalas, 0);
+  const vatHalalas = revenue.reduce((sum, row) => sum + row.vatAmountHalalas, 0);
+  return {
+    revenueHalalas,
+    vatHalalas,
+    netHalalas: revenueHalalas - vatHalalas,
+    count: revenue.length,
+  };
+}
+
 export async function cancelOrder(orderId: string, staffUserId: string, input: CancelOrderInput) {
   return withSystem(async (tx) => {
     await lockDirectOrder(tx, orderId);
     const order = await loadOrder(tx, orderId);
     if (!order) throw notFound('الطلب غير موجود');
-    if (order.status !== 'PENDING_PAYMENT') throw conflict('لا يمكن إلغاء طلب غير معلّق');
+    if (order.status !== 'PENDING_PAYMENT' && order.status !== 'DRAFT') {
+      throw conflict('لا يمكن إلغاء طلب غير معلّق أو مسودة');
+    }
     await tx.directOrder.update({
       where: { id: order.id },
       data: { status: 'CANCELLED' },
@@ -470,7 +624,9 @@ export async function refundOrder(orderId: string, staffUserId: string, input: R
     await lockDirectOrder(tx, orderId);
     const order = await loadOrder(tx, orderId);
     if (!order) throw notFound('الطلب غير موجود');
-    if (order.status !== 'PAID') throw conflict('لا يمكن استرجاع طلب غير مدفوع');
+    if (order.status !== 'PAID' || order.kind === 'GIFT') {
+      throw conflict('لا يمكن استرجاع طلب غير مدفوع');
+    }
     const seatIds = order.seats.map((seat) => seat.id);
     const revokedCount = await revokeOrderEntitlements(tx, seatIds, input.refundReason);
     await tx.directOrder.update({
@@ -591,7 +747,7 @@ function invoiceData(order: NonNullable<OrderDetail>) {
 export async function buildOrderInvoicePdf(orderId: string): Promise<{ buffer: Buffer; invoiceNumber: string; filename: string }> {
   const order = await withSystem((tx) => loadOrder(tx, orderId));
   if (!order) throw notFound('الطلب غير موجود');
-  if (order.status !== 'PAID' || !order.invoiceNumber) {
+  if (order.status !== 'PAID' || order.kind === 'GIFT' || !order.invoiceNumber) {
     throw badRequest('لا توجد فاتورة لهذا الطلب بعد');
   }
   const buffer = await buildDirectInvoicePdf(invoiceData(order));

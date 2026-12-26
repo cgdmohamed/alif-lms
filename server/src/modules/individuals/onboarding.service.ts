@@ -90,6 +90,24 @@ export async function adminListCustomers(
   });
 }
 
+/** Learner profiles owned by one customer, for staff-created manual sales. */
+export async function adminListCustomerLearners(customerId: string): Promise<
+  Array<{ id: string; name: string; grade: string | null }>
+> {
+  return withSystem(async (tx) => {
+    const customer = await tx.directCustomer.findUnique({
+      where: { id: customerId },
+      select: { id: true },
+    });
+    if (!customer) throw notFound('العميل غير موجود');
+    return tx.learnerProfile.findMany({
+      where: { ownerId: customerId },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, name: true, grade: true },
+    });
+  });
+}
+
 /**
  * Staff-assisted customer onboarding: creates the customer (unverified, placeholder
  * password), learner profiles, optional cash order and/or free grants, and an

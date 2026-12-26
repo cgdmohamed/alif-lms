@@ -20,7 +20,6 @@ import {
   ShoppingCart,
   UserPlus,
   UserRound,
-  Users,
   UsersRound,
   Video,
   type LucideIcon,
@@ -45,9 +44,7 @@ export type TabKey =
   | 'instructors'
   | 'audit'
   | 'reports'
-  | 'direct-orders'
-  | 'direct-learners'
-  | 'direct-customers';
+  | 'direct-orders';
 
 export type NavAction =
   | 'manage-school'
@@ -78,16 +75,14 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'instructors', label: 'المحاضرون', icon: GraduationCap },
   { key: 'audit', label: 'سجل التدقيق', icon: ShieldCheck },
   { key: 'reports', label: 'التقارير', icon: BarChart3 },
-  { key: 'direct-orders', label: 'المبيعات المباشرة', icon: ShoppingCart },
-  { key: 'direct-learners', label: 'متعلمو الأفراد', icon: Users },
-  { key: 'direct-customers', label: 'إدارة العملاء', icon: UserPlus },
+  { key: 'direct-orders', label: 'المبيعات', icon: ShoppingCart },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الرئيسية', keys: ['overview'] },
   { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors', 'audit', 'reports'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
-  { label: 'الأفراد', keys: ['direct-orders', 'direct-learners', 'direct-customers'] },
+  { label: 'الأفراد', keys: ['direct-orders'] },
 ];
 
 const ACTION_ITEMS: Record<NavAction, string> = {
@@ -171,7 +166,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const schoolManageTab: TabKey[] = hasPlatformPermission(me, 'SCHOOL_MANAGE') ? ['schools'] : [];
   const financeTab: TabKey[] = hasPlatformPermission(me, 'FINANCE_MANAGE') ? ['billing'] : [];
   // Individuals workspace: visible to anyone with INDIVIDUALS_READ.
-  const directTabs: TabKey[] = hasPlatformPermission(me, 'INDIVIDUALS_READ') ? ['direct-orders', 'direct-learners', 'direct-customers'] : [];
+  const directTabs: TabKey[] = hasPlatformPermission(me, 'INDIVIDUALS_READ') ? ['direct-orders'] : [];
   // Audit is not a new static permission: only the owner and school admins may
   // read the log, and the server scopes school admins to their own schoolId.
   const auditTab: TabKey[] =
