@@ -17,7 +17,6 @@ import {
   ReceiptText,
   School,
   ShieldCheck,
-  ShoppingCart,
   UserPlus,
   UserRound,
   UsersRound,
@@ -44,7 +43,7 @@ export type TabKey =
   | 'instructors'
   | 'audit'
   | 'reports'
-  | 'direct-orders';
+  | 'direct-individuals';
 
 export type NavAction =
   | 'manage-school'
@@ -75,14 +74,14 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'instructors', label: 'المحاضرون', icon: GraduationCap },
   { key: 'audit', label: 'سجل التدقيق', icon: ShieldCheck },
   { key: 'reports', label: 'التقارير', icon: BarChart3 },
-  { key: 'direct-orders', label: 'المبيعات', icon: ShoppingCart },
+  { key: 'direct-individuals', label: 'الأفراد', icon: UserPlus },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الرئيسية', keys: ['overview'] },
   { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors', 'audit', 'reports'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
-  { label: 'الأفراد', keys: ['direct-orders'] },
+  { label: 'الأفراد', keys: ['direct-individuals'] },
 ];
 
 const ACTION_ITEMS: Record<NavAction, string> = {
@@ -166,7 +165,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const schoolManageTab: TabKey[] = hasPlatformPermission(me, 'SCHOOL_MANAGE') ? ['schools'] : [];
   const financeTab: TabKey[] = hasPlatformPermission(me, 'FINANCE_MANAGE') ? ['billing'] : [];
   // Individuals workspace: visible to anyone with INDIVIDUALS_READ.
-  const directTabs: TabKey[] = hasPlatformPermission(me, 'INDIVIDUALS_READ') ? ['direct-orders'] : [];
+  const directTabs: TabKey[] = hasPlatformPermission(me, 'INDIVIDUALS_READ') ? ['direct-individuals'] : [];
   // Audit is not a new static permission: only the owner and school admins may
   // read the log, and the server scopes school admins to their own schoolId.
   const auditTab: TabKey[] =

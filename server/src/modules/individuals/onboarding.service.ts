@@ -108,6 +108,99 @@ export async function adminListCustomerLearners(customerId: string): Promise<
   });
 }
 
+
+export async function adminGetCustomer360(customerId: string) {
+  return withSystem(async (tx) => {
+    const customer = await tx.directCustomer.findUnique({
+      where: { id: customerId },
+      select: {
+        id: true,
+        email: true,
+        name: true,
+        phone: true,
+        emailVerifiedAt: true,
+        policyVersion: true,
+        policyAcceptedAt: true,
+        createdAt: true,
+        learnerProfiles: {
+          select: { id: true, name: true, grade: true, createdAt: true },
+          orderBy: { createdAt: 'asc' },
+        },
+        orders: {
+          orderBy: { createdAt: 'desc' },
+          take: 50,
+          select: {
+            id: true,
+            number: true,
+            status: true,
+            kind: true,
+            quantity: true,
+            totalHalalas: true,
+            vatAmountHalalas: true,
+            periodMonths: true,
+            invoiceNumber: true,
+            paidAt: true,
+            createdAt: true,
+            course: { select: { id: true, title: true } },
+            seats: {
+              select: {
+                id: true,
+                learnerProfileId: true,
+                accessExpiresAt: true,
+                learnerProfile: { select: { name: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    if (!customer) throw notFound('الحساب غير موجود');
+    const now = new Date();
+    const [activeEntitlements, audit] = await Promise.all([
+      tx.courseEntitlement.count({
+        where: { learnerProfile: { ownerId: customerId }, revokedAt: null, expiresAt: { gt: now } },
+      }),
+      tx.auditLog.findMany({
+        where: { actorCustomerId: customerId },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+        select: { id: true, action: true, targetType: true, targetId: true, metadata: true, createdAt: true },
+      }),
+    ]);
+    const paidOrders = customer.orders.filter((o) => o.status === 'PAID' && o.kind !== 'GIFT');
+    const totalRevenueHalalas = paidOrders.reduce((sum, o) => sum + o.totalHalalas, 0);
+    return {
+      customer: {
+        id: customer.id,
+        email: customer.email,
+        name: customer.name,
+        phone: customer.phone,
+        emailVerifiedAt: customer.emailVerifiedAt,
+        policyVersion: customer.policyVersion,
+        policyAcceptedAt: customer.policyAcceptedAt,
+        createdAt: customer.createdAt,
+      },
+      learners: customer.learnerProfiles,
+      orders: customer.orders.map((o) => ({
+        ...o,
+        seats: o.seats.map((s) => ({
+          id: s.id,
+          learnerProfileId: s.learnerProfileId,
+          learnerName: s.learnerProfile.name,
+          accessExpiresAt: s.accessExpiresAt,
+        })),
+      })),
+      stats: {
+        learnerCount: customer.learnerProfiles.length,
+        orderCount: customer.orders.length,
+        activeEntitlements,
+        totalRevenueHalalas,
+      },
+      recentActivity: audit,
+    };
+  });
+}
+
 /**
  * Staff-assisted customer onboarding: creates the customer (unverified, placeholder
  * password), learner profiles, optional cash order and/or free grants, and an

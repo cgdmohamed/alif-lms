@@ -125,6 +125,7 @@ export const adminOrdersQuerySchema = z.object({
   status: z.enum(['DRAFT', 'PENDING_PAYMENT', 'PAID', 'CANCELLED', 'REFUNDED', 'REVOKED']).optional(),
   kind: z.enum(['PURCHASE', 'RENEWAL', 'GIFT']).optional(),
   courseId: z.string().uuid().optional(),
+  customerId: z.string().uuid().optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
   page: z.coerce.number().int().min(1).default(1),

@@ -23,6 +23,7 @@ import {
   revokeOrderAccess,
 } from './direct-orders.service.js';
 import {
+  adminGetCustomer360,
   adminListCustomerLearners,
   adminListCustomers,
   createCustomerOnboarded,
@@ -227,6 +228,13 @@ adminRouter.post(
   validate(importCustomersSchema),
   asyncHandler(async (req, res) => {
     res.json(await importCustomersOnboarded(staff(req).userId, req.body));
+  }),
+);
+adminRouter.get(
+  '/onboarding/customers/:customerId/360',
+  requirePlatformPermission('INDIVIDUALS_READ'),
+  asyncHandler(async (req, res) => {
+    res.json(await adminGetCustomer360(req.params.customerId));
   }),
 );
 adminRouter.get(

@@ -280,6 +280,7 @@ export async function adminListOrders(query: AdminOrdersQuery) {
         : {}),
       ...(query.kind ? { kind: query.kind as DirectOrderKind } : {}),
       ...(query.courseId ? { courseId: query.courseId } : {}),
+      ...(query.customerId ? { customerId: query.customerId } : {}),
       ...(query.from || query.to
         ? {
             createdAt: {

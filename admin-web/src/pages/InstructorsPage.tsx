@@ -345,7 +345,7 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
                           onClick={() => onProfile(instructor.id, instructor.name)}
                         >
                           <UserRound className="size-4" aria-hidden />
-                          ملف 360
+                          ملف المحاضر
                         </Button>
                         <Button
                           type="button"

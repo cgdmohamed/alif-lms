@@ -30,9 +30,9 @@ import { School360Page } from './pages/School360Page';
 import { SchoolsPage } from './pages/SchoolsPage';
 import { StaffPage } from './pages/StaffPage';
 import { Student360Page } from './pages/Student360Page';
-import { DirectOrdersPage } from './pages/DirectOrdersPage';
+import { DirectIndividualsPage } from './pages/DirectIndividualsPage';
 
-/** 360 profiles are detail views, not sidebar tabs; keep a small back stack. */
+/** Profile detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
   | { kind: 'account'; origin: TabKey }
   | { kind: 'announcement'; announcementId: string; origin: TabKey }
@@ -347,8 +347,8 @@ export default function App() {
   const backLabel = (index: number): string => {
     const parent = profiles[index - 1];
     if (parent?.kind === 'school') return parent.schoolName;
-    if (parent?.kind === 'student') return 'ملف الطالب 360';
-    if (parent?.kind === 'instructor') return 'ملف المحاضر 360';
+    if (parent?.kind === 'student') return 'ملف الطالب';
+    if (parent?.kind === 'instructor') return 'ملف المحاضر';
     if (parent?.kind === 'course') return 'تفاصيل الدورة';
     return TAB_LABELS[profiles[index]?.origin ?? current];
   };
@@ -453,7 +453,7 @@ export default function App() {
           {current === 'instructors' && <InstructorsPage onProfile={openInstructor} />}
           {current === 'audit' && <AuditLogsPage />}
           {current === 'reports' && <ReportsPage />}
-          {current === 'direct-orders' && <DirectOrdersPage />}
+          {current === 'direct-individuals' && <DirectIndividualsPage />}
         </>
       )}
       </PageFrame>

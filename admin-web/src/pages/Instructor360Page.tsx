@@ -172,7 +172,7 @@ export function Instructor360Page({
     <div className="page-stack">
       <PageHeader
         back={<PageBack label={backLabel} onClick={onBack} />}
-        title="ملف المحاضر 360"
+        title="ملف المحاضر"
         description={instructorName}
         actions={
           <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void load()}>
