@@ -10,13 +10,12 @@ import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CheckoutPage } from './pages/CheckoutPage';
 import { MyOrdersPage } from './pages/MyOrdersPage';
-import { StorefrontHeader } from './components/StorefrontHeader';
-import { StorefrontFooter } from './components/StorefrontFooter';
 import { getCustomerSession } from './api';
 
-/** Navigate within the SPA without a full page reload. */
+/** Navigate within the SPA without a full page reload, starting at the top. */
 export function navigate(path: string): void {
   history.pushState({}, '', path);
+  window.scrollTo(0, 0);
   window.dispatchEvent(new PopStateEvent('popstate'));
 }
 
@@ -80,13 +79,7 @@ export default function IndividualsApp() {
     }
   })();
 
-  return (
-    <div dir="rtl" className="min-h-screen bg-[#eef2ff] text-[#1e1b4b]" key={authTick}>
-      <StorefrontHeader />
-      <main className="mx-auto w-full max-w-5xl px-4 pb-16 pt-8">{page}</main>
-      <StorefrontFooter />
-    </div>
-  );
+  return <div key={authTick}>{page}</div>;
 }
 
 export { getCustomerSession };

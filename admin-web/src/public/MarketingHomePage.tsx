@@ -98,7 +98,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
 
       <MarketingCtaBand
         title="ابدأ تعلّم العربية مع ألف"
-        subtitle="تصفّح الدورات المتاحة، أو ادخل إلى لوحة الإدارة لمتابعة مدرستك."
+        subtitle="تصفّح الدورات المتاحة، أو تعرّف على حلول ألف للمدارس."
         ctaLabel="استعرض الدورات"
         ctaHref="/individuals"
       />

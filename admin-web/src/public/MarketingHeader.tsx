@@ -8,6 +8,12 @@ const links = [
   { label: 'الدورات', href: '/individuals' },
 ];
 
+function isActive(path: string, href: string): boolean {
+  if (href === '/individuals') return path === '/individuals' || path.startsWith('/individuals/');
+  return path === href;
+}
+
+/** Single shared navigation for every public page, including `/individuals/*`. */
 export function MarketingHeader() {
   const path = window.location.pathname;
   const session = getCustomerSession();
@@ -19,45 +25,57 @@ export function MarketingHeader() {
           <span className="text-lg font-bold text-[#312e81]">ألف للتعلّم</span>
         </button>
         <nav className="flex flex-wrap items-center gap-1 text-sm font-medium">
-          {links.map((link) => (
-            <button
-              key={link.href}
-              type="button"
-              onClick={() => navigate(link.href)}
-              className={`rounded-lg px-3 py-2 transition-colors ${
-                path === link.href
-                  ? 'bg-[#eef2ff] text-[#4f46e5]'
-                  : 'text-[#312e81] hover:bg-[#eef2ff]'
-              }`}
-            >
-              {link.label}
-            </button>
-          ))}
-        </nav>
-        <div className="flex items-center gap-2 text-sm font-medium">
-          <button
-            type="button"
-            onClick={() => { window.location.href = '/admin'; }}
-            className="rounded-lg px-3 py-2 text-[#312e81] transition-colors hover:bg-[#eef2ff]"
-          >
-            لوحة الإدارة
-          </button>
+          {links.map((link) => {
+            const active = isActive(path, link.href);
+            return (
+              <button
+                key={link.href}
+                type="button"
+                onClick={() => navigate(link.href)}
+                className={`rounded-lg px-3 py-2 transition-colors ${
+                  active ? 'bg-[#eef2ff] text-[#4f46e5]' : 'text-[#312e81] hover:bg-[#eef2ff]'
+                }`}
+              >
+                {link.label}
+              </button>
+            );
+          })}
           {session ? (
             <button
               type="button"
               onClick={() => navigate('/individuals/orders')}
-              className="rounded-lg bg-[#4f46e5] px-4 py-2 text-white transition-colors hover:bg-[#312e81]"
+              className={`rounded-lg px-3 py-2 transition-colors ${
+                path === '/individuals/orders'
+                  ? 'bg-[#eef2ff] text-[#4f46e5]'
+                  : 'text-[#312e81] hover:bg-[#eef2ff]'
+              }`}
             >
               طلباتي
             </button>
+          ) : null}
+        </nav>
+        <div className="flex items-center gap-2 text-sm font-medium">
+          {session ? (
+            <span className="rounded-full bg-[#4f46e5] px-4 py-2 text-sm font-medium text-white">
+              {session.customer.name}
+            </span>
           ) : (
-            <button
-              type="button"
-              onClick={() => navigate('/individuals/signup')}
-              className="rounded-lg bg-[#4f46e5] px-4 py-2 text-white transition-colors hover:bg-[#312e81]"
-            >
-              ابدأ الآن
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={() => navigate('/individuals/login')}
+                className="rounded-lg px-3 py-2 text-[#312e81] transition-colors hover:bg-[#eef2ff]"
+              >
+                تسجيل الدخول
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/individuals/signup')}
+                className="rounded-lg bg-[#4f46e5] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#312e81]"
+              >
+                إنشاء حساب
+              </button>
+            </>
           )}
         </div>
       </div>

@@ -1,6 +1,6 @@
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
-import { MarketingCtaBand, MarketingImage, WhyAlifBento } from './MarketingSections';
+import { MarketingImage, WhyAlifBento } from './MarketingSections';
 
 const adminPillars = [
   { title: 'إدارة الطلاب والصفوف', body: 'تنظيم الطلاب والصفوف والمعلمين من مكان واحد مع صلاحيات واضحة.' },
@@ -25,19 +25,12 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
               {section.ctaLabel ? (
                 <button
                   type="button"
-                  onClick={() => go(section.ctaHref || '/admin')}
+                  onClick={() => go(section.ctaHref || '/for-schools')}
                   className="rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#312e81] transition-colors hover:bg-[#eef2ff]"
                 >
                   {section.ctaLabel}
                 </button>
               ) : null}
-              <button
-                type="button"
-                onClick={() => go('/admin')}
-                className="rounded-xl border border-white/40 bg-white/10 px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-white/20"
-              >
-                دخول لوحة الإدارة
-              </button>
             </div>
           </div>
           {section.imageUrl ? (
@@ -90,13 +83,6 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
       </section>
 
       <WhyAlifBento title={config.whyAlif.title} subtitle={config.whyAlif.subtitle} items={config.whyAlif.items} />
-
-      <MarketingCtaBand
-        title="ابدأ إدارة مدرستك على ألف"
-        subtitle="ادخل إلى لوحة الإدارة لمتابعة المدارس والطلاب والدورات."
-        ctaLabel="لوحة الإدارة"
-        ctaHref="/admin"
-      />
     </div>
   );
 }

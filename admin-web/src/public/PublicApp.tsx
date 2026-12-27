@@ -28,6 +28,9 @@ export default function PublicApp() {
     return () => window.removeEventListener('popstate', handler);
   }, []);
 
+  // SPA navigation between public pages starts at the top of the new page.
+  useEffect(() => { window.scrollTo(0, 0); }, [route]);
+
   const load = useCallback(async () => {
     setError(null);
     try {
@@ -39,37 +42,46 @@ export default function PublicApp() {
 
   useEffect(() => { void load(); }, [load]);
 
-  if (route === 'storefront') return <IndividualsApp />;
+  const content = (() => {
+    if (route === 'storefront') return <IndividualsApp />;
+    if (error) {
+      return (
+        <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-red-700">
+          <p>{error}</p>
+          <button
+            type="button"
+            onClick={() => void load()}
+            className="mt-4 rounded-xl bg-[#4f46e5] px-5 py-2 text-sm font-bold text-white"
+          >
+            إعادة المحاولة
+          </button>
+        </div>
+      );
+    }
+    if (!config) {
+      return (
+        <div className="space-y-6">
+          <div className="h-64 animate-pulse rounded-3xl bg-white/70" />
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+            {[1, 2, 3].map((i) => <div key={i} className="h-40 animate-pulse rounded-2xl bg-white/70" />)}
+          </div>
+        </div>
+      );
+    }
+    if (route === 'for-individuals') return <IndividualsInfoPage config={config} />;
+    if (route === 'for-schools') return <SchoolsInfoPage config={config} />;
+    return <MarketingHomePage config={config} />;
+  })();
 
   return (
-    <div dir="rtl" className="min-h-screen bg-[#eef2ff] text-[#1e1b4b]">
+    <div dir="rtl" className="flex min-h-screen flex-col bg-[#eef2ff] text-[#1e1b4b]">
       <MarketingHeader />
-      <main className="mx-auto w-full max-w-6xl px-4 pb-16">
-        {error ? (
-          <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-red-700">
-            <p>{error}</p>
-            <button
-              type="button"
-              onClick={() => void load()}
-              className="mt-4 rounded-xl bg-[#4f46e5] px-5 py-2 text-sm font-bold text-white"
-            >
-              إعادة المحاولة
-            </button>
-          </div>
-        ) : !config ? (
-          <div className="space-y-6">
-            <div className="h-64 animate-pulse rounded-3xl bg-white/70" />
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              {[1, 2, 3].map((i) => <div key={i} className="h-40 animate-pulse rounded-2xl bg-white/70" />)}
-            </div>
-          </div>
-        ) : route === 'for-individuals' ? (
-          <IndividualsInfoPage config={config} />
-        ) : route === 'for-schools' ? (
-          <SchoolsInfoPage config={config} />
-        ) : (
-          <MarketingHomePage config={config} />
-        )}
+      <main
+        className={`mx-auto w-full flex-1 px-4 pb-16 ${
+          route === 'storefront' ? 'max-w-5xl pt-8' : 'max-w-6xl'
+        }`}
+      >
+        {content}
       </main>
       <MarketingFooter />
     </div>
