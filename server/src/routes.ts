@@ -22,6 +22,7 @@ import { notificationsRouter } from './modules/notifications/notification.routes
 import { profilesRouter, schoolProfilesRouter } from './modules/profiles/profiles.routes.js';
 import { searchRouter } from './modules/search/search.routes.js';
 import { schoolsRouter } from './modules/schools/schools.routes.js';
+import { settingsRouter } from './modules/settings/settings.routes.js';
 import { staffRouter } from './modules/staff/staff.routes.js';
 
 export const apiRouter = Router();
@@ -63,6 +64,7 @@ apiRouter.use('/monitoring', monitoringRouter);
 // Exports own their paths (/exports/schools/:id/…) and apply the same guards as
 // the list endpoints they reuse; mounting them last avoids /schools interception.
 apiRouter.use('/exports', adminExportsRouter);
+apiRouter.use('/settings', settingsRouter);
 apiRouter.use('/reports', reportsRouter);
 // Mounted after liveRouter so the unauthenticated LiveKit webhook keeps matching first.
 apiRouter.use('/live', recordingControlRouter);

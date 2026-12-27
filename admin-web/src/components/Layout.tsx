@@ -16,6 +16,7 @@ import {
   Radio,
   ReceiptText,
   School,
+  Settings,
   ShieldCheck,
   UserPlus,
   UserRound,
@@ -43,7 +44,8 @@ export type TabKey =
   | 'instructors'
   | 'audit'
   | 'reports'
-  | 'direct-individuals';
+  | 'direct-individuals'
+  | 'settings';
 
 export type NavAction =
   | 'manage-school'
@@ -75,6 +77,7 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'audit', label: 'سجل التدقيق', icon: ShieldCheck },
   { key: 'reports', label: 'التقارير', icon: BarChart3 },
   { key: 'direct-individuals', label: 'الأفراد', icon: UserPlus },
+  { key: 'settings', label: 'الإعدادات العامة', icon: Settings },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
@@ -82,6 +85,7 @@ const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors', 'audit', 'reports'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
   { label: 'الأفراد', keys: ['direct-individuals'] },
+  { label: 'النظام', keys: ['settings'] },
 ];
 
 const ACTION_ITEMS: Record<NavAction, string> = {
@@ -183,6 +187,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
       ...auditTab,
       ...reportsTab,
       ...directTabs,
+      'settings',
     ];
   }
   // Operations can inspect and manage schools through SCHOOL_MANAGE; the rest

@@ -1293,3 +1293,17 @@ curl -s http://localhost:4000/api/v1/live/sessions -H "Authorization: Bearer $TO
 | `POST /storefront/admin/entitlements/manual-grant` | منح يدوي للمبيعات/الدعم: مستحق `MANUAL` يولد `ACTIVE` بمفتاح `manual:<uuid>` مع تدقيق كامل |
 
 > بنية التجارة: جدولا `DirectOrder` و`DirectOrderSeat` (كل FK مالي `RESTRICT` فلا حذف متتالٍ يمس المال أبداً — يحاول الاختبار حذف مشترٍ له طلبات ويرفض)، تسلسلات `direct_order_number_seq` و`direct_invoice_number_seq`، وحقول تسعير البيع المباشر على `Course` (`directPurchaseEnabled` + `directPriceHalalas` + `directPeriodMonths`) تُدار من محرر الدورة بشرط اكتمال السعر والمدة عند التفعيل، وسجل التدقيق يغطي `ORDER_CREATED` (بفاعل المشتري) و`PAYMENT_CONFIRMED` و`ENTITLEMENT_GRANTED` و`ORDER_CANCELLED` و`REFUND_RECORDED` و`ACCESS_REVOKED` و`MANUAL_GRANT` (بفاعل الموظف). متغير البيئة الجديد الاختياري `PLATFORM_VAT_NUMBER` يغذي رمز ZATCA.
+
+
+## الإعدادات العامة — `/settings` (أقسام الصفحات العامة)
+
+تُحفظ أقسام الصفحة الرئيسية وصفحتي «للأفراد» و«للمدارس» في جدول `PlatformSetting` بالمفتاح `marketing` (قيمة JSON). تُقرأ عبر `withSystem`، ولا تُقيّد بمدرسة. صور الأقسام حالياً روابط (`imageUrl` -> `/marketing/...` أو `https://...`) تمهيداً لدعم رفع الصور لاحقاً.
+
+| النقطة | الصلاحية | الوصف |
+| --- | --- | --- |
+| `GET /settings/marketing` | عامة | تُعيد `{ config, updatedAt }`؛ عند عدم وجود إعداد محفوظ تُعيد القيم الافتراضية المضمّنة (`updatedAt: null`) |
+| `GET /settings/marketing` | `PLATFORM_OWNER` | نفس الشكل، تُستخدم في تبويب «الإعدادات العامة» بلوحة الإدارة |
+| `PUT /settings/marketing` | `PLATFORM_OWNER` | تحفظ إعدادات `hero` و`whyAlif` و`individualsSection` و`schoolsSection` بعد التحقق بـ zod؛ تسجّل `MARKETING_SETTINGS_UPDATED` في سجل التدقيق |
+| `POST /settings/marketing/reset` | `PLATFORM_OWNER` | تحذف الإعداد المحفوظ وتُعيد الافتراضي؛ تسجّل `MARKETING_SETTINGS_RESET` |
+
+> يظهر تبويب «الإعدادات العامة» لمالك المنصة فقط (`PLATFORM_OWNER`)، وتُرفض كتابة أي دور آخر بـ `403`. الروابط غير المقبولة (مثل `javascript:`) تُرفض بـ `400`.

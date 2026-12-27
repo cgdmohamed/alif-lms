@@ -348,6 +348,7 @@ model User {
   /// Compatibility identity owned by a B2C learner profile (unified plan PR-1).
   learnerProfile          LearnerProfile?         @relation("LearnerProfileUser")
 
+  platformSettings PlatformSetting[] @relation("PlatformSettingUpdatedBy")
   @@index([globalRole, name])
 }
 
@@ -1674,4 +1675,17 @@ model DirectOrderSeat {
 
   @@index([orderId])
   @@index([accessExpiresAt])
+}
+
+
+/// Global platform configuration (e.g. public marketing page sections).
+/// Not tenant-scoped: read via withSystem behind platform auth guards.
+model PlatformSetting {
+  key          String   @id @db.VarChar(80)
+  value        Json
+  updatedById  String?  @db.Uuid
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+
+  updatedBy   User?    @relation("PlatformSettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 }
