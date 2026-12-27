@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { MarketingConfig } from './marketing';
-import { go } from './marketing';
+import { go, marketingMediaUrl } from './marketing';
 import { MarketingRichText } from './MarketingRichText';
 import {
   AudienceBento,
@@ -24,12 +24,12 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
             muted
             loop
             playsInline
-            poster={hero.imageUrl ?? undefined}
-            src={hero.videoUrl}
+            poster={marketingMediaUrl(hero.imageUrl) ?? undefined}
+            src={marketingMediaUrl(hero.videoUrl) ?? undefined}
             className="absolute inset-0 h-full w-full object-cover"
           />
         ) : hero.imageUrl ? (
-          <img src={hero.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={marketingMediaUrl(hero.imageUrl) ?? undefined} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-l from-[#4f46e5] to-[#312e81]" />
         )}

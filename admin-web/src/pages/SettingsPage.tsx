@@ -3,6 +3,7 @@ import { ChevronDown, RotateCcw, Save } from 'lucide-react';
 import { api, apiUpload } from '../api/client';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { Button, Card, Field, Input, Tabs, TabsContent, TabsList, TabsTrigger, errorText } from '../components/ui';
+import { marketingMediaUrl } from '../public/marketing';
 
 type Cta = { label: string; href: string };
 type Feature = { title: string; body: string; imageUrl: string | null };
@@ -107,10 +108,10 @@ function MediaUploadField({
           </span>
         </div>
         {value ? isVideoUrl(value) ? (
-          <video src={value} controls className="h-36 w-full rounded-md border object-cover" />
+          <video src={marketingMediaUrl(value) ?? undefined} controls className="h-36 w-full rounded-md border object-cover" />
         ) : (
           <img
-            src={value}
+            src={marketingMediaUrl(value) ?? undefined}
             alt="معاينة"
             className="h-36 w-full rounded-md border object-cover"
             onError={(e) => { e.currentTarget.style.display = 'none'; }}

@@ -1,4 +1,4 @@
-import { storeApi } from '../individuals/api';
+import { storeApi, storefrontMediaUrl } from '../individuals/api';
 import { navigate } from '../individuals/IndividualsApp';
 
 export type Cta = { label: string; href: string };
@@ -35,6 +35,11 @@ export type MarketingConfig = {
   about: { title: string; body: string; imageUrl: string | null };
   faq: Array<{ category: string; question: string; answer: string }>;
 };
+
+/** Uploaded files live on the API; bundled /brand assets stay on the web origin. */
+export function marketingMediaUrl(value: string | null): string | null {
+  return value?.startsWith('/media/') ? storefrontMediaUrl(value) : value;
+}
 
 /** Public endpoint; no staff or customer token required. */
 export function loadMarketingConfig(): Promise<MarketingConfig> {

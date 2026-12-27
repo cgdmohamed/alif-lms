@@ -1,6 +1,6 @@
 import { ArrowLeft, BookOpen, CircleCheck, GraduationCap, School, Sparkles, UsersRound, type LucideIcon } from 'lucide-react';
 import type { AudienceSection, Feature } from './marketing';
-import { go } from './marketing';
+import { go, marketingMediaUrl } from './marketing';
 import { MarketingRichText } from './MarketingRichText';
 
 export type AudienceKey = 'individuals' | 'schools';
@@ -18,7 +18,7 @@ export function MarketingImage({
   if (!url) return null;
   return (
     <img
-      src={url}
+      src={marketingMediaUrl(url) ?? undefined}
       alt={alt}
       className={`h-auto w-full rounded-2xl border border-[#c7d2fe] object-cover shadow-[0_18px_45px_-22px_rgba(49,46,129,0.55)] ${className}`}
     />
