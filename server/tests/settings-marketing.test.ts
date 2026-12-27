@@ -5,6 +5,7 @@ import request from 'supertest';
 import { createApp } from '../src/app.js';
 import { withSystem } from '../src/db.js';
 import { hashPassword } from '../src/utils/password.js';
+import { DEFAULT_FOOTER_BIO, DEFAULT_FOOTER_CONTACT } from '../src/modules/settings/settings.schemas.js';
 import { DEFAULT_MARKETING_CONFIG } from '../src/modules/settings/settings.service.js';
 
 const app: Express = createApp();
@@ -110,6 +111,12 @@ describe('public marketing page settings', () => {
         items: [{ title: 'سبب مخصص', body: 'وصف', imageUrl: null }],
       },
       footer: {
+        bio: 'نبذة مخصصة لمنصة ألف.',
+        contact: {
+          phone: '+966 50 441 3346',
+          email: 'contact@aliffuture.com',
+          address: 'ش. العليا - حي الياسمين - الرياض',
+        },
         linkedinUrl: 'https://www.linkedin.com/company/alif',
         xUrl: 'https://x.com/alif',
         instagramUrl: 'https://www.instagram.com/alif',
@@ -134,6 +141,14 @@ describe('public marketing page settings', () => {
       .send({ ...config, footer: { ...config.footer, xUrl: 'javascript:alert(1)' } });
     expect(invalidSocial.status).toBe(400);
 
+    const invalidContact = await request(app)
+      .put('/api/v1/settings/marketing')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ ...config, footer: {
+        ...config.footer, contact: { ...config.footer.contact, email: 'not-an-email' },
+      } });
+    expect(invalidContact.status).toBe(400);
+
     const saved = await request(app)
       .put('/api/v1/settings/marketing')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -148,7 +163,21 @@ describe('public marketing page settings', () => {
     const publicAfterSave = await request(app).get('/api/v1/settings/marketing');
     expect(publicAfterSave.status).toBe(200);
     expect(publicAfterSave.body.config.hero.title).toBe('ألف — تجربة مخصصة');
+    expect(publicAfterSave.body.config.footer.bio).toBe(config.footer.bio);
+    expect(publicAfterSave.body.config.footer.contact).toEqual(config.footer.contact);
     expect(publicAfterSave.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
+
+    // Configurations saved before bio/contact were introduced keep their links.
+    await withSystem((tx) =>
+      tx.platformSetting.update({
+        where: { key: 'marketing' },
+        data: { value: { ...config, footer: { linkedinUrl: config.footer.linkedinUrl, xUrl: '', instagramUrl: '' } } },
+      }),
+    );
+    const legacy = await request(app).get('/api/v1/settings/marketing');
+    expect(legacy.body.config.footer.bio).toBe(DEFAULT_FOOTER_BIO);
+    expect(legacy.body.config.footer.contact).toEqual(DEFAULT_FOOTER_CONTACT);
+    expect(legacy.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
 
     const reset = await request(app)
       .post('/api/v1/settings/marketing/reset')

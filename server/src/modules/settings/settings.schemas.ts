@@ -43,7 +43,16 @@ const sectionCtaSchema = z.object({
 
 const optionalImageUrl = imageUrl.optional().default(null);
 
-export const DEFAULT_FOOTER_LINKS = {
+export const DEFAULT_FOOTER_BIO = 'منصة تعليمية تساعد الأفراد والمدارس على تعلّم العربية بأسلوب تفاعلي ومتابعة واضحة للتقدم.';
+export const DEFAULT_FOOTER_CONTACT = {
+  phone: '+966 50 441 3346',
+  email: 'contact@aliffuture.com',
+  address: 'ش. العليا - حي الياسمين - الرياض',
+};
+
+export const DEFAULT_FOOTER = {
+  bio: DEFAULT_FOOTER_BIO,
+  contact: DEFAULT_FOOTER_CONTACT,
   linkedinUrl: '',
   xUrl: '',
   instagramUrl: '',
@@ -57,12 +66,18 @@ const socialUrl = z
 
 const footerSchema = z
   .object({
+    bio: text(400).optional().default(DEFAULT_FOOTER_BIO),
+    contact: z.object({
+      phone: text(40),
+      email: z.union([z.email().max(254), z.literal('')]),
+      address: text(250),
+    }).optional().default(DEFAULT_FOOTER_CONTACT),
     linkedinUrl: socialUrl,
     xUrl: socialUrl,
     instagramUrl: socialUrl,
   })
   .optional()
-  .default(DEFAULT_FOOTER_LINKS);
+  .default(DEFAULT_FOOTER);
 
 /** Public marketing page sections; media URLs come from the owner-only upload endpoint. */
 export const marketingConfigSchema = z.object({

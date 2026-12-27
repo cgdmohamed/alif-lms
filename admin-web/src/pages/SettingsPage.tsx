@@ -25,7 +25,13 @@ type MarketingConfig = {
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: Section;
   schoolsSection: Section;
-  footer: { linkedinUrl: string; xUrl: string; instagramUrl: string };
+  footer: {
+    bio: string;
+    contact: { phone: string; email: string; address: string };
+    linkedinUrl: string;
+    xUrl: string;
+    instagramUrl: string;
+  };
 };
 
 type UploadResult = { url: string; type: 'IMAGE' | 'VIDEO' };
@@ -361,22 +367,62 @@ export function SettingsPage() {
             onChange={(schoolsSection) => setConfig({ ...config, schoolsSection })}
           />
 
-          <Card title="التذييل — روابط التواصل الاجتماعي" subtitle="تظهر أيقونات LinkedIn و X و Instagram في تذييل كل الصفحات العامة">
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-              {([
-                ['linkedinUrl', 'رابط LinkedIn'],
-                ['xUrl', 'رابط X'],
-                ['instagramUrl', 'رابط Instagram'],
-              ] as const).map(([key, label]) => (
-                <Field key={key} label={label}>
+          <Card title="التذييل" subtitle="نبذة المنصة وروابط التواصل الاجتماعي في جميع الصفحات العامة">
+            <div className="space-y-4">
+              <Field label="نبذة أسفل الشعار" hint="وصف قصير يظهر بعد شعار ألف في التذييل">
+                <Textarea
+                  rows={3}
+                  maxLength={400}
+                  value={config.footer.bio}
+                  onChange={(e) => setConfig({ ...config, footer: { ...config.footer, bio: e.target.value } })}
+                />
+              </Field>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Field label="الجوال">
                   <Input
                     dir="ltr"
-                    value={config.footer[key]}
-                    placeholder="https://..."
-                    onChange={(e) => setConfig({ ...config, footer: { ...config.footer, [key]: e.target.value } })}
+                    type="tel"
+                    value={config.footer.contact.phone}
+                    onChange={(e) => setConfig({ ...config, footer: {
+                      ...config.footer, contact: { ...config.footer.contact, phone: e.target.value },
+                    } })}
                   />
                 </Field>
-              ))}
+                <Field label="البريد الإلكتروني">
+                  <Input
+                    dir="ltr"
+                    type="email"
+                    value={config.footer.contact.email}
+                    onChange={(e) => setConfig({ ...config, footer: {
+                      ...config.footer, contact: { ...config.footer.contact, email: e.target.value },
+                    } })}
+                  />
+                </Field>
+              </div>
+              <Field label="العنوان">
+                <Input
+                  value={config.footer.contact.address}
+                  onChange={(e) => setConfig({ ...config, footer: {
+                    ...config.footer, contact: { ...config.footer.contact, address: e.target.value },
+                  } })}
+                />
+              </Field>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                {([
+                  ['linkedinUrl', 'رابط LinkedIn'],
+                  ['xUrl', 'رابط X'],
+                  ['instagramUrl', 'رابط Instagram'],
+                ] as const).map(([key, label]) => (
+                  <Field key={key} label={label}>
+                    <Input
+                      dir="ltr"
+                      value={config.footer[key]}
+                      placeholder="https://..."
+                      onChange={(e) => setConfig({ ...config, footer: { ...config.footer, [key]: e.target.value } })}
+                    />
+                  </Field>
+                ))}
+              </div>
             </div>
           </Card>
         </>

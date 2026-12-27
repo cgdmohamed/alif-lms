@@ -24,7 +24,13 @@ export type MarketingConfig = {
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: AudienceSection;
   schoolsSection: AudienceSection;
-  footer: { linkedinUrl: string; xUrl: string; instagramUrl: string };
+  footer: {
+    bio: string;
+    contact: { phone: string; email: string; address: string };
+    linkedinUrl: string;
+    xUrl: string;
+    instagramUrl: string;
+  };
 };
 
 /** Public endpoint; no staff or customer token required. */

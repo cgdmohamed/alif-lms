@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { withSystem } from '../../db.js';
 import { writeAudit } from '../../utils/audit.js';
-import { DEFAULT_FOOTER_LINKS, marketingConfigSchema, type MarketingConfig } from './settings.schemas.js';
+import { DEFAULT_FOOTER, marketingConfigSchema, type MarketingConfig } from './settings.schemas.js';
 
 export const MARKETING_SETTING_KEY = 'marketing';
 
@@ -48,7 +48,7 @@ export const DEFAULT_MARKETING_CONFIG: MarketingConfig = {
       { title: 'تقارير وأداء', body: 'متابعة التقدم والنتائج لاتخاذ قرار مبني على بيانات.', imageUrl: null },
     ],
   },
-  footer: DEFAULT_FOOTER_LINKS,
+  footer: DEFAULT_FOOTER,
 };
 
 function parseConfig(value: unknown): MarketingConfig {
