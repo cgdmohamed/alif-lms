@@ -1,3 +1,4 @@
+import { ArrowLeft, CircleHelp } from 'lucide-react';
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
 
@@ -6,6 +7,7 @@ export function FaqPage({ config }: { config: MarketingConfig }) {
   return (
     <div className="mx-auto max-w-4xl space-y-10 pt-10">
       <div className="text-center">
+        <CircleHelp aria-hidden="true" className="mx-auto mb-4 h-9 w-9 text-[#4f46e5]" />
         <h1 className="text-3xl font-bold text-[#1e1b4b] md:text-4xl">الأسئلة الشائعة</h1>
         <p className="mt-3 text-[#475569]">إجابات عن التعلّم والدورات وحلول المدارس.</p>
       </div>
@@ -22,8 +24,8 @@ export function FaqPage({ config }: { config: MarketingConfig }) {
       )) : <p className="rounded-xl bg-white p-8 text-center text-[#475569]">لم تُنشر الأسئلة الشائعة بعد.</p>}
       <div className="rounded-2xl bg-[#e8eaff] p-7 text-center">
         <h2 className="font-bold text-[#1e1b4b]">لم تجد إجابة لسؤالك؟</h2>
-        <button type="button" onClick={() => go('/contact')} className="mt-3 font-bold text-[#4f46e5] hover:underline">
-          تواصل معنا ←
+        <button type="button" onClick={() => go('/contact')} className="mt-3 inline-flex items-center gap-2 font-bold text-[#4f46e5] hover:underline">
+          تواصل معنا <ArrowLeft aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
     </div>

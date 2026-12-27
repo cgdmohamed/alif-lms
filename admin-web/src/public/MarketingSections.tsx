@@ -1,3 +1,4 @@
+import { ArrowLeft, BookOpen, CircleCheck, GraduationCap, School, Sparkles, UsersRound, type LucideIcon } from 'lucide-react';
 import type { AudienceSection, Feature } from './marketing';
 import { go } from './marketing';
 
@@ -37,6 +38,7 @@ const BENTO_SPANS = [
   'md:col-span-4',
   'md:col-span-4',
 ];
+const featureIcons: LucideIcon[] = [Sparkles, BookOpen, UsersRound, GraduationCap, School];
 
 export function WhyAlifBento({
   title,
@@ -55,25 +57,28 @@ export function WhyAlifBento({
         {subtitle ? <p className="mt-2 text-base leading-8 text-[#6c757d]">{subtitle}</p> : null}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
-        {items.map((item, index) => (
-          <article
-            key={`${item.title}-${index}`}
-            className={`flex flex-col justify-between overflow-hidden rounded-2xl border border-[#c7d2fe] bg-white p-6 shadow-sm transition-shadow hover:shadow-md ${
-              index === 0
-                ? 'bg-gradient-to-bl from-[#eef2ff] to-white md:col-span-7'
-                : BENTO_SPANS[index % BENTO_SPANS.length]
-            }`}
-          >
-            <div className="space-y-3">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#4f46e5]/10 text-sm font-bold text-[#4f46e5]">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <h3 className="text-lg font-bold text-[#1e1b4b]">{item.title}</h3>
-              {item.body ? <p className="text-sm leading-7 text-[#6c757d]">{item.body}</p> : null}
-            </div>
-            <MarketingImage url={item.imageUrl} alt={item.title} className="mt-5" />
-          </article>
-        ))}
+        {items.map((item, index) => {
+          const Icon = featureIcons[index % featureIcons.length];
+          return (
+            <article
+              key={`${item.title}-${index}`}
+              className={`flex flex-col justify-between overflow-hidden rounded-2xl border border-[#c7d2fe] bg-white p-6 shadow-sm transition-shadow hover:shadow-md ${
+                index === 0
+                  ? 'bg-gradient-to-bl from-[#eef2ff] to-white md:col-span-7'
+                  : BENTO_SPANS[index % BENTO_SPANS.length]
+              }`}
+            >
+              <div className="space-y-3">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#4f46e5]/10 text-[#4f46e5]">
+                  <Icon className="h-4 w-4" aria-hidden="true" />
+                </span>
+                <h3 className="text-lg font-bold text-[#1e1b4b]">{item.title}</h3>
+                {item.body ? <p className="text-sm leading-7 text-[#6c757d]">{item.body}</p> : null}
+              </div>
+              <MarketingImage url={item.imageUrl} alt={item.title} className="mt-5" />
+            </article>
+          );
+        })}
       </div>
     </section>
   );
@@ -165,13 +170,10 @@ export function AudienceBento({
                   className="rounded-xl border border-[#c7d2fe]/80 bg-white/85 p-4 shadow-[0_3px_6px_rgb(5_4_94/0.05)]"
                 >
                   <div className="flex items-start gap-2.5">
-                    <span
-                      className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white ${
-                        featured ? 'bg-[#4f46e5]' : 'bg-[#7c3aed]'
-                      }`}
-                    >
-                      ✓
-                    </span>
+                    <CircleCheck
+                      aria-hidden="true"
+                      className={`mt-0.5 h-5 w-5 shrink-0 ${featured ? 'text-[#4f46e5]' : 'text-[#7c3aed]'}`}
+                    />
                     <div>
                       <h3 className="text-sm font-bold text-[#1e1b4b]">{feature.title}</h3>
                       {feature.body ? <p className="mt-1 text-xs leading-6 text-[#6c757d]">{feature.body}</p> : null}
@@ -192,7 +194,7 @@ export function AudienceBento({
               }`}
             >
               {section.ctaLabel}
-              <span aria-hidden>←</span>
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" />
             </button>
           ) : null}
         </div>

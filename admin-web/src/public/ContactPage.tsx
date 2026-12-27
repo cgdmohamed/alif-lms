@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ArrowLeft, Mail, MapPin, MessageSquareText, Phone, Send } from 'lucide-react';
 import { storeApi } from '../individuals/api';
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
@@ -46,7 +47,9 @@ export function ContactPage({ config }: { config: MarketingConfig }) {
       </section>
       <div className="grid gap-7 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
         <section className="rounded-2xl border border-[#c7d2fe] bg-white p-6 md:p-8">
-          <h2 className="text-xl font-bold text-[#1e1b4b]">أرسل استفسارك</h2>
+          <h2 className="flex items-center gap-2 text-xl font-bold text-[#1e1b4b]">
+            <MessageSquareText aria-hidden="true" className="h-5 w-5 text-[#4f46e5]" />أرسل استفسارك
+          </h2>
           {sent ? (
             <div role="status" className="mt-6 rounded-xl border border-emerald-200 bg-emerald-50 p-6 text-emerald-900">
               تم استلام طلبك. سيطلع عليه فريقنا ويتواصل معك عبر البيانات التي أدخلتها.
@@ -89,8 +92,8 @@ export function ContactPage({ config }: { config: MarketingConfig }) {
                 أوافق على استخدام بيانات التواصل للرد على استفساري.
               </label>
               {error ? <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
-              <button type="submit" disabled={busy} className="rounded-xl bg-[#4f46e5] px-6 py-3 font-bold text-white hover:bg-[#312e81] disabled:opacity-50">
-                {busy ? 'جارٍ الإرسال...' : 'إرسال الطلب'}
+              <button type="submit" disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-[#4f46e5] px-6 py-3 font-bold text-white hover:bg-[#312e81] disabled:opacity-50">
+                {busy ? 'جارٍ الإرسال...' : 'إرسال الطلب'} <Send aria-hidden="true" className="h-4 w-4" />
               </button>
             </form>
           )}
@@ -98,12 +101,12 @@ export function ContactPage({ config }: { config: MarketingConfig }) {
         <aside className="h-fit rounded-2xl bg-white p-6 md:p-8">
           <h2 className="text-xl font-bold text-[#1e1b4b]">معلومات التواصل</h2>
           <div className="mt-5 space-y-3 text-sm leading-7 text-[#475569]">
-            <p>الجوال: <a dir="ltr" href={`tel:${config.footer.contact.phone.replace(/[^\d+]/g, '')}`} className="text-[#4f46e5]">{config.footer.contact.phone}</a></p>
-            <p>البريد: <a dir="ltr" href={`mailto:${config.footer.contact.email}`} className="break-all text-[#4f46e5]">{config.footer.contact.email}</a></p>
-            <p>العنوان: {config.footer.contact.address}</p>
+            <p className="flex items-center gap-2"><Phone aria-hidden="true" className="h-4 w-4 shrink-0 text-[#4f46e5]" />الجوال: <a dir="ltr" href={`tel:${config.footer.contact.phone.replace(/[^\d+]/g, '')}`} className="text-[#4f46e5]">{config.footer.contact.phone}</a></p>
+            <p className="flex items-center gap-2"><Mail aria-hidden="true" className="h-4 w-4 shrink-0 text-[#4f46e5]" />البريد: <a dir="ltr" href={`mailto:${config.footer.contact.email}`} className="break-all text-[#4f46e5]">{config.footer.contact.email}</a></p>
+            <p className="flex items-start gap-2"><MapPin aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-[#4f46e5]" />العنوان: {config.footer.contact.address}</p>
           </div>
-          <button type="button" onClick={() => go('/faq')} className="mt-6 text-sm font-bold text-[#4f46e5] hover:underline">
-            اقرأ الأسئلة الشائعة ←
+          <button type="button" onClick={() => go('/faq')} className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-[#4f46e5] hover:underline">
+            اقرأ الأسئلة الشائعة <ArrowLeft aria-hidden="true" className="h-4 w-4" />
           </button>
         </aside>
       </div>

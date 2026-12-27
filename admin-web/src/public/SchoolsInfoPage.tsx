@@ -1,3 +1,4 @@
+import { ArrowLeft, BarChart3, BookOpen, School, UsersRound, type LucideIcon } from 'lucide-react';
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
 import { MarketingImage, WhyAlifBento } from './MarketingSections';
@@ -8,6 +9,7 @@ const adminPillars = [
   { title: 'التقارير والمتابعة', body: 'رؤية واضحة لتقدم المتعلمين وأداء الصفوف لاتخاذ القرار.' },
   { title: 'المحتوى واللقاءات', body: 'إتاحة المكتبة والدروس واللقاءات المباشرة داخل بيئة منظمة.' },
 ];
+const pillarIcons: LucideIcon[] = [School, UsersRound, BookOpen, BarChart3];
 
 export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
   const section = config.schoolsSection;
@@ -73,23 +75,26 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
           <p className="mt-2 text-base text-[#6c757d]">من التسجيل إلى المتابعة اليومية، كل شيء في واجهة عربية واضحة.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {adminPillars.map((pillar, index) => (
-            <article key={pillar.title} className="rounded-2xl border border-[#c7d2fe] bg-white p-5 shadow-sm">
-              <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#f5f3ff] text-sm font-bold text-[#7c3aed]">
-                {String(index + 1).padStart(2, '0')}
-              </span>
-              <h3 className="mt-3 text-base font-bold text-[#1e1b4b]">{pillar.title}</h3>
-              <p className="mt-1 text-xs leading-6 text-[#6c757d]">{pillar.body}</p>
-            </article>
-          ))}
+          {adminPillars.map((pillar, index) => {
+            const Icon = pillarIcons[index % pillarIcons.length];
+            return (
+              <article key={pillar.title} className="rounded-2xl border border-[#c7d2fe] bg-white p-5 shadow-sm">
+                <span className="inline-flex h-8 w-8 items-center justify-center rounded-lg bg-[#f5f3ff] text-[#7c3aed]">
+                  <Icon aria-hidden="true" className="h-4 w-4" />
+                </span>
+                <h3 className="mt-3 text-base font-bold text-[#1e1b4b]">{pillar.title}</h3>
+                <p className="mt-1 text-xs leading-6 text-[#6c757d]">{pillar.body}</p>
+              </article>
+            );
+          })}
         </div>
       </section>
 
       <WhyAlifBento title={config.whyAlif.title} subtitle={config.whyAlif.subtitle} items={config.whyAlif.items} />
       <div className="rounded-2xl bg-white p-8 text-center">
         <h2 className="text-2xl font-bold text-[#1e1b4b]">هل تريد معرفة كيف يناسب ألف مدرستك؟</h2>
-        <button type="button" onClick={() => go('/contact?audience=school')} className="mt-5 rounded-xl bg-[#4f46e5] px-6 py-3 font-bold text-white hover:bg-[#312e81]">
-          طلب عرض للمدارس
+        <button type="button" onClick={() => go('/contact?audience=school')} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#4f46e5] px-6 py-3 font-bold text-white hover:bg-[#312e81]">
+          طلب عرض للمدارس <ArrowLeft aria-hidden="true" className="h-4 w-4" />
         </button>
       </div>
     </div>
