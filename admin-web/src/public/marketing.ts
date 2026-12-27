@@ -31,6 +31,7 @@ export type MarketingConfig = {
     xUrl: string;
     instagramUrl: string;
   };
+  legal: { terms: string; privacy: string };
 };
 
 /** Public endpoint; no staff or customer token required. */

@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import IndividualsApp from '../individuals/IndividualsApp';
 import { IndividualsInfoPage } from './IndividualsInfoPage';
+import { LegalPage } from './LegalPage';
 import { MarketingFooter } from './MarketingFooter';
 import { MarketingHeader } from './MarketingHeader';
 import { MarketingHomePage } from './MarketingHomePage';
 import { SchoolsInfoPage } from './SchoolsInfoPage';
 import { loadMarketingConfig, type MarketingConfig } from './marketing';
 
-type PublicRoute = 'home' | 'for-individuals' | 'for-schools' | 'storefront';
+type PublicRoute = 'home' | 'for-individuals' | 'for-schools' | 'storefront' | 'terms' | 'privacy';
 
 function parsePublicRoute(): PublicRoute {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
   if (path === '/for-individuals') return 'for-individuals';
   if (path === '/for-schools') return 'for-schools';
+  if (path === '/terms') return 'terms';
+  if (path === '/privacy') return 'privacy';
   if (path === '/individuals' || path.startsWith('/individuals/')) return 'storefront';
   return 'home';
 }
@@ -70,6 +73,7 @@ export default function PublicApp() {
     }
     if (route === 'for-individuals') return <IndividualsInfoPage config={config} />;
     if (route === 'for-schools') return <SchoolsInfoPage config={config} />;
+    if (route === 'terms' || route === 'privacy') return <LegalPage kind={route} config={config} />;
     return <MarketingHomePage config={config} />;
   })();
 

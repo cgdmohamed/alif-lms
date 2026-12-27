@@ -70,15 +70,25 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
             disabled={busy}
           />
 
-          <label className="flex items-start gap-2 text-xs text-[#6c757d]">
+          <div className="flex items-start gap-2 text-xs text-[#6c757d]">
             <input
               type="checkbox"
               checked={termsAccepted}
               onChange={(e) => setTermsAccepted(e.target.checked)}
+              aria-labelledby="signup-consent"
               className="mt-1 accent-[#4f46e5]"
             />
-            <span>أوافق على الشروط وسياسة الخصوصية</span>
-          </label>
+            <span id="signup-consent">
+              أوافق على{' '}
+              <button type="button" onClick={() => navigate('/terms')} className="text-[#4f46e5] hover:underline">
+                الشروط والأحكام
+              </button>
+              {' '}و{' '}
+              <button type="button" onClick={() => navigate('/privacy')} className="text-[#4f46e5] hover:underline">
+                سياسة الخصوصية
+              </button>
+            </span>
+          </div>
 
           {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
 

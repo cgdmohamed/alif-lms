@@ -100,6 +100,10 @@ export const marketingConfigSchema = z.object({
   individualsSection: sectionCtaSchema,
   schoolsSection: sectionCtaSchema,
   footer: footerSchema,
+  legal: z.object({
+    terms: text(20000),
+    privacy: text(20000),
+  }).optional().default({ terms: '', privacy: '' }),
 });
 
 export type MarketingConfig = z.infer<typeof marketingConfigSchema>;

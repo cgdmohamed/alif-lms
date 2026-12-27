@@ -32,6 +32,7 @@ type MarketingConfig = {
     xUrl: string;
     instagramUrl: string;
   };
+  legal: { terms: string; privacy: string };
 };
 
 type UploadResult = { url: string; type: 'IMAGE' | 'VIDEO' };
@@ -423,6 +424,27 @@ export function SettingsPage() {
                   </Field>
                 ))}
               </div>
+            </div>
+          </Card>
+
+          <Card title="الصفحات القانونية" subtitle="محتوى روابط الشروط والأحكام وسياسة الخصوصية في التذييل">
+            <div className="space-y-4">
+              <Field label="الشروط والأحكام" hint="يُعرض النص كما هو في /terms. اتركه فارغاً حتى يعتمد النص القانوني.">
+                <Textarea
+                  rows={10}
+                  maxLength={20000}
+                  value={config.legal.terms}
+                  onChange={(e) => setConfig({ ...config, legal: { ...config.legal, terms: e.target.value } })}
+                />
+              </Field>
+              <Field label="سياسة الخصوصية" hint="يُعرض النص كما هو في /privacy. اتركه فارغاً حتى يعتمد النص القانوني.">
+                <Textarea
+                  rows={10}
+                  maxLength={20000}
+                  value={config.legal.privacy}
+                  onChange={(e) => setConfig({ ...config, legal: { ...config.legal, privacy: e.target.value } })}
+                />
+              </Field>
             </div>
           </Card>
         </>

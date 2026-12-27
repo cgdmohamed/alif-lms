@@ -121,6 +121,7 @@ describe('public marketing page settings', () => {
         xUrl: 'https://x.com/alif',
         instagramUrl: 'https://www.instagram.com/alif',
       },
+      legal: { terms: 'شروط تجريبية', privacy: 'سياسة تجريبية' },
     };
 
     const forbidden = await request(app)
@@ -166,18 +167,24 @@ describe('public marketing page settings', () => {
     expect(publicAfterSave.body.config.footer.bio).toBe(config.footer.bio);
     expect(publicAfterSave.body.config.footer.contact).toEqual(config.footer.contact);
     expect(publicAfterSave.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
+    expect(publicAfterSave.body.config.legal).toEqual(config.legal);
 
-    // Configurations saved before bio/contact were introduced keep their links.
+    // Configurations saved before bio/contact/legal were introduced keep their links.
+    const { legal: _legal, ...legacyConfig } = config;
     await withSystem((tx) =>
       tx.platformSetting.update({
         where: { key: 'marketing' },
-        data: { value: { ...config, footer: { linkedinUrl: config.footer.linkedinUrl, xUrl: '', instagramUrl: '' } } },
+        data: { value: {
+          ...legacyConfig,
+          footer: { linkedinUrl: config.footer.linkedinUrl, xUrl: '', instagramUrl: '' },
+        } },
       }),
     );
     const legacy = await request(app).get('/api/v1/settings/marketing');
     expect(legacy.body.config.footer.bio).toBe(DEFAULT_FOOTER_BIO);
     expect(legacy.body.config.footer.contact).toEqual(DEFAULT_FOOTER_CONTACT);
     expect(legacy.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
+    expect(legacy.body.config.legal).toEqual({ terms: '', privacy: '' });
 
     const reset = await request(app)
       .post('/api/v1/settings/marketing/reset')

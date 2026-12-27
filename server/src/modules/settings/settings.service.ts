@@ -49,6 +49,7 @@ export const DEFAULT_MARKETING_CONFIG: MarketingConfig = {
     ],
   },
   footer: DEFAULT_FOOTER,
+  legal: { terms: '', privacy: '' },
 };
 
 function parseConfig(value: unknown): MarketingConfig {

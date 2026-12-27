@@ -70,8 +70,8 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
   return (
     <footer className="border-t border-[#c7d2fe] bg-white">
       <div className="mx-auto w-full max-w-6xl px-4 py-8">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-2 md:gap-12">
-          <div className="max-w-md">
+        <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-[minmax(0,1.25fr)_minmax(0,0.85fr)_minmax(0,1fr)] lg:gap-10">
+          <div className="min-w-0 max-w-md">
             <div className="flex items-center gap-3">
               <img
                 src={alifLogo}
@@ -81,6 +81,19 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
               <p className="text-lg font-bold text-[#312e81]">منصة ألف</p>
             </div>
             {social.bio ? <p className="mt-2 text-sm leading-7 text-[#475569]">{social.bio}</p> : null}
+            <div className="mt-4 flex items-center gap-4">
+              <img
+                src="/brand/business-registration.svg"
+                alt="شعار المركز السعودي للأعمال"
+                className="h-9 w-auto max-w-[170px] object-contain"
+              />
+              <span aria-hidden="true" className="h-8 w-px bg-[#e2e8f0]" />
+              <img
+                src="/brand/vat.png"
+                alt="شعار ضريبة القيمة المضافة"
+                className="h-9 w-auto object-contain"
+              />
+            </div>
             <div className="mt-4 flex items-center gap-2">
               <SocialIcon href={social.linkedinUrl} label="LinkedIn" icon={linkedinIcon} />
               <SocialIcon href={social.xUrl} label="X" icon={xIcon} />
@@ -88,9 +101,26 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
             </div>
           </div>
 
-          <div className="min-w-0 rounded-2xl bg-[#f6f7ff] px-5 py-4 text-sm text-[#475569]">
-            <p className="mb-3 font-bold text-[#312e81]">تواصل معنا</p>
-            <div className="space-y-2.5">
+          <nav aria-label="روابط التذييل" className="text-sm text-[#312e81]">
+            <h2 className="mb-4 font-bold">روابط مهمة</h2>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-3 font-medium">
+              <button type="button" onClick={() => navigate('/')} className="w-fit text-right hover:text-[#4f46e5]">الرئيسية</button>
+              <button type="button" onClick={() => navigate('/for-individuals')} className="w-fit text-right hover:text-[#4f46e5]">للأفراد</button>
+              <button type="button" onClick={() => navigate('/for-schools')} className="w-fit text-right hover:text-[#4f46e5]">للمدارس</button>
+              <button type="button" onClick={() => navigate('/individuals')} className="w-fit text-right hover:text-[#4f46e5]">الدورات</button>
+              <button type="button" onClick={() => navigate('/terms')} className="w-fit text-right hover:text-[#4f46e5]">الشروط والأحكام</button>
+              <button type="button" onClick={() => navigate('/privacy')} className="w-fit text-right hover:text-[#4f46e5]">سياسة الخصوصية</button>
+              {session ? (
+                <button type="button" onClick={() => navigate('/individuals/orders')} className="w-fit text-right hover:text-[#4f46e5]">
+                  طلباتي
+                </button>
+              ) : null}
+            </div>
+          </nav>
+
+          <div className="min-w-0 text-sm text-[#475569]">
+            <h2 className="mb-4 font-bold text-[#312e81]">تواصل معنا</h2>
+            <div className="space-y-3">
               {social.contact.phone ? (
                 <a
                   href={`tel:${social.contact.phone.replace(/[^\d+]/g, '')}`}
@@ -119,32 +149,8 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
           </div>
         </div>
 
-        <div className="mt-7 flex flex-col items-center gap-5 border-t border-[#e2e8f0] pt-5 lg:flex-row lg:justify-between">
-          <nav aria-label="روابط التذييل" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm font-medium text-[#312e81]">
-            <button type="button" onClick={() => navigate('/')} className="hover:text-[#4f46e5]">الرئيسية</button>
-            <button type="button" onClick={() => navigate('/for-individuals')} className="hover:text-[#4f46e5]">للأفراد</button>
-            <button type="button" onClick={() => navigate('/for-schools')} className="hover:text-[#4f46e5]">للمدارس</button>
-            <button type="button" onClick={() => navigate('/individuals')} className="hover:text-[#4f46e5]">الدورات</button>
-            {session ? (
-              <button type="button" onClick={() => navigate('/individuals/orders')} className="hover:text-[#4f46e5]">
-                طلباتي
-              </button>
-            ) : null}
-          </nav>
-          <div className="flex shrink-0 items-center gap-4">
-            <img
-              src="/brand/business-registration.svg"
-              alt="شعار المركز السعودي للأعمال"
-              className="h-9 w-auto max-w-[170px] object-contain"
-            />
-            <span aria-hidden="true" className="h-8 w-px bg-[#e2e8f0]" />
-            <img
-              src="/brand/vat.png"
-              alt="شعار ضريبة القيمة المضافة"
-              className="h-9 w-auto object-contain"
-            />
-          </div>
-          <p className="shrink-0 text-center text-xs text-[#64748b]">جميع الحقوق محفوظة © 2026</p>
+        <div className="mt-7 border-t border-[#e2e8f0] pt-5">
+          <p className="text-center text-xs text-[#64748b]">جميع الحقوق محفوظة © 2026</p>
         </div>
       </div>
     </footer>
