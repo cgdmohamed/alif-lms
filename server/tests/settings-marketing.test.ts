@@ -70,12 +70,40 @@ describe('public marketing page settings', () => {
     expect(initial.body.config).toEqual(DEFAULT_MARKETING_CONFIG);
     expect(initial.body.updatedAt).toBeNull();
 
+    const uploadForbidden = await request(app)
+      .post('/api/v1/settings/marketing/upload')
+      .set('Authorization', `Bearer ${opsToken}`)
+      .attach('file', Buffer.from('not an image'), 'hero.txt');
+    expect(uploadForbidden.status).toBe(403);
+
+    const badUpload = await request(app)
+      .post('/api/v1/settings/marketing/upload')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('not an image'), { filename: 'hero.txt', contentType: 'text/plain' });
+    expect(badUpload.status).toBe(400);
+
+    const pngUpload = await request(app)
+      .post('/api/v1/settings/marketing/upload')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from([0x89, 0x50, 0x4e, 0x47]), { filename: 'hero.png', contentType: 'image/png' });
+    expect(pngUpload.status).toBe(201);
+    expect(pngUpload.body.url).toMatch(/^\/media\/[0-9a-f-]+\.png$/);
+    expect(pngUpload.body.type).toBe('IMAGE');
+
+    const videoUpload = await request(app)
+      .post('/api/v1/settings/marketing/upload')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .attach('file', Buffer.from('000000186674797069736f6d'), { filename: 'hero.mp4', contentType: 'video/mp4' });
+    expect(videoUpload.status).toBe(201);
+    expect(videoUpload.body.type).toBe('VIDEO');
+
     const config = {
       ...DEFAULT_MARKETING_CONFIG,
       hero: {
         ...DEFAULT_MARKETING_CONFIG.hero,
         title: 'ألف — تجربة مخصصة',
-        imageUrl: '/marketing/hero.png',
+        imageUrl: pngUpload.body.url as string,
+        videoUrl: videoUpload.body.url as string,
       },
       whyAlif: {
         ...DEFAULT_MARKETING_CONFIG.whyAlif,
@@ -101,7 +129,8 @@ describe('public marketing page settings', () => {
       .send(config);
     expect(saved.status).toBe(200);
     expect(saved.body.config.hero.title).toBe('ألف — تجربة مخصصة');
-    expect(saved.body.config.hero.imageUrl).toBe('/marketing/hero.png');
+    expect(saved.body.config.hero.imageUrl).toBe(config.hero.imageUrl);
+    expect(saved.body.config.hero.videoUrl).toBe(config.hero.videoUrl);
     expect(saved.body.updatedAt).not.toBeNull();
 
     const publicAfterSave = await request(app).get('/api/v1/settings/marketing');

@@ -41,7 +41,9 @@ const sectionCtaSchema = z.object({
   features: z.array(featureSchema).max(12),
 });
 
-/** Public marketing page sections; imageUrl is a URL placeholder until uploads are added. */
+const optionalImageUrl = imageUrl.optional().default(null);
+
+/** Public marketing page sections; media URLs come from the owner-only upload endpoint. */
 export const marketingConfigSchema = z.object({
   hero: z.object({
     eyebrow: optionalText(120),
@@ -49,7 +51,10 @@ export const marketingConfigSchema = z.object({
     subtitle: text(600),
     primaryCta: ctaSchema,
     secondaryCta: ctaSchema,
+    /** Background image (or video poster). */
     imageUrl,
+    /** Optional looping background video; takes precedence over imageUrl. */
+    videoUrl: optionalImageUrl,
   }),
   whyAlif: z.object({
     title: text(160),

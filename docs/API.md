@@ -1297,12 +1297,13 @@ curl -s http://localhost:4000/api/v1/live/sessions -H "Authorization: Bearer $TO
 
 ## الإعدادات العامة — `/settings` (أقسام الصفحات العامة)
 
-تُحفظ أقسام الصفحة الرئيسية وصفحتي «للأفراد» و«للمدارس» في جدول `PlatformSetting` بالمفتاح `marketing` (قيمة JSON). تُقرأ عبر `withSystem`، ولا تُقيّد بمدرسة. صور الأقسام حالياً روابط (`imageUrl` -> `/marketing/...` أو `https://...`) تمهيداً لدعم رفع الصور لاحقاً.
+تُحفظ أقسام الصفحة الرئيسية وصفحتي «للأفراد» و«للمدارس» في جدول `PlatformSetting` بالمفتاح `marketing` (قيمة JSON). تُقرأ عبر `withSystem`، ولا تُقيّد بمدرسة. تُرفع صور الأقسام وخلفية الواجهة الرئيسية (صورة أو فيديو `hero.videoUrl` مع `hero.imageUrl` كبديل/Poster) عبر نقطة الرفع أدناه، وتُعرض كما هي دون إضافة إطار جهاز.
 
 | النقطة | الصلاحية | الوصف |
 | --- | --- | --- |
 | `GET /settings/marketing` | عامة | تُعيد `{ config, updatedAt }`؛ عند عدم وجود إعداد محفوظ تُعيد القيم الافتراضية المضمّنة (`updatedAt: null`) |
 | `GET /settings/marketing` | `PLATFORM_OWNER` | نفس الشكل، تُستخدم في تبويب «الإعدادات العامة» بلوحة الإدارة |
+| `POST /settings/marketing/upload` | `PLATFORM_OWNER` | رفع ملف واحد (`file`) بصيغة صورة أو فيديو (mp4/webm/mov...) إلى مجلد الوسائط، يُعيد `{ url: "/media/<uuid>.<ext>", type: "IMAGE" \| "VIDEO" }`؛ يُستخدم لخلفية الواجهة الرئيسية وصور الأقسام |
 | `PUT /settings/marketing` | `PLATFORM_OWNER` | تحفظ إعدادات `hero` و`whyAlif` و`individualsSection` و`schoolsSection` بعد التحقق بـ zod؛ تسجّل `MARKETING_SETTINGS_UPDATED` في سجل التدقيق |
 | `POST /settings/marketing/reset` | `PLATFORM_OWNER` | تحذف الإعداد المحفوظ وتُعيد الافتراضي؛ تسجّل `MARKETING_SETTINGS_RESET` |
 

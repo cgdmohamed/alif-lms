@@ -44,7 +44,7 @@ export default function PublicApp() {
   return (
     <div dir="rtl" className="min-h-screen bg-[#eef2ff] text-[#1e1b4b]">
       <MarketingHeader />
-      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8">
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16">
         {error ? (
           <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-red-700">
             <p>{error}</p>

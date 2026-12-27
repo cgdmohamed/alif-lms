@@ -19,6 +19,7 @@ export type MarketingConfig = {
     primaryCta: Cta;
     secondaryCta: Cta;
     imageUrl: string | null;
+    videoUrl: string | null;
   };
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: AudienceSection;

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api } from '../api/client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { api, apiUpload } from '../api/client';
 import { Badge, Button, Card, Field, Input, Textarea, errorText } from '../components/ui';
 
 type Cta = { label: string; href: string };
@@ -20,42 +20,92 @@ type MarketingConfig = {
     primaryCta: Cta;
     secondaryCta: Cta;
     imageUrl: string | null;
+    videoUrl: string | null;
   };
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: Section;
   schoolsSection: Section;
 };
 
+type UploadResult = { url: string; type: 'IMAGE' | 'VIDEO' };
+
+const isVideoUrl = (url: string | null): boolean =>
+  Boolean(url && /\.(mp4|m4v|webm|mov|ogv|ogg)$/i.test(url));
+
 const emptyFeature = (): Feature => ({ title: '', body: '', imageUrl: null });
 
-function ImageField({
+/** Owner-only upload; no raw URL inputs in the UI. */
+function MediaUploadField({
   label,
   value,
   onChange,
+  accept = 'image/*',
+  hint = 'تُرفع الصورة كما هي (مع إطار الجهاز المضمّن فيها) وتُعرض مباشرة.',
 }: {
   label: string;
   value: string | null;
   onChange: (value: string | null) => void;
+  accept?: string;
+  hint?: string;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  const upload = async (file: File) => {
+    setBusy(true);
+    setUploadError(null);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const result = await apiUpload<UploadResult>('/settings/marketing/upload', form);
+      onChange(result.url);
+    } catch (err) {
+      setUploadError(errorText(err));
+    } finally {
+      setBusy(false);
+      if (inputRef.current) inputRef.current.value = '';
+    }
+  };
+
   return (
-    <Field label={label} hint="تظهر الصورة كما هي (مع إطار الجهاز المضمّن فيها). رفع الصور سيُضاف لاحقاً؛ حالياً أدخل الرابط">
+    <Field label={label} hint={hint} error={uploadError ?? undefined}>
       <div className="space-y-2">
-        <Input
-          dir="ltr"
-          value={value ?? ''}
-          onChange={(e) => onChange(e.target.value.trim() || null)}
-          placeholder="/marketing/... أو https://..."
-        />
-        {value ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            ref={inputRef}
+            type="file"
+            accept={accept}
+            className="hidden"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void upload(file);
+            }}
+          />
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => inputRef.current?.click()}>
+            {busy ? 'جارٍ الرفع...' : value ? 'تغيير الملف' : 'رفع ملف'}
+          </Button>
+          {value ? (
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => onChange(null)}>
+              إزالة
+            </Button>
+          ) : null}
+          <span className="text-xs text-muted-foreground">
+            {busy ? 'جارٍ المعالجة...' : value ? (isVideoUrl(value) ? 'فيديو جاهز' : 'صورة جاهزة') : 'لم يُرفع ملف'}
+          </span>
+        </div>
+        {value ? isVideoUrl(value) ? (
+          <video src={value} controls className="h-36 w-full rounded-md border object-cover" />
+        ) : (
           <img
             src={value}
             alt="معاينة"
-            className="h-24 w-full rounded-md border object-cover"
+            className="h-36 w-full rounded-md border object-cover"
             onError={(e) => { e.currentTarget.style.display = 'none'; }}
           />
         ) : (
           <div className="flex h-16 items-center justify-center rounded-md border border-dashed text-xs text-muted-foreground">
-            لا توجد صورة
+            لا يوجد ملف مرفوع
           </div>
         )}
       </div>
@@ -84,7 +134,7 @@ function FeatureEditor({
         <Field label={titleLabel}>
           <Input value={item.title} onChange={(e) => onChange({ ...item, title: e.target.value })} />
         </Field>
-        <ImageField label="صورة العنصر (اختياري)" value={item.imageUrl} onChange={(imageUrl) => onChange({ ...item, imageUrl })} />
+        <MediaUploadField label="صورة العنصر (اختياري)" value={item.imageUrl} onChange={(imageUrl) => onChange({ ...item, imageUrl })} />
       </div>
       <Field label="الوصف">
         <Textarea rows={2} value={item.body} onChange={(e) => onChange({ ...item, body: e.target.value })} />
@@ -119,7 +169,7 @@ function AudienceSectionEditor({
             <Input dir="ltr" value={section.ctaHref} onChange={(e) => onChange({ ...section, ctaHref: e.target.value })} />
           </Field>
         </div>
-        <ImageField label="صورة القسم" value={section.imageUrl} onChange={(imageUrl) => onChange({ ...section, imageUrl })} />
+        <MediaUploadField label="صورة القسم" value={section.imageUrl} onChange={(imageUrl) => onChange({ ...section, imageUrl })} />
         <div className="space-y-2 border-t pt-3">
           <div className="flex items-center justify-between">
             <span className="text-sm font-medium">المميزات ({section.features.length})</span>
@@ -201,7 +251,7 @@ export function SettingsPage() {
         <div>
           <h2 className="text-lg font-semibold">الإعدادات العامة</h2>
           <p className="text-sm text-muted-foreground">
-            التحكم في أقسام الصفحات العامة (الرئيسية، للأفراد، للمدارس). الصور تظهر كما ترفعها دون إضافة إطار جهاز؛ رفع الصور سيُضاف لاحقاً، وحالياً تُستخدم روابط الصور.
+            التحكم في أقسام الصفحات العامة (الرئيسية، للأفراد، للمدارس). ارفع صورة أو فيديو خلفية للواجهة الرئيسية، وارفع صور الأقسام مباشرة.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -218,7 +268,7 @@ export function SettingsPage() {
         <div className="rounded-lg border p-6 text-sm text-muted-foreground">جارٍ تحميل الإعدادات...</div>
       ) : (
         <>
-          <Card title="الواجهة الرئيسية (Hero)" subtitle="العنوان والرسالة وأزرار البداية">
+          <Card title="الواجهة الرئيسية (Hero)" subtitle="الخلفية الكاملة (صورة أو فيديو) والعنوان وأزرار البداية">
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="العنوان العلوي (اختياري)">
@@ -245,7 +295,32 @@ export function SettingsPage() {
                   <Input dir="ltr" value={config.hero.secondaryCta.href} onChange={(e) => setConfig({ ...config, hero: { ...config.hero, secondaryCta: { ...config.hero.secondaryCta, href: e.target.value } } })} />
                 </Field>
               </div>
-              <ImageField label="صورة الواجهة الرئيسية" value={config.hero.imageUrl} onChange={(imageUrl) => setConfig({ ...config, hero: { ...config.hero, imageUrl } })} />
+              <MediaUploadField
+                label="خلفية الواجهة الرئيسية (صورة أو فيديو)"
+                accept="image/*,video/*"
+                value={config.hero.videoUrl ?? config.hero.imageUrl}
+                hint="تُملأ الشاشة بالكامل ويُوسَّط النص فوقها مع طبقة حماية للقراءة. الفيديو يعمل تلقائياً وبصمت وبتكرار."
+                onChange={(url) => {
+                  const isVideo = isVideoUrl(url);
+                  setConfig({
+                    ...config,
+                    hero: {
+                      ...config.hero,
+                      imageUrl: url && !isVideo ? url : null,
+                      videoUrl: url && isVideo ? url : null,
+                    },
+                  });
+                }}
+              />
+              {config.hero.videoUrl ? (
+                <MediaUploadField
+                  label="صورة بديلة للفيديو (Poster، اختياري)"
+                  accept="image/*"
+                  value={config.hero.imageUrl}
+                  hint="تظهر قبل تحميل الفيديو أو إذا تعذّر تشغيله."
+                  onChange={(imageUrl) => setConfig({ ...config, hero: { ...config.hero, imageUrl } })}
+                />
+              ) : null}
             </div>
           </Card>
 

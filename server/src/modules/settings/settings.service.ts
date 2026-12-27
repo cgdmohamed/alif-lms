@@ -14,6 +14,7 @@ export const DEFAULT_MARKETING_CONFIG: MarketingConfig = {
     primaryCta: { label: 'للأفراد', href: '/for-individuals' },
     secondaryCta: { label: 'للمدارس', href: '/for-schools' },
     imageUrl: null,
+    videoUrl: null,
   },
   whyAlif: {
     title: 'لماذا ألف؟',

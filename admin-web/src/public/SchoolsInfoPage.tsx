@@ -12,7 +12,7 @@ const adminPillars = [
 export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
   const section = config.schoolsSection;
   return (
-    <div className="space-y-16">
+    <div className="space-y-16 pt-8">
       <section className="overflow-hidden rounded-3xl bg-gradient-to-l from-[#7c3aed] to-[#312e81] px-6 py-12 text-white md:px-12 md:py-16">
         <div className={`grid grid-cols-1 items-center gap-10 ${section.imageUrl ? 'md:grid-cols-12' : ''}`}>
           <div className={section.imageUrl ? 'space-y-6 md:col-span-6' : 'max-w-3xl space-y-6'}>
