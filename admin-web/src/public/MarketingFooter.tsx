@@ -38,7 +38,7 @@ function SocialIcon({ href, label, icon }: { href: string; label: string; icon: 
     'inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#c7d2fe] text-[#4f46e5] transition-colors';
   if (!href) {
     return (
-      <span aria-label={label} className={`${className} opacity-45`}>
+      <span aria-label={label} className={`${className} opacity-70`}>
         {icon}
       </span>
     );
@@ -62,28 +62,21 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
   const social = links ?? { linkedinUrl: '', xUrl: '', instagramUrl: '' };
   return (
     <footer className="border-t border-[#c7d2fe] bg-white">
-      <div className="mx-auto w-full max-w-6xl px-4 py-10">
-        <div className="grid grid-cols-1 gap-8 md:grid-cols-3">
-          <div className="flex flex-col items-center gap-4 md:items-start">
-            <div className="flex items-center gap-3">
-              <img
-                src={alifLogo}
-                alt="ألف"
-                className="h-12 w-12 rounded-lg object-contain opacity-70 grayscale"
-              />
-              <div className="text-right">
-                <p className="font-bold text-[#312e81]">منصة ألف</p>
-                <p className="text-xs text-[#6c757d]">منصة ألف — تعلّم بلا حدود</p>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              <SocialIcon href={social.linkedinUrl} label="LinkedIn" icon={linkedinIcon} />
-              <SocialIcon href={social.xUrl} label="X" icon={xIcon} />
-              <SocialIcon href={social.instagramUrl} label="Instagram" icon={instagramIcon} />
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 md:py-7">
+        <div className="flex flex-col items-center justify-between gap-5 md:flex-row">
+          <div className="flex shrink-0 items-center gap-3">
+            <img
+              src={alifLogo}
+              alt="ألف"
+              className="h-12 w-12 object-contain grayscale opacity-75"
+            />
+            <div className="text-right">
+              <p className="font-bold text-[#312e81]">منصة ألف</p>
+              <p className="text-xs text-[#64748b]">تعلّم بلا حدود</p>
             </div>
           </div>
 
-          <div className="flex flex-col items-center justify-center gap-2.5 text-sm font-medium text-[#312e81]">
+          <nav aria-label="روابط التذييل" className="flex flex-wrap items-center justify-center gap-x-5 gap-y-2 text-sm font-medium text-[#312e81]">
             <button type="button" onClick={() => navigate('/')} className="hover:text-[#4f46e5]">الرئيسية</button>
             <button type="button" onClick={() => navigate('/for-individuals')} className="hover:text-[#4f46e5]">للأفراد</button>
             <button type="button" onClick={() => navigate('/for-schools')} className="hover:text-[#4f46e5]">للمدارس</button>
@@ -97,28 +90,30 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
                 إنشاء حساب
               </button>
             )}
-          </div>
+          </nav>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 md:justify-end">
-            <div className="flex h-16 items-center rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3">
-              <img
-                src="/brand/business-registration.svg"
-                alt="السجل التجاري"
-                className="h-10 w-auto object-contain"
-              />
-            </div>
-            <div className="flex h-16 items-center rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-3">
-              <img
-                src="/brand/vat.png"
-                alt="الشهادة الضريبية"
-                className="h-12 w-auto object-contain"
-              />
-            </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <SocialIcon href={social.linkedinUrl} label="LinkedIn" icon={linkedinIcon} />
+            <SocialIcon href={social.xUrl} label="X" icon={xIcon} />
+            <SocialIcon href={social.instagramUrl} label="Instagram" icon={instagramIcon} />
           </div>
         </div>
 
-        <div className="mt-8 border-t border-[#eef2ff] pt-5 text-center text-xs text-[#6c757d]">
-          جميع الحقوق محفوظة © 2026
+        <div className="mt-5 flex flex-col items-center justify-between gap-4 border-t border-[#eef2ff] pt-5 sm:flex-row">
+          <div className="flex items-center gap-4">
+            <img
+              src="/brand/business-registration.svg"
+              alt="شعار المركز السعودي للأعمال"
+              className="h-9 w-auto max-w-[170px] object-contain"
+            />
+            <span aria-hidden="true" className="h-8 w-px bg-[#e2e8f0]" />
+            <img
+              src="/brand/vat.png"
+              alt="شعار ضريبة القيمة المضافة"
+              className="h-9 w-auto object-contain"
+            />
+          </div>
+          <p className="text-center text-xs text-[#64748b]">جميع الحقوق محفوظة © 2026</p>
         </div>
       </div>
     </footer>
