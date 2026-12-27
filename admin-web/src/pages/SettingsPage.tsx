@@ -25,6 +25,7 @@ type MarketingConfig = {
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: Section;
   schoolsSection: Section;
+  footer: { linkedinUrl: string; xUrl: string; instagramUrl: string };
 };
 
 type UploadResult = { url: string; type: 'IMAGE' | 'VIDEO' };
@@ -359,6 +360,25 @@ export function SettingsPage() {
             section={config.schoolsSection}
             onChange={(schoolsSection) => setConfig({ ...config, schoolsSection })}
           />
+
+          <Card title="التذييل — روابط التواصل الاجتماعي" subtitle="تظهر أيقونات LinkedIn و X و Instagram في تذييل كل الصفحات العامة">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+              {([
+                ['linkedinUrl', 'رابط LinkedIn'],
+                ['xUrl', 'رابط X'],
+                ['instagramUrl', 'رابط Instagram'],
+              ] as const).map(([key, label]) => (
+                <Field key={key} label={label}>
+                  <Input
+                    dir="ltr"
+                    value={config.footer[key]}
+                    placeholder="https://..."
+                    onChange={(e) => setConfig({ ...config, footer: { ...config.footer, [key]: e.target.value } })}
+                  />
+                </Field>
+              ))}
+            </div>
+          </Card>
         </>
       )}
     </div>

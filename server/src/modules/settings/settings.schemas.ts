@@ -43,6 +43,27 @@ const sectionCtaSchema = z.object({
 
 const optionalImageUrl = imageUrl.optional().default(null);
 
+export const DEFAULT_FOOTER_LINKS = {
+  linkedinUrl: '',
+  xUrl: '',
+  instagramUrl: '',
+};
+
+const socialUrl = z
+  .string()
+  .trim()
+  .max(500)
+  .refine((value) => value === '' || /^https:\/\/[^/\s?#]+(?:[/?#][^\s]*)?$/i.test(value), 'رابط تواصل غير صالح');
+
+const footerSchema = z
+  .object({
+    linkedinUrl: socialUrl,
+    xUrl: socialUrl,
+    instagramUrl: socialUrl,
+  })
+  .optional()
+  .default(DEFAULT_FOOTER_LINKS);
+
 /** Public marketing page sections; media URLs come from the owner-only upload endpoint. */
 export const marketingConfigSchema = z.object({
   hero: z.object({
@@ -63,6 +84,7 @@ export const marketingConfigSchema = z.object({
   }),
   individualsSection: sectionCtaSchema,
   schoolsSection: sectionCtaSchema,
+  footer: footerSchema,
 });
 
 export type MarketingConfig = z.infer<typeof marketingConfigSchema>;

@@ -83,7 +83,7 @@ export default function PublicApp() {
       >
         {content}
       </main>
-      <MarketingFooter />
+      <MarketingFooter links={config?.footer} />
     </div>
   );
 }

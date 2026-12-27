@@ -109,6 +109,11 @@ describe('public marketing page settings', () => {
         ...DEFAULT_MARKETING_CONFIG.whyAlif,
         items: [{ title: 'سبب مخصص', body: 'وصف', imageUrl: null }],
       },
+      footer: {
+        linkedinUrl: 'https://www.linkedin.com/company/alif',
+        xUrl: 'https://x.com/alif',
+        instagramUrl: 'https://www.instagram.com/alif',
+      },
     };
 
     const forbidden = await request(app)
@@ -123,6 +128,12 @@ describe('public marketing page settings', () => {
       .send({ ...config, hero: { ...config.hero, imageUrl: 'javascript:alert(1)' } });
     expect(invalid.status).toBe(400);
 
+    const invalidSocial = await request(app)
+      .put('/api/v1/settings/marketing')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ ...config, footer: { ...config.footer, xUrl: 'javascript:alert(1)' } });
+    expect(invalidSocial.status).toBe(400);
+
     const saved = await request(app)
       .put('/api/v1/settings/marketing')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -131,11 +142,13 @@ describe('public marketing page settings', () => {
     expect(saved.body.config.hero.title).toBe('ألف — تجربة مخصصة');
     expect(saved.body.config.hero.imageUrl).toBe(config.hero.imageUrl);
     expect(saved.body.config.hero.videoUrl).toBe(config.hero.videoUrl);
+    expect(saved.body.config.footer).toEqual(config.footer);
     expect(saved.body.updatedAt).not.toBeNull();
 
     const publicAfterSave = await request(app).get('/api/v1/settings/marketing');
     expect(publicAfterSave.status).toBe(200);
     expect(publicAfterSave.body.config.hero.title).toBe('ألف — تجربة مخصصة');
+    expect(publicAfterSave.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
 
     const reset = await request(app)
       .post('/api/v1/settings/marketing/reset')
