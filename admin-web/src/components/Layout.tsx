@@ -17,6 +17,7 @@ import {
   ReceiptText,
   School,
   Settings,
+  MessageSquareText,
   ShieldCheck,
   UserPlus,
   UserRound,
@@ -45,7 +46,8 @@ export type TabKey =
   | 'audit'
   | 'reports'
   | 'direct-individuals'
-  | 'settings';
+  | 'settings'
+  | 'inquiries';
 
 export type NavAction =
   | 'manage-school'
@@ -78,6 +80,7 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'reports', label: 'التقارير', icon: BarChart3 },
   { key: 'direct-individuals', label: 'الأفراد', icon: UserPlus },
   { key: 'settings', label: 'الإعدادات العامة', icon: Settings },
+  { key: 'inquiries', label: 'طلبات التواصل', icon: MessageSquareText },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
@@ -85,7 +88,7 @@ const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors', 'audit', 'reports'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
   { label: 'الأفراد', keys: ['direct-individuals'] },
-  { label: 'النظام', keys: ['settings'] },
+  { label: 'النظام', keys: ['inquiries', 'settings'] },
 ];
 
 const ACTION_ITEMS: Record<NavAction, string> = {
@@ -187,6 +190,7 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
       ...auditTab,
       ...reportsTab,
       ...directTabs,
+      'inquiries',
       'settings',
     ];
   }

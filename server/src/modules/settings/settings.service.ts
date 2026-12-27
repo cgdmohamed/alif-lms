@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { withSystem } from '../../db.js';
 import { writeAudit } from '../../utils/audit.js';
-import { DEFAULT_FOOTER, marketingConfigSchema, type MarketingConfig } from './settings.schemas.js';
+import { DEFAULT_FOOTER, DEFAULT_MARKETING_FAQ, marketingConfigSchema, type MarketingConfig } from './settings.schemas.js';
 
 export const MARKETING_SETTING_KEY = 'marketing';
 
@@ -41,7 +41,7 @@ export const DEFAULT_MARKETING_CONFIG: MarketingConfig = {
     title: 'للمدارس',
     subtitle: 'لوحة واحدة لإدارة الطلاب والمعلمين والدورات والتقارير.',
     ctaLabel: 'اكتشف حلول المدارس',
-    ctaHref: '/for-schools',
+    ctaHref: '/contact?audience=school',
     imageUrl: null,
     features: [
       { title: 'إدارة مركزية', body: 'المدارس والطلاب والمعلمون والتراخيص من لوحة واحدة.', imageUrl: null },
@@ -50,6 +50,12 @@ export const DEFAULT_MARKETING_CONFIG: MarketingConfig = {
   },
   footer: DEFAULT_FOOTER,
   legal: { terms: '', privacy: '' },
+  about: {
+    title: 'تعرّف على ألف',
+    body: 'ألف منصة لتعلّم العربية تجمع الدروس التفاعلية ومتابعة التقدم للأفراد والعائلات والمدارس.',
+    imageUrl: null,
+  },
+  faq: DEFAULT_MARKETING_FAQ,
 };
 
 function parseConfig(value: unknown): MarketingConfig {

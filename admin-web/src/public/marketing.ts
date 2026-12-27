@@ -32,6 +32,8 @@ export type MarketingConfig = {
     instagramUrl: string;
   };
   legal: { terms: string; privacy: string };
+  about: { title: string; body: string; imageUrl: string | null };
+  faq: Array<{ category: string; question: string; answer: string }>;
 };
 
 /** Public endpoint; no staff or customer token required. */

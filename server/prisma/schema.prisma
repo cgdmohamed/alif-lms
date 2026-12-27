@@ -1689,3 +1689,20 @@ model PlatformSetting {
 
   updatedBy   User?    @relation("PlatformSettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 }
+
+/// Public enquiries are platform-wide and visible only in the owner inbox.
+model MarketingInquiry {
+  id           String   @id @default(uuid()) @db.Uuid
+  audience     String   @db.VarChar(20)
+  name         String   @db.VarChar(120)
+  email        String   @db.VarChar(254)
+  phone        String?  @db.VarChar(40)
+  organization String?  @db.VarChar(160)
+  message      String   @db.VarChar(3000)
+  status       String   @default("NEW") @db.VarChar(20)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([status, createdAt])
+}

@@ -19,7 +19,8 @@ export function LoginPage({ onAuth }: { onAuth: () => void }) {
       }>('/auth/individual/login', { method: 'POST', body: { email: email.trim().toLowerCase(), password }, auth: false });
       saveCustomerSession(result.session);
       onAuth();
-      navigate('/individuals/orders');
+      const next = new URLSearchParams(window.location.search).get('next');
+      navigate(next?.startsWith('/individuals/checkout/') ? next : '/individuals/orders');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'الإيميل أو كلمة المرور غير صحيحة.');
     } finally {

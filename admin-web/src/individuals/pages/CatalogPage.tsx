@@ -1,18 +1,20 @@
 import { useEffect, useState } from 'react';
-import { storeApi, formatHalalas, type StorefrontCourse } from '../api';
+import { BookOpen } from 'lucide-react';
+import { storeApi, formatHalalas, storefrontMediaUrl, type StorefrontCourse } from '../api';
 import { navigate } from '../IndividualsApp';
 
 export function CatalogPage() {
   const [courses, setCourses] = useState<StorefrontCourse[] | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const [retry, setRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
     storeApi<StorefrontCourse[]>('/storefront/catalog/courses')
-      .then((value) => { if (active) setCourses(value); })
+      .then((value) => { if (active) { setCourses(value); setError(null); } })
       .catch((err) => { if (active) setError(err); });
     return () => { active = false; };
-  }, []);
+  }, [retry]);
 
   return (
     <div>
@@ -25,7 +27,10 @@ export function CatalogPage() {
 
       {error ? (
         <div className="rounded-xl border border-red-200 bg-red-50 p-4 text-center text-red-700">
-          تعذر تحميل الدورات. حاول مرة أخرى.
+          <p>تعذر تحميل الدورات. حاول مرة أخرى.</p>
+          <button type="button" onClick={() => { setError(null); setCourses(null); setRetry((value) => value + 1); }} className="mt-3 font-bold underline">
+            إعادة المحاولة
+          </button>
         </div>
       ) : null}
 
@@ -40,6 +45,7 @@ export function CatalogPage() {
       {courses && courses.length === 0 ? (
         <div className="rounded-xl bg-white p-8 text-center text-[#6c757d]">
           لا توجد دورات متاحة للشراء المباشر حالياً. عد قريباً!
+          <button type="button" onClick={() => navigate('/contact')} className="mt-3 block w-full font-bold text-[#4f46e5] hover:underline">لديك سؤال؟ تواصل معنا</button>
         </div>
       ) : null}
 
@@ -52,10 +58,14 @@ export function CatalogPage() {
               onClick={() => navigate(`/individuals/courses/${course.id}`)}
               className="group rounded-xl border border-[#c7d2fe] bg-white p-6 text-right shadow-sm transition-all hover:shadow-md"
             >
-              {course.coverUrl ? (
-                <img src={course.coverUrl} alt={course.title} className="mb-4 h-36 w-full rounded-lg object-cover" />
+              {storefrontMediaUrl(course.coverUrl) ? (
+                /\.(mp4|webm|mov|ogg|ogv)(\?|$)/i.test(course.coverUrl ?? '') ? (
+                  <video src={storefrontMediaUrl(course.coverUrl) ?? undefined} muted playsInline className="mb-4 h-36 w-full rounded-lg object-cover" />
+                ) : (
+                  <img src={storefrontMediaUrl(course.coverUrl) ?? undefined} alt={course.title} className="mb-4 h-36 w-full rounded-lg object-cover" />
+                )
               ) : (
-                <div className="mb-4 flex h-36 items-center justify-center rounded-lg bg-[#eef2ff] text-4xl">📚</div>
+                <div className="mb-4 flex h-36 items-center justify-center rounded-lg bg-[#eef2ff] text-[#4f46e5]"><BookOpen size={40} aria-hidden="true" /></div>
               )}
               <h2 className="text-lg font-bold text-[#1e1b4b] group-hover:text-[#4f46e5]">{course.title}</h2>
               <p className="mt-1 text-sm text-[#6c757d]">{course.lengthLabel} · {course.lessonCount} درساً</p>

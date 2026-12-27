@@ -25,12 +25,15 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
               {section.ctaLabel ? (
                 <button
                   type="button"
-                  onClick={() => go(section.ctaHref || '/for-schools')}
+                  onClick={() => go(section.ctaHref && section.ctaHref !== '/for-schools' ? section.ctaHref : '/contact?audience=school')}
                   className="rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#312e81] transition-colors hover:bg-[#eef2ff]"
                 >
                   {section.ctaLabel}
                 </button>
               ) : null}
+              <button type="button" onClick={() => go('/contact?audience=school')} className="rounded-xl border border-white/40 px-6 py-3 text-sm font-bold text-white hover:bg-white/10">
+                اطلب عرضاً لمدرستك
+              </button>
             </div>
           </div>
           {section.imageUrl ? (
@@ -83,6 +86,12 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
       </section>
 
       <WhyAlifBento title={config.whyAlif.title} subtitle={config.whyAlif.subtitle} items={config.whyAlif.items} />
+      <div className="rounded-2xl bg-white p-8 text-center">
+        <h2 className="text-2xl font-bold text-[#1e1b4b]">هل تريد معرفة كيف يناسب ألف مدرستك؟</h2>
+        <button type="button" onClick={() => go('/contact?audience=school')} className="mt-5 rounded-xl bg-[#4f46e5] px-6 py-3 font-bold text-white hover:bg-[#312e81]">
+          طلب عرض للمدارس
+        </button>
+      </div>
     </div>
   );
 }

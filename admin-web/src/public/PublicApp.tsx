@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import IndividualsApp from '../individuals/IndividualsApp';
+import { AboutPage } from './AboutPage';
+import { ContactPage } from './ContactPage';
+import { FaqPage } from './FaqPage';
 import { IndividualsInfoPage } from './IndividualsInfoPage';
 import { LegalPage } from './LegalPage';
 import { MarketingFooter } from './MarketingFooter';
@@ -8,7 +11,7 @@ import { MarketingHomePage } from './MarketingHomePage';
 import { SchoolsInfoPage } from './SchoolsInfoPage';
 import { loadMarketingConfig, type MarketingConfig } from './marketing';
 
-type PublicRoute = 'home' | 'for-individuals' | 'for-schools' | 'storefront' | 'terms' | 'privacy';
+type PublicRoute = 'home' | 'for-individuals' | 'for-schools' | 'storefront' | 'terms' | 'privacy' | 'about' | 'faq' | 'contact';
 
 function parsePublicRoute(): PublicRoute {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
@@ -16,6 +19,9 @@ function parsePublicRoute(): PublicRoute {
   if (path === '/for-schools') return 'for-schools';
   if (path === '/terms') return 'terms';
   if (path === '/privacy') return 'privacy';
+  if (path === '/about') return 'about';
+  if (path === '/faq') return 'faq';
+  if (path === '/contact') return 'contact';
   if (path === '/individuals' || path.startsWith('/individuals/')) return 'storefront';
   return 'home';
 }
@@ -74,6 +80,9 @@ export default function PublicApp() {
     if (route === 'for-individuals') return <IndividualsInfoPage config={config} />;
     if (route === 'for-schools') return <SchoolsInfoPage config={config} />;
     if (route === 'terms' || route === 'privacy') return <LegalPage kind={route} config={config} />;
+    if (route === 'about') return <AboutPage config={config} />;
+    if (route === 'faq') return <FaqPage config={config} />;
+    if (route === 'contact') return <ContactPage config={config} />;
     return <MarketingHomePage config={config} />;
   })();
 
@@ -81,9 +90,9 @@ export default function PublicApp() {
     <div dir="rtl" className="flex min-h-screen flex-col bg-[#eef2ff] text-[#1e1b4b]">
       <MarketingHeader />
       <main
-        className={`mx-auto w-full flex-1 px-4 pb-16 ${
-          route === 'storefront' ? 'max-w-5xl pt-8' : 'max-w-6xl'
-        }`}
+        className={route === 'home'
+          ? 'w-full flex-1 pb-16'
+          : `mx-auto w-full flex-1 px-4 pb-16 ${route === 'storefront' ? 'max-w-5xl pt-8' : 'max-w-6xl'}`}
       >
         {content}
       </main>

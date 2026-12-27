@@ -108,6 +108,9 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
               <button type="button" onClick={() => navigate('/for-individuals')} className="w-fit text-right hover:text-[#4f46e5]">للأفراد</button>
               <button type="button" onClick={() => navigate('/for-schools')} className="w-fit text-right hover:text-[#4f46e5]">للمدارس</button>
               <button type="button" onClick={() => navigate('/individuals')} className="w-fit text-right hover:text-[#4f46e5]">الدورات</button>
+              <button type="button" onClick={() => navigate('/about')} className="w-fit text-right hover:text-[#4f46e5]">من نحن</button>
+              <button type="button" onClick={() => navigate('/faq')} className="w-fit text-right hover:text-[#4f46e5]">الأسئلة الشائعة</button>
+              <button type="button" onClick={() => navigate('/contact')} className="w-fit text-right hover:text-[#4f46e5]">تواصل معنا</button>
               <button type="button" onClick={() => navigate('/terms')} className="w-fit text-right hover:text-[#4f46e5]">الشروط والأحكام</button>
               <button type="button" onClick={() => navigate('/privacy')} className="w-fit text-right hover:text-[#4f46e5]">سياسة الخصوصية</button>
               {session ? (

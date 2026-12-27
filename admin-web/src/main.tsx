@@ -12,7 +12,7 @@ if (!root) throw new Error('Root element not found');
  * admin dashboard. Shared framework code stays in the vendor chunk.
  */
 const path = window.location.pathname;
-const PUBLIC_ROOTS = ['/', '/for-individuals', '/for-schools', '/individuals', '/terms', '/privacy'];
+const PUBLIC_ROOTS = ['/', '/for-individuals', '/for-schools', '/individuals', '/terms', '/privacy', '/about', '/faq', '/contact'];
 const isPublic = PUBLIC_ROOTS.some((prefix) =>
   prefix === '/' ? path === '/' : path === prefix || path.startsWith(`${prefix}/`),
 );

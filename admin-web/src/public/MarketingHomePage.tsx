@@ -16,7 +16,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
 
   return (
     <div className="space-y-16">
-      <section className="relative isolate flex min-h-[560px] items-center justify-center overflow-hidden [margin-inline:calc(50%-50vw)] md:min-h-[680px]">
+      <section className="relative isolate flex min-h-[560px] items-center justify-center overflow-hidden md:min-h-[680px]">
         {hero.videoUrl ? (
           <video
             autoPlay
@@ -78,6 +78,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
         </div>
       </section>
 
+      <div className="mx-auto w-full max-w-6xl space-y-16 px-4">
       <WhyAlifBento title={whyAlif.title} subtitle={whyAlif.subtitle} items={whyAlif.items} />
 
       <div className="space-y-8">
@@ -102,6 +103,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
         ctaLabel="استعرض الدورات"
         ctaHref="/individuals"
       />
+      </div>
     </div>
   );
 }

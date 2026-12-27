@@ -32,6 +32,7 @@ import { StaffPage } from './pages/StaffPage';
 import { Student360Page } from './pages/Student360Page';
 import { DirectIndividualsPage } from './pages/DirectIndividualsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { InquiriesPage } from './pages/InquiriesPage';
 
 /** Profile detail views, not sidebar tabs; keep a small back stack. */
 type ProfileView =
@@ -456,6 +457,7 @@ export default function App() {
           {current === 'reports' && <ReportsPage />}
           {current === 'direct-individuals' && <DirectIndividualsPage />}
           {current === 'settings' && <SettingsPage />}
+          {current === 'inquiries' && <InquiriesPage />}
         </>
       )}
       </PageFrame>

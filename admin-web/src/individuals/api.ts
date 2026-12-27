@@ -9,6 +9,14 @@ const API_URL = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\
 
 const SESSION_KEY = 'alif.customer.session';
 
+/** Media is served by the API origin, not Vite's public route fallback. */
+export function storefrontMediaUrl(value: string | null): string | null {
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return value;
+  if (!value.startsWith('/media/')) return null;
+  return `${API_URL.replace(/\/api\/v1$/, '')}${value}`;
+}
+
 export type CustomerSession = {
   accessToken: string;
   refreshToken: string;

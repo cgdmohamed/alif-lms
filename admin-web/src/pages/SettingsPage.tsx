@@ -33,6 +33,8 @@ type MarketingConfig = {
     instagramUrl: string;
   };
   legal: { terms: string; privacy: string };
+  about: { title: string; body: string; imageUrl: string | null };
+  faq: Array<{ category: string; question: string; answer: string }>;
 };
 
 type UploadResult = { url: string; type: 'IMAGE' | 'VIDEO' };
@@ -445,6 +447,49 @@ export function SettingsPage() {
                   onChange={(e) => setConfig({ ...config, legal: { ...config.legal, privacy: e.target.value } })}
                 />
               </Field>
+            </div>
+          </Card>
+
+          <Card title="صفحة من نحن" subtitle="معلومات معتمدة عن المنصة دون إضافة ادعاءات غير موثقة">
+            <div className="space-y-4">
+              <Field label="العنوان"><Input value={config.about.title} onChange={(e) => setConfig({
+                ...config, about: { ...config.about, title: e.target.value },
+              })} /></Field>
+              <Field label="نبذة عن ألف"><Textarea rows={5} maxLength={3000} value={config.about.body} onChange={(e) => setConfig({
+                ...config, about: { ...config.about, body: e.target.value },
+              })} /></Field>
+              <MediaUploadField label="صورة الصفحة (اختياري)" value={config.about.imageUrl} onChange={(imageUrl) => setConfig({
+                ...config, about: { ...config.about, imageUrl },
+              })} />
+            </div>
+          </Card>
+
+          <Card title="الأسئلة الشائعة" subtitle="تُعرض حسب المجموعة في /faq">
+            <div className="space-y-4">
+              {config.faq.map((item, index) => (
+                <div key={index} className="space-y-3 rounded-xl border p-4">
+                  <div className="flex justify-between">
+                    <span className="font-bold">سؤال {index + 1}</span>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setConfig({
+                      ...config, faq: config.faq.filter((_, i) => i !== index),
+                    })}>حذف</Button>
+                  </div>
+                  <div className="grid gap-3 md:grid-cols-2">
+                    <Field label="المجموعة"><Input value={item.category} onChange={(e) => setConfig({
+                      ...config, faq: config.faq.map((entry, i) => i === index ? { ...entry, category: e.target.value } : entry),
+                    })} /></Field>
+                    <Field label="السؤال"><Input value={item.question} onChange={(e) => setConfig({
+                      ...config, faq: config.faq.map((entry, i) => i === index ? { ...entry, question: e.target.value } : entry),
+                    })} /></Field>
+                  </div>
+                  <Field label="الإجابة"><Textarea rows={3} value={item.answer} onChange={(e) => setConfig({
+                    ...config, faq: config.faq.map((entry, i) => i === index ? { ...entry, answer: e.target.value } : entry),
+                  })} /></Field>
+                </div>
+              ))}
+              <Button type="button" variant="outline" disabled={config.faq.length >= 30} onClick={() => setConfig({
+                ...config, faq: [...config.faq, { category: '', question: '', answer: '' }],
+              })}>إضافة سؤال</Button>
             </div>
           </Card>
         </>

@@ -169,8 +169,8 @@ describe('public marketing page settings', () => {
     expect(publicAfterSave.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
     expect(publicAfterSave.body.config.legal).toEqual(config.legal);
 
-    // Configurations saved before bio/contact/legal were introduced keep their links.
-    const { legal: _legal, ...legacyConfig } = config;
+    // Configurations saved before bio/contact/legal/about/FAQ were introduced keep their links.
+    const { legal: _legal, about: _about, faq: _faq, ...legacyConfig } = config;
     await withSystem((tx) =>
       tx.platformSetting.update({
         where: { key: 'marketing' },
@@ -185,6 +185,8 @@ describe('public marketing page settings', () => {
     expect(legacy.body.config.footer.contact).toEqual(DEFAULT_FOOTER_CONTACT);
     expect(legacy.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
     expect(legacy.body.config.legal).toEqual({ terms: '', privacy: '' });
+    expect(legacy.body.config.about).toEqual(DEFAULT_MARKETING_CONFIG.about);
+    expect(legacy.body.config.faq).toEqual(DEFAULT_MARKETING_CONFIG.faq);
 
     const reset = await request(app)
       .post('/api/v1/settings/marketing/reset')

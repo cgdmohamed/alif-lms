@@ -1304,7 +1304,17 @@ curl -s http://localhost:4000/api/v1/live/sessions -H "Authorization: Bearer $TO
 | `GET /settings/marketing` | عامة | تُعيد `{ config, updatedAt }`؛ عند عدم وجود إعداد محفوظ تُعيد القيم الافتراضية المضمّنة (`updatedAt: null`) |
 | `GET /settings/marketing` | `PLATFORM_OWNER` | نفس الشكل، تُستخدم في تبويب «الإعدادات العامة» بلوحة الإدارة |
 | `POST /settings/marketing/upload` | `PLATFORM_OWNER` | رفع ملف واحد (`file`) بصيغة صورة أو فيديو (mp4/webm/mov...) إلى مجلد الوسائط، يُعيد `{ url: "/media/<uuid>.<ext>", type: "IMAGE" \| "VIDEO" }`؛ يُستخدم لخلفية الواجهة الرئيسية وصور الأقسام |
-| `PUT /settings/marketing` | `PLATFORM_OWNER` | تحفظ إعدادات `hero` و`whyAlif` و`individualsSection` و`schoolsSection` و`footer` (نبذة أسفل الشعار، الجوال والبريد والعنوان، وروابط LinkedIn و X و Instagram) و`legal` (محتوى `/terms` و`/privacy`) بعد التحقق بـ zod؛ تسجّل `MARKETING_SETTINGS_UPDATED` في سجل التدقيق |
+| `PUT /settings/marketing` | `PLATFORM_OWNER` | تحفظ إعدادات `hero` و`whyAlif` و`individualsSection` و`schoolsSection` و`footer` و`legal` و`about` و`faq` بعد التحقق بـ zod؛ تسجّل `MARKETING_SETTINGS_UPDATED` في سجل التدقيق |
 | `POST /settings/marketing/reset` | `PLATFORM_OWNER` | تحذف الإعداد المحفوظ وتُعيد الافتراضي؛ تسجّل `MARKETING_SETTINGS_RESET` |
 
 > يظهر تبويب «الإعدادات العامة» لمالك المنصة فقط (`PLATFORM_OWNER`)، وتُرفض كتابة أي دور آخر بـ `403`. الروابط غير المقبولة (مثل `javascript:`) تُرفض بـ `400`.
+
+## طلبات التواصل — `/marketing/inquiries`
+
+| النقطة | الصلاحية | الوصف |
+| --- | --- | --- |
+| `POST /marketing/inquiries` | عامة | طلب فرد أو مدرسة: `{ audience: "INDIVIDUAL" \| "SCHOOL", name, email, phone?, organization?, message, website? }`. خمسة طلبات لكل عنوان IP خلال 15 دقيقة، مع حقل تمويه `website` لمكافحة الروبوتات. يعيد `{ received: true }` ولا يكشف بيانات الطلب. |
+| `GET /marketing/inquiries?page=1&pageSize=20` | `PLATFORM_OWNER` | صندوق الوارد مرتب حسب التاريخ؛ `pageSize` بحد أقصى 50 |
+| `PATCH /marketing/inquiries/:id` | `PLATFORM_OWNER` | تحديث `{ status: "NEW" \| "REVIEWED" \| "CLOSED" }` مع تسجيل حدث تدقيق |
+
+تُحفظ الطلبات في `MarketingInquiry`، ولا تُرسل رسائل بريدية آلية؛ يتابعها المالك من تبويب «طلبات التواصل». الصفحات العامة `/about` و`/faq` و`/contact` تقرأ محتواها من إعدادات التسويق.

@@ -79,6 +79,12 @@ const footerSchema = z
   .optional()
   .default(DEFAULT_FOOTER);
 
+export const DEFAULT_MARKETING_FAQ = [
+  { category: 'الأفراد', question: 'هل يمكن إدارة أكثر من متعلم بحساب واحد؟', answer: 'نعم، يمكنك إضافة ملفات متعلمين منفصلة من حساب الأسرة.' },
+  { category: 'الدورات', question: 'كيف أبدأ بدورة؟', answer: 'تصفّح الدورات المتاحة، اختر الدورة المناسبة ثم أنشئ حساباً لإتمام الطلب.' },
+  { category: 'المدارس', question: 'هل تتوفر أدوات لإدارة المدرسة؟', answer: 'تتوفر لوحة لإدارة الطلاب والمعلمين والدورات ومتابعة التقدم.' },
+];
+
 /** Public marketing page sections; media URLs come from the owner-only upload endpoint. */
 export const marketingConfigSchema = z.object({
   hero: z.object({
@@ -104,6 +110,20 @@ export const marketingConfigSchema = z.object({
     terms: text(20000),
     privacy: text(20000),
   }).optional().default({ terms: '', privacy: '' }),
+  about: z.object({
+    title: text(200),
+    body: text(3000),
+    imageUrl,
+  }).optional().default({
+    title: 'تعرّف على ألف',
+    body: 'ألف منصة لتعلّم العربية تجمع الدروس التفاعلية ومتابعة التقدم للأفراد والعائلات والمدارس.',
+    imageUrl: null,
+  }),
+  faq: z.array(z.object({
+    category: text(80),
+    question: text(240),
+    answer: text(1200),
+  })).max(30).optional().default(DEFAULT_MARKETING_FAQ),
 });
 
 export type MarketingConfig = z.infer<typeof marketingConfigSchema>;

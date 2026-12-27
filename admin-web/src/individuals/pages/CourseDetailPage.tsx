@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { storeApi, getCustomerSession, formatHalalas, type StorefrontCourse } from '../api';
+import { BookOpen } from 'lucide-react';
+import { storeApi, getCustomerSession, formatHalalas, storefrontMediaUrl, type StorefrontCourse } from '../api';
 import { navigate } from '../IndividualsApp';
 
 export function CourseDetailPage({ courseId }: { courseId: string }) {
@@ -46,10 +47,14 @@ export function CourseDetailPage({ courseId }: { courseId: string }) {
       </button>
 
       <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
-        {course.coverUrl ? (
-          <img src={course.coverUrl} alt={course.title} className="h-52 w-full object-cover" />
+        {storefrontMediaUrl(course.coverUrl) ? (
+          /\.(mp4|webm|mov|ogg|ogv)(\?|$)/i.test(course.coverUrl ?? '') ? (
+            <video src={storefrontMediaUrl(course.coverUrl) ?? undefined} controls playsInline className="h-52 w-full object-cover" />
+          ) : (
+            <img src={storefrontMediaUrl(course.coverUrl) ?? undefined} alt={course.title} className="h-52 w-full object-cover" />
+          )
         ) : (
-          <div className="flex h-52 items-center justify-center bg-[#eef2ff] text-6xl">📚</div>
+          <div className="flex h-52 items-center justify-center bg-[#eef2ff] text-[#4f46e5]"><BookOpen size={56} aria-hidden="true" /></div>
         )}
 
         <div className="p-8">
@@ -110,7 +115,7 @@ export function CourseDetailPage({ courseId }: { courseId: string }) {
               type="button"
               onClick={() => {
                 if (!session) {
-                  navigate('/individuals/login');
+                  navigate(`/individuals/login?next=${encodeURIComponent(`/individuals/checkout/${course.id}`)}`);
                   return;
                 }
                 if (!session.customer.emailVerifiedAt) {

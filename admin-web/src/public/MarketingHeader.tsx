@@ -7,6 +7,8 @@ const links = [
   { label: 'للأفراد', href: '/for-individuals' },
   { label: 'للمدارس', href: '/for-schools' },
   { label: 'الدورات', href: '/individuals' },
+  { label: 'من نحن', href: '/about' },
+  { label: 'تواصل معنا', href: '/contact' },
 ];
 
 function isActive(path: string, href: string): boolean {
@@ -20,12 +22,12 @@ export function MarketingHeader() {
   const session = getCustomerSession();
   return (
     <header className="sticky top-0 z-40 border-b border-[#c7d2fe] bg-white/85 backdrop-blur-md">
-      <div className="mx-auto flex h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4">
+      <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
         <button type="button" onClick={() => navigate('/')} className="flex items-center gap-3">
           <img src={alifLogo} alt="ألف" className="h-9 w-9 rounded-lg object-contain" />
           <span className="text-lg font-bold text-[#312e81]">ألف للتعلّم</span>
         </button>
-        <nav className="flex flex-wrap items-center gap-1 text-sm font-medium">
+        <nav aria-label="التنقل الرئيسي" className="order-3 flex w-full flex-wrap items-center justify-center gap-1 text-sm font-medium lg:order-none lg:w-auto">
           {links.map((link) => {
             const active = isActive(path, link.href);
             return (
