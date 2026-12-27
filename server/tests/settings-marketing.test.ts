@@ -100,6 +100,14 @@ describe('public marketing page settings', () => {
 
     const config = {
       ...DEFAULT_MARKETING_CONFIG,
+      partners: {
+        title: 'شركاؤنا',
+        logos: [{ name: 'شريك تجريبي', imageUrl: pngUpload.body.url as string, href: '/for-schools' }],
+      },
+      showcaseSections: [
+        { title: 'قسم أول', body: '<p>محتوى <strong>تفاعلي</strong></p>', imageUrl: pngUpload.body.url as string, imageSide: 'left', ctaLabel: 'ابدأ', ctaHref: '/individuals' },
+        { title: 'قسم ثانٍ', body: 'متابعة التقدم', imageUrl: pngUpload.body.url as string, imageSide: 'right', ctaLabel: '', ctaHref: '' },
+      ],
       hero: {
         ...DEFAULT_MARKETING_CONFIG.hero,
         title: 'ألف — تجربة مخصصة',
@@ -150,6 +158,12 @@ describe('public marketing page settings', () => {
       } });
     expect(invalidContact.status).toBe(400);
 
+    const invalidPartnerLink = await request(app)
+      .put('/api/v1/settings/marketing')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ ...config, partners: { ...config.partners, logos: [{ ...config.partners.logos[0], href: 'javascript:alert(1)' }] } });
+    expect(invalidPartnerLink.status).toBe(400);
+
     const saved = await request(app)
       .put('/api/v1/settings/marketing')
       .set('Authorization', `Bearer ${ownerToken}`)
@@ -159,6 +173,8 @@ describe('public marketing page settings', () => {
     expect(saved.body.config.hero.imageUrl).toBe(config.hero.imageUrl);
     expect(saved.body.config.hero.videoUrl).toBe(config.hero.videoUrl);
     expect(saved.body.config.footer).toEqual(config.footer);
+    expect(saved.body.config.partners).toEqual(config.partners);
+    expect(saved.body.config.showcaseSections).toEqual(config.showcaseSections);
     expect(saved.body.updatedAt).not.toBeNull();
 
     const publicAfterSave = await request(app).get('/api/v1/settings/marketing');
@@ -168,9 +184,11 @@ describe('public marketing page settings', () => {
     expect(publicAfterSave.body.config.footer.contact).toEqual(config.footer.contact);
     expect(publicAfterSave.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
     expect(publicAfterSave.body.config.legal).toEqual(config.legal);
+    expect(publicAfterSave.body.config.partners).toEqual(config.partners);
+    expect(publicAfterSave.body.config.showcaseSections.map((section: { imageSide: string }) => section.imageSide)).toEqual(['left', 'right']);
 
-    // Configurations saved before bio/contact/legal/about/FAQ were introduced keep their links.
-    const { legal: _legal, about: _about, faq: _faq, ...legacyConfig } = config;
+    // Configurations saved before later marketing sections were introduced keep their links.
+    const { legal: _legal, about: _about, faq: _faq, partners: _partners, showcaseSections: _showcase, ...legacyConfig } = config;
     await withSystem((tx) =>
       tx.platformSetting.update({
         where: { key: 'marketing' },
@@ -187,6 +205,8 @@ describe('public marketing page settings', () => {
     expect(legacy.body.config.legal).toEqual({ terms: '', privacy: '' });
     expect(legacy.body.config.about).toEqual(DEFAULT_MARKETING_CONFIG.about);
     expect(legacy.body.config.faq).toEqual(DEFAULT_MARKETING_CONFIG.faq);
+    expect(legacy.body.config.partners).toEqual(DEFAULT_MARKETING_CONFIG.partners);
+    expect(legacy.body.config.showcaseSections).toEqual([]);
 
     const reset = await request(app)
       .post('/api/v1/settings/marketing/reset')

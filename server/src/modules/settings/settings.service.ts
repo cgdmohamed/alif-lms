@@ -1,7 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { withSystem } from '../../db.js';
 import { writeAudit } from '../../utils/audit.js';
-import { DEFAULT_FOOTER, DEFAULT_MARKETING_FAQ, marketingConfigSchema, type MarketingConfig } from './settings.schemas.js';
+import { DEFAULT_FOOTER, DEFAULT_MARKETING_FAQ, DEFAULT_PARTNERS, marketingConfigSchema, type MarketingConfig } from './settings.schemas.js';
 
 export const MARKETING_SETTING_KEY = 'marketing';
 
@@ -16,6 +16,8 @@ export const DEFAULT_MARKETING_CONFIG: MarketingConfig = {
     imageUrl: null,
     videoUrl: null,
   },
+  partners: DEFAULT_PARTNERS,
+  showcaseSections: [],
   whyAlif: {
     title: 'لماذا ألف؟',
     subtitle: 'كل ما يحتاجه المتعلم والمدرسة لتجربة تعليم عربي منظمة وممتعة.',

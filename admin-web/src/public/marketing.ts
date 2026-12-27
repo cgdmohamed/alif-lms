@@ -11,6 +11,15 @@ export type AudienceSection = {
   imageUrl: string | null;
   features: Feature[];
 };
+export type ShowcaseSection = {
+  title: string;
+  body: string;
+  imageUrl: string | null;
+  imageSide: 'left' | 'right';
+  ctaLabel: string;
+  ctaHref: string;
+};
+export type PartnerLogo = { name: string; imageUrl: string | null; href: string };
 export type MarketingConfig = {
   hero: {
     eyebrow: string;
@@ -21,6 +30,8 @@ export type MarketingConfig = {
     imageUrl: string | null;
     videoUrl: string | null;
   };
+  partners: { title: string; logos: PartnerLogo[] };
+  showcaseSections: ShowcaseSection[];
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: AudienceSection;
   schoolsSection: AudienceSection;

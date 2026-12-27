@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { MarketingConfig } from './marketing';
 import { go, marketingMediaUrl } from './marketing';
 import { MarketingRichText } from './MarketingRichText';
+import { PartnersMarquee, ShowcaseSections } from './HomeExtras';
 import {
   AudienceBento,
   AudienceToggle,
@@ -16,7 +17,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
   const hasMedia = Boolean(hero.videoUrl || hero.imageUrl);
 
   return (
-    <div className="space-y-16">
+    <div>
       <section className="relative isolate flex min-h-[560px] items-center justify-center overflow-hidden md:min-h-[680px]">
         {hero.videoUrl ? (
           <video
@@ -76,8 +77,10 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
           </div>
         </div>
       </section>
+      <PartnersMarquee partners={config.partners} />
 
-      <div className="mx-auto w-full max-w-6xl space-y-16 px-4">
+      <div className="mx-auto w-full max-w-6xl space-y-16 px-4 pt-16">
+      <ShowcaseSections sections={config.showcaseSections} />
       <WhyAlifBento title={whyAlif.title} subtitle={whyAlif.subtitle} items={whyAlif.items} />
 
       <div className="space-y-8">

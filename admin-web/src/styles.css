@@ -464,6 +464,29 @@
   .marketing-rich-text blockquote { border-inline-start: 2px solid currentColor; padding-inline-start: 1em; }
   .marketing-rich-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 
+  @keyframes partner-logo-scroll {
+    to { transform: translateX(-50%); }
+  }
+
+  .partner-marquee {
+    mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+  }
+
+  .partner-marquee-track {
+    direction: ltr;
+    animation: partner-logo-scroll 44s linear infinite;
+  }
+
+  .partner-marquee-reverse { animation-direction: reverse; }
+  .partner-marquee:hover .partner-marquee-track,
+  .partner-marquee:focus-within .partner-marquee-track { animation-play-state: paused; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .partner-marquee { overflow-x: auto; mask-image: none; }
+    .partner-marquee-track { animation: none; }
+    .partner-marquee-copy { display: none; }
+  }
+
   .kv-list {
     @apply grid min-w-0 grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4;
   }

@@ -47,6 +47,20 @@ const sectionCtaSchema = z.object({
 });
 
 const optionalImageUrl = imageUrl.optional().default(null);
+const showcaseSectionSchema = z.object({
+  title: text(160),
+  body: richText(3000),
+  imageUrl,
+  imageSide: z.enum(['left', 'right']),
+  ctaLabel: text(120),
+  ctaHref: href,
+});
+const partnerLogoSchema = z.object({
+  name: text(120),
+  imageUrl,
+  href,
+});
+export const DEFAULT_PARTNERS = { title: 'شركاؤنا', logos: [] };
 
 export const DEFAULT_FOOTER_BIO = 'منصة تعليمية تساعد الأفراد والمدارس على تعلّم العربية بأسلوب تفاعلي ومتابعة واضحة للتقدم.';
 export const DEFAULT_FOOTER_CONTACT = {
@@ -103,6 +117,11 @@ export const marketingConfigSchema = z.object({
     /** Optional looping background video; takes precedence over imageUrl. */
     videoUrl: optionalImageUrl,
   }),
+  partners: z.object({
+    title: text(160),
+    logos: z.array(partnerLogoSchema).max(30),
+  }).optional().default(DEFAULT_PARTNERS),
+  showcaseSections: z.array(showcaseSectionSchema).max(12).optional().default([]),
   whyAlif: z.object({
     title: text(160),
     subtitle: richText(1200),

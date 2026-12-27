@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronDown, RotateCcw, Save } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { api, apiUpload } from '../api/client';
 import { RichTextEditor } from '../components/RichTextEditor';
-import { Button, Card, Field, Input, Tabs, TabsContent, TabsList, TabsTrigger, errorText } from '../components/ui';
+import { Button, Card, Field, Input, NativeSelect, Tabs, TabsContent, TabsList, TabsTrigger, errorText } from '../components/ui';
 import { marketingMediaUrl } from '../public/marketing';
+import type { PartnerLogo, ShowcaseSection } from '../public/marketing';
 
 type Cta = { label: string; href: string };
 type Feature = { title: string; body: string; imageUrl: string | null };
@@ -25,6 +26,8 @@ type MarketingConfig = {
     imageUrl: string | null;
     videoUrl: string | null;
   };
+  partners: { title: string; logos: PartnerLogo[] };
+  showcaseSections: ShowcaseSection[];
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: Section;
   schoolsSection: Section;
@@ -46,6 +49,15 @@ const isVideoUrl = (url: string | null): boolean =>
   Boolean(url && /\.(mp4|m4v|webm|mov|ogv|ogg)$/i.test(url));
 
 const emptyFeature = (): Feature => ({ title: '', body: '', imageUrl: null });
+const emptyPartner = (): PartnerLogo => ({ name: '', imageUrl: null, href: '' });
+const emptyShowcase = (index: number): ShowcaseSection => ({
+  title: '',
+  body: '',
+  imageUrl: null,
+  imageSide: index % 2 === 0 ? 'left' : 'right',
+  ctaLabel: '',
+  ctaHref: '',
+});
 
 /** Owner-only upload; no raw URL inputs in the UI. */
 function MediaUploadField({
@@ -255,6 +267,24 @@ export function SettingsPage() {
     }
   };
 
+  const updatePartner = (index: number, patch: Partial<PartnerLogo>) => setConfig((current) => current && ({
+    ...current,
+    partners: {
+      ...current.partners,
+      logos: current.partners.logos.map((logo, i) => i === index ? { ...logo, ...patch } : logo),
+    },
+  }));
+  const updateShowcase = (index: number, patch: Partial<ShowcaseSection>) => setConfig((current) => current && ({
+    ...current,
+    showcaseSections: current.showcaseSections.map((section, i) => i === index ? { ...section, ...patch } : section),
+  }));
+  const moveShowcase = (index: number, next: number) => setConfig((current) => {
+    if (!current) return current;
+    const sections = [...current.showcaseSections];
+    [sections[index], sections[next]] = [sections[next], sections[index]];
+    return { ...current, showcaseSections: sections };
+  });
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -285,6 +315,8 @@ export function SettingsPage() {
         <Tabs defaultValue="home" dir="rtl">
           <TabsList className="w-full">
             <TabsTrigger value="home">الرئيسية</TabsTrigger>
+            <TabsTrigger value="partners">الشركاء</TabsTrigger>
+            <TabsTrigger value="showcase">أقسام العرض</TabsTrigger>
             <TabsTrigger value="individuals">الأفراد</TabsTrigger>
             <TabsTrigger value="schools">المدارس</TabsTrigger>
             <TabsTrigger value="about">من نحن</TabsTrigger>
@@ -375,6 +407,110 @@ export function SettingsPage() {
             </div>
           </Card>
 
+          </TabsContent>
+          <TabsContent value="partners">
+            <Card title="شعارات الشركاء" subtitle="صفّان متحركان باتجاهين متعاكسين بعد الواجهة الرئيسية. لا يظهر القسم دون شعارات مرفوعة.">
+              <div className="space-y-5">
+                <Field label="عنوان القسم">
+                  <Input value={config.partners.title} onChange={(event) => setConfig((current) => current && ({
+                    ...current, partners: { ...current.partners, title: event.target.value },
+                  }))} />
+                </Field>
+                {config.partners.logos.map((logo, index) => (
+                  <div key={index} className="space-y-3 rounded-xl border p-4">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-bold">{logo.name || `شعار ${index + 1}`}</span>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setConfig((current) => current && ({
+                        ...current, partners: { ...current.partners, logos: current.partners.logos.filter((_, i) => i !== index) },
+                      }))}>
+                        <Trash2 aria-hidden="true" className="h-4 w-4" />حذف
+                      </Button>
+                    </div>
+                    <div className="grid gap-3 md:grid-cols-2">
+                      <Field label="اسم الشريك (وصف الشعار)">
+                        <Input value={logo.name} onChange={(event) => updatePartner(index, { name: event.target.value })} />
+                      </Field>
+                      <Field label="رابط الشريك (اختياري)">
+                        <Input dir="ltr" placeholder="https://..." value={logo.href} onChange={(event) => updatePartner(index, { href: event.target.value })} />
+                      </Field>
+                    </div>
+                    <MediaUploadField
+                      label="ملف الشعار"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      hint="استخدم PNG أو WebP بخلفية شفافة عند الإمكان. لا تُعرض العناصر دون اسم وصورة."
+                      value={logo.imageUrl}
+                      onChange={(imageUrl) => updatePartner(index, { imageUrl })}
+                    />
+                  </div>
+                ))}
+                <Button type="button" variant="outline" disabled={config.partners.logos.length >= 30} onClick={() => setConfig((current) => current && ({
+                  ...current, partners: { ...current.partners, logos: [...current.partners.logos, emptyPartner()] },
+                }))}>
+                  <Plus aria-hidden="true" className="h-4 w-4" />إضافة شعار
+                </Button>
+              </div>
+            </Card>
+          </TabsContent>
+          <TabsContent value="showcase">
+            <Card title="أقسام العرض" subtitle="نص وصورة جهاز في عمودين. اختر جهة الصورة ورتّب الأقسام؛ تُعرض لقطات الشاشة كما رُفعت دون إطار جهاز إضافي.">
+              <div className="space-y-5">
+                {config.showcaseSections.map((section, index) => (
+                  <div key={index} className="space-y-4 rounded-xl border p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold">{section.title || `قسم ${index + 1}`}</span>
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="button" size="sm" variant="outline" disabled={index === 0} onClick={() => moveShowcase(index, index - 1)} aria-label={`تقديم القسم ${index + 1}`}>
+                          <ArrowUp aria-hidden="true" className="h-4 w-4" />
+                        </Button>
+                        <Button type="button" size="sm" variant="outline" disabled={index === config.showcaseSections.length - 1} onClick={() => moveShowcase(index, index + 1)} aria-label={`تأخير القسم ${index + 1}`}>
+                          <ArrowDown aria-hidden="true" className="h-4 w-4" />
+                        </Button>
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setConfig((current) => current && ({
+                          ...current, showcaseSections: current.showcaseSections.filter((_, i) => i !== index),
+                        }))}>
+                          <Trash2 aria-hidden="true" className="h-4 w-4" />حذف
+                        </Button>
+                      </div>
+                    </div>
+                    <Field label="عنوان القسم">
+                      <Input value={section.title} onChange={(event) => updateShowcase(index, { title: event.target.value })} />
+                    </Field>
+                    <Field label="الوصف">
+                      <RichTextEditor value={section.body} onChange={(body) => updateShowcase(index, { body })} placeholder="وصف القسم..." />
+                    </Field>
+                    <div className="grid gap-3 md:grid-cols-3">
+                      <Field label="جهة الصورة">
+                        <NativeSelect
+                          value={section.imageSide}
+                          onChange={(event) => updateShowcase(index, { imageSide: event.target.value as ShowcaseSection['imageSide'] })}
+                        >
+                          <option value="left">يسار النص</option>
+                          <option value="right">يمين النص</option>
+                        </NativeSelect>
+                      </Field>
+                      <Field label="نص الزر (اختياري)">
+                        <Input value={section.ctaLabel} onChange={(event) => updateShowcase(index, { ctaLabel: event.target.value })} />
+                      </Field>
+                      <Field label="رابط الزر (اختياري)">
+                        <Input dir="ltr" value={section.ctaHref} onChange={(event) => updateShowcase(index, { ctaHref: event.target.value })} />
+                      </Field>
+                    </div>
+                    <MediaUploadField
+                      label="صورة الجهاز أو لقطة الشاشة"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      hint="الصورة تشغل نصف عرض القسم على الشاشات الواسعة. لا يظهر القسم حتى تضيف عنواناً وصورة."
+                      value={section.imageUrl}
+                      onChange={(imageUrl) => updateShowcase(index, { imageUrl })}
+                    />
+                  </div>
+                ))}
+                <Button type="button" variant="outline" disabled={config.showcaseSections.length >= 12} onClick={() => setConfig((current) => current && ({
+                  ...current, showcaseSections: [...current.showcaseSections, emptyShowcase(current.showcaseSections.length)],
+                }))}>
+                  <Plus aria-hidden="true" className="h-4 w-4" />إضافة قسم
+                </Button>
+              </div>
+            </Card>
           </TabsContent>
           <TabsContent value="individuals">
           <AudienceSectionEditor

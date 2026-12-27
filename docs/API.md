@@ -1304,11 +1304,12 @@ curl -s http://localhost:4000/api/v1/live/sessions -H "Authorization: Bearer $TO
 | `GET /settings/marketing` | عامة | تُعيد `{ config, updatedAt }`؛ عند عدم وجود إعداد محفوظ تُعيد القيم الافتراضية المضمّنة (`updatedAt: null`) |
 | `GET /settings/marketing` | `PLATFORM_OWNER` | نفس الشكل، تُستخدم في تبويب «الإعدادات العامة» بلوحة الإدارة |
 | `POST /settings/marketing/upload` | `PLATFORM_OWNER` | رفع ملف واحد (`file`) بصيغة صورة أو فيديو (mp4/webm/mov...) إلى مجلد الوسائط، يُعيد `{ url: "/media/<uuid>.<ext>", type: "IMAGE" \| "VIDEO" }`؛ يُستخدم لخلفية الواجهة الرئيسية وصور الأقسام |
-| `PUT /settings/marketing` | `PLATFORM_OWNER` | تحفظ إعدادات `hero` و`whyAlif` و`individualsSection` و`schoolsSection` و`footer` و`legal` و`about` و`faq` بعد التحقق بـ zod؛ تسجّل `MARKETING_SETTINGS_UPDATED` في سجل التدقيق |
+| `PUT /settings/marketing` | `PLATFORM_OWNER` | تحفظ إعدادات `hero` و`partners` و`showcaseSections` و`whyAlif` و`individualsSection` و`schoolsSection` و`footer` و`legal` و`about` و`faq` بعد التحقق بـ zod؛ تسجّل `MARKETING_SETTINGS_UPDATED` في سجل التدقيق |
 | `POST /settings/marketing/reset` | `PLATFORM_OWNER` | تحذف الإعداد المحفوظ وتُعيد الافتراضي؛ تسجّل `MARKETING_SETTINGS_RESET` |
 
 > يظهر تبويب «الإعدادات العامة» لمالك المنصة فقط (`PLATFORM_OWNER`)، وتُرفض كتابة أي دور آخر بـ `403`. الروابط غير المقبولة (مثل `javascript:`) تُرفض بـ `400`.
 > تقبل حقول الوصف الطويلة والنبذة والإجابات والنصوص القانونية نصاً عادياً أو HTML من المحرر الغني. تُنقّى الوسوم والروابط على الحفظ والقراءة قبل عرضها في الصفحات العامة؛ تبقى النصوص القديمة غير المنسقة صالحة للقراءة.
+> `partners` تضم عنواناً ومصفوفة `logos` (اسم الشريك، صورة، رابط اختياري؛ 30 كحد أقصى). تظهر الشعارات بعد Hero في صفين متعاكسين مع إيقاف الحركة عند التحويم أو التركيز وتعطيلها عند تفضيل تقليل الحركة. `showcaseSections` مصفوفة مرتبة من `{ title, body, imageUrl, imageSide: "left" | "right", ctaLabel, ctaHref }` (12 كحد أقصى)؛ لا تظهر المسودات دون عنوان وصورة. عند غياب هذه الحقول من إعدادات قديمة تُضاف قيم افتراضية فارغة دون حذف المحتوى القديم.
 
 ## طلبات التواصل — `/marketing/inquiries`
 
