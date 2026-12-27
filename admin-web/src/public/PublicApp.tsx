@@ -1,0 +1,77 @@
+import { useCallback, useEffect, useState } from 'react';
+import IndividualsApp from '../individuals/IndividualsApp';
+import { IndividualsInfoPage } from './IndividualsInfoPage';
+import { MarketingFooter } from './MarketingFooter';
+import { MarketingHeader } from './MarketingHeader';
+import { MarketingHomePage } from './MarketingHomePage';
+import { SchoolsInfoPage } from './SchoolsInfoPage';
+import { loadMarketingConfig, type MarketingConfig } from './marketing';
+
+type PublicRoute = 'home' | 'for-individuals' | 'for-schools' | 'storefront';
+
+function parsePublicRoute(): PublicRoute {
+  const path = window.location.pathname.replace(/\/$/, '') || '/';
+  if (path === '/for-individuals') return 'for-individuals';
+  if (path === '/for-schools') return 'for-schools';
+  if (path === '/individuals' || path.startsWith('/individuals/')) return 'storefront';
+  return 'home';
+}
+
+export default function PublicApp() {
+  const [route, setRoute] = useState<PublicRoute>(parsePublicRoute);
+  const [config, setConfig] = useState<MarketingConfig | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const handler = () => setRoute(parsePublicRoute());
+    window.addEventListener('popstate', handler);
+    return () => window.removeEventListener('popstate', handler);
+  }, []);
+
+  const load = useCallback(async () => {
+    setError(null);
+    try {
+      setConfig(await loadMarketingConfig());
+    } catch {
+      setError('تعذّر تحميل محتوى الصفحات العامة. يرجى المحاولة مرة أخرى.');
+    }
+  }, []);
+
+  useEffect(() => { void load(); }, [load]);
+
+  if (route === 'storefront') return <IndividualsApp />;
+
+  return (
+    <div dir="rtl" className="min-h-screen bg-[#eef2ff] text-[#1e1b4b]">
+      <MarketingHeader />
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8">
+        {error ? (
+          <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-center text-red-700">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={() => void load()}
+              className="mt-4 rounded-xl bg-[#4f46e5] px-5 py-2 text-sm font-bold text-white"
+            >
+              إعادة المحاولة
+            </button>
+          </div>
+        ) : !config ? (
+          <div className="space-y-6">
+            <div className="h-64 animate-pulse rounded-3xl bg-white/70" />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              {[1, 2, 3].map((i) => <div key={i} className="h-40 animate-pulse rounded-2xl bg-white/70" />)}
+            </div>
+          </div>
+        ) : route === 'for-individuals' ? (
+          <IndividualsInfoPage config={config} />
+        ) : route === 'for-schools' ? (
+          <SchoolsInfoPage config={config} />
+        ) : (
+          <MarketingHomePage config={config} />
+        )}
+      </main>
+      <MarketingFooter />
+    </div>
+  );
+}

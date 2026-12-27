@@ -1,0 +1,46 @@
+import { storeApi } from '../individuals/api';
+import { navigate } from '../individuals/IndividualsApp';
+
+export type Cta = { label: string; href: string };
+export type Feature = { title: string; body: string; imageUrl: string | null };
+export type AudienceSection = {
+  title: string;
+  subtitle: string;
+  ctaLabel: string;
+  ctaHref: string;
+  imageUrl: string | null;
+  features: Feature[];
+};
+export type MarketingConfig = {
+  hero: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    primaryCta: Cta;
+    secondaryCta: Cta;
+    imageUrl: string | null;
+  };
+  whyAlif: { title: string; subtitle: string; items: Feature[] };
+  individualsSection: AudienceSection;
+  schoolsSection: AudienceSection;
+};
+
+/** Public endpoint; no staff or customer token required. */
+export function loadMarketingConfig(): Promise<MarketingConfig> {
+  return storeApi<{ config: MarketingConfig; updatedAt: string | null }>('/settings/marketing', {
+    auth: false,
+  }).then((result) => result.config);
+}
+
+/**
+ * Internal public paths stay client-side. External links and `/admin` do a full
+ * load because `main.tsx` picks the public vs admin bundle from the initial URL.
+ */
+export function go(href: string): void {
+  if (!href) return;
+  if (/^https?:\/\//i.test(href) || href.startsWith('/admin')) {
+    window.location.href = href;
+    return;
+  }
+  navigate(href.startsWith('/') ? href : `/${href}`);
+}

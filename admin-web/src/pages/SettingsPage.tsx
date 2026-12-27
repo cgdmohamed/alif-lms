@@ -38,7 +38,7 @@ function ImageField({
   onChange: (value: string | null) => void;
 }) {
   return (
-    <Field label={label} hint="رابط الصورة فقط الآن — سيُضاف رفع الصور لاحقاً">
+    <Field label={label} hint="تظهر الصورة كما هي (مع إطار الجهاز المضمّن فيها). رفع الصور سيُضاف لاحقاً؛ حالياً أدخل الرابط">
       <div className="space-y-2">
         <Input
           dir="ltr"
@@ -201,7 +201,7 @@ export function SettingsPage() {
         <div>
           <h2 className="text-lg font-semibold">الإعدادات العامة</h2>
           <p className="text-sm text-muted-foreground">
-            التحكم في أقسام الصفحات العامة (الرئيسية، للأفراد، للمدارس). رفع الصور سيُضاف لاحقاً؛ حالياً تُستخدم روابط الصور.
+            التحكم في أقسام الصفحات العامة (الرئيسية، للأفراد، للمدارس). الصور تظهر كما ترفعها دون إضافة إطار جهاز؛ رفع الصور سيُضاف لاحقاً، وحالياً تُستخدم روابط الصور.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -245,7 +245,7 @@ export function SettingsPage() {
                   <Input dir="ltr" value={config.hero.secondaryCta.href} onChange={(e) => setConfig({ ...config, hero: { ...config.hero, secondaryCta: { ...config.hero.secondaryCta, href: e.target.value } } })} />
                 </Field>
               </div>
-              <ImageField label="صورة البطل (معاينة داخل جهاز لاحقاً)" value={config.hero.imageUrl} onChange={(imageUrl) => setConfig({ ...config, hero: { ...config.hero, imageUrl } })} />
+              <ImageField label="صورة الواجهة الرئيسية" value={config.hero.imageUrl} onChange={(imageUrl) => setConfig({ ...config, hero: { ...config.hero, imageUrl } })} />
             </div>
           </Card>
 

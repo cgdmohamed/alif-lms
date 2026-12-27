@@ -171,7 +171,7 @@ npm run prisma:seed             # ينشئ owner@alif.local / ChangeMe123!
 npm run dev                     # http://localhost:4000/api/v1
 
 # اللوحات
-cd admin-web && npm install && npm run dev   # http://localhost:5173
+cd admin-web && npm install && npm run dev   # http://localhost:5173 (عام: / و/for-individuals و/for-schools و/individuals؛ لوحة الإدارة: /admin)
 cd mobile && npm install && npx expo start   # http://localhost:19006
 ```
 

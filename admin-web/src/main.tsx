@@ -7,13 +7,18 @@ if (!root) throw new Error('Root element not found');
 
 /**
  * Code-split entry: the browser fetches only the chunk matching the path.
- * /individuals/* loads the public storefront; everything else loads the
- * staff dashboard. Shared framework code stays in the vendor chunk.
+ * `/`, `/for-individuals`, `/for-schools` and `/individuals/*` load the public
+ * marketing and storefront app; `/admin` (and any other staff path) loads the
+ * admin dashboard. Shared framework code stays in the vendor chunk.
  */
-const isIndividuals = window.location.pathname.startsWith('/individuals');
+const path = window.location.pathname;
+const PUBLIC_ROOTS = ['/', '/for-individuals', '/for-schools', '/individuals'];
+const isPublic = PUBLIC_ROOTS.some((prefix) =>
+  prefix === '/' ? path === '/' : path === prefix || path.startsWith(`${prefix}/`),
+);
 
-const Root = isIndividuals
-  ? lazy(() => import('./individuals/IndividualsApp'))
+const Root = isPublic
+  ? lazy(() => import('./public/PublicApp'))
   : lazy(() => import('./AdminRoot'));
 
 createRoot(root).render(
