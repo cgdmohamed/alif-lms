@@ -1,3 +1,4 @@
+import alifLogo from '../../../mobile/assets/images/alif-logo.png';
 import { getCustomerSession } from '../individuals/api';
 import { navigate } from '../individuals/IndividualsApp';
 
@@ -21,7 +22,7 @@ export function MarketingHeader() {
     <header className="sticky top-0 z-40 border-b border-[#c7d2fe] bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4">
         <button type="button" onClick={() => navigate('/')} className="flex items-center gap-3">
-          <img src="/alif-logo.png" alt="ألف" className="h-9 w-9 rounded-lg" />
+          <img src={alifLogo} alt="ألف" className="h-9 w-9 rounded-lg object-contain" />
           <span className="text-lg font-bold text-[#312e81]">ألف للتعلّم</span>
         </button>
         <nav className="flex flex-wrap items-center gap-1 text-sm font-medium">
