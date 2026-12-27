@@ -195,4 +195,29 @@ describe('public marketing page settings', () => {
     expect(reset.body.config).toEqual(DEFAULT_MARKETING_CONFIG);
     expect(reset.body.updatedAt).toBeNull();
   });
+
+  it('sanitizes rich text before it is saved or publicly read', async () => {
+    const rich = {
+      ...DEFAULT_MARKETING_CONFIG,
+      legal: {
+        terms: '<h2>شروط</h2><p><strong>نص</strong><a href="javascript:alert(1)">رابط</a><img src=x onerror=alert(1)></p>',
+        privacy: '',
+      },
+      about: { ...DEFAULT_MARKETING_CONFIG.about, body: '<p>نبذة <em>منسقة</em></p>' },
+    };
+    const saved = await request(app).put('/api/v1/settings/marketing')
+      .set('Authorization', `Bearer ${ownerToken}`).send(rich);
+    expect(saved.status).toBe(200);
+    expect(saved.body.config.legal.terms).toContain('<h2>شروط</h2>');
+    expect(saved.body.config.legal.terms).not.toMatch(/javascript:|onerror=|<img/i);
+    expect(saved.body.config.about.body).toContain('<em>منسقة</em>');
+
+    await withSystem((tx) => tx.platformSetting.update({
+      where: { key: 'marketing' },
+      data: { value: { ...rich, legal: { terms: '<p onclick="alert(1)">نص</p><script>alert(1)</script>', privacy: '' } } },
+    }));
+    const publicRead = await request(app).get('/api/v1/settings/marketing');
+    expect(publicRead.status).toBe(200);
+    expect(publicRead.body.config.legal.terms).toBe('<p>نص</p>');
+  });
 });

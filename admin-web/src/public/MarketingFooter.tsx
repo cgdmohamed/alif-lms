@@ -4,6 +4,7 @@ import alifLogo from '../../../mobile/assets/images/alif-logo.png';
 import { getCustomerSession } from '../individuals/api';
 import { navigate } from '../individuals/IndividualsApp';
 import type { MarketingConfig } from './marketing';
+import { MarketingRichText } from './MarketingRichText';
 
 const linkedinIcon = (
   <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden>
@@ -80,7 +81,7 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
               />
               <p className="text-lg font-bold text-[#312e81]">منصة ألف</p>
             </div>
-            {social.bio ? <p className="mt-2 text-sm leading-7 text-[#475569]">{social.bio}</p> : null}
+            {social.bio ? <MarketingRichText value={social.bio} className="mt-2 text-sm leading-7 text-[#475569]" /> : null}
             <div className="mt-4 flex items-center gap-4">
               <img
                 src="/brand/business-registration.svg"

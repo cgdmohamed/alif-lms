@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { ChevronDown, RotateCcw, Save } from 'lucide-react';
 import { api, apiUpload } from '../api/client';
-import { Badge, Button, Card, Field, Input, Textarea, errorText } from '../components/ui';
+import { RichTextEditor } from '../components/RichTextEditor';
+import { Button, Card, Field, Input, Tabs, TabsContent, TabsList, TabsTrigger, errorText } from '../components/ui';
 
 type Cta = { label: string; href: string };
 type Feature = { title: string; body: string; imageUrl: string | null };
@@ -147,7 +149,7 @@ function FeatureEditor({
         <MediaUploadField label="صورة العنصر (اختياري)" value={item.imageUrl} onChange={(imageUrl) => onChange({ ...item, imageUrl })} />
       </div>
       <Field label="الوصف">
-        <Textarea rows={2} value={item.body} onChange={(e) => onChange({ ...item, body: e.target.value })} />
+        <RichTextEditor value={item.body} onChange={(body) => onChange({ ...item, body })} placeholder="وصف العنصر..." />
       </Field>
     </div>
   );
@@ -170,7 +172,7 @@ function AudienceSectionEditor({
             <Input value={section.title} onChange={(e) => onChange({ ...section, title: e.target.value })} />
           </Field>
           <Field label="نص تمهيدي">
-            <Input value={section.subtitle} onChange={(e) => onChange({ ...section, subtitle: e.target.value })} />
+            <RichTextEditor value={section.subtitle} onChange={(subtitle) => onChange({ ...section, subtitle })} placeholder="وصف القسم..." />
           </Field>
           <Field label="نص الزر">
             <Input value={section.ctaLabel} onChange={(e) => onChange({ ...section, ctaLabel: e.target.value })} />
@@ -203,16 +205,15 @@ function AudienceSectionEditor({
 
 export function SettingsPage() {
   const [config, setConfig] = useState<MarketingConfig | null>(null);
-  const [updatedAt, setUpdatedAt] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [expandedFaqIndex, setExpandedFaqIndex] = useState<number | null>(null);
 
   const load = useCallback(async () => {
     try {
       const result = await api<{ config: MarketingConfig; updatedAt: string | null }>('/settings/marketing');
       setConfig(result.config);
-      setUpdatedAt(result.updatedAt);
     } catch (err) {
       setError(errorText(err));
     }
@@ -229,7 +230,6 @@ export function SettingsPage() {
         body: config,
       });
       setConfig(result.config);
-      setUpdatedAt(result.updatedAt);
       setNotice('تم حفظ إعدادات الصفحات العامة.');
     } catch (err) {
       setError(errorText(err));
@@ -246,7 +246,6 @@ export function SettingsPage() {
         method: 'POST',
       });
       setConfig(result.config);
-      setUpdatedAt(null);
       setNotice('تمت استعادة الإعدادات الافتراضية.');
     } catch (err) {
       setError(errorText(err));
@@ -261,13 +260,18 @@ export function SettingsPage() {
         <div>
           <h2 className="text-lg font-semibold">الإعدادات العامة</h2>
           <p className="text-sm text-muted-foreground">
-            التحكم في أقسام الصفحات العامة (الرئيسية، للأفراد، للمدارس). ارفع صورة أو فيديو خلفية للواجهة الرئيسية، وارفع صور الأقسام مباشرة.
+            عدّل محتوى الصفحات العامة من التبويبات أدناه، ثم احفظ التغييرات لجميع الأقسام دفعة واحدة.
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {updatedAt ? <Badge variant="secondary">آخر حفظ: {new Date(updatedAt).toLocaleString('ar-SA')}</Badge> : <Badge variant="outline">الإعدادات الافتراضية</Badge>}
-          <Button variant="outline" disabled={busy || !config} onClick={() => void reset()}>استعادة الافتراضي</Button>
-          <Button disabled={busy || !config} onClick={() => void save()}>{busy ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}</Button>
+          <Button disabled={busy || !config} onClick={() => void save()}>
+            <Save aria-hidden="true" className="h-4 w-4" />
+            {busy ? 'جارٍ الحفظ...' : 'حفظ التغييرات'}
+          </Button>
+          <Button variant="outline" disabled={busy || !config} onClick={() => void reset()}>
+            <RotateCcw aria-hidden="true" className="h-4 w-4" />
+            استعادة الافتراضي
+          </Button>
         </div>
       </div>
 
@@ -277,7 +281,18 @@ export function SettingsPage() {
       {!config ? (
         <div className="rounded-lg border p-6 text-sm text-muted-foreground">جارٍ تحميل الإعدادات...</div>
       ) : (
-        <>
+        <Tabs defaultValue="home" dir="rtl">
+          <TabsList className="w-full">
+            <TabsTrigger value="home">الرئيسية</TabsTrigger>
+            <TabsTrigger value="individuals">الأفراد</TabsTrigger>
+            <TabsTrigger value="schools">المدارس</TabsTrigger>
+            <TabsTrigger value="about">من نحن</TabsTrigger>
+            <TabsTrigger value="faq">الأسئلة الشائعة</TabsTrigger>
+            <TabsTrigger value="footer">التذييل</TabsTrigger>
+            <TabsTrigger value="legal">الصفحات القانونية</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="home" className="space-y-5">
           <Card title="الواجهة الرئيسية (Hero)" subtitle="الخلفية الكاملة (صورة أو فيديو) والعنوان وأزرار البداية">
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -289,7 +304,7 @@ export function SettingsPage() {
                 </Field>
               </div>
               <Field label="الوصف">
-                <Textarea rows={2} value={config.hero.subtitle} onChange={(e) => setConfig({ ...config, hero: { ...config.hero, subtitle: e.target.value } })} />
+                <RichTextEditor value={config.hero.subtitle} onChange={(subtitle) => setConfig({ ...config, hero: { ...config.hero, subtitle } })} placeholder="وصف الواجهة الرئيسية..." />
               </Field>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="نص الزر الأساسي">
@@ -340,7 +355,7 @@ export function SettingsPage() {
                 <Input value={config.whyAlif.title} onChange={(e) => setConfig({ ...config, whyAlif: { ...config.whyAlif, title: e.target.value } })} />
               </Field>
               <Field label="نص تمهيدي">
-                <Input value={config.whyAlif.subtitle} onChange={(e) => setConfig({ ...config, whyAlif: { ...config.whyAlif, subtitle: e.target.value } })} />
+                <RichTextEditor value={config.whyAlif.subtitle} onChange={(subtitle) => setConfig({ ...config, whyAlif: { ...config.whyAlif, subtitle } })} placeholder="وصف أسباب اختيار ألف..." />
               </Field>
               <div className="flex items-center justify-between border-t pt-3">
                 <span className="text-sm font-medium">الأسباب ({config.whyAlif.items.length})</span>
@@ -359,25 +374,30 @@ export function SettingsPage() {
             </div>
           </Card>
 
+          </TabsContent>
+          <TabsContent value="individuals">
           <AudienceSectionEditor
             label="قسم الأفراد"
             section={config.individualsSection}
             onChange={(individualsSection) => setConfig({ ...config, individualsSection })}
           />
+          </TabsContent>
+          <TabsContent value="schools">
           <AudienceSectionEditor
             label="قسم المدارس"
             section={config.schoolsSection}
             onChange={(schoolsSection) => setConfig({ ...config, schoolsSection })}
           />
+          </TabsContent>
 
+          <TabsContent value="footer">
           <Card title="التذييل" subtitle="نبذة المنصة وروابط التواصل الاجتماعي في جميع الصفحات العامة">
             <div className="space-y-4">
               <Field label="نبذة أسفل الشعار" hint="وصف قصير يظهر بعد شعار ألف في التذييل">
-                <Textarea
-                  rows={3}
-                  maxLength={400}
+                <RichTextEditor
                   value={config.footer.bio}
-                  onChange={(e) => setConfig({ ...config, footer: { ...config.footer, bio: e.target.value } })}
+                  onChange={(bio) => setConfig({ ...config, footer: { ...config.footer, bio } })}
+                  placeholder="نبذة قصيرة عن ألف..."
                 />
               </Field>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -428,52 +448,70 @@ export function SettingsPage() {
               </div>
             </div>
           </Card>
+          </TabsContent>
 
+          <TabsContent value="legal">
           <Card title="الصفحات القانونية" subtitle="محتوى روابط الشروط والأحكام وسياسة الخصوصية في التذييل">
             <div className="space-y-4">
-              <Field label="الشروط والأحكام" hint="يُعرض النص كما هو في /terms. اتركه فارغاً حتى يعتمد النص القانوني.">
-                <Textarea
-                  rows={10}
-                  maxLength={20000}
+              <Field label="الشروط والأحكام" hint="يُعرض النص بتنسيقه في /terms. اتركه فارغاً حتى يعتمد النص القانوني.">
+                <RichTextEditor
                   value={config.legal.terms}
-                  onChange={(e) => setConfig({ ...config, legal: { ...config.legal, terms: e.target.value } })}
+                  onChange={(terms) => setConfig({ ...config, legal: { ...config.legal, terms } })}
+                  placeholder="نص الشروط والأحكام المعتمد..."
                 />
               </Field>
-              <Field label="سياسة الخصوصية" hint="يُعرض النص كما هو في /privacy. اتركه فارغاً حتى يعتمد النص القانوني.">
-                <Textarea
-                  rows={10}
-                  maxLength={20000}
+              <Field label="سياسة الخصوصية" hint="يُعرض النص بتنسيقه في /privacy. اتركه فارغاً حتى يعتمد النص القانوني.">
+                <RichTextEditor
                   value={config.legal.privacy}
-                  onChange={(e) => setConfig({ ...config, legal: { ...config.legal, privacy: e.target.value } })}
+                  onChange={(privacy) => setConfig({ ...config, legal: { ...config.legal, privacy } })}
+                  placeholder="نص سياسة الخصوصية المعتمد..."
                 />
               </Field>
             </div>
           </Card>
+          </TabsContent>
 
+          <TabsContent value="about">
           <Card title="صفحة من نحن" subtitle="معلومات معتمدة عن المنصة دون إضافة ادعاءات غير موثقة">
             <div className="space-y-4">
               <Field label="العنوان"><Input value={config.about.title} onChange={(e) => setConfig({
                 ...config, about: { ...config.about, title: e.target.value },
               })} /></Field>
-              <Field label="نبذة عن ألف"><Textarea rows={5} maxLength={3000} value={config.about.body} onChange={(e) => setConfig({
-                ...config, about: { ...config.about, body: e.target.value },
-              })} /></Field>
+              <Field label="نبذة عن ألف"><RichTextEditor value={config.about.body} onChange={(body) => setConfig({
+                ...config, about: { ...config.about, body },
+              })} placeholder="نبذة عن ألف..." /></Field>
               <MediaUploadField label="صورة الصفحة (اختياري)" value={config.about.imageUrl} onChange={(imageUrl) => setConfig({
                 ...config, about: { ...config.about, imageUrl },
               })} />
             </div>
           </Card>
+          </TabsContent>
 
+          <TabsContent value="faq">
           <Card title="الأسئلة الشائعة" subtitle="تُعرض حسب المجموعة في /faq">
             <div className="space-y-4">
               {config.faq.map((item, index) => (
-                <div key={index} className="space-y-3 rounded-xl border p-4">
-                  <div className="flex justify-between">
-                    <span className="font-bold">سؤال {index + 1}</span>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setConfig({
-                      ...config, faq: config.faq.filter((_, i) => i !== index),
-                    })}>حذف</Button>
+                <div key={index} className="rounded-xl border bg-card">
+                  <div className="flex items-center gap-2 p-3">
+                    <button
+                      type="button"
+                      aria-expanded={expandedFaqIndex === index}
+                      aria-controls={`faq-editor-${index}`}
+                      onClick={() => setExpandedFaqIndex(expandedFaqIndex === index ? null : index)}
+                      className="flex min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-right font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <ChevronDown aria-hidden="true" className={`h-4 w-4 shrink-0 transition-transform ${expandedFaqIndex === index ? 'rotate-180' : ''}`} />
+                      <span className="shrink-0">سؤال {index + 1}</span>
+                      <span className="truncate text-muted-foreground">{item.question || 'سؤال جديد'}</span>
+                    </button>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => {
+                      setConfig({ ...config, faq: config.faq.filter((_, i) => i !== index) });
+                      setExpandedFaqIndex((current) => current === index ? null : current !== null && current > index ? current - 1 : current);
+                    }}>حذف</Button>
                   </div>
+                  <div id={`faq-editor-${index}`} hidden={expandedFaqIndex !== index} className="space-y-3 border-t p-4">
+                  {expandedFaqIndex === index ? (
+                  <>
                   <div className="grid gap-3 md:grid-cols-2">
                     <Field label="المجموعة"><Input value={item.category} onChange={(e) => setConfig({
                       ...config, faq: config.faq.map((entry, i) => i === index ? { ...entry, category: e.target.value } : entry),
@@ -482,17 +520,22 @@ export function SettingsPage() {
                       ...config, faq: config.faq.map((entry, i) => i === index ? { ...entry, question: e.target.value } : entry),
                     })} /></Field>
                   </div>
-                  <Field label="الإجابة"><Textarea rows={3} value={item.answer} onChange={(e) => setConfig({
-                    ...config, faq: config.faq.map((entry, i) => i === index ? { ...entry, answer: e.target.value } : entry),
-                  })} /></Field>
+                  <Field label="الإجابة"><RichTextEditor value={item.answer} onChange={(answer) => setConfig({
+                    ...config, faq: config.faq.map((entry, i) => i === index ? { ...entry, answer } : entry),
+                  })} placeholder="الإجابة..." /></Field>
+                  </>
+                  ) : null}
+                  </div>
                 </div>
               ))}
-              <Button type="button" variant="outline" disabled={config.faq.length >= 30} onClick={() => setConfig({
-                ...config, faq: [...config.faq, { category: '', question: '', answer: '' }],
-              })}>إضافة سؤال</Button>
+              <Button type="button" variant="outline" disabled={config.faq.length >= 30} onClick={() => {
+                setExpandedFaqIndex(config.faq.length);
+                setConfig({ ...config, faq: [...config.faq, { category: '', question: '', answer: '' }] });
+              }}>إضافة سؤال</Button>
             </div>
           </Card>
-        </>
+          </TabsContent>
+        </Tabs>
       )}
     </div>
   );

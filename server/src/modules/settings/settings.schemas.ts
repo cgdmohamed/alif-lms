@@ -1,6 +1,11 @@
 import { z } from 'zod';
+import { sanitizeLessonContent } from '../library/lesson-content.js';
 
 const text = (max: number) => z.string().trim().max(max);
+// Preserve existing plain-text settings; rich HTML is sanitized on both read and write.
+const richText = (max: number) => text(max).transform((value) =>
+  /<\/?[a-z][^>]*>/i.test(value) ? sanitizeLessonContent(value) ?? '' : value,
+);
 const optionalText = (max: number) => z.string().trim().max(max).optional().default('');
 const href = z
   .string()
@@ -28,13 +33,13 @@ const ctaSchema = z.object({
 
 const featureSchema = z.object({
   title: text(160),
-  body: text(800),
+  body: richText(1600),
   imageUrl,
 });
 
 const sectionCtaSchema = z.object({
   title: text(160),
-  subtitle: text(600),
+  subtitle: richText(1200),
   ctaLabel: text(120),
   ctaHref: href,
   imageUrl,
@@ -66,7 +71,7 @@ const socialUrl = z
 
 const footerSchema = z
   .object({
-    bio: text(400).optional().default(DEFAULT_FOOTER_BIO),
+    bio: richText(1200).optional().default(DEFAULT_FOOTER_BIO),
     contact: z.object({
       phone: text(40),
       email: z.union([z.email().max(254), z.literal('')]),
@@ -90,7 +95,7 @@ export const marketingConfigSchema = z.object({
   hero: z.object({
     eyebrow: optionalText(120),
     title: text(200),
-    subtitle: text(600),
+    subtitle: richText(1200),
     primaryCta: ctaSchema,
     secondaryCta: ctaSchema,
     /** Background image (or video poster). */
@@ -100,19 +105,19 @@ export const marketingConfigSchema = z.object({
   }),
   whyAlif: z.object({
     title: text(160),
-    subtitle: text(600),
+    subtitle: richText(1200),
     items: z.array(featureSchema).max(12),
   }),
   individualsSection: sectionCtaSchema,
   schoolsSection: sectionCtaSchema,
   footer: footerSchema,
   legal: z.object({
-    terms: text(20000),
-    privacy: text(20000),
+    terms: richText(40000),
+    privacy: richText(40000),
   }).optional().default({ terms: '', privacy: '' }),
   about: z.object({
     title: text(200),
-    body: text(3000),
+    body: richText(6000),
     imageUrl,
   }).optional().default({
     title: 'تعرّف على ألف',
@@ -122,7 +127,7 @@ export const marketingConfigSchema = z.object({
   faq: z.array(z.object({
     category: text(80),
     question: text(240),
-    answer: text(1200),
+    answer: richText(2400),
   })).max(30).optional().default(DEFAULT_MARKETING_FAQ),
 });
 

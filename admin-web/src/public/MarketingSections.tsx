@@ -1,6 +1,7 @@
 import { ArrowLeft, BookOpen, CircleCheck, GraduationCap, School, Sparkles, UsersRound, type LucideIcon } from 'lucide-react';
 import type { AudienceSection, Feature } from './marketing';
 import { go } from './marketing';
+import { MarketingRichText } from './MarketingRichText';
 
 export type AudienceKey = 'individuals' | 'schools';
 
@@ -54,7 +55,7 @@ export function WhyAlifBento({
     <section className="space-y-6">
       <div className="max-w-2xl">
         <h2 className="text-2xl font-bold text-[#1e1b4b] md:text-3xl">{title}</h2>
-        {subtitle ? <p className="mt-2 text-base leading-8 text-[#6c757d]">{subtitle}</p> : null}
+        {subtitle ? <MarketingRichText value={subtitle} className="mt-2 text-base leading-8 text-[#6c757d]" /> : null}
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
         {items.map((item, index) => {
@@ -73,7 +74,7 @@ export function WhyAlifBento({
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <h3 className="text-lg font-bold text-[#1e1b4b]">{item.title}</h3>
-                {item.body ? <p className="text-sm leading-7 text-[#6c757d]">{item.body}</p> : null}
+                {item.body ? <MarketingRichText value={item.body} className="text-sm leading-7 text-[#6c757d]" /> : null}
               </div>
               <MarketingImage url={item.imageUrl} alt={item.title} className="mt-5" />
             </article>
@@ -161,7 +162,7 @@ export function AudienceBento({
           <h2 className="text-2xl font-bold leading-snug text-[#1e1b4b] md:text-3xl lg:text-4xl">
             {section.title}
           </h2>
-          {section.subtitle ? <p className="text-base leading-8 text-[#6c757d]">{section.subtitle}</p> : null}
+          {section.subtitle ? <MarketingRichText value={section.subtitle} className="text-base leading-8 text-[#6c757d]" /> : null}
           {section.features.length > 0 ? (
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {section.features.map((feature, index) => (
@@ -176,7 +177,7 @@ export function AudienceBento({
                     />
                     <div>
                       <h3 className="text-sm font-bold text-[#1e1b4b]">{feature.title}</h3>
-                      {feature.body ? <p className="mt-1 text-xs leading-6 text-[#6c757d]">{feature.body}</p> : null}
+                      {feature.body ? <MarketingRichText value={feature.body} className="mt-1 text-xs leading-6 text-[#6c757d]" /> : null}
                     </div>
                   </div>
                 </div>

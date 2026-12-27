@@ -2,6 +2,7 @@ import { ArrowLeft, School, UsersRound } from 'lucide-react';
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
 import { MarketingImage } from './MarketingSections';
+import { MarketingRichText } from './MarketingRichText';
 
 export function AboutPage({ config }: { config: MarketingConfig }) {
   return (
@@ -10,7 +11,7 @@ export function AboutPage({ config }: { config: MarketingConfig }) {
         <div>
           <span className="text-sm font-bold text-[#4f46e5]">من نحن</span>
           <h1 className="mt-3 text-3xl font-bold text-[#1e1b4b] md:text-4xl">{config.about.title}</h1>
-          <p className="mt-5 whitespace-pre-wrap text-base leading-9 text-[#475569]">{config.about.body}</p>
+          <MarketingRichText value={config.about.body} className="mt-5 text-base leading-9 text-[#475569]" />
         </div>
         {config.about.imageUrl ? <MarketingImage url={config.about.imageUrl} alt={config.about.title} /> : (
           <div className="flex min-h-56 items-center justify-center rounded-2xl bg-gradient-to-bl from-[#eef2ff] to-[#f5f3ff] px-8 text-center text-xl font-bold text-[#312e81]">
@@ -28,7 +29,7 @@ export function AboutPage({ config }: { config: MarketingConfig }) {
               <Icon aria-hidden="true" className="h-5 w-5" />{label}
             </span>
             <h2 className="mt-3 text-xl font-bold text-[#1e1b4b]">{section.title}</h2>
-            <p className="mt-3 leading-8 text-[#475569]">{section.subtitle}</p>
+            <MarketingRichText value={section.subtitle} className="mt-3 leading-8 text-[#475569]" />
             <button type="button" onClick={() => go(href)} className="mt-5 inline-flex items-center gap-2 font-bold text-[#4f46e5] hover:underline">
               اعرف المزيد <ArrowLeft aria-hidden="true" className="h-4 w-4" />
             </button>

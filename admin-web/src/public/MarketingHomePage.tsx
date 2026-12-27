@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
+import { MarketingRichText } from './MarketingRichText';
 import {
   AudienceBento,
   AudienceToggle,
@@ -51,9 +52,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
             {hero.title}
           </h1>
           {hero.subtitle ? (
-            <p className="max-w-2xl text-base leading-8 text-white/90 drop-shadow-sm md:text-lg">
-              {hero.subtitle}
-            </p>
+            <MarketingRichText value={hero.subtitle} className="max-w-2xl text-base leading-8 text-white/90 drop-shadow-sm md:text-lg" />
           ) : null}
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             {hero.primaryCta.label ? (

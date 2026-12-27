@@ -3,6 +3,7 @@ import { formatHalalas, storeApi, type StorefrontCourse } from '../individuals/a
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
 import { MarketingCtaBand, MarketingImage, WhyAlifBento } from './MarketingSections';
+import { MarketingRichText } from './MarketingRichText';
 
 export function IndividualsInfoPage({ config }: { config: MarketingConfig }) {
   const section = config.individualsSection;
@@ -25,7 +26,7 @@ export function IndividualsInfoPage({ config }: { config: MarketingConfig }) {
               للأفراد والعائلات
             </span>
             <h1 className="text-3xl font-bold leading-tight md:text-5xl">{section.title}</h1>
-            {section.subtitle ? <p className="text-base leading-8 text-white/85 md:text-lg">{section.subtitle}</p> : null}
+            {section.subtitle ? <MarketingRichText value={section.subtitle} className="text-base leading-8 text-white/85 md:text-lg" /> : null}
             <div className="flex flex-wrap gap-3">
               <button
                 type="button"
@@ -68,7 +69,7 @@ export function IndividualsInfoPage({ config }: { config: MarketingConfig }) {
                 }`}
               >
                 <h3 className="text-lg font-bold text-[#1e1b4b]">{feature.title}</h3>
-                {feature.body ? <p className="mt-2 text-sm leading-7 text-[#6c757d]">{feature.body}</p> : null}
+                {feature.body ? <MarketingRichText value={feature.body} className="mt-2 text-sm leading-7 text-[#6c757d]" /> : null}
                 <MarketingImage url={feature.imageUrl} alt={feature.title} className="mt-5" />
               </article>
             ))}

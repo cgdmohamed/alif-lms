@@ -1,6 +1,7 @@
 import { ArrowLeft, CircleHelp } from 'lucide-react';
 import type { MarketingConfig } from './marketing';
 import { go } from './marketing';
+import { MarketingRichText } from './MarketingRichText';
 
 export function FaqPage({ config }: { config: MarketingConfig }) {
   const groups = [...new Set(config.faq.map((item) => item.category || 'عام'))];
@@ -17,7 +18,7 @@ export function FaqPage({ config }: { config: MarketingConfig }) {
           {config.faq.filter((item) => (item.category || 'عام') === group).map((item, index) => (
             <details key={`${item.question}-${index}`} className="group rounded-xl border border-[#c7d2fe] bg-white p-5">
               <summary className="cursor-pointer font-bold text-[#1e1b4b] marker:text-[#4f46e5]">{item.question}</summary>
-              <p className="mt-4 whitespace-pre-wrap text-sm leading-8 text-[#475569]">{item.answer}</p>
+              <MarketingRichText value={item.answer} className="mt-4 text-sm leading-8 text-[#475569]" />
             </details>
           ))}
         </section>
