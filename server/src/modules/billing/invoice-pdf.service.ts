@@ -379,8 +379,16 @@ export async function buildInvoicePdf(
 
   const items = invoice.offer?.items ?? [];
   let rowIndex = 0;
+  // Lines are listed before VAT. The ratio is 1 on invoices issued when entered prices excluded it.
+  const enteredSum = items.reduce((sum, item) => sum + item.seats * item.periodMonths * item.unitPriceHalalas, 0);
+  const netRatio = enteredSum ? invoice.subtotalHalalas / enteredSum : 1;
+  let remaining = invoice.subtotalHalalas;
   for (const item of items) {
-    const lineTotal = item.seats * item.periodMonths * item.unitPriceHalalas;
+    // The last line absorbs rounding so the lines add up to the subtotal.
+    const lineTotal = rowIndex === items.length - 1
+      ? remaining
+      : Math.round(item.seats * item.periodMonths * item.unitPriceHalalas * netRatio);
+    remaining -= lineTotal;
     const titleLines = wrapLogical(item.course.title, columns.course.width - 16);
     const rowHeight = Math.max(26, titleLines.length * 14 + 12);
     ensureSpace(rowHeight, drawItemsHeader);
@@ -402,7 +410,7 @@ export async function buildInvoicePdf(
       size: 10,
       align: 'center',
     });
-    draw(formatInvoiceAmount(item.unitPriceHalalas), columns.unitPrice.x, y + 6, {
+    draw(formatInvoiceAmount(Math.round(item.unitPriceHalalas * netRatio)), columns.unitPrice.x, y + 6, {
       width: columns.unitPrice.width,
       size: 10,
       align: 'center',

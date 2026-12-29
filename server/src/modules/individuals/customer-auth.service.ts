@@ -13,7 +13,7 @@ import { assertAttemptAllowed, recordFailure, recordSuccess } from '../../utils/
 import { comparePassword, hashPassword } from '../../utils/password.js';
 import { POLICY_VERSION } from './individuals.constants.js';
 import { listLearnerProfiles, type LearnerProfileDto } from './learner-profile.service.js';
-import { sendBackgroundEmail, sendConfirmedEmail, sendPasswordResetEmail, sendVerificationEmail } from './mailer.js';
+import { sendBackgroundEmail, sendConfirmedEmail, sendPasswordResetEmail, sendActivationEmail, sendVerificationEmail } from './mailer.js';
 import type {
   CustomerLoginInput,
   CustomerRefreshInput,
@@ -25,6 +25,7 @@ import type {
 
 const VERIFY_EMAIL_TTL_MS = 24 * 60 * 60 * 1000;
 const RESET_PASSWORD_TTL_MS = 60 * 60 * 1000;
+const SETUP_LINK_TTL_MS = 48 * 60 * 60 * 1000;
 
 export type CustomerPublic = {
   id: string;
@@ -232,11 +233,16 @@ export async function forgotCustomerPassword(input: ForgotPasswordInput): Promis
   const reset = await withSystem(async (tx) => {
     const customer = await tx.directCustomer.findUnique({ where: { email } });
     if (!customer) return null;
-    const token = await createEmailToken(tx, customer.id, 'RESET_PASSWORD', RESET_PASSWORD_TTL_MS);
-    return { email: customer.email, name: customer.name, token };
+    // An account with no password yet gets the setup form (details and password) instead of a reset.
+    const setup = customer.needsSetup;
+    const token = await createEmailToken(
+      tx, customer.id, setup ? 'SET_PASSWORD' : 'RESET_PASSWORD', setup ? SETUP_LINK_TTL_MS : RESET_PASSWORD_TTL_MS,
+    );
+    return { email: customer.email, name: customer.name, token, setup };
   });
   // Enumeration-safe: the response never reveals whether the email exists.
-  if (reset) sendBackgroundEmail('password-reset', () => sendPasswordResetEmail(reset.email, reset.name, reset.token));
+  if (reset?.setup) sendBackgroundEmail('account-setup', () => sendActivationEmail(reset.email, reset.name, reset.token));
+  else if (reset) sendBackgroundEmail('password-reset', () => sendPasswordResetEmail(reset.email, reset.name, reset.token));
   return { sent: true };
 }
 
@@ -250,7 +256,7 @@ export async function resetCustomerPassword(input: ResetPasswordInput): Promise<
     await tx.customerEmailToken.update({ where: { id: stored.id }, data: { usedAt: new Date() } });
     await tx.directCustomer.update({
       where: { id: stored.customerId },
-      data: { passwordHash: await hashPassword(input.newPassword) },
+      data: { passwordHash: await hashPassword(input.newPassword), needsSetup: false },
     });
     // A password change ends every open customer session AND every learner
     // session owned by this customer: account recovery must also close an

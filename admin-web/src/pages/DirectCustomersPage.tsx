@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
 import {
-  Badge, Button, Modal, Input, Field, Textarea,
+  Badge, Button, Modal, Input, Field,
 } from '../components/ui';
+import { CustomerCsvImportDialog } from '../components/CsvImportDialog';
 
 type CustomerRow = {
   id: string;
@@ -15,11 +16,6 @@ type CustomerRow = {
 };
 
 type CourseOption = { id: string; title: string };
-
-const CSV_TEMPLATE = `customer_name,customer_email,learner_name,grade,course_id,period_months
-أحمد محمد,ahmed@example.com,ابن الأول,الخامس,,3
-أحمد محمد,ahmed@example.com,ابنته,الثالث,,3
-فاطمة علي,fatima@example.com,نفسها,,,6`;
 
 function formatDate(value: string | null): string {
   if (!value) return '—';
@@ -34,10 +30,6 @@ export function DirectCustomersPage() {
   const [busy, setBusy] = useState(false);
   const [createModal, setCreateModal] = useState(false);
   const [importModal, setImportModal] = useState(false);
-  const [csvText, setCsvText] = useState('');
-  const [importResult, setImportResult] = useState<{
-    created: number; failed: number; errors: Array<{ line: number; reason: string }>;
-  } | null>(null);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [total, setTotal] = useState(0);
@@ -121,28 +113,6 @@ export function DirectCustomersPage() {
     }
   };
 
-  const importCustomers = async () => {
-    if (busy || !csvText.trim()) return;
-    setBusy(true);
-    setError(null);
-    setImportResult(null);
-    try {
-      const result = await api<{
-        created: number; failed: number; errors: Array<{ line: number; reason: string }>;
-      }>('/storefront/admin/onboarding/import-customers', {
-        method: 'POST',
-        body: { csv: csvText },
-      });
-      setImportResult(result);
-      setCsvText('');
-      setNotice(`تم استيراد ${result.created} حساب${result.failed > 0 ? ` وفشل ${result.failed}` : ''}.`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر الاستيراد.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const resendActivation = async (customerId: string) => {
     try {
       await api('/storefront/admin/onboarding/resend-activation', {
@@ -153,16 +123,6 @@ export function DirectCustomersPage() {
     } catch (err) {
       setError(err instanceof Error ? err.message : 'تعذر الإرسال.');
     }
-  };
-
-  const downloadTemplate = () => {
-    const blob = new Blob([CSV_TEMPLATE], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'alif-customers-template.csv';
-    a.click();
-    URL.revokeObjectURL(url);
   };
 
   return (
@@ -318,54 +278,7 @@ export function DirectCustomersPage() {
         </Modal>
       ) : null}
 
-      {/* Import CSV modal */}
-      {importModal ? (
-        <Modal
-          title="استيراد عملاء من CSV"
-          onClose={() => { setImportModal(false); setImportResult(null); }}
-          footer={
-            <div className="flex gap-2">
-              <Button size="sm" variant="outline" onClick={downloadTemplate}>تنزيل القالب</Button>
-              <Button
-                size="sm"
-                disabled={busy || !csvText.trim()}
-                onClick={() => void importCustomers()}
-              >
-                {busy ? 'جارٍ الاستيراد...' : 'استيراد'}
-              </Button>
-            </div>
-          }
-        >
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">
-              الصيغة: customer_name, customer_email, learner_name, grade, course_id (اختياري), period_months
-              <br />
-              عدة صفوف بنفس البريد = عميل واحد بعدة طلاب.
-            </p>
-            <Textarea
-              rows={8}
-              placeholder="الصق محتوى ملف CSV هنا..."
-              value={csvText}
-              onChange={(e) => setCsvText(e.target.value)}
-              className="font-mono text-xs"
-              dir="ltr"
-            />
-            {importResult ? (
-              <div className={`rounded-lg p-3 text-sm ${importResult.failed > 0 ? 'bg-amber-50 text-amber-800' : 'bg-green-50 text-green-700'}`}>
-                <p>تم إنشاء {importResult.created} حساب.</p>
-                {importResult.failed > 0 ? <p>فشل {importResult.failed} حساب.</p> : null}
-                {importResult.errors.length > 0 ? (
-                  <ul className="mt-2 list-inside list-disc text-xs">
-                    {importResult.errors.slice(0, 10).map((err, i) => (
-                      <li key={i}>سطر {err.line}: {err.reason}</li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </Modal>
-      ) : null}
+      {importModal && <CustomerCsvImportDialog onClose={() => setImportModal(false)} onImported={() => void load(page)} />}
     </div>
   );
 }

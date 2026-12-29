@@ -1,16 +1,22 @@
-import { CourseStatus } from '@prisma/client';
+import { CourseStatus, LessonKind, LessonType, type Prisma } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
 import { badRequest, notFound } from '../../utils/http-error.js';
 import { publicMediaUrl } from '../library/video-upload.js';
+import { resolvePublicLessonVideoUrl } from '../library/lesson-public.js';
+import { sanitizeLessonContent } from '../library/lesson-content.js';
+import { LESSON_VIDEO_KEY_PATTERN } from '../library/library.schemas.js';
 
 /** KSA VAT on direct sales (halalas basis points), matching school invoices. */
 export const DEFAULT_VAT_BASIS_POINTS = 1500;
 
-/** One shared money helper: subtotal, 15% VAT, total — halalas integers. */
+/**
+ * One shared money helper for direct sales. Entered prices already include VAT,
+ * so the tax is taken out of the total rather than added to it (halalas integers).
+ */
 export function directTotals(unitPriceHalalas: number, quantity: number, vatBasisPoints: number) {
-  const subtotalHalalas = unitPriceHalalas * quantity;
-  const vatAmountHalalas = Math.round((subtotalHalalas * vatBasisPoints) / 10_000);
-  return { subtotalHalalas, vatAmountHalalas, totalHalalas: subtotalHalalas + vatAmountHalalas };
+  const totalHalalas = unitPriceHalalas * quantity;
+  const vatAmountHalalas = Math.round((totalHalalas * vatBasisPoints) / (10_000 + vatBasisPoints));
+  return { subtotalHalalas: totalHalalas - vatAmountHalalas, vatAmountHalalas, totalHalalas };
 }
 
 export type PurchasableCourse = {
@@ -25,22 +31,20 @@ export type PurchasableCourse = {
  * anything else must never appear in the storefront catalog.
  * `identifier` accepts the current slug, a previous slug (redirect alias), or a UUID.
  */
-async function findPurchasable(tx: Tx, identifier?: string) {
-  const where = {
-    status: CourseStatus.PUBLISHED,
-    directPurchaseEnabled: true,
-    directPriceHalalas: { not: null },
-    directPeriodMonths: { not: null },
-  };
-  if (!identifier) {
-    return tx.course.findMany({ where, orderBy: { createdAt: 'desc' }, select: purchasableSelect });
-  }
+const purchasableWhere = {
+  status: CourseStatus.PUBLISHED,
+  directPurchaseEnabled: true,
+  directPriceHalalas: { not: null },
+  directPeriodMonths: { not: null },
+} satisfies Prisma.CourseWhereInput;
+
+async function findPurchasable(tx: Tx, identifier: string) {
   const alias = await tx.courseSlug.findUnique({ where: { slug: identifier }, select: { courseId: true } });
   const resolvedId = alias?.courseId
     ?? (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier) ? identifier : null);
   return tx.course.findFirst({
     where: {
-      ...where,
+      ...purchasableWhere,
       OR: resolvedId ? [{ slug: identifier }, { id: resolvedId }] : [{ slug: identifier }],
     },
     select: purchasableSelect,
@@ -59,23 +63,25 @@ const purchasableSelect = {
   directPriceHalalas: true,
   directPeriodMonths: true,
   categories: { select: { category: { select: { name: true } } } },
-  modules: { select: { title: true, lessons: { select: { durationSeconds: true } } } },
-} as const;
+  modules: {
+    orderBy: [{ order: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true,
+      title: true,
+      lessons: {
+        orderBy: [{ order: 'asc' }, { id: 'asc' }],
+        select: { id: true, title: true, type: true, kind: true, durationSeconds: true, publicPreview: true },
+      },
+    },
+  },
+} satisfies Prisma.CourseSelect;
 
-type PurchasableRow = {
-  id: string;
-  slug: string | null;
-  title: string;
-  description: string | null;
-  coverKey: string | null;
-  coverUrl: string | null;
-  targetAudience: string;
-  lengthLabel: string;
-  directPriceHalalas: number | null;
-  directPeriodMonths: number | null;
-  categories: Array<{ category: { name: string } }>;
-  modules: Array<{ title: string; lessons: Array<{ durationSeconds: number | null }> }>;
-};
+type PurchasableRow = Prisma.CourseGetPayload<{ select: typeof purchasableSelect }>;
+
+function isPreviewLesson(lesson: { type: LessonType; kind: LessonKind; publicPreview: boolean }) {
+  return lesson.publicPreview && lesson.kind === LessonKind.LESSON &&
+    (lesson.type === LessonType.TEXT || lesson.type === LessonType.VIDEO);
+}
 
 /** Safe public DTO: metadata and pricing only — never content keys or specs. */
 function toStorefrontCourse(course: PurchasableRow, withModules: boolean) {
@@ -104,7 +110,14 @@ function toStorefrontCourse(course: PurchasableRow, withModules: boolean) {
     lessonCount,
     durationSeconds,
     ...(withModules
-      ? { modules: course.modules.map((module) => ({ title: module.title, lessonCount: module.lessons.length })) }
+      ? { modules: course.modules.map((module) => ({
+          id: module.id,
+          title: module.title,
+          lessonCount: module.lessons.length,
+          lessons: module.lessons.map((lesson) => ({
+            id: lesson.id, title: lesson.title, kind: lesson.kind, type: lesson.type, publicPreview: isPreviewLesson(lesson),
+          })),
+        })) }
       : {}),
     pricing: {
       unitPriceHalalas,
@@ -118,14 +131,51 @@ function toStorefrontCourse(course: PurchasableRow, withModules: boolean) {
 }
 
 export async function listPurchasableCourses() {
-  const courses = await withSystem((tx) => findPurchasable(tx));
-  return (courses as PurchasableRow[]).map((course) => toStorefrontCourse(course, false));
+  const courses = await withSystem((tx) => tx.course.findMany({
+    where: purchasableWhere, orderBy: { createdAt: 'desc' }, select: purchasableSelect,
+  }));
+  return courses.map((course) => toStorefrontCourse(course, false));
 }
 
 export async function getPurchasableCourse(slugOrId: string) {
   const course = await withSystem((tx) => findPurchasable(tx, slugOrId));
   if (!course) throw notFound('الدورة غير متاحة للشراء المباشر');
-  return toStorefrontCourse(course as PurchasableRow, true);
+  return toStorefrontCourse(course, true);
+}
+
+async function readPreviewLesson(courseId: string, lessonId: string) {
+  const lesson = await withSystem((tx) => tx.lesson.findFirst({
+    where: {
+      id: lessonId,
+      publicPreview: true,
+      kind: LessonKind.LESSON,
+      type: { in: [LessonType.TEXT, LessonType.VIDEO] },
+      module: { course: { id: courseId, ...purchasableWhere } },
+    },
+    select: { title: true, type: true, content: true, videoKey: true },
+  }));
+  if (!lesson) throw notFound('معاينة الدرس غير متاحة');
+  return lesson;
+}
+
+export async function getLessonPreview(courseId: string, lessonId: string) {
+  const lesson = await readPreviewLesson(courseId, lessonId);
+  const video = lesson.type === LessonType.VIDEO ? resolvePublicLessonVideoUrl(lesson.videoKey) : null;
+  return {
+    title: lesson.title,
+    content: sanitizeLessonContent(lesson.content),
+    videoUrl: video?.startsWith('/media/')
+      ? `/storefront/catalog/courses/${courseId}/lessons/${lessonId}/preview/video`
+      : video,
+  };
+}
+
+export async function getLessonPreviewVideoKey(courseId: string, lessonId: string) {
+  const lesson = await readPreviewLesson(courseId, lessonId);
+  if (lesson.type !== LessonType.VIDEO || !lesson.videoKey || !LESSON_VIDEO_KEY_PATTERN.test(lesson.videoKey)) {
+    throw notFound('فيديو المعاينة غير متاح');
+  }
+  return lesson.videoKey;
 }
 
 /** Used by order creation: the priced course or a clear Arabic rejection. */

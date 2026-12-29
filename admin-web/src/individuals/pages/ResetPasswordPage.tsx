@@ -1,4 +1,7 @@
 import { useState, type FormEvent } from 'react';
+import { KeyRound, LockKeyhole } from 'lucide-react';
+import { AuthCard } from './AuthCard';
+import { AuthField, authSubmitClass } from './AuthField';
 import { storeApi } from '../api';
 import { navigate } from '../IndividualsApp';
 
@@ -25,31 +28,28 @@ export function ResetPasswordPage({ token }: { token: string }) {
   };
 
   return (
-    <div className="mx-auto max-w-md">
-      <div className="rounded-2xl bg-white p-8 shadow-sm">
-        <h1 className="text-center text-xl font-bold text-[#1e1b4b]">تعيين كلمة مرور جديدة</h1>
-
-        <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
-          <input
+    <AuthCard icon={KeyRound} title="تعيين كلمة مرور جديدة">
+      <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+          <AuthField
+            label="كلمة المرور الجديدة"
+            icon={LockKeyhole}
+            dir="ltr"
+            hint="8 أحرف على الأقل"
             type="password"
             autoComplete="new-password"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)"
-            dir="ltr"
-            className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
             disabled={busy}
           />
-          {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+          {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
           <button
             type="submit"
             disabled={busy || !token || newPassword.length < 8}
-            className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-sm font-bold text-white disabled:opacity-50"
+            className={authSubmitClass}
           >
             {busy ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور'}
           </button>
         </form>
-      </div>
-    </div>
+    </AuthCard>
   );
 }

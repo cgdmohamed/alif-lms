@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import type { Express } from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import request from 'supertest';
@@ -11,6 +13,8 @@ import {
 import { isRevenueOrder, sumRevenue } from '../src/modules/commerce/direct-orders.service.js';
 import { ensureDirectSchool } from '../src/modules/individuals/direct-school.js';
 import { setIndividualsEnabledForTests } from '../src/modules/individuals/individuals.constants.js';
+import { createLesson, updateLesson } from '../src/modules/library/library.service.js';
+import { mediaDirPath } from '../src/modules/library/video-upload.js';
 import { generateStudentCode } from '../src/utils/student-code.js';
 import { hashPassword } from '../src/utils/password.js';
 import { comparePassword } from '../src/utils/password.js';
@@ -194,18 +198,23 @@ describe('individuals commerce (unified plan PR-3)', () => {
     expect(found.pricing.unitPriceHalalas).toBe(unitPriceHalalas);
     expect(found.pricing.periodMonths).toBe(periodMonths);
     expect(found.pricing.vatBasisPoints).toBe(1500);
-    expect(found.pricing.vatAmountHalalas).toBe(7_500);
-    expect(found.pricing.totalHalalas).toBe(57_500);
+    expect(found.pricing.vatAmountHalalas).toBe(6_522);
+    expect(found.pricing.subtotalHalalas).toBe(43_478);
+    expect(found.pricing.totalHalalas).toBe(50_000);
     // Safe DTO: never content keys.
     expect(found).not.toHaveProperty('modules.lessons');
     expect(JSON.stringify(found)).not.toContain('videoKey');
     expect(JSON.stringify(found)).not.toContain('answerSpec');
 
-    // Detail includes modules as counts only.
+    // Detail includes the syllabus, with no private lesson materials.
     const detail = await request(app).get(`/api/v1/storefront/catalog/courses/${courseId}`);
     expect(detail.status).toBe(200);
     expect(detail.body.modules).toHaveLength(1);
-    expect(detail.body.modules[0]).not.toHaveProperty('lessons');
+    expect(detail.body.modules[0].lessons).toEqual([
+      expect.objectContaining({ title: 'الدرس الأول', publicPreview: false }),
+    ]);
+    expect(detail.body.modules[0].lessons[0]).not.toHaveProperty('content');
+    expect(detail.body.modules[0].lessons[0]).not.toHaveProperty('videoUrl');
 
     // A non-purchasable course stays hidden.
     const hiddenId = await withSystem(async (tx) => {
@@ -217,6 +226,55 @@ describe('individuals commerce (unified plan PR-3)', () => {
     const missing = await request(app).get(`/api/v1/storefront/catalog/courses/${hiddenId}`);
     expect(missing.status).toBe(404);
     await withSystem((tx) => tx.course.delete({ where: { id: hiddenId } }));
+  });
+
+  it('serves explicitly enabled text and uploaded video demos without exposing paid lessons', async () => {
+    const module = await withSystem((tx) => tx.module.findFirstOrThrow({ where: { courseId }, include: { lessons: true } }));
+    const privateLesson = module.lessons[0]!;
+    const key = `${randomUUID()}.mp4`;
+    const fixturePath = path.join(mediaDirPath, key);
+    const text = await createLesson(module.id, {
+      title: 'نموذج نصي', order: 1, type: 'TEXT', kind: 'LESSON', submissionType: 'BOTH',
+      publicPreview: true, content: '<p>محتوى المعاينة</p><script>invalid</script>',
+    });
+    const video = await createLesson(module.id, {
+      title: 'نموذج فيديو', order: 2, type: 'VIDEO', kind: 'LESSON', submissionType: 'BOTH',
+      videoKey: key, publicPreview: true,
+    });
+    const base = `/api/v1/storefront/catalog/courses/${courseId}`;
+    const previewPath = (lessonId: string) => `${base}/lessons/${lessonId}/preview`;
+    try {
+      await writeFile(fixturePath, Buffer.from('preview-range-fixture'));
+      await updateLesson(privateLesson.id, { content: '<p>paid-only-content</p>', videoKey: 'https://example.test/paid.mp4' });
+      const syllabus = await request(app).get(base).expect(200);
+      expect(syllabus.body.modules[0].lessons).toEqual([
+        expect.objectContaining({ id: privateLesson.id, publicPreview: false }),
+        expect.objectContaining({ id: text.id, publicPreview: true }),
+        expect.objectContaining({ id: video.id, publicPreview: true }),
+      ]);
+      expect(syllabus.text).not.toContain('paid-only-content');
+      expect(syllabus.text).not.toContain('paid.mp4');
+      expect(syllabus.text).not.toContain(key);
+      await request(app).get(previewPath(privateLesson.id)).expect(404);
+      await request(app).get(`${previewPath(privateLesson.id)}/video`).expect(404);
+      const textPreview = await request(app).get(previewPath(text.id)).expect(200);
+      expect(textPreview.body).toMatchObject({ content: '<p>محتوى المعاينة</p>', videoUrl: null });
+      const videoPreview = await request(app).get(previewPath(video.id)).expect(200);
+      expect(videoPreview.body.videoUrl).toBe(`/storefront/catalog/courses/${courseId}/lessons/${video.id}/preview/video`);
+      await request(app).get(`/api/v1${videoPreview.body.videoUrl}`).set('Range', 'bytes=0-3')
+        .expect('Cache-Control', 'no-store').expect(206);
+      await updateLesson(video.id, { publicPreview: false });
+      await request(app).get(`/api/v1${videoPreview.body.videoUrl}`).expect(404);
+      await withSystem((tx) => tx.course.update({ where: { id: courseId }, data: { directPurchaseEnabled: false } }));
+      await request(app).get(previewPath(text.id)).expect(404);
+    } finally {
+      await unlink(fixturePath).catch(() => undefined);
+      await withSystem(async (tx) => {
+        await tx.course.update({ where: { id: courseId }, data: { directPurchaseEnabled: true } });
+        await tx.lesson.update({ where: { id: privateLesson.id }, data: { content: privateLesson.content, videoKey: privateLesson.videoKey } });
+        await tx.lesson.deleteMany({ where: { id: { in: [text.id, video.id] } } });
+      });
+    }
   });
 
   it('creates a cash order with VAT math and per-seat profiles', async () => {
@@ -234,9 +292,9 @@ describe('individuals commerce (unified plan PR-3)', () => {
     expect(res.body.status).toBe('PENDING_PAYMENT');
     expect(res.body.quantity).toBe(2);
     expect(res.body.unitPriceHalalas).toBe(unitPriceHalalas);
-    // 2 × 500.00 = 1000.00 subtotal; 15% VAT = 150.00; total = 1150.00 SAR.
-    expect(res.body.vatAmountHalalas).toBe(15_000);
-    expect(res.body.totalHalalas).toBe(115_000);
+    // Two seats at 500.00 SAR including VAT: 1000.00 total, of which 130.43 is VAT.
+    expect(res.body.vatAmountHalalas).toBe(13_043);
+    expect(res.body.totalHalalas).toBe(100_000);
     expect(res.body.number).toMatch(/^DO-\d{4}-\d{6}$/);
     expect(res.body.seats).toHaveLength(2);
     expect(res.body.kind).toBe('PURCHASE');
@@ -699,7 +757,7 @@ describe('individuals commerce (unified plan PR-3)', () => {
     expect(sale.body.status).toBe('PAID');
     expect(sale.body.kind).toBe('PURCHASE');
     expect(sale.body.quantity).toBe(1);
-    expect(sale.body.totalHalalas).toBe(Math.round(unitPriceHalalas * 1.15));
+    expect(sale.body.totalHalalas).toBe(unitPriceHalalas);
     expect(sale.body.invoiceNumber).toMatch(/^DI-\d{4}-\d+/);
     expect(sale.body.receiptRef).toBe('RCP-MANUAL-1');
     expect(sale.body.number).toMatch(/^DO-\d{4}-\d+/);
@@ -743,7 +801,7 @@ describe('individuals commerce (unified plan PR-3)', () => {
     expect(draft.status).toBe(201);
     expect(draft.body.status).toBe('DRAFT');
     expect(draft.body.kind).toBe('PURCHASE');
-    expect(draft.body.totalHalalas).toBe(Math.round(unitPriceHalalas * 1.15));
+    expect(draft.body.totalHalalas).toBe(unitPriceHalalas);
     expect(draft.body.invoiceNumber).toBeNull();
     const draftNoInvoice = await request(app)
       .get(`/api/v1/storefront/admin/orders/${draft.body.id}/invoice.pdf`)

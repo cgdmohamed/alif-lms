@@ -218,7 +218,7 @@ export function ReportsPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader title="التقارير" description="اختر الفترة ثم نزّل التقرير."
+      <PageHeader title="التقارير" description="يشمل ملف CSV جميع النتائج المطابقة للفلاتر."
         actions={<Button type="button" variant="outline" onClick={() => void download()} disabled={downloading || (mustPickSchool && !schoolId)}>
           {downloading ? 'جارٍ التنزيل...' : 'تنزيل CSV'}
         </Button>} />

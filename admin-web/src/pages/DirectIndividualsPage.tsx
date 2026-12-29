@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api/client';
-import { Badge, Button, Modal, Input, Field, Textarea } from '../components/ui';
+import { Badge, Button, Modal, Input, Field } from '../components/ui';
+import { CustomerCsvImportDialog } from '../components/CsvImportDialog';
 import { DirectOrdersPage } from './DirectOrdersPage';
 
 type CustomerRow = {
@@ -45,11 +46,6 @@ type Customer360 = {
   stats: { learnerCount: number; orderCount: number; activeEntitlements: number; totalRevenueHalalas: number };
   recentActivity: Array<{ id: string; action: string; targetType: string; targetId: string | null; metadata: unknown; createdAt: string }>;
 };
-
-const CSV_TEMPLATE = `customer_name,customer_email,learner_name,grade,course_id,period_months
-أحمد محمد,ahmed@example.com,ابن الأول,الخامس,,3
-أحمد محمد,ahmed@example.com,ابنته,الثالث,,3
-فاطمة علي,fatima@example.com,نفسها,,,6`;
 
 function formatDate(value: string | null): string {
   if (!value) return '—';
@@ -97,13 +93,12 @@ export function DirectIndividualsPage() {
     courseId: '', periodMonths: '', cashOrder: false,
   });
 
+  // Manual approval
+  const [approving, setApproving] = useState<CustomerRow | null>(null);
+  const [approveError, setApproveError] = useState<string | null>(null);
+
   // Import modal
   const [importOpen, setImportOpen] = useState(false);
-  const [csvText, setCsvText] = useState('');
-  const [importResult, setImportResult] = useState<{
-    created: number; existing: number; failed: number;
-    errors: Array<{ row: number; message: string }>;
-  } | null>(null);
 
   // ملف العميل
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -197,19 +192,19 @@ export function DirectIndividualsPage() {
     }
   };
 
-  const runImport = async () => {
-    if (busy || !csvText.trim()) return;
-    setBusy(true); setError(null); setNotice(null);
+  const approveCustomer = async () => {
+    if (busy || !approving) return;
+    setBusy(true); setApproveError(null); setNotice(null);
     try {
-      const result = await api<typeof importResult>('/storefront/admin/onboarding/import-customers', {
+      await api('/storefront/admin/onboarding/approve-customer', {
         method: 'POST',
-        body: { csvText, sendActivationEmails: true },
+        body: { customerId: approving.id },
       });
-      setImportResult(result);
-      setNotice(`تم: ${result?.created ?? 0} جديد، ${result?.existing ?? 0} موجود، ${result?.failed ?? 0} فشل.`);
+      setApproving(null);
+      setNotice('تم اعتماد الحساب.');
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تنفيذ الاستيراد.');
+      setApproveError(err instanceof Error ? err.message : 'تعذر اعتماد الحساب.');
     } finally {
       setBusy(false);
     }
@@ -225,7 +220,7 @@ export function DirectIndividualsPage() {
         <div className="flex gap-2">
           {section === 'people' ? (
             <>
-              <Button variant="outline" size="sm" onClick={() => { setImportOpen(true); setImportResult(null); }}>استيراد CSV</Button>
+              <Button variant="outline" size="sm" onClick={() => setImportOpen(true)}>استيراد CSV</Button>
               <Button size="sm" onClick={() => setCreateOpen(true)}>إنشاء حساب فرد</Button>
             </>
           ) : null}
@@ -271,9 +266,14 @@ export function DirectIndividualsPage() {
                 <td className="p-3 text-xs">{formatDate(c.createdAt)}</td>
                 <td className="p-3" onClick={(e) => e.stopPropagation()}>
                   {!c.emailVerifiedAt ? (
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void resendActivation(c.id)}>
+                    <div className="flex flex-wrap gap-2">
+                      <Button size="sm" disabled={busy} onClick={() => { setApproveError(null); setApproving(c); }}>
+                        اعتماد يدوي
+                      </Button>
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => void resendActivation(c.id)}>
                       إعادة إرسال التفعيل
                     </Button>
+                    </div>
                   ) : <span className="text-xs text-muted-foreground">—</span>}
                 </td>
               </tr>
@@ -375,6 +375,28 @@ export function DirectIndividualsPage() {
         </Modal>
       ) : null}
 
+      {approving ? (
+        <Modal
+          title={`اعتماد حساب: ${approving.name}`}
+          onClose={() => setApproving(null)}
+          footer={
+            <>
+              <Button variant="outline" onClick={() => setApproving(null)}>إلغاء</Button>
+              <Button disabled={busy} onClick={() => void approveCustomer()}>
+                {busy ? 'جارٍ...' : 'اعتماد يدوي'}
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <p className="text-sm">سيُعتبر بريد العميل مؤكداً دون رابط التفعيل. تأكد من هويته قبل المتابعة.</p>
+            <p className="text-sm text-muted-foreground" dir="ltr">{approving.email}</p>
+            <p className="text-xs text-muted-foreground">يعيّن العميل كلمة المرور عبر «نسيت كلمة المرور» إن لم تكن لديه واحدة.</p>
+            {approveError ? <p role="alert" className="text-sm text-destructive">{approveError}</p> : null}
+          </div>
+        </Modal>
+      ) : null}
+
       {/* Create modal */}
       {createOpen ? (
         <Modal
@@ -416,32 +438,7 @@ export function DirectIndividualsPage() {
         </Modal>
       ) : null}
 
-      {/* Import modal */}
-      {importOpen ? (
-        <Modal
-          title="استيراد أفراد (CSV)"
-          onClose={() => { setImportOpen(false); setCsvText(''); setImportResult(null); }}
-          footer={<Button disabled={busy || !csvText.trim()} onClick={() => void runImport()}>{busy ? 'جارٍ الاستيراد...' : 'استيراد'}</Button>}
-        >
-          <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">الصيغ: أعمدة CSV بنفس القالب. كل صف = طالب. الصفوف لنفس البريد تُجمع في حساب واحد. لن تُنشأ طلبات نقدية بالاستيراد (منح مجاني فقط عند وجود course_id).</p>
-            <button type="button" className="text-xs text-primary underline" onClick={() => setCsvText(CSV_TEMPLATE)}>تحميل القالب</button>
-            <Field label="محتوى CSV">
-              <Textarea rows={10} dir="ltr" value={csvText} onChange={(e) => setCsvText(e.target.value)} placeholder={CSV_TEMPLATE} />
-            </Field>
-            {importResult ? (
-              <div className="rounded-md border p-3 text-sm">
-                <p>جديد: {importResult.created} — موجود: {importResult.existing} — فشل: {importResult.failed}</p>
-                {importResult.errors.length > 0 ? (
-                  <ul className="mt-2 list-disc pr-5 text-xs text-destructive">
-                    {importResult.errors.slice(0, 10).map((er, i) => <li key={i}>صف {er.row}: {er.message}</li>)}
-                  </ul>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-        </Modal>
-      ) : null}
+      {importOpen && <CustomerCsvImportDialog onClose={() => setImportOpen(false)} onImported={() => void load()} />}
       </>
       )}
     </div>

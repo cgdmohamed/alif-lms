@@ -276,10 +276,11 @@ export const marketingConfigSchema = z.object({
   legal: z.object({
     terms: richText(40000),
     privacy: richText(40000),
+    refundPolicy: richText(40000).optional().default(''),
     registrationPolicy: richText(40000).optional().default(''),
     recordingPolicy: richText(40000).optional().default(''),
     digitalConduct: richText(40000).optional().default(''),
-  }).optional().default({ terms: '', privacy: '', registrationPolicy: '', recordingPolicy: '', digitalConduct: '' }),
+  }).optional().default({ terms: '', privacy: '', refundPolicy: '', registrationPolicy: '', recordingPolicy: '', digitalConduct: '' }),
   about: z.object({
     title: text(200),
     body: richText(12000),

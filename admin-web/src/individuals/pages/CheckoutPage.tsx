@@ -75,9 +75,10 @@ export function CheckoutPage({ courseId }: { courseId: string; onAuth: () => voi
   }
 
   const quantity = seats.length;
-  const subtotal = course.pricing.unitPriceHalalas * quantity;
-  const vat = Math.round(subtotal * course.pricing.vatBasisPoints / 10_000);
-  const total = subtotal + vat;
+  // The seat price already includes VAT.
+  const total = course.pricing.unitPriceHalalas * quantity;
+  const vat = Math.round(total * course.pricing.vatBasisPoints / (10_000 + course.pricing.vatBasisPoints));
+  const subtotal = total - vat;
 
   const submit = async () => {
     setBusy(true);
@@ -194,7 +195,7 @@ export function CheckoutPage({ courseId }: { courseId: string; onAuth: () => voi
         <h2 className="text-lg font-bold text-[#1e1b4b]">الملخص المالي</h2>
         <div className="mt-4 space-y-2 text-sm">
           <div className="flex justify-between text-[#6c757d]">
-            <span>سعر المقعد الواحد</span>
+            <span>سعر المقعد الواحد (شامل الضريبة)</span>
             <span>{formatHalalas(course.pricing.unitPriceHalalas)}</span>
           </div>
           <div className="flex justify-between text-[#6c757d]">
@@ -202,7 +203,7 @@ export function CheckoutPage({ courseId }: { courseId: string; onAuth: () => voi
             <span>{quantity}</span>
           </div>
           <div className="flex justify-between text-[#6c757d]">
-            <span>المجموع الفرعي</span>
+            <span>المجموع قبل الضريبة</span>
             <span>{formatHalalas(subtotal)}</span>
           </div>
           <div className="flex justify-between text-[#6c757d]">

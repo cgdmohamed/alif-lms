@@ -12,6 +12,7 @@ import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import { badRequest, conflict, forbidden, notFound } from '../../utils/http-error.js';
 import {
   discountFromBasisPoints,
+  grossItemsHalalas,
   formatSar,
   invoiceTotals,
 } from '../../utils/money.js';
@@ -81,13 +82,13 @@ export async function createOfferTx(tx: Tx, input: CreateOfferInput, actorId: st
     if (!course) throw notFound(`الدورة غير موجودة: ${item.courseId}`);
   }
 
-  const subtotalHalalas = invoiceTotals(input.items).subtotalHalalas;
-  if (input.discountHalalas !== undefined && input.discountHalalas > subtotalHalalas) {
+  const grossHalalas = grossItemsHalalas(input.items);
+  if (input.discountHalalas !== undefined && input.discountHalalas > grossHalalas) {
     throw badRequest('الخصم أكبر من مجموع العرض');
   }
   const discountHalalas =
     input.discountBasisPoints !== undefined
-      ? discountFromBasisPoints(subtotalHalalas, input.discountBasisPoints)
+      ? discountFromBasisPoints(grossHalalas, input.discountBasisPoints)
       : (input.discountHalalas ?? 0);
 
   const offer = await tx.subscriptionOffer.create({
@@ -200,7 +201,8 @@ export async function issueInvoiceTx(
     metadata: {
       status,
       totalHalalas: totals.totalHalalas,
-      discountHalalas: totals.discountHalalas,
+      // As entered (VAT included); the invoice itself stores the discount before VAT.
+      discountHalalas: offer.discountHalalas,
       paymentReference,
     },
   });

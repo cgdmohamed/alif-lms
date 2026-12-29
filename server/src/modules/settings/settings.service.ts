@@ -137,7 +137,7 @@ export const DEFAULT_MARKETING_CONFIG: MarketingConfig = {
     secondaryCta: { label: 'تواصل معنا لمدرستك', href: '/contact?audience=school' },
   },
   footer: DEFAULT_FOOTER,
-  legal: { terms: '', privacy: '', registrationPolicy: '', recordingPolicy: '', digitalConduct: '' },
+  legal: { terms: '', privacy: '', refundPolicy: '', registrationPolicy: '', recordingPolicy: '', digitalConduct: '' },
   about: DEFAULT_ABOUT,
   faqTitle: 'كل ما تود معرفته عن ألف المستقبل',
   faqSubtitle: '',

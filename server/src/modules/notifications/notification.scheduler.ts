@@ -165,6 +165,8 @@ export async function scanNotificationWindows() {
             deliverySource: true,
             scheduledAt: true,
             visibleSchoolIds: true,
+            visibleToIndividuals: true,
+            courseRunId: true,
           },
         }),
         tx.assignment.findMany({

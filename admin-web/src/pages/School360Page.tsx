@@ -68,7 +68,6 @@ import {
 } from '../components/ui';
 import { ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 import { StatusBadge } from '../components/StatusBadge';
-import { statusLabel } from '../i18n/status';
 import { auditActionLabel, auditTargetLabel } from '../i18n/audit';
 
 const MODE_LABELS: Record<LiveDeliveryMode, string> = {
@@ -520,38 +519,47 @@ export function School360Page({
             <TabsTrigger value="live">اللقاءات والنشاط</TabsTrigger>
           </TabsList>
 
-          <TabsContent value="overview" className="space-y-4">
-            <PageSection title="بيانات المدرسة">
-              <div className="kv-list">
-                <div><span className="muted">الاسم</span><strong>{profile.school.name}</strong></div>
-                <div><span className="muted">الكود</span><strong dir="ltr" className="font-mono tabular-nums">{profile.school.code}</strong></div>
-                <div><span className="muted">الرقم الضريبي</span><strong dir="ltr" className="font-mono tabular-nums">{profile.school.vatNumber ?? '—'}</strong></div>
-                <div><span className="muted">العنوان</span><strong>{profile.school.address ?? '—'}</strong></div>
-                <div><span className="muted">اسم جهة الاتصال</span><strong>{profile.school.contactName ?? '—'}</strong></div>
-                <div><span className="muted">هاتف التواصل</span><strong dir="ltr" className="font-mono tabular-nums">{profile.school.contactPhone ?? '—'}</strong></div>
-                <div><span className="muted">إيميل التواصل</span><strong dir="ltr">{profile.school.contactEmail ?? '—'}</strong></div>
-                <div><span className="muted">نمط اللقاءات</span><strong>{MODE_LABELS[profile.school.liveDeliveryMode]}</strong></div>
-                <div><span className="muted">الحالة</span><strong>{statusLabel(profile.school.status, 'school')}</strong></div>
-                <div><span className="muted">تاريخ الإنشاء</span><strong><bdi>{formatDate(profile.school.createdAt)}</bdi></strong></div>
-              </div>
-            </PageSection>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+          <TabsContent value="overview" className="space-y-4 md:space-y-5">
+            <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
               <StatCard label="الطلاب" value={profile.stats.students} hint={`${profile.stats.activeStudents} نشط`} icon={<UsersRound className="size-4" aria-hidden />} />
               <StatCard label="الفريق" value={profile.stats.staff} icon={<UserCog className="size-4" aria-hidden />} />
               <StatCard label="الصفوف" value={profile.stats.classes} icon={<BookOpen className="size-4" aria-hidden />} />
               <StatCard label="تراخيص سارية" value={profile.stats.activeLicenses} icon={<KeyRound className="size-4" aria-hidden />} />
-              <StatCard label="المقاعد المستخدمة" value={`${profile.stats.seatsUsed}/${profile.stats.seats}`} icon={<Armchair className="size-4" aria-hidden />} />
+              <StatCard label="المقاعد المستخدمة" value={<bdi dir="ltr">{profile.stats.seatsUsed}/{profile.stats.seats}</bdi>} icon={<Armchair className="size-4" aria-hidden />} />
             </div>
-            <PageSection title="الملخص المالي">
-              <MetricBars
-                description="المبالغ بالريال السعودي."
-                items={[
-                  { label: 'إجمالي المفوتر', value: profile.stats.totalInvoicedHalalas, formatted: formatSar(profile.stats.totalInvoicedHalalas) },
-                  { label: 'المدفوع', value: profile.stats.totalPaidHalalas, formatted: formatSar(profile.stats.totalPaidHalalas) },
-                  { label: 'المتبقي', value: profile.stats.outstandingHalalas, formatted: formatSar(profile.stats.outstandingHalalas) },
-                ]}
-              />
-            </PageSection>
+            <div className="grid gap-4 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+              <PageSection title="بيانات المدرسة">
+                <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {[
+                    { label: 'الاسم', value: profile.school.name },
+                    { label: 'الحالة', value: <StatusBadge status={profile.school.status} domain="school" showIcon /> },
+                    { label: 'الكود', value: <bdi dir="ltr" className="tabular-nums">{profile.school.code}</bdi> },
+                    { label: 'تاريخ الإنشاء', value: <bdi>{formatDate(profile.school.createdAt)}</bdi> },
+                    { label: 'الرقم الضريبي', value: <bdi dir="ltr" className="tabular-nums">{profile.school.vatNumber ?? '—'}</bdi> },
+                    { label: 'نمط اللقاءات', value: MODE_LABELS[profile.school.liveDeliveryMode] },
+                    { label: 'اسم جهة الاتصال', value: profile.school.contactName ?? '—' },
+                    { label: 'هاتف التواصل', value: <bdi dir="ltr" className="tabular-nums">{profile.school.contactPhone ?? '—'}</bdi> },
+                    { label: 'إيميل التواصل', value: <bdi dir="ltr">{profile.school.contactEmail ?? '—'}</bdi> },
+                    { label: 'العنوان', value: profile.school.address ?? '—' },
+                  ].map(({ label, value }) => (
+                    <div key={label} className="min-w-0 space-y-1.5 rounded-lg border bg-muted/35 px-3 py-2.5">
+                      <dt className="text-sm text-muted-foreground">{label}</dt>
+                      <dd className="m-0 text-sm font-semibold wrap-anywhere">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </PageSection>
+              <PageSection title="الملخص المالي">
+                <MetricBars
+                  description="المبالغ بالريال السعودي."
+                  items={[
+                    { label: 'إجمالي المفوتر', value: profile.stats.totalInvoicedHalalas, formatted: formatSar(profile.stats.totalInvoicedHalalas) },
+                    { label: 'المدفوع', value: profile.stats.totalPaidHalalas, formatted: formatSar(profile.stats.totalPaidHalalas) },
+                    { label: 'المتبقي', value: profile.stats.outstandingHalalas, formatted: formatSar(profile.stats.outstandingHalalas) },
+                  ]}
+                />
+              </PageSection>
+            </div>
             <SchoolOperations
               schoolId={schoolId}
               status={profile.school.status}
@@ -602,7 +610,6 @@ export function School360Page({
             <MembersPage
               embedded
               schoolId={schoolId}
-              memberRole="STUDENT"
               onStudentProfile={onStudent}
               onChanged={refreshAfterMemberChange}
               initialModal={initialModal}
@@ -947,7 +954,7 @@ export function School360Page({
                 onChange={(event) => setNewStaffForm({ ...newStaffForm, name: event.target.value })}
               />
             </Field>
-            <Field label="البريد الإلكتروني">
+            <Field label="البريد الإلكتروني" hint="استخدم بريداً غير مرتبط بحساب طالب.">
               <Input
                 required
                 type="email"

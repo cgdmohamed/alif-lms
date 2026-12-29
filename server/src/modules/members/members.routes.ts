@@ -13,11 +13,11 @@ import {
   createClassSchema,
   createMemberSchema,
   importStudentsSchema,
+  mappedStudentsSchema,
   listClassesQuerySchema,
   listMembersQuerySchema,
   promoteClassSchema,
   promoteStudentsSchema,
-  setMemberRoleSchema,
   setMemberStatusSchema,
   updateClassSchema,
   updateMemberSchema,
@@ -29,12 +29,12 @@ import {
   createMember,
   deleteClass,
   importStudents,
+  previewStudentImport,
   listClasses,
   listMembers,
   promoteClass,
   promoteStudents,
   regenerateStudentCode,
-  setStudentRole,
   setStudentStatus,
   updateClass,
   updateMember,
@@ -169,24 +169,6 @@ membersRouter.patch(
   }),
 );
 
-membersRouter.patch(
-  '/:schoolId/members/:membershipId/role',
-  requireSchoolAdminOrPlatform,
-  validate(setMemberRoleSchema),
-  asyncHandler(async (req, res) => {
-    if (!req.auth) return;
-    res.json(
-      await setStudentRole(
-        req.params.schoolId,
-        req.params.membershipId,
-        req.body,
-        req.auth.userId,
-        req.auth.sessionId,
-      ),
-    );
-  }),
-);
-
 membersRouter.post(
   '/:schoolId/members/bulk',
   requireSchoolAdminOrPlatform,
@@ -213,6 +195,15 @@ membersRouter.post(
     res.json(
       await promoteStudents(req.params.schoolId, req.body, req.auth.userId),
     );
+  }),
+);
+
+membersRouter.post(
+  '/:schoolId/members/import/preview',
+  requireSchoolAdminOrPlatform,
+  validate(mappedStudentsSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await previewStudentImport(req.params.schoolId, req.body));
   }),
 );
 

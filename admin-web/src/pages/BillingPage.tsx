@@ -70,6 +70,12 @@ const approvalTones: Record<PaymentApprovalStatus, string> = {
   REJECTED: 'danger',
 };
 
+/** Scales entered line prices to before VAT; 1 on invoices issued when prices excluded it. */
+function netRatio(invoice: { subtotalHalalas: number; offer?: { items?: Array<{ seats: number; periodMonths: number; unitPriceHalalas: number }> } | null }) {
+  const entered = (invoice.offer?.items ?? []).reduce((sum, item) => sum + item.seats * item.periodMonths * item.unitPriceHalalas, 0);
+  return entered ? invoice.subtotalHalalas / entered : 1;
+}
+
 export function BillingPage({
   initialAction,
   onActionConsumed,
@@ -702,7 +708,7 @@ export function BillingPage({
           <div className="form-actions">
             <Button type="button" variant="outline" onClick={() => void exportStatement()}>
               <Download className="size-4" aria-hidden />
-              تصدير CSV
+              تنزيل كشف الحساب كاملاً (CSV)
             </Button>
           </div>
         </Card>
@@ -911,7 +917,7 @@ export function BillingPage({
                           }}
                         />
                       </Field>
-                      <Field label="سعر المقعد بالريال" required>
+                      <Field label="سعر المقعد بالريال (شامل الضريبة)" required>
                         <Input
                           required
                           type="number"
@@ -928,7 +934,7 @@ export function BillingPage({
                     </div>
                   </section>
                 ))}
-                <p className="text-xs text-muted-foreground">تُضاف ضريبة القيمة المضافة 15٪ تلقائياً عند إصدار الفاتورة.</p>
+                <p className="text-xs text-muted-foreground">الأسعار والخصم شاملة ضريبة القيمة المضافة 15٪.</p>
               </section>
 
               <section className="space-y-4 border-t pt-4 md:col-span-2" aria-labelledby="offer-discount-title">
@@ -1028,7 +1034,7 @@ export function BillingPage({
                     <TableHead>الدورة</TableHead>
                     <TableHead>المقاعد</TableHead>
                     <TableHead>الأشهر</TableHead>
-                    <TableHead>سعر المقعد</TableHead>
+                    <TableHead>سعر المقعد قبل الضريبة</TableHead>
                     <TableHead>إجمالي البند</TableHead>
                   </TableRow>
                 </TableHeader>
@@ -1038,8 +1044,8 @@ export function BillingPage({
                       <TableCell>{item.course?.title ?? '—'}</TableCell>
                       <TableCell dir="ltr">{item.seats}</TableCell>
                       <TableCell dir="ltr">{item.periodMonths}</TableCell>
-                      <TableCell><bdi>{formatSar(item.unitPriceHalalas)}</bdi></TableCell>
-                      <TableCell><bdi>{formatSar(item.seats * item.periodMonths * item.unitPriceHalalas)}</bdi></TableCell>
+                      <TableCell><bdi>{formatSar(Math.round(item.unitPriceHalalas * netRatio(selected)))}</bdi></TableCell>
+                      <TableCell><bdi>{formatSar(Math.round(item.seats * item.periodMonths * item.unitPriceHalalas * netRatio(selected)))}</bdi></TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

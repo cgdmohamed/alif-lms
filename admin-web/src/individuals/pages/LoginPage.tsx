@@ -1,20 +1,33 @@
 import { useState, type FormEvent } from 'react';
+import { LockKeyhole, Mail } from 'lucide-react';
+import { AuthField, authSubmitClass } from './AuthField';
 import { storeApi, saveCustomerSession, type CustomerSession, type LearnerProfile } from '../api';
 import { navigate } from '../IndividualsApp';
 import { PublicLink } from '../../public/PublicLink';
 
-export function LoginPage({ onAuth }: { onAuth: () => void }) {
+export function LoginForm({ onAuth }: { onAuth: () => void }) {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const [linkSent, setLinkSent] = useState(false);
+
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || !email.trim() || !password) return;
+    if (busy || !email.trim()) return;
     setBusy(true);
     setError(null);
+    setLinkSent(false);
     try {
+      if (!password) {
+        // Same reply whether or not the email exists, so accounts cannot be probed.
+        await storeApi<{ sent: true }>('/storefront/auth/forgot-password', {
+          method: 'POST', body: { email: email.trim().toLowerCase() }, auth: false,
+        });
+        setLinkSent(true);
+        return;
+      }
       const result = await storeApi<{
         session: CustomerSession;
         profiles: LearnerProfile[];
@@ -31,56 +44,48 @@ export function LoginPage({ onAuth }: { onAuth: () => void }) {
   };
 
   return (
-    <div className="mx-auto max-w-md">
-      <div className="rounded-2xl bg-white p-8 shadow-sm">
-        <h1 className="text-center text-2xl font-bold text-[#1e1b4b]">تسجيل الدخول</h1>
-
-        <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
-          <input
+    <>
+      <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+          <AuthField
+            label="البريد الإلكتروني"
+            icon={Mail}
+            dir="ltr"
             type="email"
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            dir="ltr"
-            className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
             disabled={busy}
           />
-          <input
+          <AuthField
+            label="كلمة المرور"
+            icon={LockKeyhole}
+            dir="ltr"
             type="password"
             autoComplete="current-password"
+            hint="أول دخول بدون كلمة مرور؟ اتركها فارغة وسنرسل لك رابطاً."
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="كلمة المرور"
-            dir="ltr"
-            className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
             disabled={busy}
           />
 
-          {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+          {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+
+          {linkSent ? <p role="status" className="rounded-xl border border-green-200 bg-green-50 p-3 text-sm text-green-800">إذا كان البريد مسجلاً لدينا فستصلك رسالة برابط لإكمال الدخول.</p> : null}
 
           <button
             type="submit"
-            disabled={busy || !email.trim() || !password}
-            className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-lg font-bold text-white transition-colors hover:bg-[#312e81] disabled:opacity-50"
+            disabled={busy || !email.trim()}
+            className={authSubmitClass}
           >
-            {busy ? 'جارٍ الدخول...' : 'دخول'}
+            {busy ? 'جارٍ الدخول...' : !password && email.trim() ? 'أرسل رابط الدخول' : 'دخول'}
           </button>
         </form>
-
-        <div className="mt-4 text-center">
-          <PublicLink href="/individuals/forgot-password" rel="nofollow" className="text-sm text-[#6c757d] hover:text-[#4f46e5]">
+        <div className="mt-5 text-center">
+          <PublicLink href="/individuals/forgot-password" rel="nofollow" className="text-sm font-semibold text-indigo-700 hover:underline">
             نسيت كلمة المرور؟
           </PublicLink>
         </div>
-
-        <p className="mt-4 text-center text-sm text-[#6c757d]">
-          لا تملك حساباً؟{' '}
-          <PublicLink href="/individuals/signup" rel="nofollow" className="font-medium text-[#4f46e5]">
-            أنشئ حساباً جديداً
-          </PublicLink>
-        </p>
-      </div>
-    </div>
+    </>
   );
 }

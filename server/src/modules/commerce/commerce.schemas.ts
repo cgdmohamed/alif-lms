@@ -103,13 +103,59 @@ export const createCustomerSchema = z.object({
     .optional(),
 });
 
-export const importCustomersSchema = z.object({
-  csv: z.string().min(1, 'املأ ملف CSV أولاً'),
+export const mappedCustomersSchema = z.object({
+    rows: z.array(z.object({
+      line: z.number().int().positive(),
+      name: z.string().trim(),
+      email: z.string().trim(),
+      learnerName: z.string().trim(),
+      grade: z.string().trim(),
+      courseId: z.string().trim(),
+      periodMonths: z.string().trim(),
+    })).min(1),
 });
+
+export const importCustomersSchema = z.union([
+  z.object({ csv: z.string().min(1) }),
+  mappedCustomersSchema,
+]);
+
+export const activationDetailsSchema = z.object({
+  token: z.string().min(16),
+});
+
+/** National mobile format per dial code. Keep in step with the web `PhoneField`. */
+const PHONE_RULES: Record<string, RegExp> = {
+  '+966': /^5\d{8}$/,
+  '+971': /^5\d{8}$/,
+  '+965': /^[4569]\d{7}$/,
+  '+974': /^[3567]\d{7}$/,
+  '+973': /^[36]\d{7}$/,
+  '+968': /^[79]\d{7}$/,
+  '+962': /^7\d{8}$/,
+  '+20': /^1\d{9}$/,
+};
+
+/** International format, stored without spaces or dashes. */
+const activationPhone = z
+  .string()
+  .max(30)
+  .transform((value) => value.replace(/[\s-]/g, ''))
+  .refine(
+    (value) => Object.entries(PHONE_RULES).some(([dial, rule]) => value.startsWith(dial) && rule.test(value.slice(dial.length))),
+    { message: 'رقم الجوال غير صحيح لرمز الدولة' },
+  );
 
 export const setActivationPasswordSchema = z.object({
   token: z.string().min(16),
   newPassword: z.string().min(8).max(72),
+  name: z.string().trim().min(2).max(100).optional(),
+  phone: activationPhone.optional(),
+  learners: z.array(z.object({
+    id: z.string().uuid(),
+    name: z.string().trim().min(1).max(100),
+    grade: z.string().trim().min(1).max(50),
+  })).max(10).optional(),
 });
 
 export const resendActivationSchema = z.object({

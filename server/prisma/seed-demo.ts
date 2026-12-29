@@ -187,10 +187,7 @@ const COVER_COLORS: Array<[number, number, number]> = [
 ];
 
 const SAMPLE_VIDEOS = [
-  'https://storage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4',
-  'https://storage.googleapis.com/gtv-videos-bucket/sample/ElephantsDream.mp4',
-  'https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4',
-  'https://storage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4',
+  'https://samplelib.com/mp4/sample-5s-720p.mp4',
 ];
 
 /** Deterministic UUID v4-shaped id, so repeated runs upsert the same rows. */

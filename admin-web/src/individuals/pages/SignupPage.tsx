@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from 'react';
+import { LockKeyhole, Mail, UserRound } from 'lucide-react';
+import { AuthField, authSubmitClass } from './AuthField';
 import {
   storeApi, saveCustomerSession,
   type CustomerSession,
@@ -6,7 +8,7 @@ import {
 import { navigate } from '../IndividualsApp';
 import { PublicLink } from '../../public/PublicLink';
 
-export function SignupPage({ onAuth }: { onAuth: () => void }) {
+export function SignupForm({ onAuth }: { onAuth: () => void }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -37,51 +39,46 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
   };
 
   return (
-    <div className="mx-auto max-w-md">
-      <div className="rounded-2xl bg-white p-8 shadow-sm">
-        <h1 className="text-center text-2xl font-bold text-[#1e1b4b]">حساب جديد في «ألف للأفراد»</h1>
-        <p className="mt-2 text-center text-sm text-[#6c757d]">
-          سجّل لحسابك لشراء الدورات وإدارة ملفات أبنائك.
-        </p>
-
-        <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
-          <input
+      <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+          <AuthField
+            label="الاسم الكامل"
+            icon={UserRound}
             type="text"
             autoComplete="name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            placeholder="الاسم الكامل"
-            className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-right text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
             disabled={busy}
           />
-          <input
+          <AuthField
+            label="البريد الإلكتروني"
+            icon={Mail}
+            dir="ltr"
             type="email"
             autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
-            dir="ltr"
-            className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
             disabled={busy}
           />
-          <input
+          <AuthField
+            label="كلمة المرور"
+            icon={LockKeyhole}
+            dir="ltr"
+            hint="8 أحرف على الأقل"
             type="password"
             autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="كلمة المرور (8 أحرف على الأقل)"
-            dir="ltr"
-            className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
             disabled={busy}
           />
 
-          <div className="flex items-start gap-2 text-xs text-[#6c757d]">
+          <div className="flex items-center gap-3 rounded-xl bg-indigo-50/60 p-3 text-sm text-slate-600">
             <input
               type="checkbox"
               checked={termsAccepted}
               onChange={(e) => setTermsAccepted(e.target.checked)}
               aria-labelledby="signup-consent"
-              className="mt-1 accent-[#4f46e5]"
+              className="size-5 shrink-0 cursor-pointer accent-indigo-600"
             />
             <span id="signup-consent">
               أوافق على{' '}
@@ -95,24 +92,15 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
             </span>
           </div>
 
-          {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
+          {error ? <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
 
           <button
             type="submit"
             disabled={busy || !canSubmit}
-            className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-lg font-bold text-white transition-colors hover:bg-[#312e81] disabled:opacity-50"
+            className={authSubmitClass}
           >
             {busy ? 'جارٍ الإنشاء...' : 'إنشاء الحساب'}
           </button>
         </form>
-
-        <p className="mt-4 text-center text-sm text-[#6c757d]">
-          لديك حساب بالفعل؟{' '}
-          <PublicLink href="/individuals/login" rel="nofollow" className="font-medium text-[#4f46e5]">
-            سجّل الدخول
-          </PublicLink>
-        </p>
-      </div>
-    </div>
   );
 }

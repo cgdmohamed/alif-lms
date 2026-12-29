@@ -127,7 +127,7 @@ export function SchoolsPage({
           <div className="row">
             <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
               <Download className="size-4" aria-hidden />
-              تصدير CSV
+              تصدير جميع المدارس (CSV)
             </Button>
             {isOwner && (
               <Button type="button" onClick={() => setShowForm(true)}>

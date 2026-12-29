@@ -48,7 +48,7 @@ type MarketingConfig = {
     instagramUrl: string;
     linkGroups: FooterLinkGroup[];
   };
-  legal: { terms: string; privacy: string; registrationPolicy: string; recordingPolicy: string; digitalConduct: string };
+  legal: { terms: string; privacy: string; refundPolicy?: string; registrationPolicy: string; recordingPolicy: string; digitalConduct: string };
   about: { title: string; body: string; imageUrl: string | null };
   faqTitle: string;
   faqSubtitle: string;
@@ -691,6 +691,13 @@ export function SettingsPage() {
                   value={config.legal.privacy}
                   onChange={(privacy) => setConfig({ ...config, legal: { ...config.legal, privacy } })}
                   placeholder="نص سياسة الخصوصية المعتمد..."
+                />
+              </Field>
+              <Field label="سياسة الاسترداد" hint="اتركه فارغاً لعرض رسالة طلب النص.">
+                <RichTextEditor
+                  value={config.legal.refundPolicy ?? ''}
+                  onChange={(refundPolicy) => setConfig({ ...config, legal: { ...config.legal, refundPolicy } })}
+                  placeholder="نص سياسة الاسترداد المعتمد..."
                 />
               </Field>
             </div>

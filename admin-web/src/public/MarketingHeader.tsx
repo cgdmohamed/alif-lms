@@ -1,3 +1,4 @@
+import { UserRound } from 'lucide-react';
 import alifLogo from '../../../mobile/assets/images/alif-logo.png';
 import { useCustomerSession } from '../individuals/useCustomerSession';
 import { PublicLink } from './PublicLink';
@@ -66,22 +67,14 @@ export function MarketingHeader({ path = '/' }: { path?: string }) {
               {session.customer.name}
             </span>
           ) : (
-            <>
-              <PublicLink
-                href="/individuals/login"
-                rel="nofollow"
-                className="rounded-lg px-3 py-2 text-[#312e81] transition-colors hover:bg-[#eef2ff]"
-              >
-                تسجيل الدخول
-              </PublicLink>
-              <PublicLink
-                href="/individuals/signup"
-                rel="nofollow"
-                className="rounded-lg bg-[#4f46e5] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#312e81]"
-              >
-                إنشاء حساب
-              </PublicLink>
-            </>
+            <PublicLink
+              href="/individuals/login"
+              rel="nofollow"
+              className="inline-flex items-center gap-2 rounded-lg bg-[#4f46e5] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#312e81]"
+            >
+              <UserRound className="size-4 shrink-0" aria-hidden />
+              دخول / حساب جديد
+            </PublicLink>
           )}
         </div>
       </div>

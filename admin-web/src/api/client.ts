@@ -458,6 +458,9 @@ export const courseRunsApi = {
   get(schoolId: string, runId: string): Promise<CourseRunDetail> {
     return api<CourseRunDetail>(`/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}`);
   },
+  assignCourse(schoolId: string, runId: string): Promise<{ assigned: number }> {
+    return api(`/schools/${schoolId}/course-runs/${encodeURIComponent(runId)}/assign-course`, { method: 'POST' });
+  },
   eligibleInstructors(
     schoolId: string,
     query: EligibleInstructorQuery = {},

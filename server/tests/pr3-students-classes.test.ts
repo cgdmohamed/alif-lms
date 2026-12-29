@@ -269,7 +269,7 @@ describe('PR-3 student, class, bulk and promotion administration', () => {
     expect(membership?.deactivatedAt).toBeNull();
   });
 
-  it('changes a student role with audit, session revocation and a fresh student code', async () => {
+  it('does not convert students through individual or bulk requests', async () => {
     const adminToken = await login(adminEmail);
     const studentToken = await studentLogin(studentCodes[1]);
 
@@ -277,37 +277,20 @@ describe('PR-3 student, class, bulk and promotion administration', () => {
       .patch(`/api/v1/schools/${schoolId}/members/${membershipIds[1]}/role`)
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ role: MembershipRole.SCHOOL_TEACHER });
-    expect(promoted.status).toBe(200);
-    expect(promoted.body.role).toBe(MembershipRole.SCHOOL_TEACHER);
-    expect(promoted.body.studentCode).toBeNull();
-    expect(promoted.body.sessionsEnded).toBeGreaterThanOrEqual(1);
-    expect((await request(api).get('/api/v1/auth/me').set('Authorization', `Bearer ${studentToken}`)).status).toBe(401);
+    expect(promoted.status).toBe(404);
 
-    const demoted = await request(api)
-      .patch(`/api/v1/schools/${schoolId}/members/${membershipIds[1]}/role`)
+    const bulk = await request(api)
+      .post(`/api/v1/schools/${schoolId}/members/bulk`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ role: MembershipRole.STUDENT });
-    expect(demoted.status).toBe(200);
-    expect(demoted.body.studentCode).toMatch(/^ALF-/);
+      .send({ items: [{ action: 'SET_ROLE', membershipId: membershipIds[1], role: MembershipRole.SCHOOL_TEACHER }] });
+    expect(bulk.status).toBe(400);
 
     const membership = await withSystem((tx) =>
       tx.schoolMembership.findUnique({ where: { id: membershipIds[1] } }),
     );
     expect(membership?.role).toBe(MembershipRole.STUDENT);
-    expect(membership?.previousRole).toBe(MembershipRole.SCHOOL_TEACHER);
-    expect(membership?.studentCode).toBe(demoted.body.studentCode);
-    expect(membership?.previousRole).toBe(MembershipRole.SCHOOL_TEACHER);
-
-    const audit = await withSystem((tx) =>
-      tx.auditLog.findFirst({
-        where: {
-          schoolId,
-          action: 'MEMBER_ROLE_CHANGED',
-          metadata: { path: ['from'], equals: MembershipRole.STUDENT },
-        },
-      }),
-    );
-    expect(audit).not.toBeNull();
+    expect(membership?.studentCode).toBe(studentCodes[1]);
+    expect((await request(api).get('/api/v1/auth/me').set('Authorization', `Bearer ${studentToken}`)).status).toBe(200);
   });
 
   it('previews bulk changes without writing, then applies them with per-row results', async () => {
@@ -374,7 +357,7 @@ describe('PR-3 student, class, bulk and promotion administration', () => {
     const unchanged = await withSystem((tx) =>
       tx.schoolMembership.findUnique({ where: { id: membershipIds[1] }, select: { classGroupId: true } }),
     );
-    expect(unchanged?.classGroupId).toBeNull();
+    expect(unchanged?.classGroupId).toBe(sourceClassId);
 
     await withSystem((tx) =>
       tx.license.updateMany({ where: { schoolId, courseId }, data: { seats: 5 } }),
@@ -487,38 +470,38 @@ describe('PR-3 student, class, bulk and promotion administration', () => {
     expect(membership?.status).toBe(MembershipStatus.INACTIVE);
   });
 
-  it('blocks role restoration when retained direct assignments exceed licensed seats', async () => {
+  it('rejects reusing student identities for staff onboarding and vice versa', async () => {
     const adminToken = await login(adminEmail);
-    const keeper = await createStudentMember('RoleKeeper');
-    const restorer = await createStudentMember('RoleRestorer');
-    const courseIdForRole = await createLicensedCourse('RoleRestore', 1);
-    await withSystem((tx) =>
-      tx.assignment.createMany({
-        data: [keeper.userId, restorer.userId].map((studentId) => ({
-          schoolId,
-          courseId: courseIdForRole,
-          target: AssignmentTarget.STUDENT,
-          studentId,
-        })),
-      }),
-    );
-
-    const toTeacher = await request(api)
-      .patch(`/api/v1/schools/${schoolId}/members/${restorer.membershipId}/role`)
+    const studentEmail = `pr3-other-student-${unique}@test.local`;
+    const userId = await createUser('Other school student', studentEmail);
+    const otherSchool = await withSystem((tx) => tx.school.create({
+      data: { name: 'Other school', code: `PR3Other${unique}` },
+    }));
+    try {
+      await withSystem((tx) => tx.schoolMembership.create({
+        data: { userId, schoolId: otherSchool.id, role: MembershipRole.STUDENT, status: MembershipStatus.INACTIVE },
+      }));
+      const staff = await request(api)
+        .post(`/api/v1/schools/${schoolId}/members`)
+        .set('Authorization', `Bearer ${adminToken}`)
+        .send({ email: studentEmail, name: 'Other school student', role: MembershipRole.SCHOOL_TEACHER });
+      expect(staff.status).toBe(409);
+    } finally {
+      await withSystem((tx) => tx.school.delete({ where: { id: otherSchool.id } }));
+    }
+    const student = await request(api)
+      .post(`/api/v1/schools/${schoolId}/members`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ role: MembershipRole.SCHOOL_TEACHER });
-    expect(toTeacher.status).toBe(200);
+      .send({ email: teacherEmail, name: 'School teacher', role: MembershipRole.STUDENT });
+    expect(student.status).toBe(409);
 
-    const toStudent = await request(api)
-      .patch(`/api/v1/schools/${schoolId}/members/${restorer.membershipId}/role`)
+    const staff = await request(api)
+      .post(`/api/v1/schools/${schoolId}/members`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .send({ role: MembershipRole.STUDENT });
-    expect(toStudent.status).toBe(409);
-
-    const membership = await withSystem((tx) =>
-      tx.schoolMembership.findUnique({ where: { id: restorer.membershipId }, select: { role: true } }),
-    );
-    expect(membership?.role).toBe(MembershipRole.SCHOOL_TEACHER);
+      .send({ email: `pr3-new-staff-${unique}@test.local`, name: 'New school teacher', role: MembershipRole.SCHOOL_TEACHER });
+    expect(staff.status).toBe(201);
+    createdUserIds.push(staff.body.user.id);
+    expect(staff.body.role).toBe(MembershipRole.SCHOOL_TEACHER);
   });
 
   it('makes bulk dryRun match sequential execution for a shared licensed seat', async () => {

@@ -75,6 +75,7 @@ const emptyLessonForm = (kind: LessonKind = 'LESSON', schoolId = '') => ({
   title: '',
   type: 'VIDEO' as LessonType,
   content: '',
+  publicPreview: false,
   instructions: '',
   dueAt: '',
   submissionType: 'BOTH' as SubmissionType,
@@ -347,6 +348,9 @@ export function LibraryPage({
         const isQuiz = lessonForm.itemKind === 'QUIZ';
         const isActivity = lessonForm.itemKind === 'ACTIVITY';
         const isLive = lessonForm.itemKind === 'LESSON' && lessonForm.type === 'LIVE';
+        const canPreview = lessonForm.itemKind === 'LESSON' && (lessonForm.type === 'VIDEO' || lessonForm.type === 'TEXT');
+        const videoToUpload = lessonForm.itemKind === 'LESSON' && lessonForm.type === 'VIDEO' && videoMode === 'upload' ? videoFile : null;
+        const previewFields = canPreview ? { publicPreview: lessonForm.publicPreview && !videoToUpload } : {};
         if (
           lessonForm.itemKind === 'LESSON' &&
           lessonForm.type === 'TEXT' &&
@@ -380,6 +384,7 @@ export function LibraryPage({
           const body = {
             title: lessonForm.title,
             content: lessonForm.content,
+            ...previewFields,
             ...assignmentFields,
           };
           if (!isQuiz && !isAssignment && !isActivity && lessonForm.type === 'VIDEO' && videoMode === 'link') {
@@ -388,10 +393,13 @@ export function LibraryPage({
             Object.assign(body, { videoKey: url });
           }
           await api(`/library/lessons/${editingLessonId}`, { method: 'PATCH', body });
-          if (!isQuiz && !isAssignment && !isActivity && lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
+          if (videoToUpload) {
             const data = new FormData();
-            data.append('file', videoFile);
+            data.append('file', videoToUpload);
             await apiUpload(`/library/lessons/${editingLessonId}/video`, data);
+            if (lessonForm.publicPreview) {
+              await api(`/library/lessons/${editingLessonId}`, { method: 'PATCH', body: { publicPreview: true } });
+            }
           }
           setEditingLessonId('');
           afterChange('تم حفظ العنصر');
@@ -404,6 +412,7 @@ export function LibraryPage({
             ...(lessonForm.content ? { content: lessonForm.content } : {}),
             order: module?.lessons.length ?? 0,
             ...assignmentFields,
+            ...previewFields,
             ...(isLive
               ? {
                   live: {
@@ -430,10 +439,13 @@ export function LibraryPage({
             method: 'POST',
             body,
           });
-          if (!isQuiz && !isAssignment && !isActivity && lessonForm.type === 'VIDEO' && videoMode === 'upload' && videoFile) {
+          if (videoToUpload) {
             const data = new FormData();
-            data.append('file', videoFile);
+            data.append('file', videoToUpload);
             await apiUpload(`/library/lessons/${created.id}/video`, data);
+            if (lessonForm.publicPreview) {
+              await api(`/library/lessons/${created.id}`, { method: 'PATCH', body: { publicPreview: true } });
+            }
           }
           afterChange(`تمت إضافة ${CONTENT_KIND_LABELS[lessonForm.itemKind]}`);
         }
@@ -555,6 +567,7 @@ export function LibraryPage({
       title: lesson.title,
       type: lesson.type,
       content: lesson.content ?? '',
+      publicPreview: lesson.publicPreview ?? false,
       instructions: lesson.instructions ?? '',
       dueAt: lesson.dueAt ? lesson.dueAt.slice(0, 16) : '',
       submissionType: lesson.submissionType,
@@ -1024,7 +1037,8 @@ export function LibraryPage({
                             <div className="flex min-w-0 items-center gap-2">
                               {lessonHandle}
                               <div className="min-w-0">
-                                <strong>{lesson.title}</strong>
+                                 <strong>{lesson.title}</strong>
+                                 {lesson.publicPreview && <Badge tone="info" className="ms-2">معاينة مجانية</Badge>}
                                 <small className="muted block">
                                   {lesson.kind === 'ACTIVITY'
                                     ? CONTENT_KIND_LABELS.ACTIVITY
@@ -1311,7 +1325,7 @@ export function LibraryPage({
               </label>
               {courseForm.directPurchaseEnabled ? (
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  <Field label="سعر المقعد (ر.س)">
+                  <Field label="سعر المقعد شامل الضريبة (ر.س)">
                     <Input
                       type="number"
                       min="0"
@@ -1566,6 +1580,21 @@ export function LibraryPage({
                   </div>
                 ) : null}
               </>
+            )}
+            {lessonForm.itemKind === 'LESSON' && (lessonForm.type === 'TEXT' || lessonForm.type === 'VIDEO') && (
+              <label className="flex items-start gap-3 rounded-xl border bg-muted/30 p-3 text-sm">
+                <input
+                  type="checkbox"
+                  disabled={busy}
+                  checked={lessonForm.publicPreview}
+                  onChange={(event) => setLessonForm((current) => ({ ...current, publicPreview: event.target.checked }))}
+                  className="mt-0.5 size-4 shrink-0 accent-primary"
+                />
+                <span>
+                  <span className="block font-semibold">إتاحة الدرس كمعاينة مجانية</span>
+                  <span className="text-muted-foreground">يمكن للزوار قراءة محتوى هذا الدرس أو مشاهدة الفيديو دون تسجيل الدخول أو الشراء.</span>
+                </span>
+              </label>
             )}
             {lessonForm.itemKind === 'ASSIGNMENT' && (
               <>

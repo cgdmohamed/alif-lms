@@ -733,7 +733,8 @@ function invoiceData(order: NonNullable<OrderDetail>) {
     customerEmail: order.customer.email,
     courseTitle: order.course.title,
     quantity: order.quantity,
-    unitPriceHalalas: order.unitPriceHalalas,
+    // The invoice lists the seat price before VAT; derived so older orders stay correct too.
+    unitPriceHalalas: Math.round((order.totalHalalas - order.vatAmountHalalas) / order.quantity),
     vatBasisPoints: order.vatBasisPoints,
     subtotalHalalas: order.totalHalalas - order.vatAmountHalalas,
     vatAmountHalalas: order.vatAmountHalalas,

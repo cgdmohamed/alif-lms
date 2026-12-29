@@ -596,4 +596,36 @@ describe('individual entitlements & course access resolver (unified plan PR-2)',
       .set('Authorization', `Bearer ${otherLogin.body.accessToken}`);
     expect(otherPlayback.status).toBe(404);
   });
+
+  it('requires both explicit audience and an active entitlement to discover or join an individual live session', async () => {
+    const entitled = await learnerSession(`ent-a-${unique}@test.local`, profileAId);
+    const other = await learnerSession(`ent-b-${unique}@test.local`, profileBId);
+    const base = '/api/v1/live/sessions';
+    const detail = `${base}/${liveSessionId}`;
+    const tokenPath = `${detail}/token`;
+    const list = (token: string) => request(app).get(base).query({ courseId: course1Id }).set('Authorization', `Bearer ${token}`);
+    const join = (token: string) => request(app).post(tokenPath).set('Authorization', `Bearer ${token}`).send({});
+    await withSystem((tx) => tx.liveSession.update({
+      where: { id: liveSessionId }, data: { status: 'LIVE', visibleToIndividuals: false },
+    }));
+    expect((await list(entitled)).body.total).toBe(0);
+    await join(entitled).expect(404);
+    await request(app).get(`${detail}/playback`).set('Authorization', `Bearer ${entitled}`).expect(404);
+
+    await withSystem((tx) => tx.liveSession.update({
+      where: { id: liveSessionId }, data: { visibleToIndividuals: true },
+    }));
+    expect((await list(entitled)).body.items).toEqual([expect.objectContaining({ id: liveSessionId })]);
+    await request(app).get(detail).set('Authorization', `Bearer ${entitled}`).expect(200);
+    await join(entitled).expect(200);
+    expect((await list(other)).body.total).toBe(0);
+    await join(other).expect(404);
+
+    await withSystem((tx) => tx.courseEntitlement.updateMany({
+      where: { learnerProfileId: profileAId, courseId: course1Id, revokedAt: null },
+      data: { revokedAt: new Date() },
+    }));
+    expect((await list(entitled)).body.total).toBe(0);
+    await join(entitled).expect(404);
+  });
 });

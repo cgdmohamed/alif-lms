@@ -38,19 +38,30 @@ export const updateClassSchema = z
     message: 'يجب إدخال حقل واحد على الأقل للتعديل',
   });
 
-export const importStudentsSchema = z.object({
-  csv: z.string().min(1).max(1_000_000),
-  defaultClassId: z.string().uuid().optional(),
+export const mappedStudentsSchema = z.object({
+    rows: z.array(z.object({
+      line: z.number().int().positive(),
+      name: z.string().trim(),
+      email: z.string().trim(),
+      className: z.string().trim(),
+    })).min(1),
+    classChoices: z.array(z.object({
+      name: z.string().trim().min(1),
+      classId: z.string().uuid().nullable(),
+    })).optional(),
+    defaultClassId: z.string().uuid().optional(),
 });
 
-const changeableRoleSchema = z.enum([MembershipRole.STUDENT, MembershipRole.SCHOOL_TEACHER]);
+export const importStudentsSchema = z.union([
+  z.object({ csv: z.string().min(1).max(1_000_000), defaultClassId: z.string().uuid().optional() }),
+  mappedStudentsSchema,
+]);
+
 const transitionReason = z.string().trim().min(3).max(500).optional();
 
 export const setMemberStatusSchema = z
   .object({ status: z.nativeEnum(MembershipStatus), reason: transitionReason })
   .strict();
-
-export const setMemberRoleSchema = z.object({ role: changeableRoleSchema }).strict();
 
 const bulkActionBase = { membershipId: z.string().uuid() };
 export const bulkMembersSchema = z
@@ -65,7 +76,6 @@ export const bulkMembersSchema = z
             action: z.literal('SET_CLASS'),
             classGroupId: z.string().uuid().nullable(),
           }),
-          z.object({ ...bulkActionBase, action: z.literal('SET_ROLE'), role: changeableRoleSchema }),
         ]),
       )
       .min(1)
@@ -117,7 +127,6 @@ export type CreateClassInput = z.infer<typeof createClassSchema>;
 export type UpdateClassInput = z.infer<typeof updateClassSchema>;
 export type ImportStudentsInput = z.infer<typeof importStudentsSchema>;
 export type SetMemberStatusInput = z.infer<typeof setMemberStatusSchema>;
-export type SetMemberRoleInput = z.infer<typeof setMemberRoleSchema>;
 export type BulkMembersInput = z.infer<typeof bulkMembersSchema>;
 export type PromoteStudentsInput = z.infer<typeof promoteStudentsSchema>;
 export type PromoteClassInput = z.infer<typeof promoteClassSchema>;

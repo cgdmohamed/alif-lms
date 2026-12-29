@@ -14,6 +14,7 @@ export type MarketingRoutePath = (typeof MARKETING_ROUTES)[number]['path'];
 export const LEGAL_ROUTES = [
   '/terms',
   '/privacy',
+  '/refund-policy',
   '/registration-policy',
   '/recording-policy',
   '/digital-conduct',

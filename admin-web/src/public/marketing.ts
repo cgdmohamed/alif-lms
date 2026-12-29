@@ -77,6 +77,7 @@ export type MarketingConfig = {
   legal: {
     terms: string;
     privacy: string;
+    refundPolicy?: string;
     registrationPolicy: string;
     recordingPolicy: string;
     digitalConduct: string;

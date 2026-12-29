@@ -7,6 +7,7 @@ export type PublicRoute =
   | 'contact'
   | 'terms'
   | 'privacy'
+  | 'refund-policy'
   | 'registration-policy'
   | 'recording-policy'
   | 'digital-conduct'
@@ -15,12 +16,13 @@ export type PublicRoute =
 
 export type LegalRoute = Extract<
   PublicRoute,
-  'terms' | 'privacy' | 'registration-policy' | 'recording-policy' | 'digital-conduct'
+  'terms' | 'privacy' | 'refund-policy' | 'registration-policy' | 'recording-policy' | 'digital-conduct'
 >;
 
 export const LEGAL_PATHS: Record<LegalRoute, string> = {
   terms: '/terms',
   privacy: '/privacy',
+  'refund-policy': '/refund-policy',
   'registration-policy': '/registration-policy',
   'recording-policy': '/recording-policy',
   'digital-conduct': '/digital-conduct',

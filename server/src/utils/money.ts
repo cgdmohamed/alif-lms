@@ -21,30 +21,37 @@ export function discountFromBasisPoints(subtotalHalalas: number, basisPoints: nu
   return Math.round((subtotalHalalas * basisPoints) / 10_000);
 }
 
+/** Sum of the lines as entered, which includes VAT. */
+export function grossItemsHalalas(items: LineItem[]): number {
+  return items.reduce((sum, item) => sum + lineTotalHalalas(item), 0);
+}
+
 /**
- * VAT is charged on the discounted amount; the discount itself is never a
- * silent rewrite of the original line totals.
+ * Line prices and discounts are entered including VAT, so VAT is taken out of
+ * what remains after the discount. The returned subtotal and discount exclude
+ * VAT: subtotal - discount + VAT = total.
  */
 export function invoiceTotals(
   items: LineItem[],
   vatBasisPoints = 1500,
   discountHalalas = 0,
 ) {
-  const subtotalHalalas = items.reduce((sum, item) => sum + lineTotalHalalas(item), 0);
+  const grossHalalas = grossItemsHalalas(items);
   if (
     !Number.isInteger(discountHalalas) ||
     discountHalalas < 0 ||
-    discountHalalas > subtotalHalalas
+    discountHalalas > grossHalalas
   ) {
     throw new Error('Invalid discount');
   }
-  const taxableHalalas = subtotalHalalas - discountHalalas;
-  const vatAmountHalalas = Math.round((taxableHalalas * vatBasisPoints) / 10_000);
+  const totalHalalas = grossHalalas - discountHalalas;
+  const vatAmountHalalas = Math.round((totalHalalas * vatBasisPoints) / (10_000 + vatBasisPoints));
+  const subtotalHalalas = Math.round((grossHalalas * 10_000) / (10_000 + vatBasisPoints));
   return {
     subtotalHalalas,
-    discountHalalas,
+    discountHalalas: subtotalHalalas - (totalHalalas - vatAmountHalalas),
     vatAmountHalalas,
-    totalHalalas: taxableHalalas + vatAmountHalalas,
+    totalHalalas,
   };
 }
 

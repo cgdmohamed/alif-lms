@@ -224,6 +224,81 @@ describe('staff-assisted account onboarding (PR-9)', () => {
     expect(login.status).toBe(200);
   });
 
+  it('asks the buyer for their details on activation and saves only their own learners', async () => {
+    const auth = { Authorization: `Bearer ${financeToken}` };
+    const invite = async (suffix: string) => {
+      const email = `details-${suffix}-${unique}@test.local`;
+      const created = await request(app)
+        .post('/api/v1/storefront/admin/onboarding/create-customer')
+        .set(auth)
+        .send({ name: 'ولي الأمر', email, learners: [{ name: 'طالب' }] })
+        .expect(201);
+      const sent = __getSentEmailsForTests().filter((item) => item.to === email).pop();
+      const token = new URL(sent!.url as string).searchParams.get('token') as string;
+      return { email, token, learnerId: created.body.learners[0].id as string };
+    };
+    const first = await invite('a');
+    const other = await invite('b');
+    const activate = '/api/v1/storefront/onboarding/activate';
+
+    const details = await request(app)
+      .post('/api/v1/storefront/onboarding/activation-details')
+      .send({ token: first.token })
+      .expect(200);
+    expect(details.body).toMatchObject({ email: first.email, phone: null, learners: [{ id: first.learnerId, grade: null }] });
+
+    const filled = { token: first.token, newPassword: 'NewPassword123!', name: 'اسم محدث', phone: '+966 50 000 0000' };
+    // Wrong digit count, wrong prefix and a missing country code are all rejected.
+    for (const phone of ['+96650000000', '+966400000000', '0500000000']) {
+      await request(app).post(activate).send({ ...filled, phone }).expect(400);
+    }
+    // Another customer's learner is rejected, and the whole activation rolls back.
+    await request(app).post(activate)
+      .send({ ...filled, learners: [{ id: other.learnerId, name: 'دخيل', grade: '5' }] })
+      .expect(404);
+    await request(app).post(activate)
+      .send({ ...filled, learners: [{ id: first.learnerId, name: 'طالب محدث', grade: 'الرابع' }] })
+      .expect(204);
+
+    const saved = await withSystem((tx) => tx.directCustomer.findUniqueOrThrow({
+      where: { email: first.email }, include: { learnerProfiles: true },
+    }));
+    expect(saved).toMatchObject({ name: 'اسم محدث', phone: '+966500000000' });
+    expect(saved.learnerProfiles[0]).toMatchObject({ name: 'طالب محدث', grade: 'الرابع' });
+    await request(app).post('/api/v1/storefront/onboarding/activation-details').send({ token: first.token }).expect(400);
+  });
+
+  it('emails the setup link when a customer without a password asks to sign in', async () => {
+    const auth = { Authorization: `Bearer ${financeToken}` };
+    const email = `firstlogin-${unique}@test.local`;
+    const created = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set(auth)
+      .send({ name: 'أول دخول', email, learners: [{ name: 'طالب' }] })
+      .expect(201);
+    // Manual approval confirms the email but leaves the account without a password.
+    await request(app)
+      .post('/api/v1/storefront/admin/onboarding/approve-customer')
+      .set(auth)
+      .send({ customerId: created.body.customerId })
+      .expect(204);
+
+    const count = () => __getSentEmailsForTests().filter((item) => item.to === email).length;
+    const before = count();
+    await request(app).post('/api/v1/storefront/auth/forgot-password').send({ email }).expect(200);
+    await expect.poll(count).toBe(before + 1);
+    const link = __getSentEmailsForTests().filter((item) => item.to === email).pop()!.url as string;
+    expect(link).toContain('/individuals/activate');
+
+    await request(app)
+      .post('/api/v1/storefront/onboarding/activate')
+      .send({ token: new URL(link).searchParams.get('token'), newPassword: 'NewPassword123!' })
+      .expect(204);
+    await request(app).post('/api/v1/auth/individual/login').send({ email, password: 'NewPassword123!' }).expect(200);
+    const customer = await withSystem((tx) => tx.directCustomer.findUniqueOrThrow({ where: { email } }));
+    expect(customer.needsSetup).toBe(false);
+  });
+
   it('bulk imports customers from CSV with grouping, grants, and duplicate detection', async () => {
     const csv = [
       'customer_name,customer_email,learner_name,grade,course_id,period_months',
@@ -239,9 +314,9 @@ describe('staff-assisted account onboarding (PR-9)', () => {
       .send({ csv });
     expect(res.status).toBe(200);
     expect(res.body.created).toBe(2);
-    expect(res.body.failed).toBe(1);
-    expect(res.body.errors).toHaveLength(1);
-    expect(res.body.errors[0].reason).toContain('موجود');
+    expect(res.body.failed).toBe(0);
+    expect(res.body.errors).toHaveLength(0);
+    expect(res.body.skipped[0].reason).toContain('موجود');
 
     // The grouped customer has 2 learner profiles.
     const grouped = await withSystem(async (tx) => {
@@ -302,6 +377,25 @@ describe('staff-assisted account onboarding (PR-9)', () => {
     expect(resendAgain.status).toBe(400);
   });
 
+  it('lets staff approve an unverified customer once, without setting a password', async () => {
+    const email = `approve-${unique}@test.local`;
+    const auth = { Authorization: `Bearer ${financeToken}` };
+    const created = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/create-customer')
+      .set(auth)
+      .send({ email, name: 'اعتماد يدوي', learners: [{ name: 'طالب' }] });
+    expect(created.status).toBe(201);
+    const body = { customerId: created.body.customerId };
+    const path = '/api/v1/storefront/admin/onboarding/approve-customer';
+
+    await request(app).post(path).set('Authorization', `Bearer ${outsiderToken}`).send(body).expect(403);
+    await request(app).post(path).set(auth).send(body).expect(204);
+    await request(app).post(path).set(auth).send(body).expect(400);
+
+    const customer = await withSystem((tx) => tx.directCustomer.findUniqueOrThrow({ where: { email } }));
+    expect(customer.emailVerifiedAt).not.toBeNull();
+  });
+
   it('lists ALL customers (including no-order) with real verification status', async () => {
     const email = `onb-${unique}-h@test.local`;
     const create = await request(app)
@@ -344,28 +438,37 @@ describe('staff-assisted account onboarding (PR-9)', () => {
     expect(entitlements).toBe(1);
   });
 
-  it('bulk import: repeated learner gets grants for each course row, and >10 learners is rejected', async () => {
-    const csv = [
-      'customer_name,customer_email,learner_name,grade,course_id,period_months',
-      `متعدد, onb-${unique}-j@test.local, نفس المتعلم, الخامس, ${courseId}, 3`,
-      `متعدد, onb-${unique}-j@test.local, نفس المتعلم, الخامس, ${courseId}, 6`,
-    ].join('\n');
+  it('reviews conflicting grant periods, skips identical grants and rejects >10 learners', async () => {
+    const rows = ['3', '6'].map((periodMonths, index) => ({
+      line: index + 2, name: 'متعدد, مثال', email: `onb-${unique}-j@test.local`,
+      learnerName: 'نفس المتعلم', grade: 'الخامس', courseId, periodMonths,
+    }));
+    const preview = await request(app)
+      .post('/api/v1/storefront/admin/onboarding/import-customers/preview')
+      .set('Authorization', `Bearer ${financeToken}`)
+      .send({ rows });
+    expect(preview.status).toBe(200);
+    expect(preview.body).toMatchObject({ ready: 0, errors: [{ line: 2 }, { line: 3 }] });
+
     const res = await request(app)
       .post('/api/v1/storefront/admin/onboarding/import-customers')
       .set('Authorization', `Bearer ${financeToken}`)
-      .send({ csv });
+      .send({ rows: rows.map((row) => ({ ...row, periodMonths: '3' })) });
     expect(res.status).toBe(200);
     expect(res.body.created).toBe(1);
+    expect(res.body.skipped).toEqual([{ line: 3, reason: 'صف مطابق مكرّر في الملف' }]);
     const state = await withSystem(async (tx) => {
       const customer = await tx.directCustomer.findUnique({ where: { email: `onb-${unique}-j@test.local` } });
       if (!customer) return null;
       return {
+        name: customer.name,
         profiles: await tx.learnerProfile.count({ where: { ownerId: customer.id } }),
         entitlements: await tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: customer.id } } }),
       };
     });
+    expect(state?.name).toBe('متعدد, مثال');
     expect(state?.profiles).toBe(1);
-    expect(state?.entitlements).toBe(2);
+    expect(state?.entitlements).toBe(1);
 
     const big = ['customer_name,customer_email,learner_name,grade,course_id,period_months'];
     for (let i = 0; i < 11; i++) big.push(`كبير, onb-${unique}-k@test.local, متعلم ${i}, , , 3`);
@@ -418,7 +521,7 @@ describe('staff-assisted account onboarding (PR-9)', () => {
     expect(count).toBe(2);
   });
 
-  it('bulk import rejects invalid period_months (negative/malformed) instead of granting', async () => {
+  it('does not create accounts with invalid grant periods', async () => {
     const csv = [
       'customer_name,customer_email,learner_name,grade,course_id,period_months',
       `BadNeg, onb-${unique}-n@test.local, Learner, , ${courseId}, -1`,
@@ -429,18 +532,12 @@ describe('staff-assisted account onboarding (PR-9)', () => {
       .set('Authorization', `Bearer ${financeToken}`)
       .send({ csv });
     expect(res.status).toBe(200);
-    // no entitlement was created for the invalid months
-    const entN = await withSystem(async (tx) => {
-      const c = await tx.directCustomer.findUnique({ where: { email: `onb-${unique}-n@test.local` } });
-      return c ? tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: c.id } } }) : -1;
-    });
-    const entO = await withSystem(async (tx) => {
-      const c = await tx.directCustomer.findUnique({ where: { email: `onb-${unique}-o@test.local` } });
-      return c ? tx.courseEntitlement.count({ where: { learnerProfile: { ownerId: c.id } } }) : -1;
-    });
-    expect(entN).toBe(0);
-    expect(entO).toBe(0);
-    expect(res.body.errors.some((e) => String(e.reason).includes('مدة الاشتراك غير صالحة'))).toBe(true);
+    expect(res.body).toMatchObject({ created: 0, failed: 2 });
+    expect(res.body.errors.every((error: { reason: string }) => error.reason.includes('مدة الاشتراك'))).toBe(true);
+    const customers = await withSystem((tx) => tx.directCustomer.count({
+      where: { email: { in: [`onb-${unique}-n@test.local`, `onb-${unique}-o@test.local`] } },
+    }));
+    expect(customers).toBe(0);
   });
 
   it('activation rejects a stale/resent token after account is already verified', async () => {

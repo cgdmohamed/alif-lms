@@ -133,6 +133,7 @@ describe('public marketing page settings', () => {
       legal: {
         terms: 'شروط تجريبية',
         privacy: 'سياسة تجريبية',
+        refundPolicy: 'استرداد تجريبي',
         registrationPolicy: '',
         recordingPolicy: '',
         digitalConduct: '',
@@ -212,6 +213,7 @@ describe('public marketing page settings', () => {
     expect(legacy.body.config.legal).toEqual({
       terms: '',
       privacy: '',
+      refundPolicy: '',
       registrationPolicy: '',
       recordingPolicy: '',
       digitalConduct: '',

@@ -609,6 +609,47 @@ describe('PR-5 course runs and frozen training groups', () => {
     expect(attributed.progress.courseRunId).toBe(runId);
   });
 
+  it('assigns a group atomically within its seat limit and restricts group live sessions to assigned members', async () => {
+    const schedule = await request(api)
+      .post('/api/v1/live/sessions/bulk')
+      .set('Authorization', `Bearer ${ownerToken}`)
+      .send({ sessions: ['2031-03-05T10:00:00Z', '2031-03-05T12:00:00Z'].map((scheduledAt) => ({
+        schoolId: schoolAId, courseId, courseRunId: runId, instructorId, scheduledAt, deliverySource: 'PLATFORM',
+      })) });
+    expect(schedule.status).toBe(200);
+    expect(schedule.body).toMatchObject({ committed: true, succeeded: 2 });
+    const scheduledIds = schedule.body.results.map((item: { id: string }) => item.id) as string[];
+    sessionIds.push(...scheduledIds);
+    const [sessionId] = scheduledIds;
+    const tokenPath = `/api/v1/live/sessions/${sessionId}/token`;
+    const listPath = `/api/v1/live/sessions?courseRunId=${runId}`;
+    const rosterPath = `/api/v1/schools/${schoolAId}/course-runs/${runId}`;
+    const roster = await request(api).get(rosterPath).set('Authorization', `Bearer ${adminToken}`);
+    expect(roster.body.members.every((member: { courseAccess: string }) => member.courseAccess === 'UNASSIGNED')).toBe(true);
+    expect((await request(api).get(listPath).set('Authorization', `Bearer ${studentToken}`)).body.total).toBe(0);
+    await request(api).post(tokenPath).set('Authorization', `Bearer ${studentToken}`).send({}).expect(403);
+    await expect(issueRtcToken(sessionId!, { userId: activityStudentId, globalRole: 'NONE', schoolId: schoolAId, schoolRole: 'STUDENT' }))
+      .rejects.toMatchObject({ status: 403 });
+
+    const setSeats = (seats: number) => withSystem((tx) =>
+      tx.license.updateMany({ where: { schoolId: schoolAId, courseId }, data: { seats } }),
+    );
+    await setSeats(2);
+    try {
+      await request(api).post(`${rosterPath}/assign-course`).set('Authorization', `Bearer ${adminToken}`).expect(409);
+      const existing = await withSystem((tx) => tx.assignment.count({ where: { schoolId: schoolAId, courseId } }));
+      expect(existing).toBe(1);
+    } finally {
+      await setSeats(20);
+    }
+    await request(api).post(`${rosterPath}/assign-course`).set('Authorization', `Bearer ${studentToken}`).expect(403);
+    await request(api).post(`${rosterPath}/assign-course`).set('Authorization', `Bearer ${adminToken}`).expect(200, { assigned: 3 });
+    await request(api).post(`${rosterPath}/assign-course`).set('Authorization', `Bearer ${adminToken}`).expect(200, { assigned: 0 });
+    const list = await request(api).get(listPath).set('Authorization', `Bearer ${studentToken}`);
+    expect(list.body.items.map((item: { id: string }) => item.id)).toEqual(expect.arrayContaining(scheduledIds));
+    await request(api).post(tokenPath).set('Authorization', `Bearer ${studentToken}`).send({}).expect(200);
+  });
+
   it('includes run links in instructor access and assignment history', async () => {
     const ownerHistory = await request(api)
       .get(`/api/v1/instructors/${instructorId}/assignments?page=1&pageSize=50`)

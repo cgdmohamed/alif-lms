@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { CourseEntitlement, DirectOrder } from '@prisma/client';
+import { Prisma, type CourseEntitlement, type DirectOrder } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
 import { writeAudit } from '../../utils/audit.js';
 import { badRequest, conflict, forbidden, HttpError, notFound } from '../../utils/http-error.js';
@@ -10,7 +10,8 @@ import { MAX_LEARNER_PROFILES } from './individuals.constants.js';
 import { isEmailConfigured, sendActivationEmail, sendBackgroundEmail, sendConfirmedEmail } from './mailer.js';
 import { grantCourseEntitlement } from './entitlement.service.js';
 import { createDirectOrder } from '../commerce/direct-orders.service.js';
-import type { CreateCustomerInput, ImportCustomersInput } from '../commerce/commerce.schemas.js';
+import type { CreateCustomerInput, ImportCustomersInput, SetActivationPasswordInput } from '../commerce/commerce.schemas.js';
+import { DEFAULT_VAT_BASIS_POINTS, directTotals } from '../commerce/catalog.service.js';
 
 /** Activation tokens are valid for 48 hours — longer than password reset (1h)
  * because staff-created accounts may sit for a day before the buyer checks email. */
@@ -220,6 +221,7 @@ export async function createCustomerOnboarded(
     // Placeholder hash — the buyer sets a real password through the activation link.
     const customer = await tx.directCustomer.create({
       data: {
+        needsSetup: true,
         email,
         name: input.name.trim(),
         passwordHash: await hashPassword(randomUUID()),
@@ -283,6 +285,7 @@ export async function createCustomerOnboarded(
         if (!profile) throw badRequest(`الطالب رقم ${seat.learnerIndex + 1} غير موجود`);
         return { learnerProfileId: profile.id };
       });
+      const totals = directTotals(course.directPriceHalalas, seats.length, DEFAULT_VAT_BASIS_POINTS);
       // Create a real order (PENDING_PAYMENT — finance confirms it separately).
       // The order creation via the commerce service handles number sequencing + audit.
       const order = await tx.directOrder.create({
@@ -293,9 +296,9 @@ export async function createCustomerOnboarded(
           kind: 'PURCHASE',
           quantity: seats.length,
           unitPriceHalalas: course.directPriceHalalas,
-          vatBasisPoints: 1500,
-          vatAmountHalalas: Math.round(course.directPriceHalalas * seats.length * 0.15),
-          totalHalalas: course.directPriceHalalas * seats.length + Math.round(course.directPriceHalalas * seats.length * 0.15),
+          vatBasisPoints: DEFAULT_VAT_BASIS_POINTS,
+          vatAmountHalalas: totals.vatAmountHalalas,
+          totalHalalas: totals.totalHalalas,
           periodMonths: course.directPeriodMonths,
           paymentMethod: 'CASH',
         },
@@ -406,32 +409,9 @@ async function nextOnboardingOrderNumber(tx: Tx): Promise<string> {
  * Bulk CSV import. Format (first row may be a header, skipped):
  * customer_name,customer_email,learner_name,grade,course_id,period_months
  *
- * Multiple rows with the same email group into one customer. Duplicate existing
- * emails are reported as per-customer failures, never silently merged.
+ * Multiple rows with the same email group into one customer.
  */
-export async function importCustomersOnboarded(
-  staffUserId: string,
-  input: ImportCustomersInput,
-): Promise<{
-  created: number;
-  failed: number;
-  errors: Array<{ line: number; reason: string }>;
-  customers: Array<{ email: string; learners: number; grants: number }>;
-}> {
-  if (!isEmailConfigured()) throw new HttpError(503, 'EMAIL_DELIVERY_FAILED', 'خدمة البريد الإلكتروني غير مهيأة. تواصل مع الدعم.');
-  const lines = input.csv
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length === 0) throw badRequest('ملف CSV فارغ');
-
-  // Skip the header row if present. Match expected column labels (not
-  // substrings) so a real email like buyer.email@example.com is never treated
-  // as a header.
-  const firstCols = (lines[0] ?? '')
-    .toLowerCase()
-    .split(',')
-    .map((v) => v.trim());
+async function prepareCustomerImport(input: ImportCustomersInput) {
   const headerLabels = new Set([
     'customer_name',
     'customer_email',
@@ -450,74 +430,126 @@ export async function importCustomersOnboarded(
     'معرف الدورة',
     'مدة الاشتراك',
   ]);
-  const looksLikeHeader = firstCols.some((col) => headerLabels.has(col));
-  if (looksLikeHeader) {
-    lines.shift();
-  }
+  const records = 'rows' in input ? input.rows : input.csv
+    .split(/\r?\n/)
+    .map((value, index) => ({ value: value.trim(), line: index + 1 }))
+    .filter(({ value }) => value)
+    .flatMap(({ value, line }, index) => {
+      const cells = value.split(',').map((cell) => cell.trim());
+      if (index === 0 && cells.some((cell) => headerLabels.has(cell.toLowerCase()))) return [];
+      const [name = '', email = '', learnerName = '', grade = '', courseId = '', periodMonths = ''] = cells;
+      return [{ name, email, learnerName, grade, courseId, periodMonths, line }];
+    });
+  if (records.length === 0) throw badRequest('ملف CSV فارغ');
 
   // Group rows by email.
   type CsvRow = { name: string; email: string; learnerName: string; grade: string; courseId: string; periodMonths: string; line: number };
   const groups = new Map<string, CsvRow[]>();
   const errors: Array<{ line: number; reason: string }> = [];
+  const skipped: Array<{ line: number; reason: string }> = [];
+  let failed = 0;
 
-  for (const [index, line] of lines.entries()) {
-    const [name, email, learnerName, grade, courseId, periodMonths] = line.split(',').map((v) => v.trim());
-    if (!name || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !learnerName) {
-      errors.push({ line: index + 2, reason: 'الاسم أو الإيميل أو اسم الطالب غير صالح' });
+  for (const { name, email, learnerName, grade, courseId, periodMonths, line } of records) {
+    const key = email.toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(key)) {
+      errors.push({ line, reason: 'البريد الإلكتروني غير صالح' });
+      failed++;
       continue;
     }
-    const key = email.toLowerCase();
     const row: CsvRow = {
       name,
       email: key,
       learnerName,
-      grade: grade ?? '',
-      courseId: (courseId ?? '').toLowerCase(),
-      periodMonths: periodMonths ?? '3',
-      line: index + 2,
+      grade,
+      courseId: courseId.toLowerCase(),
+      periodMonths,
+      line,
     };
     if (!groups.has(key)) groups.set(key, []);
     groups.get(key)!.push(row);
   }
 
-  // Resolve course IDs once (they're stable UUIDs). Validate format first so a
-  // malformed value becomes a row-level error (not a DB UUID-parse failure that
-  // aborts the whole import).
   const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-  const courseIds = new Set<string>();
-  const invalidCourseIdRows = new Set<number>();
-  for (const rows of groups.values()) {
-    for (const row of rows) {
-      if (!row.courseId) continue;
-      if (!UUID_RE.test(row.courseId)) {
-        errors.push({ line: row.line, reason: `معرّف الدورة غير صالح (يجب أن يكون UUID): ${row.courseId}` });
-        invalidCourseIdRows.add(row.line);
-        continue;
-      }
-      courseIds.add(row.courseId.toLowerCase());
-    }
-  }
-  const courses = courseIds.size > 0
-    ? await withSystem((tx) => tx.course.findMany({ where: { id: { in: [...courseIds] } }, select: { id: true, title: true, status: true } }))
-    : [];
-  const courseById = new Map(courses.map((c) => [c.id.toLowerCase(), c]));
+  const courseIds = [...new Set(records.map((row) => row.courseId.toLowerCase()).filter((id) => UUID_RE.test(id)))];
+  const [courses, customers] = await withSystem((tx) => Promise.all([
+    tx.course.findMany({ where: { id: { in: courseIds } }, select: { id: true } }),
+    tx.directCustomer.findMany({ where: { email: { in: [...groups.keys()] } }, select: { email: true } }),
+  ]));
+  const existing = new Set(customers.map(({ email }) => email));
+  const knownCourses = new Set(courses.map(({ id }) => id));
+  const ready = new Map<string, CsvRow[]>();
 
-  const results: Array<{ email: string; learners: number; grants: number }> = [];
-  let created = 0;
-  let failed = 0;
-
-  // Per-customer transaction (same pattern as school student import).
   for (const [email, rows] of groups.entries()) {
-    // Validate the grouped distinct learner count BEFORE committing (review fix #5).
     const distinctLearners = new Set(rows.map((r) => r.learnerName));
-    if (distinctLearners.size > MAX_LEARNER_PROFILES) {
-      errors.push({
-        line: rows[0].line,
-        reason: `الإيميل ${email} يحتاج ${distinctLearners.size} ملفات تعلم (الحد ${MAX_LEARNER_PROFILES})`,
-      });
+    if (existing.has(email)) {
+      for (const { line } of rows) skipped.push({ line, reason: 'حساب العميل موجود بالفعل' });
+      continue;
+    }
+    let issue: string | undefined;
+    if (rows.some((row) => !row.name || !row.learnerName)) issue = 'اسم العميل أو اسم الطالب مفقود';
+    else if (new Set(rows.map((row) => row.name)).size > 1) issue = 'أسماء عملاء مختلفة للبريد نفسه';
+    else if (distinctLearners.size > MAX_LEARNER_PROFILES) issue = `عدد الطلاب يتجاوز الحد (${MAX_LEARNER_PROFILES})`;
+
+    const grades = new Map<string, string>();
+    const grants = new Map<string, number>();
+    const uniqueRows: CsvRow[] = [];
+    const duplicateLines: number[] = [];
+    for (const row of rows) {
+      if (issue) break;
+      if (grades.has(row.learnerName) && grades.get(row.learnerName) !== row.grade) {
+        issue = 'صفوف دراسية مختلفة للطالب نفسه';
+        break;
+      }
+      grades.set(row.learnerName, row.grade);
+      if (row.courseId && !UUID_RE.test(row.courseId)) {
+        issue = 'معرّف الدورة غير صالح';
+        break;
+      }
+      if (row.courseId && !knownCourses.has(row.courseId)) {
+        issue = 'الدورة غير موجودة';
+        break;
+      }
+      const months = row.courseId ? Number(row.periodMonths || '3') : 0;
+      if (row.courseId && (!Number.isInteger(months) || months < 1 || months > 36)) {
+        issue = 'مدة الاشتراك يجب أن تكون من 1 إلى 36 شهراً';
+        break;
+      }
+      const key = JSON.stringify([row.learnerName, row.courseId]);
+      const previousMonths = grants.get(key);
+      if (previousMonths === undefined) {
+        grants.set(key, months);
+        uniqueRows.push(row);
+      } else if (previousMonths === months) {
+        duplicateLines.push(row.line);
+      } else {
+        issue = 'مدد مختلفة للدورة نفسها للطالب نفسه';
+        break;
+      }
+    }
+    if (issue) {
+      for (const { line } of rows) errors.push({ line, reason: issue });
       failed++;
       continue;
     }
+    for (const line of duplicateLines) skipped.push({ line, reason: 'صف مطابق مكرّر في الملف' });
+    ready.set(email, uniqueRows);
+  }
+  return { ready, errors, skipped, failed };
+}
+
+export async function previewCustomerImport(input: ImportCustomersInput) {
+  const { ready, errors, skipped } = await prepareCustomerImport(input);
+  const readyLines = [...ready.values()].flatMap((rows) => rows.map(({ line }) => line));
+  return { ready: readyLines.length, readyLines, errors, skipped };
+}
+
+export async function importCustomersOnboarded(staffUserId: string, input: ImportCustomersInput) {
+  if (!isEmailConfigured()) throw new HttpError(503, 'EMAIL_DELIVERY_FAILED', 'خدمة البريد الإلكتروني غير مهيأة. تواصل مع الدعم.');
+  const { ready, errors, skipped, failed: validationFailures } = await prepareCustomerImport(input);
+  const results: Array<{ email: string; learners: number; grants: number }> = [];
+  let failed = validationFailures;
+
+  for (const [email, rows] of ready.entries()) {
     try {
       const result = await withSystem(async (tx) => {
         const existing = await tx.directCustomer.findUnique({ where: { email } });
@@ -528,6 +560,7 @@ export async function importCustomersOnboarded(
         const first = rows[0];
         const customer = await tx.directCustomer.create({
           data: {
+            needsSetup: true,
             email,
             name: first.name,
             passwordHash: await hashPassword(randomUUID()),
@@ -561,23 +594,7 @@ export async function importCustomersOnboarded(
 
           // Optional grant if course_id is provided.
           if (row.courseId) {
-            if (invalidCourseIdRows.has(row.line)) {
-              continue;
-            }
-            const course = courseById.get(row.courseId);
-            if (!course) {
-              errors.push({ line: row.line, reason: `الدورة غير موجودة: ${row.courseId}` });
-              continue;
-            }
-            const monthsRaw = (row.periodMonths ?? '').trim();
-            const months = monthsRaw === '' ? 3 : Number(monthsRaw);
-            if (!Number.isInteger(months) || months < 1 || months > 36) {
-              errors.push({
-                line: row.line,
-                reason: `مدة الاشتراك غير صالحة: ${row.periodMonths} (المسموح 1-36 شهر)`,
-              });
-              continue;
-            }
+            const months = Number(row.periodMonths || '3');
             const expiresAt = addMonths(new Date(), months);
             const identity = await ensureLearnerIdentity(tx, {
               id: profile.id,
@@ -587,7 +604,7 @@ export async function importCustomersOnboarded(
             profile.userId = identity.id;
             await grantCourseEntitlement(tx, {
               learnerProfileId: profile.id,
-              courseId: course.id,
+              courseId: row.courseId,
               source: 'MANUAL',
               grantKey: `onboarding:${randomUUID()}`,
               sourceRef: `staff:${staffUserId}`,
@@ -599,7 +616,7 @@ export async function importCustomersOnboarded(
               action: 'ENTITLEMENT_GRANTED',
               targetType: 'CourseEntitlement',
               targetId: profile.id,
-              metadata: { courseId: course.id, periodMonths: months, via: 'bulk-onboarding' },
+              metadata: { courseId: row.courseId, periodMonths: months, via: 'bulk-onboarding' },
             });
           }
         }
@@ -629,14 +646,15 @@ export async function importCustomersOnboarded(
       // failed or suggest a retry that would duplicate the account.
       sendBackgroundEmail('bulk-onboarding-activation', () => sendActivationEmail(result.email, result.name, result.token));
       results.push({ email: result.email, learners: result.learners, grants: result.grants });
-      created++;
     } catch (err) {
-      if (err instanceof Error && err.message === 'duplicate') {
-        errors.push({ line: rows[0].line, reason: `الإيميل موجود بالفعل: ${email}` });
+      if ((err instanceof Error && err.message === 'duplicate') ||
+          (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002' &&
+            Array.isArray(err.meta?.target) && err.meta.target.includes('email'))) {
+        for (const { line } of rows) skipped.push({ line, reason: 'حساب العميل موجود بالفعل' });
       } else {
-        errors.push({ line: rows[0].line, reason: `تعذر إنشاء الحساب: ${email}` });
+        for (const { line } of rows) errors.push({ line, reason: 'تعذّر إنشاء حساب العميل' });
+        failed++;
       }
-      failed++;
     }
   }
 
@@ -645,18 +663,40 @@ export async function importCustomersOnboarded(
       actorId: staffUserId,
       action: 'CUSTOMERS_IMPORTED',
       targetType: 'DirectCustomer',
-      metadata: { created, failed, total: groups.size },
+      metadata: { created: results.length, failed, skipped: skipped.length },
     }),
   );
 
-  return { created, failed, errors, customers: results };
+  return { created: results.length, failed, errors, skipped, customers: results };
 }
 
 /**
  * Buyer sets their password through the activation link — this also stamps
  * emailVerifiedAt (the token proves email ownership, not the staff call).
  */
-export async function setActivationPassword(input: { token: string; newPassword: string }): Promise<void> {
+/** What the activation form asks the buyer to check or fill in; reading it does not use the token. */
+export async function getActivationDetails(token: string) {
+  return withSystem(async (tx) => {
+    const stored = await tx.customerEmailToken.findUnique({ where: { tokenHash: hashToken(token) } });
+    if (!stored || stored.purpose !== 'SET_PASSWORD' || stored.usedAt || stored.expiresAt <= new Date()) {
+      throw badRequest('رابط التفعيل غير صالح أو منتهي');
+    }
+    const customer = await tx.directCustomer.findUnique({
+      where: { id: stored.customerId },
+      select: {
+        name: true,
+        email: true,
+        phone: true,
+        needsSetup: true,
+        learnerProfiles: { select: { id: true, name: true, grade: true }, orderBy: { createdAt: 'asc' } },
+      },
+    });
+    if (!customer?.needsSetup) throw badRequest('رابط التفعيل غير صالح أو منتهي');
+    return { name: customer.name, email: customer.email, phone: customer.phone, learners: customer.learnerProfiles };
+  });
+}
+
+export async function setActivationPassword(input: SetActivationPasswordInput): Promise<void> {
   const tokenHash = hashToken(input.token);
   await withSystem(async (tx) => {
     const stored = await tx.customerEmailToken.findUnique({ where: { tokenHash } });
@@ -684,10 +724,10 @@ export async function setActivationPassword(input: { token: string; newPassword:
     await tx.$queryRaw`SELECT id FROM "DirectCustomer" WHERE id = CAST(${stored.customerId} AS uuid) FOR UPDATE`;
     const customer = await tx.directCustomer.findUnique({
       where: { id: stored.customerId },
-      select: { id: true, emailVerifiedAt: true },
+      select: { id: true, emailVerifiedAt: true, needsSetup: true },
     });
     if (!customer) throw badRequest('رابط التفعيل غير صالح أو منتهي');
-    if (customer.emailVerifiedAt) {
+    if (!customer.needsSetup) {
       throw badRequest('الحساب مفعّل بالفعل. استخدم تسجيل الدخول أو استعادة كلمة المرور.');
     }
 
@@ -703,14 +743,32 @@ export async function setActivationPassword(input: { token: string; newPassword:
     });
 
     const activated = await tx.directCustomer.updateMany({
-      where: { id: stored.customerId, emailVerifiedAt: null },
+      where: { id: stored.customerId, needsSetup: true },
       data: {
         passwordHash: await hashPassword(input.newPassword),
-        emailVerifiedAt: new Date(),
+        needsSetup: false,
+        emailVerifiedAt: customer.emailVerifiedAt ?? new Date(),
       },
     });
     if (activated.count !== 1) {
       throw badRequest('الحساب مفعّل بالفعل. استخدم تسجيل الدخول أو استعادة كلمة المرور.');
+    }
+
+    if (input.name || input.phone) {
+      await tx.directCustomer.update({
+        where: { id: stored.customerId },
+        data: { name: input.name, phone: input.phone },
+      });
+    }
+    for (const learner of input.learners ?? []) {
+      // Scoped to the owner, so a token cannot edit another customer's learner.
+      const profile = await tx.learnerProfile.findFirst({
+        where: { id: learner.id, ownerId: stored.customerId },
+        select: { userId: true },
+      });
+      if (!profile) throw notFound('الملف غير موجود');
+      await tx.learnerProfile.update({ where: { id: learner.id }, data: { name: learner.name, grade: learner.grade } });
+      if (profile.userId) await tx.user.update({ where: { id: profile.userId }, data: { name: learner.name } });
     }
 
     // A password change ends every open session (same pattern as resetCustomerPassword).
@@ -728,6 +786,27 @@ export async function setActivationPassword(input: { token: string; newPassword:
       action: 'CUSTOMER_ACTIVATED',
       targetType: 'DirectCustomer',
       targetId: stored.customerId,
+    });
+  });
+}
+
+/** Staff vouch for an unverified customer's email. A staff-created account still sets its password by link. */
+export async function approveCustomerManually(staffUserId: string, customerId: string): Promise<void> {
+  await withSystem(async (tx) => {
+    const approved = await tx.directCustomer.updateMany({
+      where: { id: customerId, emailVerifiedAt: null },
+      data: { emailVerifiedAt: new Date() },
+    });
+    if (approved.count !== 1) {
+      const exists = await tx.directCustomer.findUnique({ where: { id: customerId }, select: { id: true } });
+      if (!exists) throw notFound('العميل غير موجود');
+      throw badRequest('البريد مؤكد بالفعل');
+    }
+    await writeAudit(tx, {
+      actorId: staffUserId,
+      action: 'CUSTOMER_MANUALLY_APPROVED',
+      targetType: 'DirectCustomer',
+      targetId: customerId,
     });
   });
 }

@@ -14,6 +14,7 @@ describe('public marketing routes', () => {
   it('resolves legal URLs to their legal page rather than 404', () => {
     expect(parsePublicRoute('/terms')).toBe('terms');
     expect(parsePublicRoute('/privacy')).toBe('privacy');
+    expect(parsePublicRoute('/refund-policy')).toBe('refund-policy');
     expect(parsePublicRoute('/registration-policy')).toBe('registration-policy');
     expect(parsePublicRoute('/recording-policy')).toBe('recording-policy');
     expect(parsePublicRoute('/digital-conduct')).toBe('digital-conduct');

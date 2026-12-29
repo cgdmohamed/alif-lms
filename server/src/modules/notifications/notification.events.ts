@@ -11,13 +11,16 @@ import {
   type Submission,
 } from '@prisma/client';
 import { withSystem } from '../../db.js';
+import { getSeatUsage } from '../billing/license-access.service.js';
+import { getDirectSchoolId } from '../individuals/direct-school.js';
+import { activeEntitlementWindow } from '../individuals/individual-access.provider.js';
 import { formatSar } from '../../utils/money.js';
 import { notifyPlatformOwners, notifySchoolRoles, notifyUsers } from './notification.service.js';
 import type { NotificationInput } from './notification.service.js';
 
 type LiveSessionLike = Pick<
   LiveSession,
-  'id' | 'schoolId' | 'courseId' | 'instructorId' | 'deliverySource' | 'scheduledAt' | 'visibleSchoolIds'
+  'id' | 'schoolId' | 'courseId' | 'courseRunId' | 'instructorId' | 'deliverySource' | 'scheduledAt' | 'visibleSchoolIds' | 'visibleToIndividuals'
 >;
 type AssignmentLike = Pick<
   Assignment,
@@ -43,13 +46,33 @@ function visibleSchools(session: LiveSessionLike): string[] {
 }
 
 async function liveAudience(session: LiveSessionLike): Promise<string[]> {
+  const directSchoolId = await getDirectSchoolId();
   return withSystem(async (tx) => {
-    const schoolIds = [session.schoolId, ...visibleSchools(session)];
+    const schoolIds = [session.schoolId, ...visibleSchools(session)].filter((id) => id !== directSchoolId);
     const members = await tx.schoolMembership.findMany({
       where: { schoolId: { in: schoolIds }, status: 'ACTIVE' },
-      select: { userId: true },
+      select: { userId: true, role: true, schoolId: true },
     });
-    const ids = members.map((member) => member.userId);
+    let groupStudents: Set<string> | undefined;
+    if (session.courseRunId) {
+      const usage = await getSeatUsage(tx, session.schoolId, session.courseId);
+      const roster = usage && usage.used <= usage.seats ? await tx.courseRunMember.findMany({
+        where: { courseRunId: session.courseRunId, studentId: { in: usage.studentIds } },
+        select: { studentId: true },
+      }) : [];
+      groupStudents = new Set(roster.map(({ studentId }) => studentId));
+    }
+    const ids = members
+      .filter((member) => !groupStudents || member.role !== 'STUDENT' ||
+        (member.schoolId === session.schoolId && groupStudents.has(member.userId)))
+      .map((member) => member.userId);
+    if (session.visibleToIndividuals && !session.courseRunId) {
+      const learners = await tx.learnerProfile.findMany({
+        where: { userId: { not: null }, entitlements: { some: { courseId: session.courseId, ...activeEntitlementWindow() } } },
+        select: { userId: true },
+      });
+      for (const { userId } of learners) if (userId) ids.push(userId);
+    }
     ids.push(session.instructorId);
     if (session.deliverySource === 'PLATFORM') {
       const owners = await tx.user.findMany({

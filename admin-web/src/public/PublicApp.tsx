@@ -14,6 +14,7 @@ import { loadMarketingConfig, type MarketingConfig } from './marketing';
 import { PublicLink } from './PublicLink';
 import { isCourseDetailPath } from './courseUrl';
 import { PublicPageMeta } from './seo';
+import { ScrollToTopButton } from './ScrollToTopButton';
 import { usePathname } from './usePathname';
 import { pageMeta } from './pageMeta';
 import { parsePublicRoute, ROUTE_PATHS, type PublicRoute } from './route';
@@ -55,6 +56,7 @@ export function MarketingLayout({
         {children}
       </main>
       <MarketingFooter links={config.footer} appDownload={config.appDownload} />
+      <ScrollToTopButton />
     </div>
   );
 }
@@ -77,6 +79,7 @@ export function MarketingPage({ route, config }: { route: PublicRoute; config: M
     case 'for-schools': return <SchoolsInfoPage config={config} />;
     case 'terms':
     case 'privacy':
+    case 'refund-policy':
     case 'registration-policy':
     case 'recording-policy':
     case 'digital-conduct':

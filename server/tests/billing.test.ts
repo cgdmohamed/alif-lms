@@ -89,9 +89,9 @@ describe('manual billing flow', () => {
     );
 
     const invoice = await issueInvoice(offer.id, ownerId);
-    expect(invoice.subtotalHalalas).toBe(300_000);
-    expect(invoice.vatAmountHalalas).toBe(45_000);
-    expect(invoice.totalHalalas).toBe(345_000);
+    expect(invoice.subtotalHalalas).toBe(260_870);
+    expect(invoice.vatAmountHalalas).toBe(39_130);
+    expect(invoice.totalHalalas).toBe(300_000);
     expect(invoice.status).toBe('AWAITING_TRANSFER');
 
     const pdf = await buildInvoicePdf(invoice.id, {
@@ -119,7 +119,7 @@ describe('manual billing flow', () => {
 
     const paid = await recordInstallment(
       invoice.id,
-      { amountHalalas: 245_000, receivedAt: new Date(), bankReference: 'REF-2' },
+      { amountHalalas: 200_000, receivedAt: new Date(), bankReference: 'REF-2' },
       ownerId,
     );
     expect(paid?.status).toBe('PAID');

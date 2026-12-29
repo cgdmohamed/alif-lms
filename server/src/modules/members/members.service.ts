@@ -17,7 +17,6 @@ import type {
   ListMembersRole,
   PromoteClassInput,
   PromoteStudentsInput,
-  SetMemberRoleInput,
   SetMemberStatusInput,
   UpdateClassInput,
   UpdateMemberInput,
@@ -74,17 +73,31 @@ export async function createMember(
 ) {
   const result = await withSystem(async (tx) => {
     const email = input.email.toLowerCase();
+    const isStudent = input.role === MembershipRole.STUDENT;
     const existingUser = await tx.user.findUnique({ where: { email } });
     if (existingUser) {
+      // Serialize onboarding for an existing identity across schools.
+      await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${existingUser.id}::uuid FOR UPDATE`;
+      const conflictingMembership = await tx.schoolMembership.findFirst({
+        where: {
+          userId: existingUser.id,
+          role: isStudent ? { not: MembershipRole.STUDENT } : MembershipRole.STUDENT,
+        },
+        select: { id: true },
+      });
+      if (conflictingMembership) {
+        throw conflict(isStudent
+          ? 'هذا البريد مرتبط بحساب موظف. استخدم بريداً مختلفاً للطالب.'
+          : 'هذا البريد مرتبط بحساب طالب. استخدم بريداً مختلفاً للموظف.');
+      }
       const existingMembership = await tx.schoolMembership.findUnique({
         where: { userId_schoolId: { userId: existingUser.id, schoolId } },
       });
-      if (existingMembership) throw conflict('هذا المستخدم عضو في المدرسة بالفعل');
+      if (existingMembership) throw conflict(isStudent ? 'هذا الطالب مسجّل في المدرسة بالفعل.' : 'هذا الموظف مسجّل في المدرسة بالفعل.');
     }
 
     // Students never receive a password. The stored hash is only a placeholder
     // because the User model requires one; email/password login rejects students.
-    const isStudent = input.role === MembershipRole.STUDENT;
     const password = isStudent
       ? randomBytes(32).toString('hex')
       : (input.password ?? generatedPassword());
@@ -259,6 +272,8 @@ async function assertClassNameAvailable(
   name: string,
   exceptId?: string,
 ) {
+  // Class names are unique within a school, including concurrent imports and edits.
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`alif:class-name:${schoolId}:${name.toLowerCase()}`}, 0))`;
   const existing = await tx.classGroup.findFirst({
     where: {
       schoolId,
@@ -440,56 +455,108 @@ export async function regenerateStudentCode(
   return { studentCode: result.studentCode };
 }
 
-export async function importStudents(
-  schoolId: string,
-  input: ImportStudentsInput,
-  actorId: string,
-) {
-  const lines = input.csv
+async function prepareStudentImport(schoolId: string, input: ImportStudentsInput) {
+  const rows = 'rows' in input ? input.rows : input.csv
     .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean);
-  if (lines.length === 0) throw notFound('ملف CSV فارغ');
+    .map((value, index) => ({ value: value.trim(), line: index + 1 }))
+    .filter(({ value }) => value)
+    .flatMap(({ value, line }, index) => {
+      const [name = '', email = '', className = ''] = value.split(',').map((cell) => cell.trim());
+      if (index === 0 && ['email', 'الإيميل', 'البريد', 'البريد الإلكتروني'].includes(email.toLowerCase())) return [];
+      return [{ name, email, className, line }];
+    });
+  if (rows.length === 0) throw notFound('ملف CSV فارغ');
 
-  // One school-scoped lookup keeps per-row class resolution cheap and prevents a
-  // class name from another school from ever being used.
-  const classes = await withSystem((tx) =>
-    tx.classGroup.findMany({
-      where: { schoolId },
-      select: { id: true, name: true },
+  const emails = [...new Set(rows.map((row) => row.email.toLowerCase()).filter(Boolean))];
+  const [classes, users] = await withSystem((tx) => Promise.all([
+    tx.classGroup.findMany({ where: { schoolId }, select: { id: true, name: true, grade: true }, orderBy: [{ name: 'asc' }, { id: 'asc' }] }),
+    tx.user.findMany({
+      where: { email: { in: emails } },
+      select: { email: true, memberships: { where: { schoolId, role: MembershipRole.STUDENT }, select: { id: true } } },
     }),
-  );
-  const classByName = new Map(classes.map((item) => [item.name.trim().toLowerCase(), item.id]));
+  ]));
+  const existing = new Map(users.map((user) => [user.email, user.memberships.length > 0]));
+  const classesByName = new Map<string, string[]>();
+  for (const item of classes) {
+    const name = item.name.trim().toLowerCase();
+    const matches = classesByName.get(name) ?? [];
+    matches.push(item.id);
+    classesByName.set(name, matches);
+  }
+  const choices = new Map('rows' in input ? input.classChoices?.map(({ name, classId }) => [name.toLowerCase(), classId]) : []);
+  const schoolClassIds = new Set(classes.map((item) => item.id));
   const defaultClassId = input.defaultClassId;
-  if (defaultClassId && !classes.some((item) => item.id === defaultClassId)) {
+  if ((defaultClassId && !schoolClassIds.has(defaultClassId)) ||
+      [...choices.values()].some((classId) => classId !== null && !schoolClassIds.has(classId))) {
     throw badRequest('الصف غير موجود في هذه المدرسة');
   }
 
-  const first = lines[0]?.toLowerCase() ?? '';
-  if (first.includes('email') || first.includes('الإيميل') || first.includes('البريد')) {
-    lines.shift();
-  }
-
-  const created: string[] = [];
   const errors: Array<{ line: number; reason: string }> = [];
-  const codes: Array<{ email: string; code: string }> = [];
+  const skipped: Array<{ line: number; reason: string }> = [];
+  const classIssues = new Map<string, { name: string; ambiguous: boolean }>();
+  const byEmail = new Map<string, typeof rows>();
 
-  for (const [index, line] of lines.entries()) {
-    const [name, email, rawClassName] = line.split(',').map((value) => value.trim());
+  for (const { name, email, className: rawClassName, line } of rows) {
     if (!name || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-      errors.push({ line: index + 1, reason: 'الاسم أو الإيميل غير صالح' });
+      errors.push({ line, reason: 'الاسم أو البريد الإلكتروني غير صالح' });
       continue;
     }
-
-    const className = rawClassName ? rawClassName.toLowerCase() : '';
-    const classId = className ? classByName.get(className) : defaultClassId;
-    if (className && !classId) {
-      errors.push({ line: index + 1, reason: 'الصف غير موجود في هذه المدرسة' });
+    const key = email.toLowerCase();
+    const group = byEmail.get(key) ?? [];
+    group.push({ name, email: key, className: rawClassName, line });
+    byEmail.set(key, group);
+  }
+  const resolveClass = (name: string) => {
+    const key = name.toLowerCase();
+    if (!key) return defaultClassId ?? null;
+    if (choices.has(key)) return choices.get(key);
+    const matches = classesByName.get(key);
+    return matches?.length === 1 ? matches[0] : undefined;
+  };
+  const ready: Array<{ name: string; email: string; line: number; classId: string | null }> = [];
+  for (const [email, group] of byEmail) {
+    if (existing.get(email)) {
+      for (const { line } of group) skipped.push({ line, reason: 'الطالب مسجّل في المدرسة بالفعل' });
       continue;
     }
+    if (existing.has(email)) {
+      for (const { line } of group) errors.push({ line, reason: 'البريد الإلكتروني مستخدم لحساب آخر' });
+      continue;
+    }
+    const first = group[0]!;
+    const classId = resolveClass(first.className);
+    const signatures = new Set(group.map((row) => {
+      const resolved = resolveClass(row.className);
+      return JSON.stringify([row.name, resolved === undefined ? row.className.toLowerCase() : resolved]);
+    }));
+    if (signatures.size > 1) {
+      for (const { line } of group) errors.push({ line, reason: 'البريد مكرّر ببيانات طالب أو صف مختلفة' });
+      continue;
+    }
+    if (classId === undefined) {
+      const key = first.className.toLowerCase();
+      const ambiguous = (classesByName.get(key)?.length ?? 0) > 1;
+      classIssues.set(key, { name: first.className, ambiguous });
+      errors.push({ line: first.line, reason: ambiguous ? 'يوجد أكثر من صف بهذا الاسم' : 'الصف غير موجود في هذه المدرسة' });
+    } else {
+      ready.push({ name: first.name, email, line: first.line, classId });
+    }
+    for (const { line } of group.slice(1)) skipped.push({ line, reason: 'صف مطابق مكرّر في الملف' });
+  }
+  return { classes, classIssues: [...classIssues.values()], ready, errors, skipped };
+}
 
+export async function previewStudentImport(schoolId: string, input: ImportStudentsInput) {
+  const { ready, ...review } = await prepareStudentImport(schoolId, input);
+  return { ...review, ready: ready.length, readyLines: ready.map(({ line }) => line) };
+}
+
+export async function importStudents(schoolId: string, input: ImportStudentsInput, actorId: string) {
+  const { ready, errors, skipped } = await prepareStudentImport(schoolId, input);
+  const codes: Array<{ email: string; code: string }> = [];
+  for (const { name, email, classId, line } of ready) {
     try {
-      await withSystem(async (tx) => {
+      const code = await withSystem(async (tx) => {
         const password = randomBytes(32).toString('hex');
         const user = await tx.user.create({
           data: { email: email.toLowerCase(), name, passwordHash: await hashPassword(password) },
@@ -507,11 +574,16 @@ export async function importStudents(
             studentCode,
           },
         });
-        codes.push({ email, code: studentCode });
-        created.push(email);
+        return studentCode;
       });
-    } catch {
-      errors.push({ line: index + 1, reason: 'تعذر إنشاء الطالب (إيميل مكرر؟)' });
+      codes.push({ email, code });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002' &&
+          Array.isArray(error.meta?.target) && error.meta.target.includes('email')) {
+        skipped.push({ line, reason: 'البريد الإلكتروني مستخدم بالفعل' });
+      } else {
+        errors.push({ line, reason: error instanceof HttpError ? error.message : 'تعذّر إنشاء الطالب. تحقّق من البريد الإلكتروني والصف.' });
+      }
     }
   }
 
@@ -522,14 +594,14 @@ export async function importStudents(
       targetType: 'School',
       targetId: schoolId,
       schoolId,
-      metadata: { created: created.length, failed: errors.length },
+      metadata: { created: codes.length, failed: errors.length, skipped: skipped.length },
     }),
   );
-  if (created.length > 0) {
-    await notifyStudentsImported(schoolId, created.length, actorId).catch(() => undefined);
+  if (codes.length > 0) {
+    await notifyStudentsImported(schoolId, codes.length, actorId).catch(() => undefined);
   }
 
-  return { created: created.length, failed: errors.length, errors, codes };
+  return { created: codes.length, failed: errors.length, errors, skipped, codes };
 }
 
 // ------------------------ Student administration ----------------------------
@@ -540,7 +612,6 @@ type ChangeableMembership = {
   role: MembershipRole;
   status: MembershipStatus;
   classGroupId: string | null;
-  studentCode: string | null;
 };
 
 async function findChangeableMembership(
@@ -556,7 +627,6 @@ async function findChangeableMembership(
       role: true,
       status: true,
       classGroupId: true,
-      studentCode: true,
     },
   });
   if (
@@ -633,61 +703,6 @@ async function setStudentStatusInTx(
   };
 }
 
-async function changeRoleInTx(
-  tx: Tx,
-  schoolId: string,
-  membership: ChangeableMembership,
-  role: Extract<MembershipRole, 'STUDENT' | 'SCHOOL_TEACHER'>,
-  actorId: string,
-  dryRun: boolean,
-  actorSessionId?: string,
-) {
-  if (membership.role === role) {
-    throw badRequest('العضو على هذا الدور بالفعل');
-  }
-
-  const becomingStudent = role === MembershipRole.STUDENT;
-  const studentCode = becomingStudent
-    ? (membership.studentCode ?? (await uniqueStudentCode(tx)))
-    : null;
-  const classGroupId = becomingStudent ? membership.classGroupId : null;
-  if (becomingStudent) {
-    await assertStudentAssignmentsSeatCapacity(tx, schoolId, membership.userId, classGroupId);
-  }
-
-  const revokedSessions = dryRun
-    ? []
-    : await revokeUserSessions(tx, membership.userId, actorSessionId);
-  if (!dryRun) {
-    await tx.schoolMembership.update({
-      where: { id: membership.id },
-      data: {
-        role,
-        studentCode,
-        classGroupId,
-        previousRole: membership.role,
-        roleChangedAt: new Date(),
-      },
-    });
-    await writeAudit(tx, {
-      actorId,
-      action: 'MEMBER_ROLE_CHANGED',
-      targetType: 'SchoolMembership',
-      targetId: membership.id,
-      schoolId,
-      metadata: { from: membership.role, to: role, sessionsEnded: revokedSessions.length },
-    });
-  }
-
-  return {
-    membershipId: membership.id,
-    role,
-    studentCode: becomingStudent ? studentCode : null,
-    sessionsEnded: revokedSessions.length,
-    revokedSessionIds: revokedSessions,
-  };
-}
-
 export async function setStudentStatus(
   schoolId: string,
   membershipId: string,
@@ -715,26 +730,6 @@ export async function setStudentStatus(
   };
 }
 
-export async function setStudentRole(
-  schoolId: string,
-  membershipId: string,
-  input: SetMemberRoleInput,
-  actorId: string,
-  actorSessionId?: string,
-) {
-  const result = await withSystem(async (tx) => {
-    const membership = await findChangeableMembership(tx, schoolId, membershipId);
-    return changeRoleInTx(tx, schoolId, membership, input.role, actorId, false, actorSessionId);
-  });
-  for (const sessionId of result.revokedSessionIds) realtime.closeSession(sessionId);
-  return {
-    membershipId: result.membershipId,
-    role: result.role,
-    studentCode: result.studentCode,
-    sessionsEnded: result.sessionsEnded,
-  };
-}
-
 // ------------------------ Bulk operations and promotion ----------------------
 
 type BulkAction = BulkMembersInput['items'][number];
@@ -744,7 +739,6 @@ type BulkRow = {
   ok: boolean;
   error?: string;
   status?: MembershipStatus;
-  role?: MembershipRole;
   classGroupId?: string | null;
   sessionsEnded?: number;
 };
@@ -773,10 +767,6 @@ async function applyBulkAction(
   }
 
   const membership = await findChangeableMembership(tx, schoolId, item.membershipId);
-  if (item.action === 'SET_ROLE') {
-    return changeRoleInTx(tx, schoolId, membership, item.role, actorId, dryRun, actorSessionId);
-  }
-
   if (membership.role !== MembershipRole.STUDENT || membership.status !== MembershipStatus.ACTIVE) {
     throw badRequest('نقل الصف متاح للطلاب النشطين فقط');
   }
@@ -850,7 +840,6 @@ async function applyBulkRows(
           action: item.action,
           ok: true,
           ...('status' in result ? { status: result.status } : {}),
-          ...('role' in result ? { role: result.role } : {}),
           ...('classGroupId' in result ? { classGroupId: result.classGroupId } : {}),
           sessionsEnded: result.sessionsEnded,
         },

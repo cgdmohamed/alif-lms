@@ -9,6 +9,7 @@ export type LegalKind = LegalRoute;
 const TITLES: Record<LegalKind, string> = {
   terms: 'الشروط والأحكام',
   privacy: 'سياسة الخصوصية',
+  'refund-policy': 'سياسة الاسترداد',
   'registration-policy': 'سياسة التسجيل والاسترداد',
   'recording-policy': 'سياسة تسجيل المحاضرات',
   'digital-conduct': 'قواعد السلوك الرقمي',

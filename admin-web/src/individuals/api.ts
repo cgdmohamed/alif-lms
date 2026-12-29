@@ -17,6 +17,10 @@ export function storefrontMediaUrl(value: string | null): string | null {
   return `${API_URL.replace(/\/api\/v1$/, '')}${value}`;
 }
 
+export function storefrontPreviewVideoUrl(value: string): string {
+  return value.startsWith('/storefront/catalog/') ? `${API_URL}${value}` : value;
+}
+
 export type CustomerSession = {
   accessToken: string;
   refreshToken: string;
@@ -48,7 +52,18 @@ export type StorefrontCourse = {
   moduleCount: number;
   lessonCount: number;
   durationSeconds: number;
-  modules?: Array<{ title: string; lessonCount: number }>;
+  modules?: Array<{
+    id: string;
+    title: string;
+    lessonCount: number;
+    lessons: Array<{
+      id: string;
+      title: string;
+      kind: 'LESSON' | 'QUIZ' | 'ASSIGNMENT' | 'ACTIVITY';
+      type: 'VIDEO' | 'TEXT' | 'LIVE' | 'LIVE_RECORDING';
+      publicPreview: boolean;
+    }>;
+  }>;
   pricing: {
     unitPriceHalalas: number;
     vatBasisPoints: number;

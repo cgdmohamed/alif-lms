@@ -20,6 +20,7 @@ export const createLiveSessionSchema = z.object({
   deliveryException: z.boolean().default(false),
   /** Schools allowed to watch a platform-delivered session. */
   visibleSchoolIds: z.array(z.string().uuid()).max(50).default([]),
+  visibleToIndividuals: z.boolean().default(false),
 });
 
 export const updateLiveSessionSchema = z
@@ -30,6 +31,8 @@ export const updateLiveSessionSchema = z
     deliverySource: z.nativeEnum(LiveDeliverySource).optional(),
     deliveryException: z.boolean().optional(),
     visibleSchoolIds: z.array(z.string().uuid()).max(50).optional(),
+    visibleToIndividuals: z.boolean().optional(),
+    courseRunId: z.string().uuid().nullable().optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, {

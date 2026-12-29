@@ -5,13 +5,14 @@ import {
   MembershipStatus,
   Prisma,
 } from '@prisma/client';
-import { findActiveLicense } from '../billing/license-access.service.js';
+import { assertSeatAvailable, findActiveLicense, getSeatUsage, lockSeatSlot } from '../billing/license-access.service.js';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
 import type { AuthContext } from '../../types/auth.js';
 import { writeAudit } from '../../utils/audit.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { paginate, pageSkipTake, type Paginated } from '../../utils/pagination.js';
 import { effectiveGlobalRoles } from '../../utils/roles.js';
+import { notifyAssignmentCreated } from '../notifications/notification.events.js';
 import type {
   AddRunInstructorsInput,
   AddRunMembersInput,
@@ -98,6 +99,7 @@ export type CourseRunDetailDto = CourseRunSummaryDto & {
     studentId: string;
     sourceClassGroupId: string | null;
     joinedAt: string;
+    courseAccess: 'GRANTED' | 'UNASSIGNED' | 'UNAVAILABLE' | 'INACTIVE';
     student: { id: string; name: string; email: string };
   }>;
   instructors: Array<{
@@ -135,18 +137,63 @@ function toSummary(row: SummaryRow): CourseRunSummaryDto {
   };
 }
 
-function toDetail(row: DetailRow): CourseRunDetailDto {
+async function toDetail(tx: Tx, row: DetailRow): Promise<CourseRunDetailDto> {
+  const [usage, active] = await Promise.all([
+    getSeatUsage(tx, row.schoolId, row.courseId),
+    activeRunStudents(tx, row.schoolId, row.members.map(({ studentId }) => studentId)),
+  ]);
+  const assigned = new Set(usage?.studentIds);
   return {
     ...toSummary(row),
     members: row.members.map((member) => ({
       ...member,
       joinedAt: member.joinedAt.toISOString(),
+      courseAccess: !active.has(member.studentId) ? 'INACTIVE'
+        : !usage || usage.used > usage.seats ? 'UNAVAILABLE'
+          : assigned.has(member.studentId) ? 'GRANTED' : 'UNASSIGNED',
     })),
     instructors: row.instructors.map((instructor) => ({
       ...instructor,
       createdAt: instructor.createdAt.toISOString(),
     })),
   };
+}
+
+async function activeRunStudents(tx: Tx, schoolId: string, userIds: string[]) {
+  const memberships = await tx.schoolMembership.findMany({
+    where: { schoolId, userId: { in: userIds }, role: MembershipRole.STUDENT, status: MembershipStatus.ACTIVE },
+    select: { userId: true },
+  });
+  return new Set(memberships.map(({ userId }) => userId));
+}
+
+export async function assignRunCourse(schoolId: string, runId: string, actor: AuthContext) {
+  const assignments = await withSystem(async (tx) => {
+    const run = await tx.courseRun.findFirst({
+      where: { id: runId, schoolId },
+      select: { courseId: true, members: { select: { studentId: true } } },
+    });
+    if (!run) throw notFound('المجموعة التدريبية غير موجودة');
+    await lockSeatSlot(tx, schoolId, run.courseId);
+    const usage = await assertSeatAvailable(tx, schoolId, run.courseId);
+    const active = await activeRunStudents(tx, schoolId, run.members.map(({ studentId }) => studentId));
+    const assigned = new Set(usage.studentIds);
+    const pending = [...active].filter((id) => !assigned.has(id));
+    if (pending.length === 0) return [];
+    await assertSeatAvailable(tx, schoolId, run.courseId, pending);
+    const rows = await tx.assignment.createManyAndReturn({
+      data: pending.map((studentId) => ({
+        schoolId, courseId: run.courseId, studentId, target: 'STUDENT', createdById: actor.userId,
+      })),
+    });
+    await writeAudit(tx, {
+      actorId: actor.userId, schoolId, action: 'COURSE_RUN_COURSE_ASSIGNED',
+      targetType: 'CourseRun', targetId: runId, metadata: { courseId: run.courseId, assigned: rows.length },
+    });
+    return rows;
+  });
+  for (const assignment of assignments) await notifyAssignmentCreated(assignment).catch(() => undefined);
+  return { assigned: assignments.length };
 }
 
 /**
@@ -405,7 +452,7 @@ export async function getCourseRun(
       select: detailSelect,
     });
     if (!run) throw notFound('المجموعة التدريبية غير موجودة');
-    return toDetail(run);
+    return toDetail(tx, run);
   });
 }
 
@@ -491,7 +538,7 @@ export async function createCourseRun(
         additionalInstructorCount: additional.length,
       },
     });
-    return toDetail(run);
+    return toDetail(tx, run);
   });
 }
 
@@ -542,7 +589,7 @@ export async function updateCourseRun(
         },
       },
     });
-    return toDetail(updated);
+    return toDetail(tx, updated);
   });
 }
 

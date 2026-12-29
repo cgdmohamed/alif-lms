@@ -51,7 +51,7 @@ import type {
 } from './library.schemas.js';
 import { sanitizeLessonContent } from './lesson-content.js';
 import { toPublicActivityConfig } from '../activities/activity-public.js';
-import { toPublicLesson } from './lesson-public.js';
+import { resolvePublicLessonVideoUrl, toPublicLesson } from './lesson-public.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 type CourseCoverInput = {
@@ -1269,6 +1269,19 @@ function assertVideoFieldsAllowed(
   }
 }
 
+function assertPublicPreviewAllowed(
+  lesson: Pick<Lesson, 'kind' | 'type'>,
+  content: string | null,
+  videoKey: string | null,
+) {
+  if (lesson.kind !== LessonKind.LESSON || (lesson.type !== LessonType.TEXT && lesson.type !== LessonType.VIDEO)) {
+    throw badRequest('المعاينة المجانية متاحة للدروس النصية والفيديو فقط');
+  }
+  if (lesson.type === LessonType.VIDEO ? !resolvePublicLessonVideoUrl(videoKey) : !content) {
+    throw badRequest('أضف محتوى الدرس قبل إتاحة المعاينة المجانية');
+  }
+}
+
 /** Assignment-only fields never leak onto lessons, activities, videos or recordings. */
 function assertAssignmentFieldsAllowed(
   lesson: Pick<Lesson, 'kind'>,
@@ -1292,16 +1305,19 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
     if (!module) throw notFound('الوحدة غير موجودة');
     assertVideoFieldsAllowed({ kind: input.kind, type: input.type }, input);
     assertAssignmentFieldsAllowed({ kind: input.kind }, input, true);
+    const content = sanitizeLessonContent(input.content);
+    if (input.publicPreview) assertPublicPreviewAllowed(input, content, input.videoKey ?? null);
     const lesson = await tx.lesson.create({
       data: {
         moduleId,
         title: input.title,
-        content: sanitizeLessonContent(input.content),
+        content,
         order: input.order,
         type: input.type,
         kind: input.kind,
         assessmentPhase: input.assessmentPhase,
         videoKey: input.videoKey,
+        publicPreview: input.publicPreview,
         durationSeconds: input.durationSeconds,
         instructions: sanitizeLessonContent(input.instructions),
         dueAt: input.dueAt,
@@ -1358,17 +1374,21 @@ export function updateLesson(lessonId: string, input: UpdateLessonInput) {
   return withSystem(async (tx) => {
     const lesson = await tx.lesson.findUnique({
       where: { id: lessonId },
-      select: { id: true, kind: true, type: true },
+      select: { id: true, kind: true, type: true, content: true, videoKey: true, publicPreview: true },
     });
     if (!lesson) throw notFound('الدرس غير موجود');
     assertVideoFieldsAllowed(lesson, input);
     assertAssignmentFieldsAllowed(lesson, input, false);
     const { content, instructions, ...rest } = input;
+    const sanitized = content === undefined ? lesson.content : sanitizeLessonContent(content);
+    if (input.publicPreview ?? lesson.publicPreview) {
+      assertPublicPreviewAllowed(lesson, sanitized, input.videoKey ?? lesson.videoKey);
+    }
     const updated = await tx.lesson.update({
       where: { id: lessonId },
       data: {
         ...rest,
-        ...(content === undefined ? {} : { content: sanitizeLessonContent(content) }),
+        ...(content === undefined ? {} : { content: sanitized }),
         ...(instructions === undefined ? {} : { instructions: sanitizeLessonContent(instructions) }),
       },
     });

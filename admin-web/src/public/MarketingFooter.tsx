@@ -39,6 +39,16 @@ function SocialIcon({ href, label, icon }: { href: string; label: string; icon: 
   );
 }
 
+/** Footer links saved in Settings before the refund page existed still need to list it. */
+function withRefundPolicyLink(groups: MarketingConfig['footer']['linkGroups']) {
+  const link = { label: 'سياسة الاسترداد', href: '/refund-policy' };
+  if (groups.some((group) => group.links.some((item) => item.href === link.href))) return groups;
+  if (!groups.length) return [{ title: 'السياسات', links: [link] }];
+  const legalIndex = groups.findIndex((group) => group.links.some((item) => item.href === '/privacy' || item.href === '/terms'));
+  const target = legalIndex >= 0 ? legalIndex : groups.length - 1;
+  return groups.map((group, index) => index === target ? { ...group, links: [...group.links, link] } : group);
+}
+
 /** Single shared footer for every public page, including `/individuals/*`. */
 export function MarketingFooter({ links, appDownload }: { links?: MarketingConfig['footer']; appDownload?: MarketingConfig['appDownload'] }) {
   const session = useCustomerSession();
@@ -50,7 +60,7 @@ export function MarketingFooter({ links, appDownload }: { links?: MarketingConfi
     instagramUrl: '',
     linkGroups: [],
   };
-  const groups = social.linkGroups?.length ? social.linkGroups : [];
+  const groups = withRefundPolicyLink(social.linkGroups ?? []);
   return (
     <footer className="border-t border-[#c7d2fe] bg-white">
       <div className="mx-auto w-full max-w-[90rem] px-4 py-8">

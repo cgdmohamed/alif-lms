@@ -6,6 +6,7 @@ import { absoluteUrl } from './site';
 const LEGAL_TITLES: Partial<Record<PublicRoute, string>> = {
   terms: 'الشروط والأحكام',
   privacy: 'سياسة الخصوصية',
+  'refund-policy': 'سياسة الاسترداد',
   'registration-policy': 'سياسة التسجيل والاسترداد',
   'recording-policy': 'سياسة تسجيل المحاضرات',
   'digital-conduct': 'قواعد السلوك الرقمي',
@@ -104,6 +105,7 @@ export function pageMeta(route: PublicRoute, config: MarketingConfig): MetaInput
     }
     case 'terms':
     case 'privacy':
+    case 'refund-policy':
     case 'registration-policy':
     case 'recording-policy':
     case 'digital-conduct': {
@@ -138,6 +140,7 @@ export function legalContent(route: PublicRoute, config: MarketingConfig): strin
   switch (route) {
     case 'terms': return config.legal.terms;
     case 'privacy': return config.legal.privacy;
+    case 'refund-policy': return config.legal.refundPolicy ?? '';
     case 'registration-policy': return config.legal.registrationPolicy;
     case 'recording-policy': return config.legal.recordingPolicy;
     case 'digital-conduct': return config.legal.digitalConduct;

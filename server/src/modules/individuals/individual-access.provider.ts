@@ -8,13 +8,16 @@ import type { CourseAccess } from '../billing/license-access.service.js';
  * One shared definition for authorization AND discovery so the two can
  * never drift apart.
  */
-export function activeEntitlementPredicate(userId: string, now = new Date()) {
+export function activeEntitlementWindow(now = new Date()) {
   return {
     revokedAt: null,
     startsAt: { lte: now },
     expiresAt: { gt: now },
-    learnerProfile: { userId },
   } satisfies Prisma.CourseEntitlementWhereInput;
+}
+
+export function activeEntitlementPredicate(userId: string, now = new Date()) {
+  return { ...activeEntitlementWindow(now), learnerProfile: { userId } } satisfies Prisma.CourseEntitlementWhereInput;
 }
 
 /** Course discovery filter for direct-tenant students: entitlements, not licenses. */

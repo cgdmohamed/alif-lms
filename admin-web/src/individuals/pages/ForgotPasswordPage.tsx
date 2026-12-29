@@ -1,4 +1,7 @@
 import { useState, type FormEvent } from 'react';
+import { KeyRound, Mail } from 'lucide-react';
+import { AuthCard } from './AuthCard';
+import { AuthField, authSubmitClass } from './AuthField';
 import { storeApi } from '../api';
 import { PublicLink } from '../../public/PublicLink';
 
@@ -23,45 +26,38 @@ export function ForgotPasswordPage() {
   };
 
   return (
-    <div className="mx-auto max-w-md">
-      <div className="rounded-2xl bg-white p-8 shadow-sm">
-        <h1 className="text-center text-xl font-bold text-[#1e1b4b]">نسيت كلمة المرور؟</h1>
-        <p className="mt-2 text-center text-sm text-[#6c757d]">
-          أدخل بريدك وسنرسل رابط إعادة التعيين.
-        </p>
-
-        {sent ? (
-          <div className="mt-6 rounded-lg bg-green-50 p-4 text-center text-sm text-green-700">
+    <AuthCard icon={KeyRound} title="نسيت كلمة المرور؟" description="أدخل بريدك وسنرسل رابط إعادة التعيين.">
+      {sent ? (
+          <div role="status" className="rounded-xl border border-green-200 bg-green-50 p-4 text-sm text-green-800">
             إذا كان البريد مسجلاً لدينا فستصلك رسالة برابط إعادة التعيين خلال دقائق.
           </div>
         ) : (
-          <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
-            <input
+          <form className="space-y-4" onSubmit={(event) => void submit(event)}>
+            <AuthField
+              label="البريد الإلكتروني"
+              icon={Mail}
+              dir="ltr"
               type="email"
               autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
-              dir="ltr"
-              className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
               disabled={busy}
             />
             <button
               type="submit"
               disabled={busy || !email.trim()}
-              className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-sm font-bold text-white disabled:opacity-50"
+              className={authSubmitClass}
             >
               {busy ? 'جارٍ الإرسال...' : 'إرسال رابط الإعادة'}
             </button>
           </form>
         )}
-
-        <div className="mt-4 text-center">
-          <PublicLink href="/individuals/login" rel="nofollow" className="text-sm text-[#6c757d] hover:text-[#4f46e5]">
+      <div className="text-center">
+          <PublicLink href="/individuals/login" rel="nofollow" className="text-sm font-semibold text-indigo-700 hover:underline">
             ← العودة للدخول
           </PublicLink>
         </div>
-      </div>
-    </div>
+    </AuthCard>
   );
 }

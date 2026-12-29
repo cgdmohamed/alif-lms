@@ -2,8 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { CatalogPage } from './pages/CatalogPage';
 import { CourseDetailPage } from './pages/CourseDetailPage';
-import { SignupPage } from './pages/SignupPage';
-import { LoginPage } from './pages/LoginPage';
+import { AuthPage } from './pages/AuthPage';
 import { VerifyEmailPage } from './pages/VerifyEmailPage';
 import { ActivationPage } from './pages/ActivationPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
@@ -72,8 +71,8 @@ export default function IndividualsApp() {
     switch (route.page) {
       case 'catalog': return <CatalogPage />;
       case 'course': return <CourseDetailPage courseSlug={route.courseSlug} />;
-      case 'signup': return <SignupPage onAuth={refreshAuth} />;
-      case 'login': return <LoginPage onAuth={refreshAuth} />;
+      case 'signup':
+      case 'login': return <AuthPage mode={route.page} onAuth={refreshAuth} />;
       case 'verify-email': return <VerifyEmailPage token={route.token} />;
       case 'activation': return <ActivationPage token={route.token} />;
       case 'forgot-password': return <ForgotPasswordPage />;

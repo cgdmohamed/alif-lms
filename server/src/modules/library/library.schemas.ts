@@ -82,6 +82,7 @@ const lessonFields = z.object({
       'أدخل رابط فيديو صحيحاً أو ارفع ملف فيديو',
     ),
   durationSeconds: z.number().int().positive().optional(),
+  publicPreview: z.boolean().optional(),
   /** Assignment-only fields; ignored for other content kinds. */
   instructions: z.string().max(20000).optional(),
   dueAt: z.coerce.date().optional(),
@@ -104,6 +105,11 @@ export const createLessonSchema = lessonFields
     message: 'تسجيلات الللايف تُنشأ تلقائياً عند انتهاء الجلسة',
     path: ['type'],
   })
+  .refine(
+    (data) => !data.publicPreview || (data.kind === LessonKind.LESSON &&
+      (data.type === LessonType.VIDEO || data.type === LessonType.TEXT)),
+    { message: 'المعاينة المجانية متاحة للدروس النصية والفيديو فقط', path: ['publicPreview'] },
+  )
   .refine(
     (data) =>
       data.type !== LessonType.LIVE ||

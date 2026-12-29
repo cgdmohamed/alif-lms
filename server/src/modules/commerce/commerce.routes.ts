@@ -1,12 +1,14 @@
 import type { Request, RequestHandler } from 'express';
 import { Router } from 'express';
+import { z } from 'zod';
 import { requireAuth, requireCustomer, requirePlatformPermission } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import type { CustomerAuthContext } from '../../types/auth.js';
 import { forbidden, unauthorized } from '../../utils/http-error.js';
 import { isIndividualsEnabled } from '../individuals/individuals.constants.js';
-import { getPurchasableCourse, listPurchasableCourses } from './catalog.service.js';
+import { getLessonPreview, getLessonPreviewVideoKey, getPurchasableCourse, listPurchasableCourses } from './catalog.service.js';
+import { mediaDirPath } from '../library/video-upload.js';
 import {
   adminGetOrder,
   adminListOrders,
@@ -28,8 +30,11 @@ import {
   adminListCustomers,
   createCustomerOnboarded,
   importCustomersOnboarded,
+  previewCustomerImport,
   resendActivation,
+  approveCustomerManually,
   setActivationPassword,
+  getActivationDetails,
 } from '../individuals/onboarding.service.js';
 import {
   adminOrdersQuerySchema,
@@ -39,12 +44,14 @@ import {
   createDirectOrderSchema,
   createRenewalOrderSchema,
   importCustomersSchema,
+  mappedCustomersSchema,
   manualGrantSchema,
   manualOrderSchema,
   refundOrderSchema,
   resendActivationSchema,
   revokeOrderSchema,
   setActivationPasswordSchema,
+  activationDetailsSchema,
   type AdminOrdersQuery,
 } from './commerce.schemas.js';
 
@@ -223,6 +230,33 @@ adminRouter.post(
   }),
 );
 adminRouter.post(
+  '/onboarding/import-customers/preview',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(mappedCustomersSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await previewCustomerImport(req.body));
+  }),
+);
+const previewParams = z.object({ courseId: z.string().uuid(), lessonId: z.string().uuid() });
+catalogRouter.get(
+  '/courses/:courseId/lessons/:lessonId/preview',
+  validate(previewParams, 'params'),
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await getLessonPreview(req.params.courseId, req.params.lessonId));
+  }),
+);
+catalogRouter.get(
+  '/courses/:courseId/lessons/:lessonId/preview/video',
+  validate(previewParams, 'params'),
+  asyncHandler(async (req, res) => {
+    const key = await getLessonPreviewVideoKey(req.params.courseId, req.params.lessonId);
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.sendFile(key, { root: mediaDirPath, dotfiles: 'deny', cacheControl: false });
+  }),
+);
+adminRouter.post(
   '/onboarding/import-customers',
   requirePlatformPermission('INDIVIDUALS_MANAGE'),
   validate(importCustomersSchema),
@@ -254,6 +288,16 @@ adminRouter.post(
   }),
 );
 
+adminRouter.post(
+  '/onboarding/approve-customer',
+  requirePlatformPermission('INDIVIDUALS_MANAGE'),
+  validate(resendActivationSchema),
+  asyncHandler(async (req, res) => {
+    await approveCustomerManually(staff(req).userId, req.body.customerId);
+    res.status(204).send();
+  }),
+);
+
 export const commerceRouter = Router();
 // Public activation endpoint: the buyer sets their password through the emailed
 // link. No staff auth — the hashed single-use token is the authorization.
@@ -264,6 +308,16 @@ commerceRouter.post(
   asyncHandler(async (req, res) => {
     await setActivationPassword(req.body);
     res.status(204).send();
+  }),
+);
+// POST keeps the token out of URLs and request logs.
+commerceRouter.post(
+  '/onboarding/activation-details',
+  individualsEnabledGuard,
+  validate(activationDetailsSchema),
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await getActivationDetails(req.body.token));
   }),
 );
 commerceRouter.use('/catalog', catalogRouter);

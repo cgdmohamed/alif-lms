@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react';
+import { CircleCheck, CircleX, LoaderCircle, Mail } from 'lucide-react';
+import { authCardClass } from './AuthCard';
+import { authSubmitClass } from './AuthField';
 import { storeApi, getCustomerSession, saveCustomerSession } from '../api';
 import { navigate } from '../IndividualsApp';
 import { PublicLink } from '../../public/PublicLink';
@@ -39,13 +42,12 @@ export function VerifyEmailPage({ token }: { token: string }) {
   }, [token]);
 
   return (
-    <div className="mx-auto max-w-md">
-      <div className="rounded-2xl bg-white p-8 text-center shadow-sm">
+    <div className={`${authCardClass} text-center`}>
         {state === 'no-token' ? (
           <>
-            <div className="mb-4 text-5xl">📧</div>
-            <h1 className="text-xl font-bold text-[#1e1b4b]">تأكيد البريد الإلكتروني</h1>
-            <p className="mt-3 text-sm text-[#6c757d]">
+            <Mail className="mx-auto mb-4 size-12 text-indigo-600" aria-hidden />
+            <h1 className="text-2xl font-extrabold text-indigo-950">تأكيد البريد الإلكتروني</h1>
+            <p className="mt-3 text-sm text-slate-500">
               أرسلنا رابط التأكيد إلى بريدك عند التسجيل. اضغط الرابط من بريدك، أو أعد الإرسال:
             </p>
             {getCustomerSession() ? (
@@ -58,7 +60,7 @@ export function VerifyEmailPage({ token }: { token: string }) {
                     .then(() => setMessage('تم إرسال رابط التأكيد.'))
                     .catch((err) => setMessage(err instanceof Error ? err.message : 'تعذر الإرسال.'));
                 }}
-                className="mt-4 rounded-lg bg-[#4f46e5] px-6 py-2 text-sm font-medium text-white"
+                className={`${authSubmitClass} mt-5`}
               >
                 إعادة إرسال الرابط
               </button>
@@ -66,29 +68,28 @@ export function VerifyEmailPage({ token }: { token: string }) {
           </>
         ) : state === 'pending' ? (
           <>
-            <div className="mb-4 text-5xl">⏳</div>
-            <p className="text-sm text-[#6c757d]">جارٍ التحقق من الرابط...</p>
+            <LoaderCircle className="mx-auto mb-4 size-12 text-indigo-600 motion-safe:animate-spin" aria-hidden />
+            <p className="text-sm text-slate-500">جارٍ التحقق من الرابط...</p>
           </>
         ) : state === 'done' ? (
           <>
-            <div className="mb-4 text-5xl">✅</div>
+            <CircleCheck className="mx-auto mb-4 size-12 text-green-600" aria-hidden />
             <p className="text-sm text-[#2b8a3e]">تم تأكيد بريدك بنجاح! جارٍ التوجيه...</p>
           </>
         ) : (
           <>
-            <div className="mb-4 text-5xl">❌</div>
+            <CircleX className="mx-auto mb-4 size-12 text-red-600" aria-hidden />
             <p className="text-sm text-red-600">{message ?? 'رابط غير صالح أو منتهي.'}</p>
             <PublicLink
               href="/individuals/orders"
               rel="nofollow"
-              className="mt-4 inline-block rounded-lg bg-[#4f46e5] px-6 py-2 text-sm font-medium text-white"
+              className={`${authSubmitClass} mt-5`}
             >
               الذهاب لطلباتي
             </PublicLink>
           </>
         )}
         {message && state !== 'error' ? <p className="mt-3 text-sm text-[#4f46e5]">{message}</p> : null}
-      </div>
     </div>
   );
 }
