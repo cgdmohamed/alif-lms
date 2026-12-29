@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { storeApi } from '../api';
 import { navigate } from '../IndividualsApp';
 
@@ -13,7 +13,8 @@ export function ActivationPage({ token }: { token: string }) {
     if (!token) setError('رابط التفعيل غير صالح.');
   }, [token]);
 
-  const submit = async () => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (busy || !token || newPassword.length < 8 || newPassword !== confirmPassword) return;
     setBusy(true);
     setError(null);
@@ -52,9 +53,10 @@ export function ActivationPage({ token }: { token: string }) {
           أنشأ فريق منصة ألف حسابك — اختر كلمة مرور لتفعيله والبدء بالتعلّم.
         </p>
 
-        <div className="mt-6 space-y-4">
+        <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
           <input
             type="password"
+            autoComplete="new-password"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="كلمة المرور (8 أحرف على الأقل)"
@@ -64,6 +66,7 @@ export function ActivationPage({ token }: { token: string }) {
           />
           <input
             type="password"
+            autoComplete="new-password"
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             placeholder="أعد كتابة كلمة المرور"
@@ -76,14 +79,13 @@ export function ActivationPage({ token }: { token: string }) {
           ) : null}
           {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
           <button
-            type="button"
-            onClick={() => void submit()}
+            type="submit"
             disabled={busy || !token || newPassword.length < 8 || newPassword !== confirmPassword}
             className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-sm font-bold text-white disabled:opacity-50"
           >
             {busy ? 'جارٍ التفعيل...' : 'فعّل حسابي'}
           </button>
-        </div>
+        </form>
       </div>
     </div>
   );

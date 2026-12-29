@@ -78,9 +78,9 @@ catalogRouter.get(
   }),
 );
 catalogRouter.get(
-  '/courses/:id',
+  '/courses/:slugOrId',
   asyncHandler(async (req, res) => {
-    res.json(await getPurchasableCourse(req.params.id));
+    res.json(await getPurchasableCourse(req.params.slugOrId));
   }),
 );
 

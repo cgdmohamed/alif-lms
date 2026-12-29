@@ -1,6 +1,7 @@
 import alifLogo from '../../../mobile/assets/images/alif-logo.png';
-import { getCustomerSession } from '../individuals/api';
+import { useCustomerSession } from '../individuals/useCustomerSession';
 import { PublicLink } from './PublicLink';
+import { usePathname } from './usePathname';
 
 const links = [
   { label: 'الرئيسية', href: '/' },
@@ -17,8 +18,10 @@ function isActive(path: string, href: string): boolean {
 }
 
 /** Single shared navigation for every public page, including `/individuals/*`. */
-export function MarketingHeader({ path = typeof window !== 'undefined' ? window.location.pathname : '/' }: { path?: string }) {
-  const session = typeof window !== 'undefined' ? getCustomerSession() : null;
+export function MarketingHeader({ path = '/' }: { path?: string }) {
+  const session = useCustomerSession();
+  // Track client-side navigation too: `/individuals/*` all map to one PublicApp route.
+  const currentPath = usePathname(path);
   return (
     <header className="sticky top-0 z-40 border-b border-[#c7d2fe] bg-white/85 backdrop-blur-md">
       <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
@@ -28,7 +31,7 @@ export function MarketingHeader({ path = typeof window !== 'undefined' ? window.
         </PublicLink>
         <nav aria-label="التنقل الرئيسي" className="order-3 flex w-full flex-wrap items-center justify-center gap-1 text-sm font-medium lg:order-none lg:w-auto">
           {links.map((link) => {
-            const active = isActive(path, link.href);
+            const active = isActive(currentPath, link.href);
             return (
               <PublicLink
                 key={link.href}
@@ -46,9 +49,9 @@ export function MarketingHeader({ path = typeof window !== 'undefined' ? window.
             <PublicLink
               href="/individuals/orders"
               rel="nofollow"
-              aria-current={path === '/individuals/orders' ? 'page' : undefined}
+              aria-current={currentPath === '/individuals/orders' ? 'page' : undefined}
               className={`rounded-lg px-3 py-2 transition-colors ${
-                path === '/individuals/orders'
+                currentPath === '/individuals/orders'
                   ? 'bg-[#eef2ff] text-[#4f46e5]'
                   : 'text-[#312e81] hover:bg-[#eef2ff]'
               }`}

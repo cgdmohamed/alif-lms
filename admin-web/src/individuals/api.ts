@@ -38,6 +38,7 @@ export type LearnerProfile = {
 
 export type StorefrontCourse = {
   id: string;
+  slug: string | null;
   title: string;
   description: string | null;
   coverUrl: string | null;
@@ -85,27 +86,63 @@ export type DirectOrder = {
 };
 
 let session: CustomerSession | null = null;
+let sessionLoaded = false;
+const sessionListeners = new Set<() => void>();
 
-export function getCustomerSession(): CustomerSession | null {
-  if (!session) {
-    try {
-      const raw = localStorage.getItem(SESSION_KEY);
-      session = raw ? (JSON.parse(raw) as CustomerSession) : null;
-    } catch {
-      session = null;
+function readStoredSession(): CustomerSession | null {
+  try {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(SESSION_KEY);
+    return raw ? (JSON.parse(raw) as CustomerSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+function notifySessionListeners(): void {
+  for (const listener of sessionListeners) listener();
+}
+
+function onSessionStorage(event: StorageEvent): void {
+  if (event.key !== SESSION_KEY) return;
+  session = readStoredSession();
+  sessionLoaded = true;
+  notifySessionListeners();
+}
+
+/** Subscribe to login/logout/refresh changes (shared header, footer, pages). */
+export function subscribeCustomerSession(listener: () => void): () => void {
+  if (typeof window !== 'undefined' && sessionListeners.size === 0) {
+    window.addEventListener('storage', onSessionStorage);
+  }
+  sessionListeners.add(listener);
+  return () => {
+    sessionListeners.delete(listener);
+    if (typeof window !== 'undefined' && sessionListeners.size === 0) {
+      window.removeEventListener('storage', onSessionStorage);
     }
+  };
+}
+
+/** Stable snapshot for `useSyncExternalStore` (null during static prerender). */
+export function getCustomerSession(): CustomerSession | null {
+  if (!sessionLoaded) {
+    session = readStoredSession();
+    sessionLoaded = true;
   }
   return session;
 }
 
 export function saveCustomerSession(next: CustomerSession | null): void {
   session = next;
+  sessionLoaded = true;
   try {
     if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
     else localStorage.removeItem(SESSION_KEY);
   } catch {
     // Keep in-memory even if localStorage is unavailable.
   }
+  notifySessionListeners();
 }
 
 async function refreshCustomerSession(): Promise<CustomerSession | null> {

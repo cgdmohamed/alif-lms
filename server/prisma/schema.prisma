@@ -547,6 +547,8 @@ model ClassGroup {
 
 model Course {
   id             String          @id @default(uuid()) @db.Uuid
+  /// Unique human-readable URL slug for the public course page.
+  slug           String?         @unique @db.VarChar(255)
   title          String
   description    String?
   /**
@@ -581,8 +583,19 @@ model Course {
   entitlements      CourseEntitlement[]
   /// Individual (B2C) cash orders for this course (PR-3).
   directOrders      DirectOrder[]
+  slugHistory       CourseSlug[]
 
   @@index([status, createdAt])
+}
+
+/** Previous course slugs kept as 301/redirect aliases when a title changes. */
+model CourseSlug {
+  slug      String   @id @db.VarChar(255)
+  courseId  String   @db.Uuid
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([courseId])
 }
 
 /**

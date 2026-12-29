@@ -12,7 +12,9 @@ import { MarketingHomePage } from './MarketingHomePage';
 import { SchoolsInfoPage } from './SchoolsInfoPage';
 import { loadMarketingConfig, type MarketingConfig } from './marketing';
 import { PublicLink } from './PublicLink';
+import { isCourseDetailPath } from './courseUrl';
 import { PublicPageMeta } from './seo';
+import { usePathname } from './usePathname';
 import { pageMeta } from './pageMeta';
 import { parsePublicRoute, ROUTE_PATHS, type PublicRoute } from './route';
 
@@ -59,11 +61,15 @@ export function MarketingLayout({
 
 /** Renders the page body for a route; the static prerenderer uses the same function. */
 export function MarketingPage({ route, config }: { route: PublicRoute; config: MarketingConfig }) {
+  const pathname = usePathname(ROUTE_PATHS[route]);
   switch (route) {
     case 'storefront':
       return (
         <>
-          <PublicPageMeta {...pageMeta('storefront', config)} />
+          {/* Course detail pages own their indexable head tags (title, canonical, JSON-LD). */}
+          {isCourseDetailPath(pathname) ? null : (
+            <PublicPageMeta {...pageMeta('storefront', config)} path={pathname} />
+          )}
           <IndividualsApp />
         </>
       );

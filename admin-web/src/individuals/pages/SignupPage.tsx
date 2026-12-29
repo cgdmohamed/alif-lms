@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import {
   storeApi, saveCustomerSession,
   type CustomerSession,
@@ -16,7 +16,8 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
 
   const canSubmit = name.trim().length >= 2 && email.trim().length > 3 && password.length >= 8 && termsAccepted;
 
-  const submit = async () => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (busy || !canSubmit) return;
     setBusy(true);
     setError(null);
@@ -43,9 +44,10 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
           سجّل لحسابك لشراء الدورات وإدارة ملفات أبنائك.
         </p>
 
-        <div className="mt-6 space-y-4">
+        <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
           <input
             type="text"
+            autoComplete="name"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="الاسم الكامل"
@@ -54,6 +56,7 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
           />
           <input
             type="email"
+            autoComplete="username"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
@@ -63,6 +66,7 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
           />
           <input
             type="password"
+            autoComplete="new-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             placeholder="كلمة المرور (8 أحرف على الأقل)"
@@ -94,14 +98,13 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
           {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
 
           <button
-            type="button"
-            onClick={() => void submit()}
+            type="submit"
             disabled={busy || !canSubmit}
             className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-lg font-bold text-white transition-colors hover:bg-[#312e81] disabled:opacity-50"
           >
             {busy ? 'جارٍ الإنشاء...' : 'إنشاء الحساب'}
           </button>
-        </div>
+        </form>
 
         <p className="mt-4 text-center text-sm text-[#6c757d]">
           لديك حساب بالفعل؟{' '}

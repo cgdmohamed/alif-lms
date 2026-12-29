@@ -23,22 +23,33 @@ export type PurchasableCourse = {
 /**
  * A course is purchasable only when published, enabled, and fully priced;
  * anything else must never appear in the storefront catalog.
+ * `identifier` accepts the current slug, a previous slug (redirect alias), or a UUID.
  */
-async function findPurchasable(tx: Tx, courseId?: string) {
+async function findPurchasable(tx: Tx, identifier?: string) {
   const where = {
     status: CourseStatus.PUBLISHED,
     directPurchaseEnabled: true,
     directPriceHalalas: { not: null },
     directPeriodMonths: { not: null },
-    ...(courseId ? { id: courseId } : {}),
   };
-  return courseId
-    ? tx.course.findFirst({ where, select: purchasableSelect })
-    : tx.course.findMany({ where, orderBy: { createdAt: 'desc' }, select: purchasableSelect });
+  if (!identifier) {
+    return tx.course.findMany({ where, orderBy: { createdAt: 'desc' }, select: purchasableSelect });
+  }
+  const alias = await tx.courseSlug.findUnique({ where: { slug: identifier }, select: { courseId: true } });
+  const resolvedId = alias?.courseId
+    ?? (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(identifier) ? identifier : null);
+  return tx.course.findFirst({
+    where: {
+      ...where,
+      OR: resolvedId ? [{ slug: identifier }, { id: resolvedId }] : [{ slug: identifier }],
+    },
+    select: purchasableSelect,
+  });
 }
 
 const purchasableSelect = {
   id: true,
+  slug: true,
   title: true,
   description: true,
   coverKey: true,
@@ -53,6 +64,7 @@ const purchasableSelect = {
 
 type PurchasableRow = {
   id: string;
+  slug: string | null;
   title: string;
   description: string | null;
   coverKey: string | null;
@@ -81,6 +93,7 @@ function toStorefrontCourse(course: PurchasableRow, withModules: boolean) {
   );
   return {
     id: course.id,
+    slug: course.slug,
     title: course.title,
     description: course.description,
     coverUrl: course.coverKey ? publicMediaUrl(course.coverKey) : course.coverUrl,
@@ -109,8 +122,8 @@ export async function listPurchasableCourses() {
   return (courses as PurchasableRow[]).map((course) => toStorefrontCourse(course, false));
 }
 
-export async function getPurchasableCourse(courseId: string) {
-  const course = await withSystem((tx) => findPurchasable(tx, courseId));
+export async function getPurchasableCourse(slugOrId: string) {
+  const course = await withSystem((tx) => findPurchasable(tx, slugOrId));
   if (!course) throw notFound('الدورة غير متاحة للشراء المباشر');
   return toStorefrontCourse(course as PurchasableRow, true);
 }

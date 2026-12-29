@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { storeApi } from '../api';
 import { PublicLink } from '../../public/PublicLink';
 
@@ -7,7 +7,8 @@ export function ForgotPasswordPage() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  const submit = async () => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (busy || !email.trim()) return;
     setBusy(true);
     try {
@@ -34,9 +35,10 @@ export function ForgotPasswordPage() {
             إذا كان البريد مسجلاً لدينا فستصلك رسالة برابط إعادة التعيين خلال دقائق.
           </div>
         ) : (
-          <div className="mt-6 space-y-4">
+          <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
             <input
               type="email"
+              autoComplete="username"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="you@example.com"
@@ -45,14 +47,13 @@ export function ForgotPasswordPage() {
               disabled={busy}
             />
             <button
-              type="button"
-              onClick={() => void submit()}
+              type="submit"
               disabled={busy || !email.trim()}
               className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-sm font-bold text-white disabled:opacity-50"
             >
               {busy ? 'جارٍ الإرسال...' : 'إرسال رابط الإعادة'}
             </button>
-          </div>
+          </form>
         )}
 
         <div className="mt-4 text-center">

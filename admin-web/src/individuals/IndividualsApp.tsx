@@ -21,7 +21,7 @@ export function navigate(path: string): void {
 
 type Route =
   | { page: 'catalog' }
-  | { page: 'course'; courseId: string }
+  | { page: 'course'; courseSlug: string }
   | { page: 'signup' }
   | { page: 'login' }
   | { page: 'verify-email'; token: string }
@@ -36,7 +36,12 @@ function parseRoute(): Route {
   const params = new URLSearchParams(window.location.search);
   if (path === '/individuals' || path === '/individuals/') return { page: 'catalog' };
   if (path.startsWith('/individuals/courses/')) {
-    return { page: 'course', courseId: path.split('/')[3] ?? '' };
+    const segment = path.split('/')[3] ?? '';
+    try {
+      return { page: 'course', courseSlug: decodeURIComponent(segment) };
+    } catch {
+      return { page: 'course', courseSlug: segment };
+    }
   }
   if (path === '/individuals/signup') return { page: 'signup' };
   if (path === '/individuals/login') return { page: 'login' };
@@ -66,7 +71,7 @@ export default function IndividualsApp() {
   const page = (() => {
     switch (route.page) {
       case 'catalog': return <CatalogPage />;
-      case 'course': return <CourseDetailPage courseId={route.courseId} />;
+      case 'course': return <CourseDetailPage courseSlug={route.courseSlug} />;
       case 'signup': return <SignupPage onAuth={refreshAuth} />;
       case 'login': return <LoginPage onAuth={refreshAuth} />;
       case 'verify-email': return <VerifyEmailPage token={route.token} />;

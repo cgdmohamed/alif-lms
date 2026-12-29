@@ -90,7 +90,9 @@ export function prerender(distDir: string): void {
     'User-agent: *',
     'Allow: /',
     'Disallow: /admin',
-    'Disallow: /individuals',
+    'Disallow: /individuals/',
+    // Single-course pages are indexable; customer/auth/order routes stay blocked.
+    'Allow: /individuals/courses/',
     `Sitemap: ${origin}/sitemap.xml`,
     '',
   ].join('\n');

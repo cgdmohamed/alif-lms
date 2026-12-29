@@ -1,3 +1,5 @@
+import { isCourseDetailPath } from './courseUrl';
+
 export const MARKETING_ROUTES = [
   { path: '/', priority: '1.0', changefreq: 'weekly' },
   { path: '/for-individuals', priority: '0.9', changefreq: 'weekly' },
@@ -36,7 +38,10 @@ export function absoluteUrl(path: string): string {
 
 export function isNoIndexPath(pathname: string): boolean {
   const path = pathname.replace(/\/$/, '') || '/';
-  if (path === '/individuals' || path.startsWith('/individuals/')) return true;
+  if (path === '/individuals' || path.startsWith('/individuals/')) {
+    // Single-course pages are the only indexable part of the storefront.
+    return !isCourseDetailPath(path);
+  }
   if (path === '/admin' || path.startsWith('/admin/')) return true;
   return false;
 }

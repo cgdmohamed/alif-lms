@@ -1,24 +1,46 @@
 import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
-import { storeApi, getCustomerSession, formatHalalas, storefrontMediaUrl, type StorefrontCourse } from '../api';
+import { storeApi, formatHalalas, storefrontMediaUrl, type StorefrontCourse } from '../api';
 import { navigate } from '../IndividualsApp';
+import { useCustomerSession } from '../useCustomerSession';
 import { PublicLink } from '../../public/PublicLink';
+import { courseMeta } from '../../public/courseMeta';
+import { courseUrl, parseCourseSlug } from '../../public/courseUrl';
+import { PublicPageMeta } from '../../public/seo';
 
-export function CourseDetailPage({ courseId }: { courseId: string }) {
+export function CourseDetailPage({ courseSlug }: { courseSlug: string }) {
   const [course, setCourse] = useState<StorefrontCourse | null>(null);
   const [error, setError] = useState<unknown>(null);
+  const session = useCustomerSession();
 
   useEffect(() => {
     let active = true;
-    storeApi<StorefrontCourse>(`/storefront/catalog/courses/${courseId}`)
-      .then((value) => { if (active) setCourse(value); })
+    setCourse(null);
+    setError(null);
+    storeApi<StorefrontCourse>(`/storefront/catalog/courses/${encodeURIComponent(courseSlug)}`)
+      .then((value) => {
+        if (!active) return;
+        const canonicalSlug = value.slug ?? value.id;
+        // Replace legacy UUID / old-slug URLs with the canonical slug URL in place.
+        if (parseCourseSlug(window.location.pathname) !== canonicalSlug) {
+          window.history.replaceState({}, '', courseUrl(canonicalSlug));
+          window.dispatchEvent(new PopStateEvent('popstate'));
+        }
+        setCourse(value);
+      })
       .catch((err) => { if (active) setError(err); });
     return () => { active = false; };
-  }, [courseId]);
+  }, [courseSlug]);
 
   if (error) {
     return (
       <div className="rounded-xl bg-white p-8 text-center shadow-sm">
+        <PublicPageMeta
+          title="الدورة غير متاحة | ألف المستقبل"
+          description="هذه الدورة غير متاحة للشراء المباشر حالياً."
+          path={window.location.pathname}
+          noIndex
+        />
         <p className="text-lg text-[#6c757d]">هذه الدورة غير متاحة للشراء المباشر.</p>
         <PublicLink
           href="/individuals"
@@ -34,10 +56,12 @@ export function CourseDetailPage({ courseId }: { courseId: string }) {
     return <div className="animate-pulse rounded-xl bg-white p-8 shadow-sm" />;
   }
 
-  const session = getCustomerSession();
+  const canonicalSlug = course.slug ?? course.id;
+  const canonical = Boolean(course.slug) && parseCourseSlug(window.location.pathname) === canonicalSlug;
 
   return (
     <div className="space-y-6">
+      <PublicPageMeta {...courseMeta(course, canonical)} />
       <PublicLink
         href="/individuals"
         className="inline-block text-sm text-[#6c757d] hover:text-[#4f46e5]"

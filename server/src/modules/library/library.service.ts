@@ -37,6 +37,7 @@ import { notifyLiveSessionCreated } from '../notifications/notification.events.j
 import type { AuthContext } from '../../types/auth.js';
 import { publicMediaUrl } from './video-upload.js';
 import { removeStoredCover } from './cover-upload.js';
+import { assignCourseSlug } from '../commerce/course-slug.js';
 import type {
   CreateCategoryInput,
   CreateCourseInput,
@@ -60,6 +61,7 @@ type CourseCoverInput = {
 
 type CatalogCourse = {
   id: string;
+  slug: string | null;
   title: string;
   description: string | null;
   coverUrl: string | null;
@@ -1161,6 +1163,7 @@ export function createCourse(
         directPeriodMonths: input.directPeriodMonths ?? null,
       },
     });
+    await assignCourseSlug(tx, course.id, input.title);
     await replaceCourseCategories(tx, course.id, input.categoryIds);
     await writeAudit(tx, {
       actorId,
@@ -1187,6 +1190,9 @@ export async function updateCourse(courseId: string, input: UpdateCourseInput) {
     }
     const { categoryIds, ...data } = input;
     await tx.course.update({ where: { id: courseId }, data });
+    if (!existing.slug || (input.title && input.title !== existing.title)) {
+      await assignCourseSlug(tx, courseId, input.title ?? existing.title);
+    }
     await replaceCourseCategories(tx, courseId, categoryIds);
     return savedCourse(tx, courseId);
   });

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fix — Individuals storefront login header and Enter key:** The shared public header/footer now subscribe to customer session changes (`useSyncExternalStore`), so logging in, verifying email, token refresh, or logging out immediately updates the header (customer name / "طلباتي" vs. login buttons) without a page reload; the header also tracks client-side path changes within `/individuals/*`. Converted the storefront login, signup, forgot-password, reset-password, and activation forms to real `<form>` elements with `type="submit"` so pressing Enter submits them (matching the admin login form).
+
+- **SEO — Indexable clean-slug course URLs:** Single-course pages moved from `/individuals/courses/<uuid>` to clean Arabic slugs derived from the title (`/individuals/courses/أساسيات-البرمجة`), with a new `Course.slug` column and `CourseSlug` alias table (`20261229000000_course_slugs`, Arabic-aware normalization and backfill). Public catalog lookups accept the current slug, a retained old slug after a title change, or a legacy UUID; the frontend canonicalizes legacy/alias URLs in place via `history.replaceState`. Course pages now own per-course `<title>`, description, canonical, `index,follow` robots, and `Course` / `Offer` / `BreadcrumbList` JSON-LD, while auth, checkout, and orders stay `noindex` in the client, `robots.txt`, and nginx `X-Robots-Tag`. Added `tests/course-slugs.test.ts` and extended `tests/public-routes.test.ts`.
+
 - **PR-9 — Staff-assisted individual onboarding (#41):** Finance staff can now create buyer accounts and learner profiles for customers (no self-signup required). This reuses the existing individual identity, entitlements, cash-order, and email systems.
 
   - **Manual creation** (`POST /storefront/admin/onboarding/create-customer`, `INDIVIDUALS_MANAGE`): Creates an unverified buyer account (no permanent password), one or more learner profiles (up to 10), and optionally a pending cash order (`PENDING_PAYMENT`) and/or manual free-access grants (`MANUAL`, separate from orders). Staff never set a password and never mark an email as verified.

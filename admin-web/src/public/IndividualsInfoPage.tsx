@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { formatHalalas, storeApi, type StorefrontCourse } from '../individuals/api';
 import type { MarketingConfig } from './marketing';
 import { PublicLink } from './PublicLink';
+import { courseUrl } from './courseUrl';
 import { PublicPageMeta } from './seo';
 import { pageMeta } from './pageMeta';
 import { MarketingCtaBand, MarketingImage, WhyAlifBento } from './MarketingSections';
@@ -99,7 +100,7 @@ export function IndividualsInfoPage({ config }: { config: MarketingConfig }) {
             {courses.slice(0, 3).map((course) => (
               <PublicLink
                 key={course.id}
-                href={`/individuals/courses/${course.id}`}
+                href={courseUrl(course.slug ?? course.id)}
                 className="rounded-2xl border border-[#c7d2fe] bg-white p-5 text-right shadow-sm transition-all hover:shadow-md"
               >
                 {course.coverUrl ? (

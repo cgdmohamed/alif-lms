@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type FormEvent } from 'react';
 import { storeApi } from '../api';
 import { navigate } from '../IndividualsApp';
 
@@ -7,7 +7,8 @@ export function ResetPasswordPage({ token }: { token: string }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const submit = async () => {
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     if (busy || !token || newPassword.length < 8) return;
     setBusy(true);
     setError(null);
@@ -28,9 +29,10 @@ export function ResetPasswordPage({ token }: { token: string }) {
       <div className="rounded-2xl bg-white p-8 shadow-sm">
         <h1 className="text-center text-xl font-bold text-[#1e1b4b]">تعيين كلمة مرور جديدة</h1>
 
-        <div className="mt-6 space-y-4">
+        <form className="mt-6 space-y-4" onSubmit={(event) => void submit(event)}>
           <input
             type="password"
+            autoComplete="new-password"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             placeholder="كلمة المرور الجديدة (8 أحرف على الأقل)"
@@ -40,14 +42,13 @@ export function ResetPasswordPage({ token }: { token: string }) {
           />
           {error ? <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p> : null}
           <button
-            type="button"
-            onClick={() => void submit()}
+            type="submit"
             disabled={busy || !token || newPassword.length < 8}
             className="w-full rounded-xl bg-[#4f46e5] py-3 text-center text-sm font-bold text-white disabled:opacity-50"
           >
             {busy ? 'جارٍ الحفظ...' : 'حفظ كلمة المرور'}
           </button>
-        </div>
+        </form>
       </div>
     </div>
   );

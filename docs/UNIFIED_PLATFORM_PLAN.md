@@ -291,7 +291,7 @@ Finance staff (INDIVIDUALS_MANAGE, Individuals workspace)
 
 ## 7. API contracts (v3.2)
 
-**Public:** `GET /storefront/catalog/courses` · `GET /storefront/catalog/courses/:id` (safe DTO: title, description, cover via existing signed access, module/lesson counts, duration, price + VAT, period — no content keys, no `answerSpec`, no live ids).
+**Public:** `GET /storefront/catalog/courses` · `GET /storefront/catalog/courses/:slugOrId` (safe DTO: `slug`, title, description, cover via existing signed access, module/lesson counts, duration, price + VAT, period — no content keys, no `answerSpec`, no live ids; accepts current slug, old slug alias, or UUID).
 **Customer (web, `scope:'customer'`):** `POST /storefront/auth/{signup,login,refresh,logout,verify-email,resend-verification,forgot-password,reset-password}` · `GET /storefront/me` · `GET|POST|PATCH /storefront/me/learner-profiles` · `POST /storefront/orders` · `POST /storefront/orders/renewal` · `GET /storefront/orders[/:id]` · `GET /storefront/orders/:id/invoice.pdf` (PAID only).
 **Individual mobile:** `POST /auth/individual/login` → `{ customerSession, profiles[] }` · `POST /auth/individual/select-profile` → learner `SessionDto`. Refresh/logout reuse existing endpoints (context preserved, §3.2).
 **Admin (`INDIVIDUALS_*`):** `GET /storefront/admin/orders` (+filters: status/date/search) · `GET .../orders/:id` · `POST .../orders/:id/{confirm-payment,cancel,refund,revoke-access}` · `POST .../entitlements/manual-grant` · `GET .../learners` (profiles + entitlements + access state).

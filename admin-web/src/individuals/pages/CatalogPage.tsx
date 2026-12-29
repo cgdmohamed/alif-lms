@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { storeApi, formatHalalas, storefrontMediaUrl, type StorefrontCourse } from '../api';
 import { PublicLink } from '../../public/PublicLink';
+import { courseUrl } from '../../public/courseUrl';
 
 export function CatalogPage() {
   const [courses, setCourses] = useState<StorefrontCourse[] | null>(null);
@@ -54,7 +55,7 @@ export function CatalogPage() {
           {courses.map((course) => (
             <PublicLink
               key={course.id}
-              href={`/individuals/courses/${course.id}`}
+              href={courseUrl(course.slug ?? course.id)}
               className="group rounded-xl border border-[#c7d2fe] bg-white p-6 text-right shadow-sm transition-all hover:shadow-md"
             >
               {storefrontMediaUrl(course.coverUrl) ? (

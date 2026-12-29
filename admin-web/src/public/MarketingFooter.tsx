@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Mail, MapPin, Phone } from 'lucide-react';
 import alifLogo from '../../../mobile/assets/images/alif-logo.png';
-import { getCustomerSession } from '../individuals/api';
+import { useCustomerSession } from '../individuals/useCustomerSession';
 import type { MarketingConfig } from './marketing';
 import { MarketingRichText } from './MarketingRichText';
 import { PublicLink } from './PublicLink';
@@ -41,7 +41,7 @@ function SocialIcon({ href, label, icon }: { href: string; label: string; icon: 
 
 /** Single shared footer for every public page, including `/individuals/*`. */
 export function MarketingFooter({ links, appDownload }: { links?: MarketingConfig['footer']; appDownload?: MarketingConfig['appDownload'] }) {
-  const session = typeof window !== 'undefined' ? getCustomerSession() : null;
+  const session = useCustomerSession();
   const social = links ?? {
     bio: '',
     contact: { phone: '', email: '', address: '' },
