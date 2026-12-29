@@ -58,7 +58,7 @@ export function DesignLab({ onClose }: { onClose: () => void }) {
       <AchievementArtwork celebrate={value === 100} />
     </View>
     <LabeledInput label="حقل تجريبي" value={input} onChangeText={setInput} />
-    <MatchingControl left={['أ', 'ب']} right={['١', '٢']} pairs={pairs} onChange={setPairs} />
+    <MatchingControl left={['أ', 'ب']} right={[(1).toLocaleString(), (2).toLocaleString()]} pairs={pairs} onChange={setPairs} />
     <OrderingControl items={['التخطيط', 'التنفيذ', 'التقييم']} ordered={ordered} onChange={setOrdered} />
     <View style={{ height: space.xl }} />
     <BottomSheet visible={activityOpen} title="النشاط المباشر" close={() => setActivityOpen(false)} fullWidth>

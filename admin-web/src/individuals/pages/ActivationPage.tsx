@@ -57,7 +57,7 @@ export function ActivationPage({ token }: { token: string }) {
             type="password"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
-            placeholder="كلمة المرور (٨ أحرف على الأقل)"
+            placeholder="كلمة المرور (8 أحرف على الأقل)"
             dir="ltr"
             className="w-full rounded-xl border border-[#c7d2fe] bg-white px-4 py-3 text-[#1e1b4b] outline-none focus:border-[#4f46e5]"
             disabled={busy || !token}

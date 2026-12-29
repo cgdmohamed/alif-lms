@@ -195,5 +195,5 @@ export async function storeDownload(path: string): Promise<Blob> {
 }
 
 export function formatHalalas(halalas: number): string {
-  return `${(halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+  return `${(halalas / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
 }

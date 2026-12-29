@@ -53,14 +53,14 @@ const CSV_TEMPLATE = `customer_name,customer_email,learner_name,grade,course_id,
 
 function formatDate(value: string | null): string {
   if (!value) return '—';
-  return new Date(value).toLocaleDateString('ar-SA');
+  return new Date(value).toLocaleDateString();
 }
 function formatDateTime(value: string | null): string {
   if (!value) return '—';
-  return new Date(value).toLocaleString('ar-SA');
+  return new Date(value).toLocaleString();
 }
 function formatSar(halalas: number): string {
-  return (halalas / 100).toLocaleString('ar-SA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س';
+  return (halalas / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ر.س';
 }
 
 const STATUS_LABEL: Record<string, string> = {

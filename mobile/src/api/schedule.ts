@@ -30,37 +30,36 @@ export function scheduleBadge(value: string): { dayNumber: number; monthName: st
   return { dayNumber: date.getDate(), monthName: MONTHS[date.getMonth()] };
 }
 
-/** 24-hour clock with ASCII digits. */
+/** Time follows the device locale and clock preference. */
 export function formatTime(value: string): string {
-  return new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  return new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
 }
 
-/** 12-hour clock with ASCII digits and an Arabic ص/م marker, for schedule cards. */
+/** Time follows the device locale and numbering system, for schedule cards. */
 export function formatScheduleTime(value: string): string {
-  const date = new Date(value);
-  const hours = date.getHours();
-  const marker = hours >= 12 ? 'م' : 'ص';
-  const twelveHour = hours % 12 || 12;
-  return `${twelveHour}:${String(date.getMinutes()).padStart(2, '0')} ${marker}`;
+  return new Date(value).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 }
 
-/** dd-mm-yyyy with a 12-hour time, independent of the device locale. */
+/** Date and time follow the device locale. */
 export function formatScheduleDateTime(value: string): string {
-  const date = new Date(value);
-  const day = String(date.getDate()).padStart(2, '0');
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  return `${day}-${month}-${date.getFullYear()}، ${formatScheduleTime(value)}`;
+  return new Date(value).toLocaleString(undefined, {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
 }
 
-/** Human-readable duration from real seconds, with ASCII digits. */
+/** Human-readable duration from real seconds, with device-locale digits. */
 export function formatDurationSeconds(seconds?: number | null): string {
   if (!seconds || seconds <= 0) return '—';
   const totalMinutes = Math.round(seconds / 60);
-  if (totalMinutes < 1) return `${Math.round(seconds)} ث`;
-  if (totalMinutes < 60) return `${totalMinutes} د`;
+  if (totalMinutes < 1) return `${Math.round(seconds).toLocaleString()} ث`;
+  if (totalMinutes < 60) return `${totalMinutes.toLocaleString()} د`;
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
-  return minutes ? `${hours} س ${minutes} د` : `${hours} س`;
+  return minutes ? `${hours.toLocaleString()} س ${minutes.toLocaleString()} د` : `${hours.toLocaleString()} س`;
 }
 
 /** Seven days from Saturday of the week containing `anchor`. */

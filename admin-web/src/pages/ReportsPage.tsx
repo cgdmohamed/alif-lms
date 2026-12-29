@@ -71,7 +71,7 @@ const emptyResult = (kind: ReportKind): ReportResult => ({
   totalPages: 1,
 });
 
-const numberFormat = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
+const numberFormat = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 });
 
 function display(value: ReportValue): string {
   if (value === null || value === '') return '—';

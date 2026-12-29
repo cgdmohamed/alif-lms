@@ -220,7 +220,7 @@ export function OverviewPage({
           title="الحالة التشغيلية"
           description={
             monitoring
-              ? `آخر تحديث: ${new Date(monitoring.timestamp).toLocaleTimeString('ar')} · فحص الجدولة كل ${Math.round(monitoring.scheduler.intervalMs / 1000)} ثانية`
+              ? `آخر تحديث: ${new Date(monitoring.timestamp).toLocaleTimeString()} · فحص الجدولة كل ${Math.round(monitoring.scheduler.intervalMs / 1000).toLocaleString()} ثانية`
               : undefined
           }
         >

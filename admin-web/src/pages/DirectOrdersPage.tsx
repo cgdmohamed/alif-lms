@@ -83,11 +83,11 @@ type CourseOption = {
 };
 
 function formatSar(halalas: number): string {
-  return `${(halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
+  return `${(halalas / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ر.س`;
 }
 
 function formatDate(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString('ar-SA') : '—';
+  return value ? new Date(value).toLocaleDateString() : '—';
 }
 
 export function DirectOrdersPage() {

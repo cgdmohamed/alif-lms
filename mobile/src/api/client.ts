@@ -281,13 +281,12 @@ export function unsubscribeExpoPush(token: string): Promise<{ revoked: boolean }
   });
 }
 
-/** Gregorian date/time with ASCII digits (0123456789), independent of device locale. */
+/** Date/time follows the device locale, numbering system, and clock preference. */
 export const formatDate = (value: string): string =>
-  new Intl.DateTimeFormat('en-GB', {
+  new Intl.DateTimeFormat(undefined, {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
   }).format(new Date(value));

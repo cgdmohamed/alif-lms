@@ -189,7 +189,7 @@ export function LoginScreen() {
                   invalid={Boolean(error)}
                 />
                 <Text style={localStyles.helper}>
-                  الرمز مكوّن من ALF ثم ٨ أحرف. يمكنك لصقه أو كتابته بحروف صغيرة أو بمسافات.
+                  الرمز مكوّن من ALF ثم {(8).toLocaleString()} أحرف. يمكنك لصقه أو كتابته بحروف صغيرة أو بمسافات.
                 </Text>
               </>
             ) : (

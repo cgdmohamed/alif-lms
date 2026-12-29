@@ -183,7 +183,7 @@ export function MyOrdersPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-xs text-[#6c757d]">
                           {order.status === 'PAID'
-                            ? `حتى ${new Date(seat.accessExpiresAt).toLocaleDateString('ar-SA')}`
+                            ? `حتى ${new Date(seat.accessExpiresAt).toLocaleDateString()}`
                             : '—'}
                         </span>
                         {order.status === 'PAID' ? (

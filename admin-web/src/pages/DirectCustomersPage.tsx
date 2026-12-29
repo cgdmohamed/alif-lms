@@ -23,7 +23,7 @@ const CSV_TEMPLATE = `customer_name,customer_email,learner_name,grade,course_id,
 
 function formatDate(value: string | null): string {
   if (!value) return '—';
-  return new Date(value).toLocaleDateString('ar-SA');
+  return new Date(value).toLocaleDateString();
 }
 
 export function DirectCustomersPage() {

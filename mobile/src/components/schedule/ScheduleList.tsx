@@ -68,7 +68,7 @@ export function ScheduleCard({ entry }: { entry: ScheduleEntry }) {
       <View style={localStyles.content} pointerEvents={entry.onPress ? 'none' : 'box-none'}>
         <View {...rtlViewProps} style={[localStyles.head, stackedHead && localStyles.headStacked]}>
           <View style={localStyles.dateBadge} accessible={false}>
-            <Text style={localStyles.badgeDay} numberOfLines={1}>{entry.dayNumber}</Text>
+            <Text style={localStyles.badgeDay} numberOfLines={1}>{entry.dayNumber.toLocaleString()}</Text>
             <Text style={localStyles.badgeMonth} numberOfLines={1}>{entry.monthName}</Text>
           </View>
           <View style={[localStyles.headCopy, stackedHead && localStyles.headCopyStacked]}>

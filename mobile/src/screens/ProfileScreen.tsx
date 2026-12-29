@@ -442,7 +442,7 @@ export function ProfileScreen() {
                       <View {...rtlViewProps} style={localStyles.statGrid}>
                         <Stat label="بنود تقييم مسجّلة" value={profile.summary.quizAttempts} />
                         <Stat label="تسليمات" value={profile.summary.submissions} />
-                        <Stat label="الحضور ضمن آخر ٢٠ لقاءً" value={profile.summary.attendedSessions} primary />
+                         <Stat label={`الحضور ضمن آخر ${(20).toLocaleString()} لقاءً`} value={profile.summary.attendedSessions} primary />
                       </View>
                     </View>
                   </View>

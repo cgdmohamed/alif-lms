@@ -12,13 +12,13 @@ const listeners = new Set<(now: number) => void>();
 let ticker: ReturnType<typeof setInterval> | null = null;
 
 function countLabel(count: number, one: string, two: string, many: string): string {
-  if (count === 1) return `${count} ${one}`;
-  if (count === 2) return `${count} ${two}`;
-  return `${count} ${many}`;
+  if (count === 1) return `${count.toLocaleString()} ${one}`;
+  if (count === 2) return `${count.toLocaleString()} ${two}`;
+  return `${count.toLocaleString()} ${many}`;
 }
 
 function absoluteLabel(date: Date): string {
-  return date.toLocaleString('ar-EG', {
+  return date.toLocaleString(undefined, {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
@@ -43,7 +43,7 @@ function relativeLabel(createdAt: string, now: number): { short: string; full: s
   const days = Math.floor(elapsed / DAY);
   if (days < 7) return { short: `قبل ${countLabel(days, 'يوم', 'يومين', 'أيام')}`, full };
   return {
-    short: date.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long' }),
+    short: date.toLocaleDateString(undefined, { day: 'numeric', month: 'long' }),
     full,
   };
 }

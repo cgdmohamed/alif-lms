@@ -290,7 +290,7 @@ export function AssignmentsPanel({ schoolId }: Props) {
                   <TableCell>
                     {assignment.dueAt ? (
                       <span dir="ltr" className="tabular-nums">
-                        {new Date(assignment.dueAt).toLocaleDateString('ar-SA-u-nu-latn')}
+                        {new Date(assignment.dueAt).toLocaleDateString()}
                       </span>
                     ) : (
                       '—'

@@ -522,15 +522,15 @@ export const courseRunsApi = {
 };
 
 export const sarToHalalas = (sar: string | number): number => Math.round(Number(sar) * 100);
-/** Grouped digits keep invoice-scale amounts readable at a glance. */
+/** Grouped amounts use the viewer's locale and numbering system. */
 export const formatSar = (halalas: number): string =>
-  `${new Intl.NumberFormat('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(halalas / 100)} ر.س`;
-/** Arabic labels with ASCII digits (0123456789) on every locale. */
+  `${new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(halalas / 100)} ر.س`;
+/** Dates use the viewer's locale and numbering system. */
 export const formatDate = (value?: string): string =>
   value
-    ? new Date(value).toLocaleString('ar-SA-u-nu-latn', { dateStyle: 'medium', timeStyle: 'short' })
+    ? new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
     : '—';
 
-/** 24-hour clock with ASCII digits for timetable rows. */
+/** Timetable rows use the viewer's locale and clock preference. */
 export const formatTime = (value: string): string =>
-  new Date(value).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });

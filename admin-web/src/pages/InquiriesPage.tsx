@@ -53,7 +53,7 @@ export function InquiriesPage() {
       </div>
       {error ? <p role="alert" className="rounded-lg bg-red-50 p-3 text-red-700">{error}</p> : null}
       {!items.length ? <Card><p className="text-sm text-muted-foreground">لا توجد طلبات تواصل بعد.</p></Card> : items.map((item) => (
-        <Card key={item.id} title={item.name} subtitle={`${item.audience === 'SCHOOL' ? 'مدرسة' : 'فرد'} · ${new Date(item.createdAt).toLocaleString('ar-SA')}`} actions={
+        <Card key={item.id} title={item.name} subtitle={`${item.audience === 'SCHOOL' ? 'مدرسة' : 'فرد'} · ${new Date(item.createdAt).toLocaleString()}`} actions={
           <Badge variant={item.status === 'NEW' ? 'default' : 'secondary'}>{item.status === 'NEW' ? 'جديد' : item.status === 'REVIEWED' ? 'تمت المراجعة' : 'مغلق'}</Badge>
         }>
           <div className="space-y-3 text-sm">
