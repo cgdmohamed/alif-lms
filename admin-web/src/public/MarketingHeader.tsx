@@ -25,7 +25,7 @@ export function MarketingHeader() {
       <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
         <button type="button" onClick={() => navigate('/')} className="flex items-center gap-3">
           <img src={alifLogo} alt="ألف" className="h-9 w-9 rounded-lg object-contain" />
-          <span className="text-lg font-bold text-[#312e81]">ألف للتعلّم</span>
+          <span className="text-lg font-bold text-[#312e81]">ألف المستقبل</span>
         </button>
         <nav aria-label="التنقل الرئيسي" className="order-3 flex w-full flex-wrap items-center justify-center gap-1 text-sm font-medium lg:order-none lg:w-auto">
           {links.map((link) => {
