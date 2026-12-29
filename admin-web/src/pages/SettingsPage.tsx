@@ -324,7 +324,7 @@ export function SettingsPage() {
           </Button>
           <Button variant="outline" disabled={busy || !config} onClick={() => void reset()}>
             <RotateCcw aria-hidden="true" className="h-4 w-4" />
-            استعادة الافتراضي
+            استعادة الإعدادات الافتراضية
           </Button>
         </div>
       </div>
@@ -344,15 +344,15 @@ export function SettingsPage() {
             <TabsTrigger value="individuals">الأفراد</TabsTrigger>
             <TabsTrigger value="schools">المدارس</TabsTrigger>
             <TabsTrigger value="apps">التطبيقات</TabsTrigger>
-            <TabsTrigger value="finalCta">الدعوة النهائية</TabsTrigger>
+            <TabsTrigger value="finalCta">أزرار نهاية الصفحة</TabsTrigger>
             <TabsTrigger value="about">من نحن</TabsTrigger>
             <TabsTrigger value="faq">الأسئلة الشائعة</TabsTrigger>
-            <TabsTrigger value="footer">التذييل</TabsTrigger>
+            <TabsTrigger value="footer">أسفل الموقع</TabsTrigger>
             <TabsTrigger value="legal">الصفحات القانونية</TabsTrigger>
           </TabsList>
 
           <TabsContent value="home" className="space-y-5">
-          <Card title="الواجهة الرئيسية (Hero)" subtitle="الخلفية الكاملة (صورة أو فيديو) والعنوان وأزرار البداية">
+          <Card title="أعلى الصفحة الرئيسية" subtitle="الخلفية والعنوان والأزرار التي تظهر أولاً">
             <div className="space-y-3">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="العنوان العلوي (اختياري)">
@@ -383,7 +383,7 @@ export function SettingsPage() {
                 label="خلفية الواجهة الرئيسية (صورة أو فيديو)"
                 accept="image/*,video/*"
                 value={config.hero.videoUrl ?? config.hero.imageUrl}
-                hint="تُملأ الشاشة بالكامل ويُوسَّط النص فوقها مع طبقة حماية للقراءة. الفيديو يعمل تلقائياً وبصمت وبتكرار."
+                hint="تظهر الخلفية خلف العنوان. يُشغّل الفيديو تلقائياً دون صوت ويتكرر."
                 onChange={(url) => {
                   const isVideo = isVideoUrl(url);
                   setConfig({
@@ -435,7 +435,7 @@ export function SettingsPage() {
 
           </TabsContent>
           <TabsContent value="partners">
-            <Card title="شعارات الشركاء" subtitle="صفّان متحركان باتجاهين متعاكسين بعد الواجهة الرئيسية. لا يظهر القسم دون شعارات مرفوعة.">
+            <Card title="شعارات الشركاء" subtitle="تظهر الشعارات أسفل مقدمة الصفحة. يختفي القسم إذا لم تضف شعارات.">
               <div className="space-y-5">
                 <Field label="عنوان القسم">
                   <Input value={config.partners.title} onChange={(event) => setConfig((current) => current && ({
@@ -478,7 +478,7 @@ export function SettingsPage() {
             </Card>
           </TabsContent>
           <TabsContent value="showcase">
-            <Card title="أقسام العرض" subtitle="نص وصورة جهاز في عمودين. اختر جهة الصورة ورتّب الأقسام؛ تُعرض لقطات الشاشة كما رُفعت دون إطار جهاز إضافي.">
+            <Card title="أقسام العرض" subtitle="أضف نصاً وصورة لكل قسم، ثم اختر موضع الصورة وترتيب الأقسام.">
               <div className="space-y-5">
                 {config.showcaseSections.map((section, index) => (
                   <div key={index} className="space-y-4 rounded-xl border p-4">
@@ -604,10 +604,10 @@ export function SettingsPage() {
           </TabsContent>
 
           <TabsContent value="finalCta">
-          <Card title="الدعوة النهائية" subtitle="الشريط الأخير في الصفحة الرئيسية قبل التذييل">
+          <Card title="أزرار نهاية الصفحة" subtitle="العنوان والنص والأزرار في نهاية الصفحة الرئيسية">
             <div className="space-y-4">
               <Field label="العنوان"><Input value={config.finalCta.title} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, title: e.target.value } })} /></Field>
-              <Field label="الوصف"><RichTextEditor value={config.finalCta.subtitle} onChange={(subtitle) => setConfig({ ...config, finalCta: { ...config.finalCta, subtitle } })} placeholder="وصف الدعوة النهائية..." /></Field>
+              <Field label="الوصف"><RichTextEditor value={config.finalCta.subtitle} onChange={(subtitle) => setConfig({ ...config, finalCta: { ...config.finalCta, subtitle } })} placeholder="نص يظهر فوق الأزرار" /></Field>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="نص الزر الأساسي"><Input value={config.finalCta.primaryCta.label} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, primaryCta: { ...config.finalCta.primaryCta, label: e.target.value } } })} /></Field>
                 <Field label="رابط الزر الأساسي"><Input dir="ltr" value={config.finalCta.primaryCta.href} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, primaryCta: { ...config.finalCta.primaryCta, href: e.target.value } } })} /></Field>
@@ -619,9 +619,9 @@ export function SettingsPage() {
           </TabsContent>
 
           <TabsContent value="footer">
-          <Card title="التذييل" subtitle="نبذة المنصة وروابط التواصل ومجموعات الروابط في جميع الصفحات العامة">
+          <Card title="أسفل الموقع" subtitle="نبذة المنصة وروابطها في جميع الصفحات العامة">
             <div className="space-y-4">
-              <Field label="نبذة أسفل الشعار" hint="وصف قصير يظهر بعد شعار ألف في التذييل">
+              <Field label="نبذة أسفل الشعار">
                 <RichTextEditor
                   value={config.footer.bio}
                   onChange={(bio) => setConfig({ ...config, footer: { ...config.footer, bio } })}
@@ -677,16 +677,16 @@ export function SettingsPage() {
           </TabsContent>
 
           <TabsContent value="legal">
-          <Card title="الصفحات القانونية" subtitle="محتوى روابط الشروط والأحكام وسياسة الخصوصية في التذييل">
+          <Card title="الصفحات القانونية" subtitle="الشروط والأحكام وسياسة الخصوصية">
             <div className="space-y-4">
-              <Field label="الشروط والأحكام" hint="يُعرض النص بتنسيقه في /terms. اتركه فارغاً حتى يعتمد النص القانوني.">
+              <Field label="الشروط والأحكام" hint="اترك الحقل فارغاً حتى يُعتمد النص.">
                 <RichTextEditor
                   value={config.legal.terms}
                   onChange={(terms) => setConfig({ ...config, legal: { ...config.legal, terms } })}
                   placeholder="نص الشروط والأحكام المعتمد..."
                 />
               </Field>
-              <Field label="سياسة الخصوصية" hint="يُعرض النص بتنسيقه في /privacy. اتركه فارغاً حتى يعتمد النص القانوني.">
+              <Field label="سياسة الخصوصية" hint="اترك الحقل فارغاً حتى يُعتمد النص.">
                 <RichTextEditor
                   value={config.legal.privacy}
                   onChange={(privacy) => setConfig({ ...config, legal: { ...config.legal, privacy } })}
@@ -714,7 +714,7 @@ export function SettingsPage() {
           </TabsContent>
 
           <TabsContent value="faq">
-          <Card title="الأسئلة الشائعة" subtitle="تُعرض حسب المجموعة في /faq">
+          <Card title="الأسئلة الشائعة" subtitle="تظهر الأسئلة مرتّبة حسب المجموعة.">
             <div className="space-y-4">
               <Field label="عنوان صفحة الأسئلة"><Input value={config.faqTitle} onChange={(e) => setConfig({ ...config, faqTitle: e.target.value })} /></Field>
               <Field label="وصف تمهيدي (اختياري)"><RichTextEditor value={config.faqSubtitle} onChange={(faqSubtitle) => setConfig({ ...config, faqSubtitle })} placeholder="وصف قصير تحت العنوان..." /></Field>

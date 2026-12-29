@@ -53,7 +53,7 @@ export function MarketingFooter({ links, appDownload }: { links?: MarketingConfi
   const groups = social.linkGroups?.length ? social.linkGroups : [];
   return (
     <footer className="border-t border-[#c7d2fe] bg-white">
-      <div className="mx-auto w-full max-w-6xl px-4 py-8">
+      <div className="mx-auto w-full max-w-[90rem] px-4 py-8">
         <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,0.9fr)] lg:gap-10">
           <div className="min-w-0 max-w-md">
             <div className="flex items-center gap-3">

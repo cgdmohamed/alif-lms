@@ -316,7 +316,7 @@ export function AnnouncementsPage() {
       />
       <Card
         title={editingId ? 'تعديل إعلان مجدول' : 'إعلان جديد'}
-        subtitle="يُرسل الإعلان فوراً أو يُجدَّل، ويُحفظ لكل مستلم إشعار واحد قابل للقراءة."
+        subtitle="أرسل الإعلان الآن أو حدّد موعداً لإرساله."
       >
         <form onSubmit={submit} className="space-y-4">
           <div className="grid gap-3 md:grid-cols-2">
@@ -454,7 +454,7 @@ export function AnnouncementsPage() {
 
       <Card
         title="سجل الإعلانات"
-        subtitle="التسليم والقراءة محسوبان من إشعارات المستلمين نفسها."
+        subtitle="تابع وصول الإعلانات وعدد القراءات."
         actions={
           <div className="flex flex-wrap items-end gap-3">
             {isOwner && (

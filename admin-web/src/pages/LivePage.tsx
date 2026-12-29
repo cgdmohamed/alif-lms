@@ -701,7 +701,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
             ) : (
               <Field
                 label="المحاضر من المنصة"
-                hint="اختر من طاقم المنصة؛ لا حاجة لإدخال أي معرّف يدوياً"
+                hint="اختر محاضراً من القائمة."
               >
                 <SearchableSelect
                   required
@@ -728,7 +728,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
             )}
             <Field
               label="الموعد"
-              hint="يحجز اللقاء المدة المحددة بالكامل؛ لا يمكن تعارضه مع لقاء آخر للمحاضر أو للمدرسة."
+              hint="اختر وقتاً لا يتداخل مع لقاء آخر للمحاضر أو للمدرسة."
             >
               <Input
                 required
@@ -751,7 +751,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
               />
             </Field>
             <ErrorBanner error={createError} />
-            <Field label="استثناء لنمط المدرسة" hint="لأدمن المدرسة أو مدير المنصة فقط">
+            <Field label="تقديم هذا اللقاء بطريقة مختلفة" hint="لمدير المدرسة أو مدير المنصة فقط">
               <Input
                 type="checkbox"
                 checked={form.deliveryException}

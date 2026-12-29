@@ -24,7 +24,7 @@ export function MarketingHeader({ path = '/' }: { path?: string }) {
   const currentPath = usePathname(path);
   return (
     <header className="sticky top-0 z-40 border-b border-[#c7d2fe] bg-white/85 backdrop-blur-md">
-      <div className="mx-auto flex min-h-16 w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-3">
+      <div className="mx-auto flex min-h-16 w-full max-w-[90rem] flex-wrap items-center justify-between gap-2 px-4 py-3">
         <PublicLink href="/" className="flex items-center gap-3" aria-label="الصفحة الرئيسية لألف المستقبل">
           <img src={alifLogo} alt="شعار ألف المستقبل" width="36" height="36" className="h-9 w-9 rounded-lg object-contain" />
           <span className="text-lg font-bold text-[#312e81]">ألف المستقبل</span>

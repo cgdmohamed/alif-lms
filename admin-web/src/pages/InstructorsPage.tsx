@@ -224,7 +224,7 @@ export function InstructorsPage({ onProfile }: { onProfile: (id: string, name: s
     <div className="page-stack">
       <PageHeader
         title="المحاضرون"
-        description="دليل محاضري المنصة وتخصصاتهم وأوقات متاحهم وسجل تعييناتهم."
+        description="المحاضرون وتخصصاتهم وأوقات توفّرهم."
         actions={
           <Button type="button" disabled={!canCreate} onClick={openCreate}>
             <Plus className="size-4" aria-hidden />

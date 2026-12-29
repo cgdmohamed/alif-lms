@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
+  CourseStatus,
   InvoiceStatus,
   LicenseStatus,
   MembershipRole,
   PaymentApprovalStatus,
+  SchoolStatus,
 } from '@prisma/client';
 import { env } from '../../env.js';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
@@ -16,12 +18,15 @@ import {
 import { writeAudit } from '../../utils/audit.js';
 import { toCsv } from '../../utils/csv.js';
 import type {
+  complimentaryGrantSchema,
+  complimentaryUpdateSchema,
   CreateOfferInput,
   RecordInstallmentInput,
   StatementQuery,
 } from './billing.schemas.js';
+import type { output } from 'zod';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
-import { evaluateCourseAccess } from './license-access.service.js';
+import { evaluateCourseAccess, listEffectiveStudentIds, lockSeatSlot } from './license-access.service.js';
 import {
   notifyInvoiceIssued,
   notifyLicenseStatusChanged,
@@ -274,6 +279,9 @@ async function activateLicensesIfPaidTx(
   const pending = licenses.filter((license) => license.status !== LicenseStatus.ACTIVE);
   if (pending.length === 0) return { activated: false, licenses };
 
+  for (const courseId of [...new Set(pending.map((license) => license.courseId))].sort()) {
+    await lockSeatSlot(tx, invoice.schoolId, courseId);
+  }
   const contractIds = licenses
     .map((license) => license.contractId)
     .filter((id): id is string => Boolean(id));
@@ -293,6 +301,14 @@ async function activateLicensesIfPaidTx(
     await tx.license.update({
       where: { id: license.id },
       data: { status: LicenseStatus.ACTIVE, activatedAt: now, expiresAt },
+    });
+    // The paid license takes over access without combining the two seat limits.
+    await tx.license.updateMany({
+      where: {
+        schoolId: license.schoolId, courseId: license.courseId, complimentary: true,
+        status: LicenseStatus.ACTIVE, expiresAt: { gt: now },
+      },
+      data: { status: LicenseStatus.EXPIRED, expiresAt: now },
     });
   }
   await writeAudit(tx, {
@@ -574,6 +590,70 @@ export function listLicenses(ctx: DbContext, schoolId: string | undefined, pagin
       tx.license.count({ where }),
     ]);
     return paginate(rows, total, paging);
+  });
+}
+
+export function grantComplimentaryLicense(input: output<typeof complimentaryGrantSchema>, actorId: string) {
+  return withSystem(async (tx) => {
+    const { schoolId, courseId, seats, expiresAt, reason } = input;
+    await lockSeatSlot(tx, schoolId, courseId);
+    const now = new Date();
+    if (expiresAt <= now) throw badRequest('يجب أن يكون تاريخ الانتهاء في المستقبل');
+    const school = await tx.school.findUnique({ where: { id: schoolId } });
+    if (!school) throw notFound('المدرسة غير موجودة');
+    if (school.status !== SchoolStatus.ACTIVE) throw conflict('المدرسة غير نشطة');
+    const course = await tx.course.findUnique({ where: { id: courseId } });
+    if (!course) throw notFound('الدورة غير موجودة');
+    if (course.status !== CourseStatus.PUBLISHED) throw conflict('يجب نشر الدورة أولاً');
+    const existing = await tx.license.findFirst({
+      where: {
+        schoolId,
+        courseId,
+        OR: [
+          { status: LicenseStatus.ACTIVE, expiresAt: { gt: now } },
+          { status: LicenseStatus.PENDING, invoice: { status: { not: InvoiceStatus.VOID } } },
+        ],
+      },
+    });
+    if (existing) throw conflict('توجد لهذه الدورة رخصة سارية أو بانتظار الدفع');
+    const assigned = await listEffectiveStudentIds(tx, schoolId, courseId);
+    if (seats < assigned.length) throw conflict(`عدد المقاعد أقل من عدد الطلاب المسندين (${assigned.length})`);
+
+    const license = await tx.license.create({
+      data: { schoolId, courseId, seats, expiresAt, complimentary: true, status: LicenseStatus.ACTIVE, activatedAt: now },
+    });
+    await writeAudit(tx, {
+      actorId, schoolId, action: 'COMPLIMENTARY_LICENSE_GRANTED', targetType: 'License', targetId: license.id,
+      metadata: { courseId, seats, expiresAt: expiresAt.toISOString(), reason },
+    });
+    return license;
+  });
+}
+
+export function updateComplimentaryLicense(id: string, input: output<typeof complimentaryUpdateSchema>, actorId: string) {
+  return withSystem(async (tx) => {
+    const grant = await tx.license.findFirst({ where: { id, complimentary: true } });
+    if (!grant) throw notFound('المنحة المجانية غير موجودة');
+    await lockSeatSlot(tx, grant.schoolId, grant.courseId);
+    const current = await tx.license.findUniqueOrThrow({ where: { id } });
+    const now = new Date();
+    if (current.status !== LicenseStatus.ACTIVE || current.expiresAt <= now) {
+      throw conflict('المنحة المجانية غير سارية');
+    }
+    if (input.action === 'extend' && input.expiresAt <= current.expiresAt) {
+      throw badRequest('يجب أن يكون تاريخ الانتهاء الجديد بعد التاريخ الحالي');
+    }
+    const extending = input.action === 'extend';
+    const updated = await tx.license.update({
+      where: { id },
+      data: extending ? { expiresAt: input.expiresAt } : { status: LicenseStatus.EXPIRED, expiresAt: now },
+    });
+    await writeAudit(tx, {
+      actorId, schoolId: grant.schoolId, targetType: 'License', targetId: id,
+      action: extending ? 'COMPLIMENTARY_LICENSE_EXTENDED' : 'COMPLIMENTARY_LICENSE_REVOKED',
+      metadata: { courseId: grant.courseId, previousExpiry: current.expiresAt.toISOString(), expiresAt: updated.expiresAt.toISOString() },
+    });
+    return updated;
   });
 }
 

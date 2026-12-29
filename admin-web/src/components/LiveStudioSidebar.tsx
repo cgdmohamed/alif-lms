@@ -436,7 +436,7 @@ export function LiveStudioSidebar({
           )}
         </div>
         {activityLessons.length === 0 ? (
-          <Empty>لا توجد أنشطة معرّفة لهذه المادة</Empty>
+          <Empty>لا توجد أنشطة لهذه المادة حتى الآن.</Empty>
         ) : (
           <ul className="space-y-2">
             {activityLessons.map((lesson) => (

@@ -206,7 +206,7 @@ export function DirectCustomersPage() {
                   <td className="p-3">{formatDate(customer.createdAt)}</td>
                   <td className="p-3">
                     <Badge variant={customer.emailVerifiedAt ? 'default' : 'secondary'}>
-                      {customer.emailVerifiedAt ? 'مُفعّل' : 'بانتظار التفعيل'}
+                      {customer.emailVerifiedAt ? 'البريد مؤكّد' : 'بانتظار تأكيد البريد'}
                     </Badge>
                   </td>
                   <td className="p-3">

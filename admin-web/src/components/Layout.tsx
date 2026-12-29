@@ -76,7 +76,7 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'announcements', label: 'الإعلانات', icon: Megaphone },
   { key: 'staff', label: 'فريق المنصة', icon: ShieldCheck },
   { key: 'instructors', label: 'المحاضرون', icon: GraduationCap },
-  { key: 'audit', label: 'سجل التدقيق', icon: ShieldCheck },
+  { key: 'audit', label: 'سجل إجراءات الإدارة', icon: ShieldCheck },
   { key: 'reports', label: 'التقارير', icon: BarChart3 },
   { key: 'direct-individuals', label: 'الأفراد', icon: UserPlus },
   { key: 'settings', label: 'الإعدادات العامة', icon: Settings },

@@ -51,6 +51,44 @@ type ProfileView =
     }
   | { kind: 'course'; courseId: string; origin: TabKey };
 
+function readAdminLocation(): { tab: TabKey; profile?: ProfileView } {
+  const [, , tabKey, kind, ...parts] = window.location.pathname.replace(/\/+$/, '').split('/');
+  const tab = tabKey && Object.hasOwn(TAB_LABELS, tabKey) ? tabKey as TabKey : 'overview';
+  try {
+    const [id, extra] = parts.map(decodeURIComponent);
+    if (kind === 'account' && parts.length === 0) return { tab, profile: { kind, origin: tab } };
+    if (!id || parts.length > 2) return { tab };
+    if (kind === 'student' && extra) return { tab, profile: { kind, schoolId: id, membershipId: extra, origin: tab } };
+    if (kind === 'school') return { tab, profile: { kind, schoolId: id, schoolName: 'المدرسة', initialTab: extra || 'overview', origin: tab } };
+    if (parts.length !== 1) return { tab };
+    switch (kind) {
+      case 'announcement': return { tab, profile: { kind, announcementId: id, origin: tab } };
+      case 'live': return { tab, profile: { kind, sessionId: id, origin: 'live' } };
+      case 'course': return { tab, profile: { kind, courseId: id, origin: tab } };
+      case 'instructor': return { tab, profile: { kind, instructorId: id, instructorName: '', origin: tab } };
+    }
+  } catch {
+    // Malformed URL segments still allow the dashboard tab to open.
+  }
+  return { tab };
+}
+
+function adminPath(tab: TabKey, profile?: ProfileView): string {
+  const base = tab === 'overview' && !profile ? '/admin' : `/admin/${tab}`;
+  if (!profile) return base;
+  const encode = encodeURIComponent;
+  const prefix = `${base}/${profile.kind}`;
+  switch (profile.kind) {
+    case 'account': return prefix;
+    case 'announcement': return `${prefix}/${encode(profile.announcementId)}`;
+    case 'live': return `${prefix}/${encode(profile.sessionId)}`;
+    case 'student': return `${prefix}/${encode(profile.schoolId)}/${encode(profile.membershipId)}`;
+    case 'school': return `${prefix}/${encode(profile.schoolId)}/${encode(profile.initialTab)}`;
+    case 'course': return `${prefix}/${encode(profile.courseId)}`;
+    case 'instructor': return `${prefix}/${encode(profile.instructorId)}`;
+  }
+}
+
 /** Routes coming from a service-worker notification click are base64url-encoded. */
 function decodeNotificationParam(encoded: string): unknown {
   try {
@@ -66,14 +104,39 @@ function decodeNotificationParam(encoded: string): unknown {
 
 export default function App() {
   const { session, me, checking } = useAuth();
-  const [tab, setTab] = useState<TabKey>('overview');
-  const [profiles, setProfiles] = useState<ProfileView[]>([]);
+  const [tab, setTab] = useState(() => readAdminLocation().tab);
+  const [profiles, setProfiles] = useState<ProfileView[]>(() => {
+    const { profile } = readAdminLocation();
+    return profile ? [profile] : [];
+  });
   const [pendingAction, setPendingAction] = useState<NavAction | null>(null);
   const [pendingInvoiceId, setPendingInvoiceId] = useState<string | null>(null);
   const sessionUserId = session?.user.id ?? '';
+  const previousUserId = useRef('');
+  const path = adminPath(tab, profiles.at(-1));
+  const lastPath = useRef(path);
   const clearAction = useCallback(() => setPendingAction(null), []);
   const clearInvoice = useCallback(() => setPendingInvoiceId(null), []);
   const deepLinkRef = useRef<(route: unknown) => void>(() => {});
+
+  useEffect(() => {
+    const restoreLocation = () => {
+      const { tab, profile } = readAdminLocation();
+      lastPath.current = adminPath(tab, profile);
+      setTab(tab);
+      setProfiles(profile ? [profile] : []);
+      setPendingAction(null);
+      setPendingInvoiceId(null);
+    };
+    window.addEventListener('popstate', restoreLocation);
+    return () => window.removeEventListener('popstate', restoreLocation);
+  }, []);
+
+  useEffect(() => {
+    if (lastPath.current === path) return;
+    lastPath.current = path;
+    if (window.location.pathname !== path) window.history.pushState(null, '', path);
+  }, [path]);
 
   // Service-worker clicks focus an existing tab and post the route here.
   useEffect(() => {
@@ -92,7 +155,7 @@ export default function App() {
     return () => window.removeEventListener('message', onMessage);
   }, [checking, session?.accessToken]);
 
-  // Cold start from a notification: the worker opens `/?notification=<route>`.
+  // Cold start from a notification: the worker opens `/admin?notification=<route>`.
   useEffect(() => {
     if (checking || !session?.accessToken) return;
     const encoded = new URLSearchParams(window.location.search).get('notification');
@@ -115,6 +178,9 @@ export default function App() {
 
   // A different login must not inherit the previous user's detail stack or school context.
   useEffect(() => {
+    const previous = previousUserId.current;
+    previousUserId.current = sessionUserId;
+    if (!previous || previous === sessionUserId) return;
     setProfiles([]);
     setPendingAction(null);
     setPendingInvoiceId(null);
@@ -143,18 +209,6 @@ export default function App() {
     setTab(next);
   };
   const popProfile = () => setProfiles((previous) => previous.slice(0, -1));
-
-  // The live studio owns the full viewport; the admin layout and sessions table stay hidden.
-  if (profile?.kind === 'live') {
-    return (
-      <LiveSessionPage
-        key={profile.sessionId}
-        sessionId={profile.sessionId}
-        backLabel={TAB_LABELS[profile.origin]}
-        onBack={popProfile}
-      />
-    );
-  }
 
   const openStudent = (id: string, studentMembershipId: string, origin: TabKey = 'schools') => {
     setProfiles((previous) => [
@@ -345,6 +399,18 @@ export default function App() {
     setTab(target);
   };
   deepLinkRef.current = handleNotificationDeepLink;
+
+  // The live studio owns the full viewport; the admin layout and sessions table stay hidden.
+  if (profile?.kind === 'live') {
+    return (
+      <LiveSessionPage
+        key={profile.sessionId}
+        sessionId={profile.sessionId}
+        backLabel={TAB_LABELS[profile.origin]}
+        onBack={popProfile}
+      />
+    );
+  }
 
   const backLabel = (index: number): string => {
     const parent = profiles[index - 1];

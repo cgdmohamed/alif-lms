@@ -230,7 +230,7 @@ export function StaffPage() {
     <div className="page-stack">
       <PageHeader
         title="فريق المنصة"
-        description="إدارة مستخدمي المنصة وأدوارهم على مستوى المنصة ككل."
+        description="إدارة حسابات موظفي المنصة وأدوارهم."
         actions={
           <div className="row">
             <Button type="button" variant="outline" onClick={() => void downloadCsv()}>

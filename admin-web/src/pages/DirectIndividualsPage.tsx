@@ -265,8 +265,8 @@ export function DirectIndividualsPage() {
                 <td className="p-3">{c.learnerCount}</td>
                 <td className="p-3">
                   {c.emailVerifiedAt
-                    ? <Badge variant="default">مفعّل</Badge>
-                    : <Badge variant="secondary">بانتظار التفعيل</Badge>}
+                    ? <Badge variant="default">البريد مؤكّد</Badge>
+                    : <Badge variant="secondary">بانتظار تأكيد البريد</Badge>}
                 </td>
                 <td className="p-3 text-xs">{formatDate(c.createdAt)}</td>
                 <td className="p-3" onClick={(e) => e.stopPropagation()}>
@@ -309,7 +309,7 @@ export function DirectIndividualsPage() {
                   <Info label="الاسم" value={profile.customer.name} />
                   <Info label="البريد" value={profile.customer.email} dir="ltr" />
                   <Info label="الهاتف" value={profile.customer.phone ?? '—'} dir="ltr" />
-                  <Info label="التحقق" value={profile.customer.emailVerifiedAt ? `مفعّل (${formatDate(profile.customer.emailVerifiedAt)})` : 'بانتظار التفعيل'} />
+                  <Info label="تأكيد البريد الإلكتروني" value={profile.customer.emailVerifiedAt ? formatDate(profile.customer.emailVerifiedAt) : 'بانتظار التأكيد'} />
                   <Info label="السياسة" value={profile.customer.policyVersion ?? '—'} />
                   <Info label="تاريخ التسجيل" value={formatDateTime(profile.customer.createdAt)} />
                 </div>
@@ -411,7 +411,7 @@ export function DirectIndividualsPage() {
                 </>
               ) : null}
             </div>
-            <p className="text-xs text-muted-foreground">سيُنشأ الحساب غير مفعّل ويُرسل رابط تعيين كلمة المرور للبريد. التفعيل لا يتم من الإدارة.</p>
+            <p className="text-xs text-muted-foreground">سنرسل للعميل رابطاً لتعيين كلمة المرور وتفعيل حسابه.</p>
           </div>
         </Modal>
       ) : null}

@@ -2,6 +2,7 @@ import { unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { GlobalRole, InvoiceStatus, type ContractStatus } from '@prisma/client';
 import { Router, type Request, type RequestHandler } from 'express';
+import { z } from 'zod';
 import {
   dbContext,
   requireActiveSchoolForWrite,
@@ -27,6 +28,8 @@ import {
 } from '../schools/schools.service.js';
 import { buildInvoicePdf, invoiceFilename } from './invoice-pdf.service.js';
 import {
+  complimentaryGrantSchema,
+  complimentaryUpdateSchema,
   contractFilterSchema,
   contractStatusSchema,
   createContractSchema,
@@ -54,6 +57,7 @@ import {
   createOffer,
   getInvoice,
   getSchoolStatement,
+  grantComplimentaryLicense,
   issueInvoice,
   listInvoices,
   listLicenses,
@@ -61,6 +65,7 @@ import {
   recordInstallment,
   rejectInstallment,
   statementToCsv,
+  updateComplimentaryLicense,
   voidInvoice,
 } from './billing.service.js';
 
@@ -469,5 +474,26 @@ billingRouter.get(
   '/access/:courseId',
   asyncHandler(async (req, res) => {
     res.json(await checkCourseAccess(billingDbContext(req), req.params.courseId));
+  }),
+);
+
+billingRouter.post(
+  '/licenses/complimentary',
+  requirePlatformOwner,
+  validate(complimentaryGrantSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.status(201).json(await grantComplimentaryLicense(req.body, req.auth.userId));
+  }),
+);
+
+billingRouter.patch(
+  '/licenses/complimentary/:id',
+  requirePlatformOwner,
+  validate(z.object({ id: z.string().uuid() }), 'params'),
+  validate(complimentaryUpdateSchema),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await updateComplimentaryLicense(req.params.id, req.body, req.auth.userId));
   }),
 );

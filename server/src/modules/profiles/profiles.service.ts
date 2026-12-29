@@ -354,6 +354,7 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
           where: { schoolId },
           select: {
             id: true,
+            complimentary: true,
             status: true,
             seats: true,
             periodMonths: true,
@@ -465,6 +466,7 @@ export async function getSchoolProfile(ctx: DbContext, schoolId: string) {
       const studentIds = await listEffectiveStudentIds(tx, schoolId, license.course.id);
       licenseViews.push({
         id: license.id,
+        complimentary: license.complimentary,
         course: license.course,
         status: license.status,
         seats: license.seats,

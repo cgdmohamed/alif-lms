@@ -53,6 +53,21 @@ export const schoolFilterSchema = z.object({
   schoolId: z.string().uuid().optional(),
 });
 
+const grantExpirySchema = z.iso.datetime().transform((value) => new Date(value));
+
+export const complimentaryGrantSchema = z.object({
+  schoolId: z.string().uuid(),
+  courseId: z.string().uuid(),
+  seats: z.number().int().positive().max(2_147_483_647),
+  expiresAt: grantExpirySchema,
+  reason: z.string().trim().min(1).max(500),
+});
+
+export const complimentaryUpdateSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('extend'), expiresAt: grantExpirySchema }),
+  z.object({ action: z.literal('revoke') }),
+]);
+
 export const statementQuerySchema = z
   .object({
     schoolId: z.string().uuid().optional(),

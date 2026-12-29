@@ -340,7 +340,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       const config = await notificationsApi.webConfig();
       if (!config.enabled || !config.publicKey) {
         setPushStatus('error');
-        setPushMessage('الإشعارات غير مفعّلة على الخادم.');
+        setPushMessage('لا يمكن تفعيل إشعارات المتصفح حالياً. تواصل مع مسؤول المنصة.');
         return;
       }
       const permission = await Notification.requestPermission();

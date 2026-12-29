@@ -456,7 +456,7 @@ export function CourseRunsPage({
   const content = (
     <PageSection
       title="المجموعات التدريبية"
-      description="تجميد عضوية الطلاب وربط المحاضرين واللقاءات بمجموعة تدريبية واحدة"
+      description="إدارة الطلاب والمحاضرين واللقاءات في مجموعة واحدة."
       actions={
         canManage ? (
           <Button type="button" size="sm" onClick={openCreate}>
@@ -722,7 +722,7 @@ export function CourseRunsPage({
                     }
                   />
                 </div>
-                <Field label="إضافة طلاب مباشرة" hint="تُسجَّل العضوية تلقائياً عند الإنشاء ولا تتغير مع تنقّل الصفوف لاحقاً">
+                <Field label="إضافة طلاب مباشرة" hint="يبقى الطالب في المجموعة إذا انتقل إلى صف آخر.">
                   <SearchableSelect
                     options={studentOptions}
                     value={pickStudent}
@@ -815,7 +815,7 @@ export function CourseRunsPage({
                       <TableHeader>
                         <TableRow>
                           <TableHead>الطالب</TableHead>
-                          <TableHead>الصف المصدر</TableHead>
+                          <TableHead>الصف عند الإضافة</TableHead>
                           <TableHead>تاريخ الإضافة</TableHead>
                           <TableHead>إزالة</TableHead>
                         </TableRow>
@@ -926,7 +926,7 @@ export function CourseRunsPage({
                       <TableHeader>
                         <TableRow>
                           <TableHead>الاسم</TableHead>
-                          <TableHead>الإيميل</TableHead>
+                          <TableHead>البريد الإلكتروني</TableHead>
                           <TableHead>تاريخ الإضافة</TableHead>
                           <TableHead>إزالة</TableHead>
                         </TableRow>

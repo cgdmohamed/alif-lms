@@ -135,7 +135,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
       </section>
       <PartnersMarquee partners={config.partners} />
 
-      <div className="mx-auto w-full max-w-6xl space-y-16 px-4 pt-16">
+      <div className="mx-auto w-full max-w-[90rem] space-y-16 px-4 pt-16">
       <ShowcaseSections sections={config.showcaseSections} />
       <LearningJourney config={config.learningJourney} />
       <WhyAlifBento title={whyAlif.title} subtitle={whyAlif.subtitle} items={whyAlif.items} />

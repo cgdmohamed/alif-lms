@@ -40,7 +40,7 @@ export function MarketingLayout({
       <main
         className={route === 'home'
           ? 'w-full flex-1 pb-16'
-          : `mx-auto w-full flex-1 px-4 pb-16 ${route === 'storefront' ? 'max-w-5xl pt-8' : 'max-w-6xl'}`}
+          : `mx-auto w-full max-w-[90rem] flex-1 px-4 pb-16 ${route === 'storefront' ? 'pt-8' : ''}`}
       >
         {notice ? (
           <div className="mx-auto my-4 flex max-w-3xl flex-wrap items-center justify-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-center text-sm text-amber-900">

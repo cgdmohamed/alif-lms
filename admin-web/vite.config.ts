@@ -27,6 +27,11 @@ function prerenderMarketing(): Plugin {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), prerenderMarketing()],
+  optimizeDeps: {
+    // Discover dependencies in both lazy app roots before the first navigation.
+    entries: ['index.html', 'src/AdminRoot.tsx', 'src/public/PublicApp.tsx'],
+    include: ['radix-ui', 'cn'],
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

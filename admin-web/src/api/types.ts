@@ -1300,6 +1300,7 @@ export type SchoolProfile = {
   licenses: Array<{
     id: string;
     course: { id: string; title: string };
+    complimentary: boolean;
     status: LicenseStatus;
     seats: number;
     used: number;

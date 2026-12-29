@@ -41,12 +41,14 @@ self.addEventListener('notificationclick', (event) => {
   const route = event.notification.data && event.notification.data.route ? event.notification.data.route : null;
   event.waitUntil(
     (async () => {
-      const target = new URL('/', self.location.origin);
+      const target = new URL('/admin', self.location.origin);
       const encoded = encodeRoute(route);
       if (encoded) target.searchParams.set('notification', encoded);
       const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
       for (const client of windows) {
-        if ('focus' in client) {
+        const url = new URL(client.url);
+        if ('focus' in client && url.origin === target.origin &&
+            (url.pathname === '/admin' || url.pathname.startsWith('/admin/'))) {
           client.postMessage({ type: 'alif:notification', route });
           await client.focus();
           return;

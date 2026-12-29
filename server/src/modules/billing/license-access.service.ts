@@ -106,7 +106,7 @@ export async function getSeatUsage(
 }
 
 /** Serializes seat checks for the same school + course across concurrent writes. */
-async function lockSeatSlot(tx: Tx, schoolId: string, courseId: string) {
+export async function lockSeatSlot(tx: Tx, schoolId: string, courseId: string) {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`alif:seats:${schoolId}:${courseId}`}, 0))`;
 }
 

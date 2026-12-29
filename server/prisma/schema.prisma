@@ -940,6 +940,7 @@ model License {
   courseId     String        @db.Uuid
   invoiceId    String?       @db.Uuid
   contractId   String?       @db.Uuid
+  complimentary Boolean      @default(false)
   seats        Int
   periodMonths Int           @default(1)
   status       LicenseStatus @default(PENDING)

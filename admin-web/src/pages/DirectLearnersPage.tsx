@@ -150,7 +150,7 @@ export function DirectLearnersPage() {
                       variant="outline"
                       onClick={() => setGrantTarget(profile)}
                     >
-                      منح يدوي
+                      إتاحة دورة
                     </Button>
                   </td>
                 </tr>
@@ -163,7 +163,7 @@ export function DirectLearnersPage() {
       {/* Manual grant modal */}
       {grantTarget ? (
         <Modal
-          title={`منح يدوي — ${grantTarget.name}`}
+          title={`إتاحة دورة — ${grantTarget.name}`}
           onClose={() => setGrantTarget(null)}
           footer={
             <Button
@@ -187,7 +187,7 @@ export function DirectLearnersPage() {
                 ))}
               </select>
             </Field>
-            <Field label="مدة الوصول (أشهر)">
+            <Field label="مدة الإتاحة (بالأشهر)">
               <Input
                 type="number"
                 min={1}

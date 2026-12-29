@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { LicenseStatus } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma, withSystem } from '../src/db.js';
-import { createOffer, issueInvoice, recordInstallment } from '../src/modules/billing/billing.service.js';
+import { createOffer, grantComplimentaryLicense, issueInvoice, recordInstallment, updateComplimentaryLicense } from '../src/modules/billing/billing.service.js';
+import { findActiveLicense } from '../src/modules/billing/license-access.service.js';
 import {
   buildInvoicePdf,
   formatInvoiceAmount,
@@ -44,6 +45,40 @@ afterAll(async () => {
 });
 
 describe('manual billing flow', () => {
+  it('grants, extends and revokes free access without creating an invoice', async () => {
+    const course = await withSystem((tx) => tx.course.create({
+      data: { title: 'دورة مجانية', status: 'PUBLISHED' },
+    }));
+    try {
+      const input = {
+        schoolId, courseId: course.id, seats: 10,
+        expiresAt: new Date(Date.now() + 86_400_000), reason: 'School trial',
+      };
+      const invoicesBefore = await withSystem((tx) => tx.invoice.count({ where: { schoolId } }));
+      const results = await Promise.allSettled([
+        grantComplimentaryLicense(input, ownerId),
+        grantComplimentaryLicense(input, ownerId),
+      ]);
+      const granted = results.filter((result) => result.status === 'fulfilled');
+      expect(granted).toHaveLength(1);
+      const license = granted[0]!.value;
+      expect(license).toMatchObject({ invoiceId: null, complimentary: true, status: 'ACTIVE' });
+      const active = () => withSystem((tx) => findActiveLicense(tx, schoolId, course.id));
+      expect((await active())?.id).toBe(license.id);
+      const expiresAt = new Date(input.expiresAt.getTime() + 86_400_000);
+      await updateComplimentaryLicense(license.id, { action: 'extend', expiresAt }, ownerId);
+      expect((await active())?.expiresAt).toEqual(expiresAt);
+      await updateComplimentaryLicense(license.id, { action: 'revoke' }, ownerId);
+      expect(await active()).toBeNull();
+      expect(await withSystem((tx) => tx.invoice.count({ where: { schoolId } }))).toBe(invoicesBefore);
+    } finally {
+      await withSystem(async (tx) => {
+        await tx.license.deleteMany({ where: { schoolId, courseId: course.id } });
+        await tx.course.delete({ where: { id: course.id } });
+      });
+    }
+  });
+
   it('adds 15% VAT, tracks partial payments and activates licenses only when fully paid', async () => {
     const offer = await createOffer(
       {

@@ -33,6 +33,7 @@ import type {
 import { useAuth } from '../auth/AuthProvider';
 import { MetricBars } from '../components/MetricBars';
 import { ActivityTimeline } from '../components/ActivityTimeline';
+import { ComplimentaryCourseDialog, type ComplimentaryCourseAction } from '../components/ComplimentaryCourseDialog';
 import { ROLE_LABELS, type PageActionProps } from '../components/Layout';
 import { SchoolOperations } from '../components/SchoolOperations';
 import { CourseRunsPage } from './CourseRunsPage';
@@ -215,6 +216,8 @@ export function School360Page({
     Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
   // Notes follow the school-management capability, not the profile/document edit capability.
   const canManageNotes = canManage;
+  const canGrantCourses = me?.globalRole === 'PLATFORM_OWNER';
+  const [courseGrantAction, setCourseGrantAction] = useState<ComplimentaryCourseAction | null>(null);
   const focusedStaff = useMemo<Member | null>(
     () =>
       initialStaff && canEdit
@@ -512,13 +515,13 @@ export function School360Page({
             <TabsTrigger value="staff">الفريق المدرسي</TabsTrigger>
             <TabsTrigger value="members">الطلاب والصفوف</TabsTrigger>
             <TabsTrigger value="course-runs">المجموعات التدريبية</TabsTrigger>
-            <TabsTrigger value="licenses">التراخيص والإسناد</TabsTrigger>
+            <TabsTrigger value="licenses">التراخيص وإسناد الدورات</TabsTrigger>
             <TabsTrigger value="billing">الفوترة</TabsTrigger>
             <TabsTrigger value="live">اللقاءات والنشاط</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
-            <PageSection title="بيانات المدرسة" description="معلومات المستأجر وإعداداته">
+            <PageSection title="بيانات المدرسة">
               <div className="kv-list">
                 <div><span className="muted">الاسم</span><strong>{profile.school.name}</strong></div>
                 <div><span className="muted">الكود</span><strong dir="ltr" className="font-mono tabular-nums">{profile.school.code}</strong></div>
@@ -541,7 +544,7 @@ export function School360Page({
             </div>
             <PageSection title="الملخص المالي">
               <MetricBars
-                description="مقارنة القيم الحالية للمدرسة بالريال السعودي، وليست اتجاهاً زمنياً. يبدأ مقياس الأشرطة من صفر."
+                description="المبالغ بالريال السعودي."
                 items={[
                   { label: 'إجمالي المفوتر', value: profile.stats.totalInvoicedHalalas, formatted: formatSar(profile.stats.totalInvoicedHalalas) },
                   { label: 'المدفوع', value: profile.stats.totalPaidHalalas, formatted: formatSar(profile.stats.totalPaidHalalas) },
@@ -618,7 +621,16 @@ export function School360Page({
           </TabsContent>
 
           <TabsContent value="licenses" className="space-y-4">
-            <Card title="التراخيص والمقاعد" subtitle="حالة الترخيص واستخدام المقاعد لكل دورة">
+            <Card
+              title="التراخيص والمقاعد"
+              subtitle="حالة الترخيص واستخدام المقاعد لكل دورة"
+              actions={canGrantCourses && profile.school.status === 'ACTIVE' ? (
+                <Button type="button" size="sm" onClick={() => setCourseGrantAction({ kind: 'grant' })}>
+                  <Plus className="size-4" aria-hidden />
+                  منح دورة مجانية
+                </Button>
+              ) : undefined}
+            >
               {profile.licenses.length === 0 ? (
                 <Empty>لا توجد تراخيص.</Empty>
               ) : (
@@ -631,12 +643,16 @@ export function School360Page({
                         <TableHead>المقاعد</TableHead>
                         <TableHead>الاستخدام</TableHead>
                         <TableHead>الانتهاء</TableHead>
+                        {canGrantCourses && <TableHead>الإجراءات</TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {profile.licenses.map((license) => (
                         <TableRow key={license.id}>
-                          <TableCell>{license.course.title}</TableCell>
+                          <TableCell>
+                            {license.course.title}
+                            {license.complimentary && <Badge variant="outline" className="ms-2">منحة مجانية</Badge>}
+                          </TableCell>
                           <TableCell><StatusBadge status={license.status} domain="license" /></TableCell>
                           <TableCell dir="ltr">{license.seats}</TableCell>
                           <TableCell className="min-w-40">
@@ -646,6 +662,16 @@ export function School360Page({
                             />
                           </TableCell>
                           <TableCell>{formatDate(license.expiresAt)}</TableCell>
+                          {canGrantCourses && (
+                            <TableCell>
+                              {license.complimentary && license.status === 'ACTIVE' && Date.parse(license.expiresAt) > Date.now() && (
+                                <div className="flex flex-wrap gap-2">
+                                  <Button size="sm" variant="outline" onClick={() => setCourseGrantAction({ kind: 'extend', license })}>تمديد</Button>
+                                  <Button size="sm" variant="outline" onClick={() => setCourseGrantAction({ kind: 'revoke', license })}>إلغاء المنحة</Button>
+                                </div>
+                              )}
+                            </TableCell>
+                          )}
                         </TableRow>
                       ))}
                     </TableBody>
@@ -656,7 +682,7 @@ export function School360Page({
 
             <Card
               title="آخر الإسنادات"
-              subtitle="معاينة للقراءة لأحدث 50 إسناداً. لإضافة إسناد أو تعديله أو حذفه، استخدم إدارة الإسنادات في تبويب الطلاب والصفوف."
+              subtitle="أحدث 50 إسناداً. للتعديل، اختر «إدارة الإسنادات»."
               actions={
                 <Button type="button" size="sm" variant="outline" onClick={openAssignmentsManager}>
                   <Settings2 className="size-4" aria-hidden />
@@ -673,7 +699,7 @@ export function School360Page({
                       <TableRow>
                         <TableHead>الدورة</TableHead>
                         <TableHead>النوع</TableHead>
-                        <TableHead>الهدف</TableHead>
+                        <TableHead>الطالب أو الصف</TableHead>
                         <TableHead>موعد التسليم</TableHead>
                       </TableRow>
                     </TableHeader>
@@ -791,6 +817,20 @@ export function School360Page({
         <ErrorState message={error ?? 'تعذر تحميل الملف.'} onRetry={() => { void load(); void loadMembers(); }} />
       )}
 
+      {profile && canGrantCourses && courseGrantAction && (
+        <ComplimentaryCourseDialog
+          schoolId={schoolId}
+          licenses={profile.licenses}
+          action={courseGrantAction}
+          onClose={() => setCourseGrantAction(null)}
+          onSaved={(message) => {
+            setCourseGrantAction(null);
+            setNotice(message);
+            void load();
+          }}
+        />
+      )}
+
       {showEdit && profile && (
         <Modal title="تعديل بيانات المدرسة" onClose={() => setShowEdit(false)}>
           <form className="form-grid" onSubmit={(event) => void save(event)}>
@@ -803,7 +843,7 @@ export function School360Page({
                 onChange={(event) => set('name', event.target.value)}
               />
             </Field>
-            <Field label="كود المدرسة" hint="لا يمكن تغيير الكود">
+            <Field label="رمز المدرسة" hint="لا يمكن تغيير الرمز.">
               <Input dir="ltr" value={profile.school.code} disabled />
             </Field>
             <Field label="الرقم الضريبي (اختياري)">
@@ -821,7 +861,7 @@ export function School360Page({
             <Field label="إيميل التواصل (اختياري)">
               <Input type="email" dir="ltr" maxLength={160} value={form.contactEmail} onChange={(event) => set('contactEmail', event.target.value)} />
             </Field>
-            <Field label="نمط تسليم اللقاءات">
+            <Field label="طريقة تقديم اللقاءات">
               <SegmentedToggle
                 value={form.liveDeliveryMode}
                 onChange={(value) => set('liveDeliveryMode', value)}
@@ -847,7 +887,7 @@ export function School360Page({
         >
           <form className="form-grid" onSubmit={(event) => void saveStaff(event)}>
             <p className="muted text-sm">
-              تعديل الاسم والإيميل وكلمة المرور. الدور والحالة لا يتغيران.
+              يمكنك تعديل الاسم والبريد الإلكتروني وكلمة المرور.
             </p>
             <Field label="الاسم">
               <Input
@@ -858,7 +898,7 @@ export function School360Page({
                 onChange={(event) => setStaffField('name', event.target.value)}
               />
             </Field>
-            <Field label="الإيميل">
+            <Field label="البريد الإلكتروني">
               <Input
                 required
                 type="email"
@@ -878,7 +918,7 @@ export function School360Page({
               />
             </Field>
             <p className="muted text-sm">
-              تغيير الإيميل أو كلمة المرور ينهي جلسات هذا الموظف الأخرى.
+              تغيير البريد الإلكتروني أو كلمة المرور ينهي جلسات الموظف الأخرى.
             </p>
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setEditingStaff(null)}>
@@ -907,7 +947,7 @@ export function School360Page({
                 onChange={(event) => setNewStaffForm({ ...newStaffForm, name: event.target.value })}
               />
             </Field>
-            <Field label="الإيميل">
+            <Field label="البريد الإلكتروني">
               <Input
                 required
                 type="email"

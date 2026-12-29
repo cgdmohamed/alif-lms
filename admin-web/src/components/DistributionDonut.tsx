@@ -12,7 +12,7 @@ export function DistributionDonut({
 }) {
   const id = useId();
   if (!items.every((item) => Number.isFinite(item.value) && item.value >= 0)) {
-    return <p role="status" className="text-sm text-muted-foreground">التوزيع غير متاح لأن بعض القيم غير صالحة.</p>;
+    return <p role="status" className="text-sm text-muted-foreground">تعذّر عرض الرسم البياني.</p>;
   }
   const total = items.reduce((sum, item) => sum + item.value, 0);
   let cumulative = 0;

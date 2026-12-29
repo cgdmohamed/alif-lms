@@ -62,10 +62,10 @@ const KIND_LABEL: Record<string, string> = {
 type ManualMode = 'DRAFT' | 'PENDING_PAYMENT' | 'PAID' | 'GIFT';
 
 const MANUAL_MODES: Array<{ value: ManualMode; label: string; hint: string }> = [
-  { value: 'DRAFT', label: 'مسودة (غير مدفوعة)', hint: 'تُحفظ للمراجعة فقط، بلا وصول أو فاتورة.' },
-  { value: 'PENDING_PAYMENT', label: 'بانتظار الدفع', hint: 'تُسجّل بلا وصول حتى تأكيد الدفع من المبيعات.' },
-  { value: 'PAID', label: 'مدفوعة', hint: 'تأكيد نقدي فوري مع فاتورة وإتاحة الوصول مباشرة.' },
-  { value: 'GIFT', label: 'هدية', hint: 'بلا مبلغ أو فاتورة أو ضريبة — تمنح وصولاً مباشراً للمقاعد المختارة.' },
+  { value: 'DRAFT', label: 'مسودة (غير مدفوعة)', hint: 'تُحفظ للمراجعة دون إصدار فاتورة أو إتاحة الدورة.' },
+  { value: 'PENDING_PAYMENT', label: 'بانتظار الدفع', hint: 'تتاح الدورة بعد تأكيد الدفع من فريق المبيعات.' },
+  { value: 'PAID', label: 'مدفوعة', hint: 'يُسجّل الدفع النقدي، وتُصدر الفاتورة، وتتاح الدورة فوراً.' },
+  { value: 'GIFT', label: 'هدية', hint: 'تتاح الدورة للمقاعد المحددة فوراً دون رسوم أو فاتورة.' },
 ];
 
 const isUnpaid = (status: DirectOrderDto['status']) =>
@@ -427,7 +427,7 @@ export function DirectOrdersPage() {
                       disabled={busy || !refundReason.trim()}
                       onClick={() => void action(selected.id, 'refund', { refundReason })}
                     >
-                      استرجاع
+                      ردّ المبلغ
                     </Button>
                   ) : null}
                   <Button
@@ -507,7 +507,7 @@ export function DirectOrdersPage() {
             {selected.status === 'PAID' ? (
               <div className="space-y-2 border-t pt-3">
                 {selected.kind !== 'GIFT' ? (
-                  <Field label="سبب الاسترجاع">
+                  <Field label="سبب ردّ المبلغ">
                     <Input
                       value={refundReason}
                       onChange={(e) => setRefundReason(e.target.value)}
@@ -515,7 +515,7 @@ export function DirectOrdersPage() {
                     />
                   </Field>
                 ) : null}
-                <Field label="سبب إيقاف الوصول (بلا استرجاع)">
+                <Field label="سبب إيقاف الوصول دون ردّ المبلغ">
                   <Input
                     value={revokeReason}
                     onChange={(e) => setRevokeReason(e.target.value)}
@@ -616,7 +616,7 @@ export function DirectOrdersPage() {
               </div>
             ) : null}
             {manualMode === 'GIFT' ? (
-              <Field label="مدة الهدية بالأشهر (اختياري — الافتراضي مدة الدورة)">
+              <Field label="مدة إتاحة الهدية (بالأشهر)" hint="اتركها فارغة لاستخدام مدة الدورة.">
                 <Input
                   value={manualPeriodMonths}
                   onChange={(e) => setManualPeriodMonths(e.target.value)}

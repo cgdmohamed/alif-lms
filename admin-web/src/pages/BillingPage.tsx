@@ -57,7 +57,7 @@ const statementTypeLabels: Record<StatementEntry['type'], string> = {
 };
 
 const approvalLabels: Record<PaymentApprovalStatus, string> = {
-  NONE: 'محسوبة',
+  NONE: 'محتسبة',
   PENDING: 'بانتظار الاعتماد',
   APPROVED: 'معتمدة',
   REJECTED: 'مرفوضة',
@@ -817,7 +817,7 @@ export function BillingPage({
       </>}
 
       {showOffer && (
-        <Modal title="بناء عرض اشتراك" onClose={() => setShowOffer(false)} wide dirty={offerDirty} busy={busy}>
+        <Modal title="إنشاء عرض اشتراك" onClose={() => setShowOffer(false)} wide dirty={offerDirty} busy={busy}>
           <ErrorBanner error={error} />
           <SuccessBanner message={notice} />
           <form className="form-grid" onSubmit={(event) => void createOffer(event)}>
@@ -1065,7 +1065,7 @@ export function BillingPage({
               <strong><bdi>{formatSar(selected.vatAmountHalalas)}</bdi></strong>
             </div>
             <div><span className="muted">الإجمالي</span><strong><bdi>{formatSar(selected.totalHalalas)}</bdi></strong></div>
-            <div><span className="muted">المدفوع المحسوب</span><strong><bdi>{formatSar(selected.paidAmountHalalas)}</bdi></strong></div>
+            <div><span className="muted">إجمالي الدفعات المحتسبة</span><strong><bdi>{formatSar(selected.paidAmountHalalas)}</bdi></strong></div>
             <div><span className="muted">المتبقي</span><strong><bdi>{formatSar(selected.totalHalalas - selected.paidAmountHalalas)}</bdi></strong></div>
           </div>
 
@@ -1080,7 +1080,7 @@ export function BillingPage({
                     <TableHead>المبلغ</TableHead>
                     <TableHead>المرجع</TableHead>
                     <TableHead>التاريخ</TableHead>
-                    <TableHead>الاستحقاق</TableHead>
+                    <TableHead>تاريخ الاستحقاق</TableHead>
                     <TableHead>الاعتماد</TableHead>
                     <TableHead>المرفق</TableHead>
                     <TableHead>ملاحظة</TableHead>
@@ -1194,7 +1194,7 @@ export function BillingPage({
                 <Field
                   label="إثبات الدفع (اختياري)"
                   className="md:col-span-2"
-                  hint="ارفع الملف أولاً. الدفعة المرتبطة بإثبات تبقى بانتظار اعتماد المالية ولا تُحسب ضمن المدفوع قبل الاعتماد."
+                  hint="ارفع إثبات الدفع. تُحتسب الدفعة بعد اعتمادها من الفريق المالي."
                 >
                   <div className="space-y-3">
                     <FileDropzone
@@ -1350,7 +1350,7 @@ export function BillingPage({
         open={pendingPublish}
         onOpenChange={setPendingPublish}
         title={selected ? `نشر الفاتورة ${selected.number}` : 'نشر الفاتورة'}
-        description="ستصبح الفاتورة بانتظار التحويل ويمكن تسجيل الدفعات عليها. لا يمكن نشرها إلا من حالة المسودة."
+        description="بعد نشر المسودة، تصبح الفاتورة بانتظار التحويل ويمكنك تسجيل الدفعات."
         confirmLabel="نشر الفاتورة"
         destructive={false}
         busy={busy}

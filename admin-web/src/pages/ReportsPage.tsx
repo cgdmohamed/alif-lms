@@ -218,7 +218,7 @@ export function ReportsPage() {
 
   return (
     <div className="page-stack">
-      <PageHeader title="التقارير" description="استعرض البيانات ضمن نطاق محدد، ثم نزّل التقرير عند الحاجة."
+      <PageHeader title="التقارير" description="اختر الفترة ثم نزّل التقرير."
         actions={<Button type="button" variant="outline" onClick={() => void download()} disabled={downloading || (mustPickSchool && !schoolId)}>
           {downloading ? 'جارٍ التنزيل...' : 'تنزيل CSV'}
         </Button>} />
@@ -257,7 +257,7 @@ export function ReportsPage() {
       {(summaryLoading || summaryError || (summary && summary.total > 0)) && (
         <PageSection
           title="الملخص البصري"
-          description="مؤشرات من كامل البيانات في النطاق المفلتر، وليست من صفحة الجدول الحالية"
+          description="تشمل الأرقام جميع النتائج المطابقة للفلاتر."
         >
           {summaryLoading ? (
             <LoadingState label="جارٍ حساب ملخص التقرير..." />
@@ -301,13 +301,13 @@ export function ReportsPage() {
         description={loading || error || (mustPickSchool && !schoolId) ? undefined : `${numberFormat.format(result.total)} سجل · الأرقام لاتينية`}
       >
         {mustPickSchool && !schoolId ? (
-          <EmptyState title="اختر مدرسة لعرض التقرير" description="تُعرض البيانات بعد تحديد المدرسة ضمن الصلاحيات المتاحة لك." />
+          <EmptyState title="اختر مدرسة لعرض التقرير" />
         ) : loading ? (
           <LoadingState label="جارٍ تحميل التقرير..." />
         ) : error ? (
           <ErrorState message={error} onRetry={() => setRefresh((value) => value + 1)} />
         ) : result.items.length === 0 ? (
-          <EmptyState title="لا توجد بيانات في النطاق المحدد" description="جرّب تغيير التاريخ أو نوع التقرير." />
+          <EmptyState title="لا توجد نتائج" description="جرّب تغيير التاريخ أو نوع التقرير." />
         ) : (
           <Table aria-label={REPORT_LABELS[kind]}>
             <TableHeader><TableRow>

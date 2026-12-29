@@ -833,7 +833,7 @@ export function MembersPage({
                     <TableRow>
                       <TableHead><span className="sr-only">تحديد</span></TableHead>
                       <TableHead>الاسم</TableHead>
-                      <TableHead>الإيميل</TableHead>
+                      <TableHead>البريد الإلكتروني</TableHead>
                       <TableHead>رمز الدخول</TableHead>
                       <TableHead>الدور</TableHead>
                       <TableHead>الصف</TableHead>
@@ -965,7 +965,7 @@ export function MembersPage({
           <ErrorBanner error={classOptionsError} onRetry={load} />
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="الاسم"><Input required minLength={2} value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} /></Field>
-            <Field label="الإيميل"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
+            <Field label="البريد الإلكتروني"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
             <Field label="الدور" className="md:col-span-2">
               {roleOptions.length === 1 ? <Badge>{ROLE_LABELS[roleOptions[0]]}</Badge> : <RadioGroup
                 cards name="new-member-role" value={memberForm.role}
@@ -996,7 +996,7 @@ export function MembersPage({
                 <Input type="password" value={memberForm.password ?? ''} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} />
               </Field>
             ) : (
-              <Field label="رمز الدخول" hint="يُولَّد تلقائياً للطالب ويظهر في جدول الأعضاء؛ الإيميل للمراسلة فقط">
+              <Field label="رمز الدخول" hint="يظهر الرمز في الجدول بعد إضافة الطالب. البريد الإلكتروني للمراسلة فقط.">
                 <span className="text-sm text-muted-foreground">سيُولَّد بعد الحفظ</span>
               </Field>
             )}
@@ -1012,7 +1012,7 @@ export function MembersPage({
         <Modal title="استيراد طلاب من CSV" onClose={closeModal} wide dirty={dirty} busy={busy}>
           <ErrorBanner error={error} />
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="ملف CSV" className="md:col-span-2" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري). تظهر رموز الدخول في جدول الأعضاء بعد الاستيراد.">
+            <Field label="ملف CSV" className="md:col-span-2" hint="كل سطر: الاسم، البريد الإلكتروني، اسم الصف (اختياري). تظهر رموز الدخول في الجدول بعد الاستيراد.">
               <FileDropzone
                 label="اختر ملف CSV"
                 hint="ملف CSV بصيغة UTF-8"
@@ -1062,7 +1062,7 @@ export function MembersPage({
               </Field>
             )}
             {bulkForm.action === 'SET_CLASS' && (
-              <Field label="الصف الهدف" hint="اتركه فارغاً لإزالة الطالب من صفه الحالي">
+              <Field label="الصف الجديد" hint="اتركه فارغاً لإزالة الطالب من صفه الحالي">
                 <SearchableSelect
                   clearable
                   label="الصف الهدف"

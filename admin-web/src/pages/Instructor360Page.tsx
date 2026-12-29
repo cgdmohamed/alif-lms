@@ -173,7 +173,7 @@ export function Instructor360Page({
       <PageHeader
         back={<PageBack label={backLabel} onClick={onBack} />}
         title="ملف المحاضر"
-        description={instructorName}
+        description={profile?.identity.name ?? instructorName}
         actions={
           <Button type="button" variant="outline" size="sm" disabled={loading} onClick={() => void load()}>
             <RefreshCw className="size-4" aria-hidden />
@@ -187,7 +187,7 @@ export function Instructor360Page({
 
       {profile && (
         <>
-          <PageSection title="الهوية والسياق" description="بيانات الاعتماد وأوقات العمل الحالية">
+          <PageSection title="بيانات المحاضر" description="بيانات الحساب وأوقات التوفّر">
             <div className="kv-list">
               <div><span className="muted">الاسم</span><strong>{profile.identity.name}</strong></div>
               <div><span className="muted">البريد الإلكتروني</span><strong dir="ltr">{profile.identity.email}</strong></div>
@@ -223,11 +223,11 @@ export function Instructor360Page({
             {profile.courses.length > 0 && (
               <div className="mb-6 grid gap-6 border-b pb-6 lg:grid-cols-2">
                 <MetricBars
-                  description="عدد اللقاءات المرتبطة بكل دورة في كامل ملف المحاضر."
+                  description="عدد لقاءات المحاضر في كل دورة."
                   items={profile.courses.map((course) => ({ label: course.title || '—', value: course.sessions, formatted: String(course.sessions) }))}
                 />
                 <MetricBars
-                  description="عدد الطلاب الحاضرين حسب الدورة؛ مقارنة حالية وليست اتجاهاً زمنياً."
+                  description="عدد الطلاب الحاضرين في كل دورة."
                   items={profile.courses.map((course) => ({ label: course.title || '—', value: course.attendedLearners, formatted: String(course.attendedLearners) }))}
                 />
               </div>
@@ -271,7 +271,7 @@ export function Instructor360Page({
             )}
           </Card>
 
-          <Card title="النتائج والنشاط" subtitle="مخرجات اللقاءات وسجل التدقيق">
+          <Card title="نتائج اللقاءات وسجل النشاط">
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
@@ -309,7 +309,7 @@ export function Instructor360Page({
             </div>
           </Card>
 
-          <Card title="اللقاءات الأخيرة" subtitle="آخر 50 لقاءً ضمن نطاق الصلاحية">
+          <Card title="اللقاءات الأخيرة" subtitle="آخر 50 لقاءً يمكنك الاطلاع عليها">
             {profile.sessions.length === 0 ? (
               <Empty>لا توجد لقاءات حديثة.</Empty>
             ) : (

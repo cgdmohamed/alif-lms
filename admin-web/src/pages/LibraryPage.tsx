@@ -812,7 +812,7 @@ export function LibraryPage({
 
       {isCatalogOnly ? (
         <div className="space-y-4">
-          <PageSection title="تصفية الكتالوج" description="اختر تصنيفاً لعرض الدورات المرتبطة به">
+          <PageSection title="تصفية الدورات">
             <SearchableSelect
               options={categories.map((category) => ({
                 value: category.id,
@@ -1322,7 +1322,7 @@ export function LibraryPage({
                       onChange={(e) => setCourseForm({ ...courseForm, directPriceSar: e.target.value })}
                     />
                   </Field>
-                  <Field label="مدة الوصول (أشهر)">
+                  <Field label="مدة الإتاحة (بالأشهر)">
                     <Input
                       type="number"
                       min="1"
@@ -1759,7 +1759,7 @@ export function LibraryPage({
                 />
               )
             ) : (
-            <Field label="الخيارات والإجابة الصحيحة" hint="اضغط على زر «الصحيحة» بجانب الخيار الصحيح؛ لا حاجة لإدخال رقم">
+            <Field label="الخيارات والإجابة الصحيحة" hint="اختر الإجابة الصحيحة من بين الخيارات.">
               <div className="space-y-2">
                 {questionForm.options.map((option, index) => (
                   <div key={index} className="row gap-2">
