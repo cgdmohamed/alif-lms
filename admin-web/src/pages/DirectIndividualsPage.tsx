@@ -123,7 +123,7 @@ export function DirectIndividualsPage() {
       let totalPages = 1;
       do {
         const result = await api<{ items: CourseOption[]; totalPages: number }>(
-          `/storefront/admin/courses?page=${current}&pageSize=100`,
+          `/library/courses?page=${current}&pageSize=100`,
         );
         allCourses.push(...result.items);
         totalPages = result.totalPages;
