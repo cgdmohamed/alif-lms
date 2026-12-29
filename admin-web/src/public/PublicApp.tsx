@@ -52,7 +52,7 @@ export function MarketingLayout({
         ) : null}
         {children}
       </main>
-      <MarketingFooter links={config.footer} />
+      <MarketingFooter links={config.footer} appDownload={config.appDownload} />
     </div>
   );
 }

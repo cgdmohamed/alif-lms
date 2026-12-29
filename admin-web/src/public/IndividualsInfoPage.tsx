@@ -32,7 +32,7 @@ export function IndividualsInfoPage({ config }: { config: MarketingConfig }) {
             {section.subtitle ? <MarketingRichText value={section.subtitle} className="text-base leading-8 text-white/85 md:text-lg" /> : null}
             <div className="flex flex-wrap gap-3">
               <PublicLink
-                href={section.ctaHref || '/individuals'}
+                href="/individuals"
                 className="rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#312e81] transition-colors hover:bg-[#eef2ff]"
               >
                 {section.ctaLabel || 'تصفّح الدورات'}

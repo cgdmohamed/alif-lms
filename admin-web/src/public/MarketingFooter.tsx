@@ -5,6 +5,7 @@ import { getCustomerSession } from '../individuals/api';
 import type { MarketingConfig } from './marketing';
 import { MarketingRichText } from './MarketingRichText';
 import { PublicLink } from './PublicLink';
+import { StoreBadges } from './StoreBadges';
 
 const linkedinIcon = (
   <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden>
@@ -39,7 +40,7 @@ function SocialIcon({ href, label, icon }: { href: string; label: string; icon: 
 }
 
 /** Single shared footer for every public page, including `/individuals/*`. */
-export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }) {
+export function MarketingFooter({ links, appDownload }: { links?: MarketingConfig['footer']; appDownload?: MarketingConfig['appDownload'] }) {
   const session = typeof window !== 'undefined' ? getCustomerSession() : null;
   const social = links ?? {
     bio: '',
@@ -77,7 +78,7 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
               <div key={group.title}>
                 <h2 className="mb-4 font-bold">{group.title}</h2>
                 <div className="space-y-3 font-medium">
-                  {group.links.map((link) => (
+                  {group.links.filter((link) => !(link.label === 'تواصل معنا' && link.href === '/contact')).map((link) => (
                     <PublicLink
                   key={`${group.title}-${link.label}-${link.href}`}
                   href={link.href}
@@ -117,6 +118,7 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
                 <PublicLink href="/individuals/orders" rel="nofollow" className="w-fit font-medium text-[#312e81] hover:text-[#4f46e5]">طلباتي</PublicLink>
               ) : null}
             </div>
+            {appDownload ? <div className="mt-5"><StoreBadges {...appDownload} /></div> : null}
           </div>
         </div>
 

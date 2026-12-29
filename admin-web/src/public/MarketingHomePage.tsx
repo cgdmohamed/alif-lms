@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { MarketingConfig } from './marketing';
 import { marketingMediaUrl } from './marketing';
 import { PublicLink } from './PublicLink';
+import { StoreBadges } from './StoreBadges';
 import { PublicPageMeta } from './seo';
 import { pageMeta } from './pageMeta';
 import { MarketingRichText } from './MarketingRichText';
@@ -45,32 +46,14 @@ function LearningJourney({ config }: { config: MarketingConfig['learningJourney'
 }
 
 function AppDownloadSection({ config }: { config: MarketingConfig['appDownload'] }) {
-  const links = [
-    { label: config.appStoreLabel, href: config.appStoreHref },
-    { label: config.googlePlayLabel, href: config.googlePlayHref },
-    { label: config.webLabel, href: config.webHref, primary: true },
-  ].filter((item) => item.label);
-  if (!config.title && !config.subtitle && links.length === 0) return null;
+  if (!config.title && !config.subtitle && !config.appStoreLabel && !config.googlePlayLabel) return null;
   return (
     <section id="apps" className="grid grid-cols-1 items-center gap-8 overflow-hidden rounded-3xl border border-[#c7d2fe] bg-gradient-to-bl from-[#eef2ff] to-white p-6 md:grid-cols-2 md:p-10">
       <div className="space-y-5">
         {config.eyebrow ? <span className="inline-block rounded-full bg-[#4f46e5]/10 px-3 py-1 text-xs font-bold text-[#4f46e5]">{config.eyebrow}</span> : null}
         <h2 className="text-2xl font-bold leading-snug text-[#1e1b4b] md:text-3xl">{config.title}</h2>
         {config.subtitle ? <MarketingRichText value={config.subtitle} className="text-base leading-8 text-[#6c757d]" /> : null}
-        <div className="flex flex-wrap gap-3">
-          {links.map((item) => (
-            <PublicLink
-              key={item.label}
-              href={item.href}
-              target={/^https?:\/\//i.test(item.href) ? '_blank' : undefined}
-              rel={/^https?:\/\//i.test(item.href) ? 'noopener noreferrer' : undefined}
-              className={item.primary ? 'rounded-xl bg-[#4f46e5] px-5 py-3 text-sm font-bold text-white hover:bg-[#312e81]' : 'rounded-xl border border-[#c7d2fe] bg-white px-5 py-3 text-sm font-bold text-[#312e81] hover:bg-[#eef2ff]'}
-            >
-              {item.label}
-            </PublicLink>
-          ))}
-        </div>
-        <p className="text-xs text-[#6c757d]">تظهر أزرار التحميل بحسب المتاجر والمنصات المتاحة فعليًا.</p>
+        <StoreBadges {...config} />
       </div>
       <div className="flex items-center justify-center">
         {config.imageUrl ? (
