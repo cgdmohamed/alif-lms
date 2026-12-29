@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { storeApi } from '../api';
-import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 export function ForgotPasswordPage() {
   const [email, setEmail] = useState('');
@@ -56,9 +56,9 @@ export function ForgotPasswordPage() {
         )}
 
         <div className="mt-4 text-center">
-          <button type="button" onClick={() => navigate('/individuals/login')} className="text-sm text-[#6c757d] hover:text-[#4f46e5]">
+          <PublicLink href="/individuals/login" rel="nofollow" className="text-sm text-[#6c757d] hover:text-[#4f46e5]">
             ← العودة للدخول
-          </button>
+          </PublicLink>
         </div>
       </div>
     </div>

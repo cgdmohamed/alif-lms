@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import type { MarketingConfig } from './marketing';
-import { go, marketingMediaUrl } from './marketing';
+import { marketingMediaUrl } from './marketing';
+import { PublicLink } from './PublicLink';
+import { PublicPageMeta } from './seo';
+import { pageMeta } from './pageMeta';
 import { MarketingRichText } from './MarketingRichText';
 import { PartnersMarquee, ShowcaseSections } from './HomeExtras';
 import {
@@ -32,9 +35,9 @@ function LearningJourney({ config }: { config: MarketingConfig['learningJourney'
       </div>
       {config.ctaLabel ? (
         <div className="text-center">
-          <button type="button" onClick={() => go(config.ctaHref || '/individuals')} className="rounded-xl bg-[#4f46e5] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#312e81]">
+          <PublicLink href={config.ctaHref || '/individuals'} className="rounded-xl bg-[#4f46e5] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#312e81]">
             {config.ctaLabel}
-          </button>
+          </PublicLink>
         </div>
       ) : null}
     </section>
@@ -56,16 +59,22 @@ function AppDownloadSection({ config }: { config: MarketingConfig['appDownload']
         {config.subtitle ? <MarketingRichText value={config.subtitle} className="text-base leading-8 text-[#6c757d]" /> : null}
         <div className="flex flex-wrap gap-3">
           {links.map((item) => (
-            <button key={item.label} type="button" onClick={() => go(item.href)} className={item.primary ? 'rounded-xl bg-[#4f46e5] px-5 py-3 text-sm font-bold text-white hover:bg-[#312e81]' : 'rounded-xl border border-[#c7d2fe] bg-white px-5 py-3 text-sm font-bold text-[#312e81] hover:bg-[#eef2ff]'}>
+            <PublicLink
+              key={item.label}
+              href={item.href}
+              target={/^https?:\/\//i.test(item.href) ? '_blank' : undefined}
+              rel={/^https?:\/\//i.test(item.href) ? 'noopener noreferrer' : undefined}
+              className={item.primary ? 'rounded-xl bg-[#4f46e5] px-5 py-3 text-sm font-bold text-white hover:bg-[#312e81]' : 'rounded-xl border border-[#c7d2fe] bg-white px-5 py-3 text-sm font-bold text-[#312e81] hover:bg-[#eef2ff]'}
+            >
               {item.label}
-            </button>
+            </PublicLink>
           ))}
         </div>
         <p className="text-xs text-[#6c757d]">تظهر أزرار التحميل بحسب المتاجر والمنصات المتاحة فعليًا.</p>
       </div>
       <div className="flex items-center justify-center">
         {config.imageUrl ? (
-          <img src={marketingMediaUrl(config.imageUrl) ?? undefined} alt={config.title} className="h-auto max-h-[420px] w-full rounded-2xl object-contain" />
+          <img src={marketingMediaUrl(config.imageUrl) ?? undefined} alt={config.title} loading="lazy" decoding="async" className="h-auto max-h-[420px] w-full rounded-2xl object-contain" />
         ) : (
           <div className="flex min-h-56 w-full items-center justify-center rounded-2xl border border-dashed border-[#c7d2fe] bg-white/60 p-8 text-center text-sm text-[#6c757d]">
             أضف صورة واجهات التطبيق من إعدادات التسويق.
@@ -83,6 +92,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
 
   return (
     <div>
+      <PublicPageMeta {...pageMeta('home', config)} />
       <section className="relative isolate flex min-h-[560px] items-center justify-center overflow-hidden md:min-h-[680px]">
         {hero.videoUrl ? (
           <video
@@ -95,7 +105,7 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
             className="absolute inset-0 h-full w-full object-cover"
           />
         ) : hero.imageUrl ? (
-          <img src={marketingMediaUrl(hero.imageUrl) ?? undefined} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={marketingMediaUrl(hero.imageUrl) ?? undefined} alt="" fetchPriority="high" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-l from-[#4f46e5] to-[#312e81]" />
         )}
@@ -122,22 +132,20 @@ export function MarketingHomePage({ config }: { config: MarketingConfig }) {
           ) : null}
           <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
             {hero.primaryCta.label ? (
-              <button
-                type="button"
-                onClick={() => go(hero.primaryCta.href || '/individuals')}
+              <PublicLink
+                href={hero.primaryCta.href || '/individuals'}
                 className="rounded-xl bg-white px-7 py-3 text-sm font-bold text-[#312e81] shadow-lg transition-all hover:-translate-y-0.5 hover:bg-[#eef2ff]"
               >
                 {hero.primaryCta.label}
-              </button>
+              </PublicLink>
             ) : null}
             {hero.secondaryCta.label ? (
-              <button
-                type="button"
-                onClick={() => go(hero.secondaryCta.href || '/for-schools')}
+              <PublicLink
+                href={hero.secondaryCta.href || '/for-schools'}
                 className="rounded-xl border border-white/45 bg-white/15 px-7 py-3 text-sm font-bold text-white backdrop-blur-sm transition-all hover:-translate-y-0.5 hover:bg-white/25"
               >
                 {hero.secondaryCta.label}
-              </button>
+              </PublicLink>
             ) : null}
           </div>
         </div>

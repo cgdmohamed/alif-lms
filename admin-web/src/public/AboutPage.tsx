@@ -1,12 +1,15 @@
 import { ArrowLeft, School, UsersRound } from 'lucide-react';
 import type { MarketingConfig } from './marketing';
-import { go } from './marketing';
 import { MarketingImage } from './MarketingSections';
 import { MarketingRichText } from './MarketingRichText';
+import { PublicLink } from './PublicLink';
+import { PublicPageMeta } from './seo';
+import { pageMeta } from './pageMeta';
 
 export function AboutPage({ config }: { config: MarketingConfig }) {
   return (
     <div className="space-y-12 pt-8">
+      <PublicPageMeta {...pageMeta('about', config)} />
       <section className="grid items-center gap-8 rounded-3xl bg-white p-7 shadow-sm md:grid-cols-2 md:p-12">
         <div>
           <span className="text-sm font-bold text-[#4f46e5]">من نحن</span>
@@ -30,9 +33,9 @@ export function AboutPage({ config }: { config: MarketingConfig }) {
             </span>
             <h2 className="mt-3 text-xl font-bold text-[#1e1b4b]">{section.title}</h2>
             <MarketingRichText value={section.subtitle} className="mt-3 leading-8 text-[#475569]" />
-            <button type="button" onClick={() => go(href)} className="mt-5 inline-flex items-center gap-2 font-bold text-[#4f46e5] hover:underline">
+            <PublicLink href={href} className="mt-5 inline-flex items-center gap-2 font-bold text-[#4f46e5] hover:underline">
               اعرف المزيد <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-            </button>
+            </PublicLink>
           </article>
         ))}
       </div>

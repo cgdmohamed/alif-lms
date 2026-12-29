@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { storeApi, formatHalalas, storefrontMediaUrl, type StorefrontCourse } from '../api';
-import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 export function CatalogPage() {
   const [courses, setCourses] = useState<StorefrontCourse[] | null>(null);
@@ -45,17 +45,16 @@ export function CatalogPage() {
       {courses && courses.length === 0 ? (
         <div className="rounded-xl bg-white p-8 text-center text-[#6c757d]">
           لا توجد دورات متاحة للشراء المباشر حالياً. عد قريباً!
-          <button type="button" onClick={() => navigate('/contact')} className="mt-3 block w-full font-bold text-[#4f46e5] hover:underline">لديك سؤال؟ تواصل معنا</button>
+          <PublicLink href="/contact" className="mt-3 block w-full font-bold text-[#4f46e5] hover:underline">لديك سؤال؟ تواصل معنا</PublicLink>
         </div>
       ) : null}
 
       {courses && courses.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
           {courses.map((course) => (
-            <button
+            <PublicLink
               key={course.id}
-              type="button"
-              onClick={() => navigate(`/individuals/courses/${course.id}`)}
+              href={`/individuals/courses/${course.id}`}
               className="group rounded-xl border border-[#c7d2fe] bg-white p-6 text-right shadow-sm transition-all hover:shadow-md"
             >
               {storefrontMediaUrl(course.coverUrl) ? (
@@ -77,7 +76,7 @@ export function CatalogPage() {
                   لمدة {course.pricing.periodMonths} أشهر
                 </span>
               </div>
-            </button>
+            </PublicLink>
           ))}
         </div>
       ) : null}

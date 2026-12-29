@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BookOpen } from 'lucide-react';
 import { storeApi, getCustomerSession, formatHalalas, storefrontMediaUrl, type StorefrontCourse } from '../api';
 import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 export function CourseDetailPage({ courseId }: { courseId: string }) {
   const [course, setCourse] = useState<StorefrontCourse | null>(null);
@@ -19,13 +20,12 @@ export function CourseDetailPage({ courseId }: { courseId: string }) {
     return (
       <div className="rounded-xl bg-white p-8 text-center shadow-sm">
         <p className="text-lg text-[#6c757d]">هذه الدورة غير متاحة للشراء المباشر.</p>
-        <button
-          type="button"
-          onClick={() => navigate('/individuals')}
-          className="mt-4 rounded-lg bg-[#4f46e5] px-6 py-2 text-sm font-medium text-white"
+        <PublicLink
+          href="/individuals"
+          className="mt-4 inline-block rounded-lg bg-[#4f46e5] px-6 py-2 text-sm font-medium text-white"
         >
           العودة للدورات
-        </button>
+        </PublicLink>
       </div>
     );
   }
@@ -38,13 +38,12 @@ export function CourseDetailPage({ courseId }: { courseId: string }) {
 
   return (
     <div className="space-y-6">
-      <button
-        type="button"
-        onClick={() => navigate('/individuals')}
-        className="text-sm text-[#6c757d] hover:text-[#4f46e5]"
+      <PublicLink
+        href="/individuals"
+        className="inline-block text-sm text-[#6c757d] hover:text-[#4f46e5]"
       >
         ← كل الدورات
-      </button>
+      </PublicLink>
 
       <div className="overflow-hidden rounded-2xl bg-white shadow-sm">
         {storefrontMediaUrl(course.coverUrl) ? (

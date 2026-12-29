@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { storeApi, saveCustomerSession, type CustomerSession, type LearnerProfile } from '../api';
 import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 export function LoginPage({ onAuth }: { onAuth: () => void }) {
   const [email, setEmail] = useState('');
@@ -66,16 +67,16 @@ export function LoginPage({ onAuth }: { onAuth: () => void }) {
         </div>
 
         <div className="mt-4 text-center">
-          <button type="button" onClick={() => navigate('/individuals/forgot-password')} className="text-sm text-[#6c757d] hover:text-[#4f46e5]">
+          <PublicLink href="/individuals/forgot-password" rel="nofollow" className="text-sm text-[#6c757d] hover:text-[#4f46e5]">
             نسيت كلمة المرور؟
-          </button>
+          </PublicLink>
         </div>
 
         <p className="mt-4 text-center text-sm text-[#6c757d]">
           لا تملك حساباً؟{' '}
-          <button type="button" onClick={() => navigate('/individuals/signup')} className="font-medium text-[#4f46e5]">
+          <PublicLink href="/individuals/signup" rel="nofollow" className="font-medium text-[#4f46e5]">
             أنشئ حساباً جديداً
-          </button>
+          </PublicLink>
         </p>
       </div>
     </div>

@@ -106,8 +106,9 @@ services:
       context: ..
       dockerfile: deploy/admin.Dockerfile
       args:
-        # Baked into the client bundle at build time.
+        # Baked into the client bundle and prerendered SEO metadata at build time.
         VITE_API_URL: https://${API_DOMAIN:?Set API_DOMAIN}/api/v1
+        VITE_SITE_URL: https://${ADMIN_DOMAIN:?Set ADMIN_DOMAIN}
     restart: unless-stopped
     expose:
       - "80"

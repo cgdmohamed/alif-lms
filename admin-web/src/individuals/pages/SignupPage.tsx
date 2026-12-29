@@ -4,6 +4,7 @@ import {
   type CustomerSession,
 } from '../api';
 import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 export function SignupPage({ onAuth }: { onAuth: () => void }) {
   const [name, setName] = useState('');
@@ -80,13 +81,13 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
             />
             <span id="signup-consent">
               أوافق على{' '}
-              <button type="button" onClick={() => navigate('/terms')} className="text-[#4f46e5] hover:underline">
+              <PublicLink href="/terms" className="text-[#4f46e5] hover:underline">
                 الشروط والأحكام
-              </button>
+              </PublicLink>
               {' '}و{' '}
-              <button type="button" onClick={() => navigate('/privacy')} className="text-[#4f46e5] hover:underline">
+              <PublicLink href="/privacy" className="text-[#4f46e5] hover:underline">
                 سياسة الخصوصية
-              </button>
+              </PublicLink>
             </span>
           </div>
 
@@ -104,9 +105,9 @@ export function SignupPage({ onAuth }: { onAuth: () => void }) {
 
         <p className="mt-4 text-center text-sm text-[#6c757d]">
           لديك حساب بالفعل؟{' '}
-          <button type="button" onClick={() => navigate('/individuals/login')} className="font-medium text-[#4f46e5]">
+          <PublicLink href="/individuals/login" rel="nofollow" className="font-medium text-[#4f46e5]">
             سجّل الدخول
-          </button>
+          </PublicLink>
         </p>
       </div>
     </div>

@@ -99,23 +99,28 @@ export function loadMarketingConfig(): Promise<MarketingConfig> {
   }).then((result) => result.config);
 }
 
+export function isExternalHref(href: string): boolean {
+  return /^https?:\/\//i.test(href) || href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('/admin');
+}
+
 /**
  * Internal public paths stay client-side. External links and `/admin` do a full
  * load because `main.tsx` picks the public vs admin bundle from the initial URL.
  */
 export function go(href: string): void {
   if (!href) return;
-  if (/^https?:\/\//i.test(href) || href.startsWith('/admin')) {
+  if (isExternalHref(href)) {
     window.location.href = href;
     return;
   }
-  if (href.startsWith('/#')) {
-    navigate('/');
+  const [pathPart, hash] = href.split('#');
+  const path = pathPart || window.location.pathname;
+  if (hash) {
+    navigate(path.startsWith('/') ? path : `/${path}`);
     requestAnimationFrame(() => {
-      const id = href.slice(2);
-      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      document.getElementById(hash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
     return;
   }
-  navigate(href.startsWith('/') ? href : `/${href}`);
+  navigate(path.startsWith('/') ? path : `/${path}`);
 }

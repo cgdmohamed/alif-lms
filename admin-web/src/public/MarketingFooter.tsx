@@ -2,9 +2,9 @@ import type { ReactNode } from 'react';
 import { Mail, MapPin, Phone } from 'lucide-react';
 import alifLogo from '../../../mobile/assets/images/alif-logo.png';
 import { getCustomerSession } from '../individuals/api';
-import { go } from './marketing';
 import type { MarketingConfig } from './marketing';
 import { MarketingRichText } from './MarketingRichText';
+import { PublicLink } from './PublicLink';
 
 const linkedinIcon = (
   <svg viewBox="0 0 24 24" fill="currentColor" className="h-4 w-4" aria-hidden>
@@ -40,7 +40,7 @@ function SocialIcon({ href, label, icon }: { href: string; label: string; icon: 
 
 /** Single shared footer for every public page, including `/individuals/*`. */
 export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }) {
-  const session = getCustomerSession();
+  const session = typeof window !== 'undefined' ? getCustomerSession() : null;
   const social = links ?? {
     bio: '',
     contact: { phone: '', email: '', address: '' },
@@ -56,14 +56,14 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
         <div className="grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1.5fr)_minmax(0,0.9fr)] lg:gap-10">
           <div className="min-w-0 max-w-md">
             <div className="flex items-center gap-3">
-              <img src={alifLogo} alt="ألف المستقبل" className="h-14 w-14 object-contain grayscale opacity-75" />
+              <img src={alifLogo} alt="شعار ألف المستقبل" width="56" height="56" loading="lazy" className="h-14 w-14 object-contain grayscale opacity-75" />
               <p className="text-lg font-bold text-[#312e81]">ألف المستقبل</p>
             </div>
             {social.bio ? <MarketingRichText value={social.bio} className="mt-2 text-sm leading-7 text-[#475569]" /> : null}
             <div className="mt-4 flex items-center gap-4">
-              <img src="/brand/business-registration.svg" alt="شعار المركز السعودي للأعمال" className="h-9 w-auto max-w-[170px] object-contain" />
+              <img src="/brand/business-registration.svg" alt="السجل التجاري" width="140" height="36" loading="lazy" className="h-9 w-auto max-w-[170px] object-contain" />
               <span aria-hidden="true" className="h-8 w-px bg-[#e2e8f0]" />
-              <img src="/brand/vat.png" alt="شعار ضريبة القيمة المضافة" className="h-9 w-auto object-contain" />
+              <img src="/brand/vat.png" alt="شهادة التسجيل في ضريبة القيمة المضافة" width="60" height="36" loading="lazy" className="h-9 w-auto object-contain" />
             </div>
             <div className="mt-4 flex items-center gap-2">
               <SocialIcon href={social.linkedinUrl} label="LinkedIn" icon={linkedinIcon} />
@@ -78,9 +78,14 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
                 <h2 className="mb-4 font-bold">{group.title}</h2>
                 <div className="space-y-3 font-medium">
                   {group.links.map((link) => (
-                    <button key={`${group.title}-${link.label}-${link.href}`} type="button" onClick={() => go(link.href)} className="block w-fit text-right hover:text-[#4f46e5]">
+                    <PublicLink
+                  key={`${group.title}-${link.label}-${link.href}`}
+                  href={link.href}
+                  rel={/login|signup|orders/.test(link.href) ? 'nofollow' : undefined}
+                  className="block w-fit text-right hover:text-[#4f46e5]"
+                >
                       {link.label}
-                    </button>
+                    </PublicLink>
                   ))}
                 </div>
               </div>
@@ -109,7 +114,7 @@ export function MarketingFooter({ links }: { links?: MarketingConfig['footer'] }
                 </p>
               ) : null}
               {session ? (
-                <button type="button" onClick={() => go('/individuals/orders')} className="w-fit font-medium text-[#312e81] hover:text-[#4f46e5]">طلباتي</button>
+                <PublicLink href="/individuals/orders" rel="nofollow" className="w-fit font-medium text-[#312e81] hover:text-[#4f46e5]">طلباتي</PublicLink>
               ) : null}
             </div>
           </div>

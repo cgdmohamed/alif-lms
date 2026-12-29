@@ -1,6 +1,7 @@
 import { ArrowLeft, BookOpen, CircleCheck, GraduationCap, School, Sparkles, UsersRound, type LucideIcon } from 'lucide-react';
 import type { AudienceSection, Feature } from './marketing';
-import { go, marketingMediaUrl } from './marketing';
+import { marketingMediaUrl } from './marketing';
+import { PublicLink } from './PublicLink';
 import { MarketingRichText } from './MarketingRichText';
 
 export type AudienceKey = 'individuals' | 'schools';
@@ -20,6 +21,8 @@ export function MarketingImage({
     <img
       src={marketingMediaUrl(url) ?? undefined}
       alt={alt}
+      loading="lazy"
+      decoding="async"
       className={`h-auto w-full rounded-2xl border border-[#c7d2fe] object-cover shadow-[0_18px_45px_-22px_rgba(49,46,129,0.55)] ${className}`}
     />
   );
@@ -187,9 +190,8 @@ export function AudienceBento({
           ) : null}
           <div className="flex flex-wrap gap-3">
             {section.ctaLabel ? (
-              <button
-                type="button"
-                onClick={() => go(section.ctaHref)}
+              <PublicLink
+                href={section.ctaHref}
                 className={`inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white transition-all hover:-translate-y-0.5 ${
                   featured
                     ? 'bg-[#4f46e5] hover:bg-[#312e81]'
@@ -198,12 +200,11 @@ export function AudienceBento({
               >
                 {section.ctaLabel}
                 <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-              </button>
+              </PublicLink>
             ) : null}
             {section.secondaryCtaLabel ? (
-              <button
-                type="button"
-                onClick={() => go(section.secondaryCtaHref || section.ctaHref)}
+              <PublicLink
+                href={section.secondaryCtaHref || section.ctaHref}
                 className={`inline-flex items-center gap-2 rounded-xl border px-6 py-3 text-sm font-bold transition-all hover:-translate-y-0.5 ${
                   featured
                     ? 'border-[#4f46e5]/30 bg-white text-[#4f46e5] hover:bg-[#eef2ff]'
@@ -211,7 +212,7 @@ export function AudienceBento({
                 }`}
               >
                 {section.secondaryCtaLabel}
-              </button>
+              </PublicLink>
             ) : null}
           </div>
         </div>
@@ -256,23 +257,23 @@ export function MarketingCtaBand({
       <h2 className="text-2xl font-bold md:text-3xl">{title}</h2>
       {subtitle ? <MarketingRichText value={subtitle} className="mx-auto mt-3 max-w-2xl leading-8 text-white/85" /> : null}
       <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
-        {primary ? (
-          <button
-            type="button"
-            onClick={() => go(primaryLink)}
+        {primary && primaryLink ? (
+          <PublicLink
+            href={primaryLink}
+            rel={/login|signup|orders/.test(primaryLink) ? 'nofollow' : undefined}
             className="rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#312e81] transition-colors hover:bg-[#eef2ff]"
           >
             {primary}
-          </button>
+          </PublicLink>
         ) : null}
-        {secondaryLabel ? (
-          <button
-            type="button"
-            onClick={() => go(secondaryHref || '')}
+        {secondaryLabel && secondaryHref ? (
+          <PublicLink
+            href={secondaryHref}
+            rel={/login|signup|orders/.test(secondaryHref) ? 'nofollow' : undefined}
             className="rounded-xl border border-white/45 bg-white/10 px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-white/20"
           >
             {secondaryLabel}
-          </button>
+          </PublicLink>
         ) : null}
       </div>
     </section>

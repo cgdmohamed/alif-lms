@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { storeApi, getCustomerSession, saveCustomerSession } from '../api';
 import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 export function VerifyEmailPage({ token }: { token: string }) {
   const [state, setState] = useState<'pending' | 'done' | 'error' | 'no-token'>(token ? 'pending' : 'no-token');
@@ -77,13 +78,13 @@ export function VerifyEmailPage({ token }: { token: string }) {
           <>
             <div className="mb-4 text-5xl">❌</div>
             <p className="text-sm text-red-600">{message ?? 'رابط غير صالح أو منتهي.'}</p>
-            <button
-              type="button"
-              onClick={() => navigate('/individuals/orders')}
-              className="mt-4 rounded-lg bg-[#4f46e5] px-6 py-2 text-sm font-medium text-white"
+            <PublicLink
+              href="/individuals/orders"
+              rel="nofollow"
+              className="mt-4 inline-block rounded-lg bg-[#4f46e5] px-6 py-2 text-sm font-medium text-white"
             >
               الذهاب لطلباتي
-            </button>
+            </PublicLink>
           </>
         )}
         {message && state !== 'error' ? <p className="mt-3 text-sm text-[#4f46e5]">{message}</p> : null}

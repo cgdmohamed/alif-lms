@@ -4,6 +4,7 @@ import {
   type StorefrontCourse, type LearnerProfile, type DirectOrder,
 } from '../api';
 import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 type SeatInput = { learnerProfileId?: string; name?: string; grade?: string };
 
@@ -100,9 +101,9 @@ export function CheckoutPage({ courseId }: { courseId: string; onAuth: () => voi
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <button type="button" onClick={() => navigate(`/individuals/courses/${courseId}`)} className="text-sm text-[#6c757d]">
+      <PublicLink href={`/individuals/courses/${courseId}`} className="inline-block text-sm text-[#6c757d]">
         ← العودة للدورة
-      </button>
+      </PublicLink>
 
       <div className="rounded-2xl bg-white p-6 shadow-sm">
         <h1 className="text-xl font-bold text-[#1e1b4b]">إتمام الشراء</h1>

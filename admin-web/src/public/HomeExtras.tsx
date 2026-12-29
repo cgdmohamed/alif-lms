@@ -1,5 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
-import { go, marketingMediaUrl, type MarketingConfig, type PartnerLogo, type ShowcaseSection } from './marketing';
+import { marketingMediaUrl, type MarketingConfig, type PartnerLogo, type ShowcaseSection } from './marketing';
+import { PublicLink } from './PublicLink';
 import { MarketingRichText } from './MarketingRichText';
 
 function LogoTile({ logo, decorative }: { logo: PartnerLogo; decorative: boolean }) {
@@ -12,18 +13,25 @@ function LogoTile({ logo, decorative }: { logo: PartnerLogo; decorative: boolean
     />
   );
   const classes = 'flex h-20 w-44 shrink-0 items-center justify-center rounded-2xl border border-[#e2e8f0] bg-white px-5 transition-colors hover:border-[#a5b4fc]';
-  return logo.href ? (
+  if (!logo.href) return <div className={classes}>{image}</div>;
+  const internal = logo.href.startsWith('/') && !logo.href.startsWith('/admin');
+  const linkProps = {
+    tabIndex: decorative ? -1 : undefined,
+    'aria-label': decorative ? undefined : logo.name,
+    className: classes,
+  };
+  return internal ? (
+    <PublicLink href={logo.href} {...linkProps}>{image}</PublicLink>
+  ) : (
     <a
       href={logo.href}
-      target={logo.href.startsWith('/') ? undefined : '_blank'}
-      rel={logo.href.startsWith('/') ? undefined : 'noopener noreferrer'}
-      tabIndex={decorative ? -1 : undefined}
-      aria-label={decorative ? undefined : logo.name}
-      className={classes}
+      target="_blank"
+      rel="noopener noreferrer"
+      {...linkProps}
     >
       {image}
     </a>
-  ) : <div className={classes}>{image}</div>;
+  );
 }
 
 function LogoRow({ logos, reverse }: { logos: PartnerLogo[]; reverse: boolean }) {
@@ -78,9 +86,9 @@ export function ShowcaseSections({ sections }: { sections: ShowcaseSection[] }) 
               <h2 className="text-2xl font-bold leading-snug text-[#1e1b4b] md:text-3xl">{section.title}</h2>
               {section.body ? <MarketingRichText value={section.body} className="text-base leading-8 text-[#475569]" /> : null}
               {section.ctaLabel && section.ctaHref ? (
-                <button type="button" onClick={() => go(section.ctaHref)} className="inline-flex items-center gap-2 rounded-xl bg-[#4f46e5] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#312e81]">
+                <PublicLink href={section.ctaHref} className="inline-flex items-center gap-2 rounded-xl bg-[#4f46e5] px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-[#312e81]">
                   {section.ctaLabel}<ArrowLeft aria-hidden="true" className="h-4 w-4" />
-                </button>
+                </PublicLink>
               ) : null}
             </div>
             <div className={`order-2 flex min-w-0 items-center justify-center ${imageLeft ? 'md:order-2' : 'md:order-1'}`}>

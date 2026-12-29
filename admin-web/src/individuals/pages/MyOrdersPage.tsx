@@ -4,6 +4,7 @@ import {
   type DirectOrder, type LearnerProfile,
 } from '../api';
 import { navigate } from '../IndividualsApp';
+import { PublicLink } from '../../public/PublicLink';
 
 const STATUS_LABEL: Record<string, string> = {
   DRAFT: 'مسودة',
@@ -111,13 +112,12 @@ export function MyOrdersPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-[#1e1b4b]">طلباتي</h1>
-        <button
-          type="button"
-          onClick={() => navigate('/individuals')}
+        <PublicLink
+          href="/individuals"
           className="rounded-lg bg-[#4f46e5] px-4 py-2 text-sm font-medium text-white"
         >
           تصفح الدورات
-        </button>
+        </PublicLink>
       </div>
 
       {/* Learner profiles summary */}

@@ -2,13 +2,17 @@ import { useState } from 'react';
 import { ArrowLeft, Mail, MapPin, MessageSquareText, Phone, Send } from 'lucide-react';
 import { storeApi } from '../individuals/api';
 import type { MarketingConfig } from './marketing';
-import { go } from './marketing';
+import { PublicLink } from './PublicLink';
+import { PublicPageMeta } from './seo';
+import { pageMeta } from './pageMeta';
 
 type Audience = 'INDIVIDUAL' | 'SCHOOL';
 
 export function ContactPage({ config }: { config: MarketingConfig }) {
   const [audience, setAudience] = useState<Audience>(
-    () => new URLSearchParams(window.location.search).get('audience') === 'school' ? 'SCHOOL' : 'INDIVIDUAL',
+    () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('audience') === 'school'
+      ? 'SCHOOL'
+      : 'INDIVIDUAL',
   );
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -41,6 +45,7 @@ export function ContactPage({ config }: { config: MarketingConfig }) {
 
   return (
     <div className="space-y-10 pt-8">
+      <PublicPageMeta {...pageMeta('contact', config)} />
       <section className="rounded-3xl bg-gradient-to-l from-[#4f46e5] to-[#312e81] px-7 py-12 text-white md:px-12">
         <h1 className="text-3xl font-bold md:text-4xl">تواصل مع فريق ألف</h1>
         <p className="mt-3 max-w-2xl leading-8 text-white/85">لديك سؤال عن الدورات، أو ترغب في معرفة حلول ألف لمدرستك؟ أرسل طلبك وسنراجع رسالتك.</p>
@@ -105,9 +110,9 @@ export function ContactPage({ config }: { config: MarketingConfig }) {
             <p className="flex items-center gap-2"><Mail aria-hidden="true" className="h-4 w-4 shrink-0 text-[#4f46e5]" />البريد: <a dir="ltr" href={`mailto:${config.footer.contact.email}`} className="break-all text-[#4f46e5]">{config.footer.contact.email}</a></p>
             <p className="flex items-start gap-2"><MapPin aria-hidden="true" className="mt-1 h-4 w-4 shrink-0 text-[#4f46e5]" />العنوان: {config.footer.contact.address}</p>
           </div>
-          <button type="button" onClick={() => go('/faq')} className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-[#4f46e5] hover:underline">
+          <PublicLink href="/faq" className="mt-6 inline-flex items-center gap-2 text-sm font-bold text-[#4f46e5] hover:underline">
             اقرأ الأسئلة الشائعة <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-          </button>
+          </PublicLink>
         </aside>
       </div>
     </div>

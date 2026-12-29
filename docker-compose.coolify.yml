@@ -93,8 +93,9 @@ services:
       context: .
       dockerfile: deploy/admin.Dockerfile
       args:
-        # Public API base URL, baked into the Vite bundle at build time.
+        # Public API base URL and canonical site origin, baked at build time.
         VITE_API_URL: ${VITE_API_URL:-https://api.aliffuture.com/api/v1}
+        VITE_SITE_URL: ${VITE_SITE_URL:-https://admin.aliffuture.com}
     restart: unless-stopped
     expose:
       - "80"

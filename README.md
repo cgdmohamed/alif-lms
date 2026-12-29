@@ -173,10 +173,10 @@ Build with Node.js 24 from the repository root:
 npm --prefix shared/activities ci
 cd admin-web
 npm ci
-VITE_API_URL=https://api.aliffuture.com/api/v1 npm run build
+VITE_API_URL=https://api.aliffuture.com/api/v1 VITE_SITE_URL=https://admin.aliffuture.com npm run build
 ```
 
-Publish `admin-web/dist/` over HTTPS with a fallback to `index.html` for client routes. Confirm the dashboard origin is in `CORS_ORIGIN`. Sign in with the platform owner account, create a school, publish a course and license it to that school, then create a student access code. Assign an instructor and schedule a live class visible to the school to test live delivery.
+The build prerenders indexable marketing HTML, `robots.txt`, `sitemap.xml`, and `404.html` into `admin-web/dist/`, plus `admin.html` (noindex) and `shell.html` for live-Settings routes. Publish `dist/` over HTTPS using `deploy/admin.nginx.conf`: direct static marketing routes, SPA shells only for `/admin` and `/individuals` (with `X-Robots-Tag: noindex`), and a real HTTP 404 for unknown paths — do **not** fall back every unknown path to `index.html`. Confirm the dashboard origin is in `CORS_ORIGIN`. Sign in with the platform owner account, create a school, publish a course and license it to that school, then create a student access code. Assign an instructor and schedule a live class visible to the school to test live delivery.
 
 ### 7. Build and connect the Android app
 

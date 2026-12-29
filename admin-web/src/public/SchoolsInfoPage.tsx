@@ -1,6 +1,8 @@
 import { ArrowLeft, BarChart3, BookOpen, School, UsersRound, type LucideIcon } from 'lucide-react';
 import type { MarketingConfig } from './marketing';
-import { go } from './marketing';
+import { PublicLink } from './PublicLink';
+import { PublicPageMeta } from './seo';
+import { pageMeta } from './pageMeta';
 import { MarketingImage, WhyAlifBento } from './MarketingSections';
 import { MarketingRichText } from './MarketingRichText';
 
@@ -16,6 +18,7 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
   const section = config.schoolsSection;
   return (
     <div className="space-y-16 pt-8">
+      <PublicPageMeta {...pageMeta('for-schools', config)} />
       <section className="overflow-hidden rounded-3xl bg-gradient-to-l from-[#7c3aed] to-[#312e81] px-6 py-12 text-white md:px-12 md:py-16">
         <div className={`grid grid-cols-1 items-center gap-10 ${section.imageUrl ? 'md:grid-cols-12' : ''}`}>
           <div className={section.imageUrl ? 'space-y-6 md:col-span-6' : 'max-w-3xl space-y-6'}>
@@ -26,17 +29,19 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
             {section.subtitle ? <MarketingRichText value={section.subtitle} className="text-base leading-8 text-white/85 md:text-lg" /> : null}
             <div className="flex flex-wrap gap-3">
               {section.ctaLabel ? (
-                <button
-                  type="button"
-                  onClick={() => go(section.ctaHref && section.ctaHref !== '/for-schools' ? section.ctaHref : '/contact?audience=school')}
+                <PublicLink
+                  href={section.ctaHref && section.ctaHref !== '/for-schools' ? section.ctaHref : '/contact?audience=school'}
                   className="rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#312e81] transition-colors hover:bg-[#eef2ff]"
                 >
                   {section.ctaLabel}
-                </button>
+                </PublicLink>
               ) : null}
-              <button type="button" onClick={() => go(section.secondaryCtaHref || '/contact?audience=school')} className="rounded-xl border border-white/40 px-6 py-3 text-sm font-bold text-white hover:bg-white/10">
+              <PublicLink
+                href={section.secondaryCtaHref || '/contact?audience=school'}
+                className="rounded-xl border border-white/40 px-6 py-3 text-sm font-bold text-white hover:bg-white/10"
+              >
                 {section.secondaryCtaLabel || 'اطلب عرضاً لمدرستك'}
-              </button>
+              </PublicLink>
             </div>
           </div>
           {section.imageUrl ? (
@@ -94,9 +99,9 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
       <WhyAlifBento title={config.whyAlif.title} subtitle={config.whyAlif.subtitle} items={config.whyAlif.items} />
       <div className="rounded-2xl bg-white p-8 text-center">
         <h2 className="text-2xl font-bold text-[#1e1b4b]">هل تريد معرفة كيف يناسب ألف مدرستك؟</h2>
-        <button type="button" onClick={() => go('/contact?audience=school')} className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#4f46e5] px-6 py-3 font-bold text-white hover:bg-[#312e81]">
+        <PublicLink href="/contact?audience=school" className="mt-5 inline-flex items-center gap-2 rounded-xl bg-[#4f46e5] px-6 py-3 font-bold text-white hover:bg-[#312e81]">
           طلب عرض للمدارس <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-        </button>
+        </PublicLink>
       </div>
     </div>
   );

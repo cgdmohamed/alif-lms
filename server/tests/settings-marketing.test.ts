@@ -128,8 +128,15 @@ describe('public marketing page settings', () => {
         linkedinUrl: 'https://www.linkedin.com/company/alif',
         xUrl: 'https://x.com/alif',
         instagramUrl: 'https://www.instagram.com/alif',
+        linkGroups: DEFAULT_MARKETING_CONFIG.footer.linkGroups,
       },
-      legal: { terms: 'شروط تجريبية', privacy: 'سياسة تجريبية' },
+      legal: {
+        terms: 'شروط تجريبية',
+        privacy: 'سياسة تجريبية',
+        registrationPolicy: '',
+        recordingPolicy: '',
+        digitalConduct: '',
+      },
     };
 
     const forbidden = await request(app)
@@ -202,7 +209,13 @@ describe('public marketing page settings', () => {
     expect(legacy.body.config.footer.bio).toBe(DEFAULT_FOOTER_BIO);
     expect(legacy.body.config.footer.contact).toEqual(DEFAULT_FOOTER_CONTACT);
     expect(legacy.body.config.footer.linkedinUrl).toBe(config.footer.linkedinUrl);
-    expect(legacy.body.config.legal).toEqual({ terms: '', privacy: '' });
+    expect(legacy.body.config.legal).toEqual({
+      terms: '',
+      privacy: '',
+      registrationPolicy: '',
+      recordingPolicy: '',
+      digitalConduct: '',
+    });
     expect(legacy.body.config.about).toEqual(DEFAULT_MARKETING_CONFIG.about);
     expect(legacy.body.config.faq).toEqual(DEFAULT_MARKETING_CONFIG.faq);
     expect(legacy.body.config.partners).toEqual(DEFAULT_MARKETING_CONFIG.partners);
