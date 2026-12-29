@@ -52,7 +52,7 @@ export function WhyAlifBento({
 }) {
   if (!title && !subtitle && items.length === 0) return null;
   return (
-    <section className="space-y-6">
+    <section id="why-alif" className="scroll-mt-24 space-y-6">
       <div className="max-w-2xl">
         <h2 className="text-2xl font-bold text-[#1e1b4b] md:text-3xl">{title}</h2>
         {subtitle ? <MarketingRichText value={subtitle} className="mt-2 text-base leading-8 text-[#6c757d]" /> : null}
@@ -135,6 +135,7 @@ export function AudienceBento({
   accent?: 'indigo' | 'violet';
 }) {
   const featured = accent === 'indigo';
+  const eyebrow = section.eyebrow || (featured ? 'للأفراد والعائلات' : 'للمدارس');
   return (
     <section
       role="tabpanel"
@@ -157,7 +158,7 @@ export function AudienceBento({
               featured ? 'bg-[#4f46e5]/10 text-[#4f46e5]' : 'bg-[#7c3aed]/10 text-[#7c3aed]'
             }`}
           >
-            {featured ? 'مسار الأفراد والعائلات' : 'مسار المدارس'}
+            {eyebrow}
           </span>
           <h2 className="text-2xl font-bold leading-snug text-[#1e1b4b] md:text-3xl lg:text-4xl">
             {section.title}
@@ -184,20 +185,35 @@ export function AudienceBento({
               ))}
             </div>
           ) : null}
-          {section.ctaLabel ? (
-            <button
-              type="button"
-              onClick={() => go(section.ctaHref)}
-              className={`inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white transition-all hover:-translate-y-0.5 ${
-                featured
-                  ? 'bg-[#4f46e5] hover:bg-[#312e81]'
-                  : 'bg-[#7c3aed] hover:bg-[#5b21b6]'
-              }`}
-            >
-              {section.ctaLabel}
-              <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-            </button>
-          ) : null}
+          <div className="flex flex-wrap gap-3">
+            {section.ctaLabel ? (
+              <button
+                type="button"
+                onClick={() => go(section.ctaHref)}
+                className={`inline-flex items-center gap-2 rounded-xl px-6 py-3 text-sm font-bold text-white transition-all hover:-translate-y-0.5 ${
+                  featured
+                    ? 'bg-[#4f46e5] hover:bg-[#312e81]'
+                    : 'bg-[#7c3aed] hover:bg-[#5b21b6]'
+                }`}
+              >
+                {section.ctaLabel}
+                <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+              </button>
+            ) : null}
+            {section.secondaryCtaLabel ? (
+              <button
+                type="button"
+                onClick={() => go(section.secondaryCtaHref || section.ctaHref)}
+                className={`inline-flex items-center gap-2 rounded-xl border px-6 py-3 text-sm font-bold transition-all hover:-translate-y-0.5 ${
+                  featured
+                    ? 'border-[#4f46e5]/30 bg-white text-[#4f46e5] hover:bg-[#eef2ff]'
+                    : 'border-[#7c3aed]/30 bg-white text-[#7c3aed] hover:bg-[#f5f3ff]'
+                }`}
+              >
+                {section.secondaryCtaLabel}
+              </button>
+            ) : null}
+          </div>
         </div>
         <div className="md:col-span-6">
           <MarketingImage url={section.imageUrl} alt={section.title} />
@@ -217,27 +233,48 @@ export function AudienceBento({
 export function MarketingCtaBand({
   title,
   subtitle,
+  primaryLabel,
+  primaryHref,
+  secondaryLabel,
+  secondaryHref,
   ctaLabel,
   ctaHref,
 }: {
   title: string;
   subtitle: string;
-  ctaLabel: string;
-  ctaHref: string;
+  primaryLabel?: string;
+  primaryHref?: string;
+  secondaryLabel?: string;
+  secondaryHref?: string;
+  ctaLabel?: string;
+  ctaHref?: string;
 }) {
+  const primary = primaryLabel ?? ctaLabel ?? '';
+  const primaryLink = primaryHref ?? ctaHref ?? '';
   return (
     <section className="rounded-3xl bg-gradient-to-l from-[#4f46e5] to-[#312e81] px-6 py-10 text-center text-white md:px-10">
       <h2 className="text-2xl font-bold md:text-3xl">{title}</h2>
-      {subtitle ? <p className="mx-auto mt-3 max-w-2xl text-white/85">{subtitle}</p> : null}
-      {ctaLabel ? (
-        <button
-          type="button"
-          onClick={() => go(ctaHref)}
-          className="mt-6 rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#312e81] transition-colors hover:bg-[#eef2ff]"
-        >
-          {ctaLabel}
-        </button>
-      ) : null}
+      {subtitle ? <MarketingRichText value={subtitle} className="mx-auto mt-3 max-w-2xl leading-8 text-white/85" /> : null}
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+        {primary ? (
+          <button
+            type="button"
+            onClick={() => go(primaryLink)}
+            className="rounded-xl bg-white px-6 py-3 text-sm font-bold text-[#312e81] transition-colors hover:bg-[#eef2ff]"
+          >
+            {primary}
+          </button>
+        ) : null}
+        {secondaryLabel ? (
+          <button
+            type="button"
+            onClick={() => go(secondaryHref || '')}
+            className="rounded-xl border border-white/45 bg-white/10 px-6 py-3 text-sm font-bold text-white transition-colors hover:bg-white/20"
+          >
+            {secondaryLabel}
+          </button>
+        ) : null}
+      </div>
     </section>
   );
 }

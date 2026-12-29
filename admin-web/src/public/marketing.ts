@@ -4,10 +4,13 @@ import { navigate } from '../individuals/IndividualsApp';
 export type Cta = { label: string; href: string };
 export type Feature = { title: string; body: string; imageUrl: string | null };
 export type AudienceSection = {
+  eyebrow: string;
   title: string;
   subtitle: string;
   ctaLabel: string;
   ctaHref: string;
+  secondaryCtaLabel: string;
+  secondaryCtaHref: string;
   imageUrl: string | null;
   features: Feature[];
 };
@@ -20,6 +23,9 @@ export type ShowcaseSection = {
   ctaHref: string;
 };
 export type PartnerLogo = { name: string; imageUrl: string | null; href: string };
+export type LearningStep = { title: string; body: string };
+export type FooterLink = { label: string; href: string };
+export type FooterLinkGroup = { title: string; links: FooterLink[] };
 export type MarketingConfig = {
   hero: {
     eyebrow: string;
@@ -35,15 +41,49 @@ export type MarketingConfig = {
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: AudienceSection;
   schoolsSection: AudienceSection;
+  learningJourney: {
+    title: string;
+    subtitle: string;
+    steps: LearningStep[];
+    ctaLabel: string;
+    ctaHref: string;
+  };
+  appDownload: {
+    eyebrow: string;
+    title: string;
+    subtitle: string;
+    appStoreLabel: string;
+    appStoreHref: string;
+    googlePlayLabel: string;
+    googlePlayHref: string;
+    webLabel: string;
+    webHref: string;
+    imageUrl: string | null;
+  };
+  finalCta: {
+    title: string;
+    subtitle: string;
+    primaryCta: Cta;
+    secondaryCta: Cta;
+  };
   footer: {
     bio: string;
     contact: { phone: string; email: string; address: string };
     linkedinUrl: string;
     xUrl: string;
     instagramUrl: string;
+    linkGroups: FooterLinkGroup[];
   };
-  legal: { terms: string; privacy: string };
+  legal: {
+    terms: string;
+    privacy: string;
+    registrationPolicy: string;
+    recordingPolicy: string;
+    digitalConduct: string;
+  };
   about: { title: string; body: string; imageUrl: string | null };
+  faqTitle: string;
+  faqSubtitle: string;
   faq: Array<{ category: string; question: string; answer: string }>;
 };
 
@@ -67,6 +107,14 @@ export function go(href: string): void {
   if (!href) return;
   if (/^https?:\/\//i.test(href) || href.startsWith('/admin')) {
     window.location.href = href;
+    return;
+  }
+  if (href.startsWith('/#')) {
+    navigate('/');
+    requestAnimationFrame(() => {
+      const id = href.slice(2);
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
     return;
   }
   navigate(href.startsWith('/') ? href : `/${href}`);

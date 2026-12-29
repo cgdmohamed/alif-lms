@@ -52,7 +52,7 @@ export function PartnersMarquee({ partners }: { partners: MarketingConfig['partn
   const first = logos.filter((_, index) => index % 2 === 0);
   const second = logos.filter((_, index) => index % 2 === 1);
   return (
-    <section aria-label={partners.title || 'شركاؤنا'} className="overflow-hidden bg-white py-12">
+    <section id="partners" aria-label={partners.title || 'شركاؤنا'} className="scroll-mt-24 overflow-hidden bg-white py-12">
       {partners.title ? <h2 className="mb-8 px-4 text-center text-2xl font-bold text-[#1e1b4b] md:text-3xl">{partners.title}</h2> : null}
       <div className="space-y-4">
         <LogoRow logos={first} reverse={false} />
@@ -66,7 +66,7 @@ export function ShowcaseSections({ sections }: { sections: ShowcaseSection[] }) 
   const published = sections.filter((section) => section.imageUrl && section.title);
   if (!published.length) return null;
   return (
-    <div className="space-y-6">
+    <div id="showcase" className="scroll-mt-24 space-y-6">
       {published.map((section, index) => {
         const imageLeft = section.imageSide === 'left';
         return (

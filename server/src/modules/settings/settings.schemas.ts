@@ -38,10 +38,13 @@ const featureSchema = z.object({
 });
 
 const sectionCtaSchema = z.object({
+  eyebrow: optionalText(160),
   title: text(160),
   subtitle: richText(1200),
   ctaLabel: text(120),
   ctaHref: href,
+  secondaryCtaLabel: optionalText(120),
+  secondaryCtaHref: href.optional().default(''),
   imageUrl,
   features: z.array(featureSchema).max(12),
 });
@@ -60,9 +63,9 @@ const partnerLogoSchema = z.object({
   imageUrl,
   href,
 });
-export const DEFAULT_PARTNERS = { title: 'شركاؤنا', logos: [] };
+export const DEFAULT_PARTNERS = { title: 'شركاؤنا في تنمية قدرات جيل المستقبل', logos: [] };
 
-export const DEFAULT_FOOTER_BIO = 'منصة تعليمية تساعد الأفراد والمدارس على تعلّم العربية بأسلوب تفاعلي ومتابعة واضحة للتقدم.';
+export const DEFAULT_FOOTER_BIO = 'ألف المستقبل منصة تعليمية تفاعلية لتنمية مواهب الطلاب والطالبات ومهاراتهم، تجمع بين التدريب المباشر والممارسة الرقمية وقياس التقدّم، وتقدم حلولًا تعليمية للأفراد والأسر والمدارس في المملكة العربية السعودية.';
 export const DEFAULT_FOOTER_CONTACT = {
   phone: '+966 50 441 3346',
   email: 'contact@aliffuture.com',
@@ -75,6 +78,38 @@ export const DEFAULT_FOOTER = {
   linkedinUrl: '',
   xUrl: '',
   instagramUrl: '',
+  linkGroups: [
+    {
+      title: 'اكتشف ألف المستقبل',
+      links: [
+        { label: 'من نحن', href: '/about' },
+        { label: 'لماذا ألف المستقبل؟', href: '/#why-alif' },
+        { label: 'تجربة التعلّم', href: '/#showcase' },
+        { label: 'تطبيقاتنا', href: '/#apps' },
+        { label: 'شركاؤنا', href: '/#partners' },
+      ],
+    },
+    {
+      title: 'خدماتنا',
+      links: [
+        { label: 'البرامج التدريبية', href: '/individuals' },
+        { label: 'حلول المدارس', href: '/for-schools' },
+        { label: 'برامج الأفراد', href: '/for-individuals' },
+        { label: 'طلب عرض للمدارس', href: '/contact?audience=school' },
+        { label: 'تسجيل الدخول', href: '/individuals/login' },
+      ],
+    },
+    {
+      title: 'المساعدة والدعم',
+      links: [
+        { label: 'الأسئلة الشائعة', href: '/faq' },
+        { label: 'تواصل معنا', href: '/contact' },
+        { label: 'الدعم الفني', href: '/contact' },
+        { label: 'سياسة الخصوصية', href: '/privacy' },
+        { label: 'الشروط والأحكام', href: '/terms' },
+      ],
+    },
+  ],
 };
 
 const socialUrl = z
@@ -94,15 +129,95 @@ const footerSchema = z
     linkedinUrl: socialUrl,
     xUrl: socialUrl,
     instagramUrl: socialUrl,
+    linkGroups: z.array(z.object({
+      title: text(80),
+      links: z.array(z.object({ label: text(80), href })).max(12),
+    })).max(6).optional().default(DEFAULT_FOOTER.linkGroups),
   })
   .optional()
   .default(DEFAULT_FOOTER);
 
 export const DEFAULT_MARKETING_FAQ = [
-  { category: 'الأفراد', question: 'هل يمكن إدارة أكثر من متعلم بحساب واحد؟', answer: 'نعم، يمكنك إضافة ملفات متعلمين منفصلة من حساب الأسرة.' },
-  { category: 'الدورات', question: 'كيف أبدأ بدورة؟', answer: 'تصفّح الدورات المتاحة، اختر الدورة المناسبة ثم أنشئ حساباً لإتمام الطلب.' },
-  { category: 'المدارس', question: 'هل تتوفر أدوات لإدارة المدرسة؟', answer: 'تتوفر لوحة لإدارة الطلاب والمعلمين والدورات ومتابعة التقدم.' },
+  { category: 'عن المنصة', question: 'ما هي ألف المستقبل؟', answer: 'منصة تعليمية تفاعلية متخصصة في تقديم البرامج التدريبية والإثرائية لتنمية مواهب الطلاب والطالبات ومهاراتهم، من خلال تطبيقات تجمع اللقاءات المباشرة والمحاضرات المسجلة والتدريبات واختبارات قياس المهارات.' },
+  { category: 'عن المنصة', question: 'لمن تقدم ألف المستقبل برامجها؟', answer: 'نقدم برامجنا للطلاب والطالبات وأولياء الأمور والمدارس، وتُحدد المرحلة الدراسية والفئة العمرية المناسبة لكل برنامج وفق محتواه وأهدافه التدريبية.' },
+  { category: 'عن المنصة', question: 'هل يشترط أن يكون الطالب مصنفًا ضمن الموهوبين؟', answer: 'تختلف متطلبات الالتحاق بحسب طبيعة البرنامج. وتهدف برامج تنمية المهارات إلى منح الطلبة فرصًا لاكتشاف قدراتهم وتطويرها، ويمكن الاطلاع على متطلبات كل برنامج قبل التسجيل.' },
+  { category: 'عن المنصة', question: 'كيف أختار البرنامج المناسب لابني أو ابنتي؟', answer: 'يمكنك البدء بالمرحلة الدراسية والمهارات التي ترغب في تنميتها، ثم مراجعة أهداف البرنامج ومحتواه والفئة العمرية المستهدفة، أو التواصل معنا للمساعدة في الاختيار.' },
+  { category: 'المحاضرات والتعلّم', question: 'هل المحاضرات مباشرة أم مسجلة؟', answer: 'تجمع تجربة التعلّم بين اللقاءات المباشرة التي يتفاعل خلالها الطالب مع المدرب، والمحاضرات المسجلة التي يمكنه العودة إليها للمراجعة وفق مدة الإتاحة المحددة للبرنامج.' },
+  { category: 'المحاضرات والتعلّم', question: 'هل يستطيع الطالب طرح الأسئلة أثناء المحاضرة؟', answer: 'نعم، يستطيع الطالب طرح استفساراته والمشاركة في النقاش والإجابة عن الأسئلة أثناء اللقاء المباشر.' },
+  { category: 'المحاضرات والتعلّم', question: 'كيف يتم التفاعل داخل الفصل الافتراضي؟', answer: 'من خلال الحوار مع المدرب والمشاركة في الأنشطة والأسئلة ومتابعة الشرح والتطبيقات العملية باستخدام السبورة التفاعلية.' },
+  { category: 'المحاضرات والتعلّم', question: 'ماذا يحدث إذا فات الطالب أحد اللقاءات؟', answer: 'يمكنه الرجوع إلى تسجيل اللقاء عند إتاحته داخل التطبيق، ومراجعة المحتوى والأنشطة المرتبطة به.' },
+  { category: 'المحاضرات والتعلّم', question: 'هل يستطيع الطالب التدرّب خارج أوقات المحاضرات؟', answer: 'نعم، يتيح بنك الأسئلة للطالب ممارسة المهارات ومراجعة ما تعلّمه خارج أوقات اللقاءات المباشرة.' },
+  { category: 'الاختبارات وقياس المهارات', question: 'ما المقصود بالاختبار القبلي؟', answer: 'تقييم يُجرى قبل بدء التدريب للتعرّف إلى مستوى الطالب في المهارات التي يستهدفها البرنامج.' },
+  { category: 'الاختبارات وقياس المهارات', question: 'ما الهدف من الاختبار البعدي؟', answer: 'يساعد الاختبار البعدي على تقييم أداء الطالب بعد إتمام البرنامج ومقارنة نتائجه بمستواه قبل التدريب.' },
+  { category: 'الاختبارات وقياس المهارات', question: 'كيف أعرف مدى استفادة ابني من البرنامج؟', answer: 'تساعد مقارنة نتائج الاختبارين القبلي والبعدي على التعرّف إلى التغير في مستوى أدائه، إلى جانب ملاحظة كيفية استخدامه للمهارات في المواقف اليومية.' },
+  { category: 'الاختبارات وقياس المهارات', question: 'ما الفرق بين بنك الأسئلة واختبارات قياس المهارات؟', answer: 'يُستخدم بنك الأسئلة للممارسة والتدريب أثناء التعلّم، بينما تُستخدم الاختبارات القبلية والبعدية لتقييم المستوى ومقارنة الأداء في بداية البرنامج ونهايته.' },
+  { category: 'المدارس', question: 'هل يمكن للمدرسة تسجيل مجموعة من الطلاب والطالبات؟', answer: 'يمكن للمدرسة التواصل مع فريق ألف المستقبل لتحديد عدد الطلبة والمراحل الدراسية والبرامج المطلوبة، والتعرّف إلى خيارات التنفيذ المتاحة.' },
+  { category: 'المدارس', question: 'هل يمكن توظيف البرامج ضمن النشاط الطلابي؟', answer: 'يمكن الاستفادة من البرامج الإثرائية في دعم خطط النشاط الطلابي وتنمية المهارات ورعاية المواهب وفق أهداف المدرسة وطبيعة البرنامج.' },
+  { category: 'المدارس', question: 'كيف تستفيد المدرسة من اختبارات قياس المهارات؟', answer: 'تساعد نتائج الاختبارات القبلية والبعدية على تقييم التغير في أداء الطلبة والتعرّف إلى الجوانب التي تحتاج إلى المزيد من التطوير.' },
+  { category: 'المدارس', question: 'كيف يمكن الحصول على عرض لمدرستنا؟', answer: 'يمكنكم تعبئة نموذج طلب العرض وتحديد احتياجات المدرسة وعدد الطلبة والمرحلة الدراسية، ليتواصل معكم فريقنا لمناقشة التفاصيل.' },
+  { category: 'التسجيل والدعم', question: 'كيف يمكنني التسجيل في أحد البرامج؟', answer: 'استعرض البرامج المتاحة، واختر البرنامج المناسب، ثم اتبع خطوات التسجيل الموضحة في صفحة البرنامج.' },
+  { category: 'التسجيل والدعم', question: 'كيف أعرف مواعيد البرامج ورسومها؟', answer: 'تتوفر تفاصيل المواعيد والمدة والرسوم في صفحة كل برنامج عند فتح التسجيل.' },
+  { category: 'التسجيل والدعم', question: 'كيف أحصل على مساعدة عند مواجهة مشكلة تقنية؟', answer: 'يمكنك التواصل مع فريق الدعم عبر قنوات التواصل المتاحة في الموقع، مع توضيح المشكلة ونوع الجهاز المستخدم.' },
 ];
+
+const learningJourneySchema = z.object({
+  title: text(200),
+  subtitle: richText(1200),
+  steps: z.array(z.object({
+    title: text(120),
+    body: richText(800),
+  })).max(8),
+  ctaLabel: text(120),
+  ctaHref: href,
+}).optional().default({
+  title: 'كيف يتعلّم الطالب في ألف المستقبل؟',
+  subtitle: 'رحلة تدريبية تبدأ بمعرفة المستوى الحالي للطالب، وتنتهي بتقييم ما اكتسبه من مهارات.',
+  steps: [
+    { title: 'اكتشف مستواك', body: 'ابدأ باختبار قبلي للتعرّف إلى مستوى مهاراتك قبل التدريب.' },
+    { title: 'شارك في اللقاءات', body: 'تفاعل مع مدربك وزملائك، واطرح أسئلتك وناقش أفكارك.' },
+    { title: 'راجع ما تعلّمته', body: 'عُد إلى المحاضرات المسجلة وراجع الأجزاء التي تحتاج إليها.' },
+    { title: 'مارس مهاراتك', body: 'تدرّب من خلال بنك الأسئلة وطبّق ما تعلّمته في مواقف متنوعة.' },
+    { title: 'اكتشف مدى تقدّمك', body: 'أكمل الاختبار البعدي وقارن أداءك بمستواك في بداية البرنامج.' },
+  ],
+  ctaLabel: 'ابدأ رحلتك التعليمية',
+  ctaHref: '/individuals',
+});
+
+const appDownloadSchema = z.object({
+  eyebrow: optionalText(120),
+  title: text(200),
+  subtitle: richText(1200),
+  appStoreLabel: text(120),
+  appStoreHref: href,
+  googlePlayLabel: text(120),
+  googlePlayHref: href,
+  webLabel: text(120),
+  webHref: href,
+  imageUrl,
+}).optional().default({
+  eyebrow: 'تطبيقات ألف المستقبل',
+  title: 'فصلك التدريبي معك أينما كنت',
+  subtitle: 'من جهازك، احضر لقاءاتك المباشرة، وشارك في النقاشات، وراجع المحاضرات المسجلة، وتدرّب على الأسئلة، واختبر مهاراتك عبر تطبيقات ألف المستقبل.',
+  appStoreLabel: 'التحميل من App Store',
+  appStoreHref: '',
+  googlePlayLabel: 'التحميل من Google Play',
+  googlePlayHref: '',
+  webLabel: 'الدخول إلى المنصة',
+  webHref: '/individuals',
+  imageUrl: null,
+});
+
+const finalCtaSchema = z.object({
+  title: text(200),
+  subtitle: richText(1200),
+  primaryCta: ctaSchema,
+  secondaryCta: ctaSchema,
+}).optional().default({
+  title: 'ما المهارة التي ترغب في تنميتها اليوم؟',
+  subtitle: 'اكتشف برامجنا التدريبية، وتعرّف إلى تجربة تعليمية تتيح للطالب أن يسأل ويشارك ويمارس مهاراته ويكتشف مدى تقدّمه.',
+  primaryCta: { label: 'استكشف البرامج', href: '/individuals' },
+  secondaryCta: { label: 'تواصل معنا لمدرستك', href: '/contact?audience=school' },
+});
 
 /** Public marketing page sections; media URLs come from the owner-only upload endpoint. */
 export const marketingConfigSchema = z.object({
@@ -129,25 +244,33 @@ export const marketingConfigSchema = z.object({
   }),
   individualsSection: sectionCtaSchema,
   schoolsSection: sectionCtaSchema,
+  learningJourney: learningJourneySchema,
+  appDownload: appDownloadSchema,
+  finalCta: finalCtaSchema,
   footer: footerSchema,
   legal: z.object({
     terms: richText(40000),
     privacy: richText(40000),
-  }).optional().default({ terms: '', privacy: '' }),
+    registrationPolicy: richText(40000).optional().default(''),
+    recordingPolicy: richText(40000).optional().default(''),
+    digitalConduct: richText(40000).optional().default(''),
+  }).optional().default({ terms: '', privacy: '', registrationPolicy: '', recordingPolicy: '', digitalConduct: '' }),
   about: z.object({
     title: text(200),
-    body: richText(6000),
+    body: richText(12000),
     imageUrl,
   }).optional().default({
-    title: 'تعرّف على ألف',
-    body: 'ألف منصة لتعلّم العربية تجمع الدروس التفاعلية ومتابعة التقدم للأفراد والعائلات والمدارس.',
+    title: 'ألف المستقبل',
+    body: 'نطوّر تجربة التعلّم لنمنح المواهب فرصة أكبر للنمو.',
     imageUrl: null,
   }),
+  faqTitle: text(200).optional().default('كل ما تود معرفته عن ألف المستقبل'),
+  faqSubtitle: richText(600).optional().default(''),
   faq: z.array(z.object({
     category: text(80),
     question: text(240),
     answer: richText(2400),
-  })).max(30).optional().default(DEFAULT_MARKETING_FAQ),
+  })).max(60).optional().default(DEFAULT_MARKETING_FAQ),
 });
 
 export type MarketingConfig = z.infer<typeof marketingConfigSchema>;

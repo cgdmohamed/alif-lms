@@ -11,7 +11,7 @@ import { MarketingHomePage } from './MarketingHomePage';
 import { SchoolsInfoPage } from './SchoolsInfoPage';
 import { loadMarketingConfig, type MarketingConfig } from './marketing';
 
-type PublicRoute = 'home' | 'for-individuals' | 'for-schools' | 'storefront' | 'terms' | 'privacy' | 'about' | 'faq' | 'contact';
+type PublicRoute = 'home' | 'for-individuals' | 'for-schools' | 'storefront' | 'terms' | 'privacy' | 'registration-policy' | 'recording-policy' | 'digital-conduct' | 'about' | 'faq' | 'contact';
 
 function parsePublicRoute(): PublicRoute {
   const path = window.location.pathname.replace(/\/$/, '') || '/';
@@ -19,6 +19,9 @@ function parsePublicRoute(): PublicRoute {
   if (path === '/for-schools') return 'for-schools';
   if (path === '/terms') return 'terms';
   if (path === '/privacy') return 'privacy';
+  if (path === '/registration-policy') return 'registration-policy';
+  if (path === '/recording-policy') return 'recording-policy';
+  if (path === '/digital-conduct') return 'digital-conduct';
   if (path === '/about') return 'about';
   if (path === '/faq') return 'faq';
   if (path === '/contact') return 'contact';
@@ -79,7 +82,7 @@ export default function PublicApp() {
     }
     if (route === 'for-individuals') return <IndividualsInfoPage config={config} />;
     if (route === 'for-schools') return <SchoolsInfoPage config={config} />;
-    if (route === 'terms' || route === 'privacy') return <LegalPage kind={route} config={config} />;
+    if (route === 'terms' || route === 'privacy' || route === 'registration-policy' || route === 'recording-policy' || route === 'digital-conduct') return <LegalPage kind={route} config={config} />;
     if (route === 'about') return <AboutPage config={config} />;
     if (route === 'faq') return <FaqPage config={config} />;
     if (route === 'contact') return <ContactPage config={config} />;

@@ -20,7 +20,7 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
         <div className={`grid grid-cols-1 items-center gap-10 ${section.imageUrl ? 'md:grid-cols-12' : ''}`}>
           <div className={section.imageUrl ? 'space-y-6 md:col-span-6' : 'max-w-3xl space-y-6'}>
             <span className="inline-block rounded-full bg-white/15 px-4 py-1.5 text-xs font-bold">
-              للمدارس والمؤسسات التعليمية
+              {section.eyebrow || 'للمدارس والمؤسسات التعليمية'}
             </span>
             <h1 className="text-3xl font-bold leading-tight md:text-5xl">{section.title}</h1>
             {section.subtitle ? <MarketingRichText value={section.subtitle} className="text-base leading-8 text-white/85 md:text-lg" /> : null}
@@ -34,8 +34,8 @@ export function SchoolsInfoPage({ config }: { config: MarketingConfig }) {
                   {section.ctaLabel}
                 </button>
               ) : null}
-              <button type="button" onClick={() => go('/contact?audience=school')} className="rounded-xl border border-white/40 px-6 py-3 text-sm font-bold text-white hover:bg-white/10">
-                اطلب عرضاً لمدرستك
+              <button type="button" onClick={() => go(section.secondaryCtaHref || '/contact?audience=school')} className="rounded-xl border border-white/40 px-6 py-3 text-sm font-bold text-white hover:bg-white/10">
+                {section.secondaryCtaLabel || 'اطلب عرضاً لمدرستك'}
               </button>
             </div>
           </div>

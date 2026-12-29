@@ -9,13 +9,19 @@ import type { PartnerLogo, ShowcaseSection } from '../public/marketing';
 type Cta = { label: string; href: string };
 type Feature = { title: string; body: string; imageUrl: string | null };
 type Section = {
+  eyebrow: string;
   title: string;
   subtitle: string;
   ctaLabel: string;
   ctaHref: string;
+  secondaryCtaLabel: string;
+  secondaryCtaHref: string;
   imageUrl: string | null;
   features: Feature[];
 };
+type FooterLink = { label: string; href: string };
+type FooterLinkGroup = { title: string; links: FooterLink[] };
+type LearningStep = { title: string; body: string };
 type MarketingConfig = {
   hero: {
     eyebrow: string;
@@ -31,15 +37,21 @@ type MarketingConfig = {
   whyAlif: { title: string; subtitle: string; items: Feature[] };
   individualsSection: Section;
   schoolsSection: Section;
+  learningJourney: { title: string; subtitle: string; steps: LearningStep[]; ctaLabel: string; ctaHref: string };
+  appDownload: { eyebrow: string; title: string; subtitle: string; appStoreLabel: string; appStoreHref: string; googlePlayLabel: string; googlePlayHref: string; webLabel: string; webHref: string; imageUrl: string | null };
+  finalCta: { title: string; subtitle: string; primaryCta: Cta; secondaryCta: Cta };
   footer: {
     bio: string;
     contact: { phone: string; email: string; address: string };
     linkedinUrl: string;
     xUrl: string;
     instagramUrl: string;
+    linkGroups: FooterLinkGroup[];
   };
-  legal: { terms: string; privacy: string };
+  legal: { terms: string; privacy: string; registrationPolicy: string; recordingPolicy: string; digitalConduct: string };
   about: { title: string; body: string; imageUrl: string | null };
+  faqTitle: string;
+  faqSubtitle: string;
   faq: Array<{ category: string; question: string; answer: string }>;
 };
 
@@ -181,17 +193,28 @@ function AudienceSectionEditor({
     <Card title={label} subtitle="محتوى القسم وصورته وأزراره في الصفحة العامة">
       <div className="space-y-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="الشارة العلوية (Eyebrow)">
+            <Input value={section.eyebrow} onChange={(e) => onChange({ ...section, eyebrow: e.target.value })} />
+          </Field>
           <Field label="العنوان">
             <Input value={section.title} onChange={(e) => onChange({ ...section, title: e.target.value })} />
           </Field>
-          <Field label="نص تمهيدي">
-            <RichTextEditor value={section.subtitle} onChange={(subtitle) => onChange({ ...section, subtitle })} placeholder="وصف القسم..." />
-          </Field>
-          <Field label="نص الزر">
+        </div>
+        <Field label="نص تمهيدي">
+          <RichTextEditor value={section.subtitle} onChange={(subtitle) => onChange({ ...section, subtitle })} placeholder="وصف القسم..." />
+        </Field>
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+          <Field label="نص الزر الأساسي">
             <Input value={section.ctaLabel} onChange={(e) => onChange({ ...section, ctaLabel: e.target.value })} />
           </Field>
-          <Field label="رابط الزر">
+          <Field label="رابط الزر الأساسي">
             <Input dir="ltr" value={section.ctaHref} onChange={(e) => onChange({ ...section, ctaHref: e.target.value })} />
+          </Field>
+          <Field label="نص الزر الثانوي (اختياري)">
+            <Input value={section.secondaryCtaLabel} onChange={(e) => onChange({ ...section, secondaryCtaLabel: e.target.value })} />
+          </Field>
+          <Field label="رابط الزر الثانوي">
+            <Input dir="ltr" value={section.secondaryCtaHref} onChange={(e) => onChange({ ...section, secondaryCtaHref: e.target.value })} />
           </Field>
         </div>
         <MediaUploadField label="صورة القسم" value={section.imageUrl} onChange={(imageUrl) => onChange({ ...section, imageUrl })} />
@@ -313,12 +336,15 @@ export function SettingsPage() {
         <div className="rounded-lg border p-6 text-sm text-muted-foreground">جارٍ تحميل الإعدادات...</div>
       ) : (
         <Tabs defaultValue="home" dir="rtl">
-          <TabsList className="w-full">
+          <TabsList className="w-full flex-wrap">
             <TabsTrigger value="home">الرئيسية</TabsTrigger>
             <TabsTrigger value="partners">الشركاء</TabsTrigger>
             <TabsTrigger value="showcase">أقسام العرض</TabsTrigger>
+            <TabsTrigger value="journey">رحلة التعلّم</TabsTrigger>
             <TabsTrigger value="individuals">الأفراد</TabsTrigger>
             <TabsTrigger value="schools">المدارس</TabsTrigger>
+            <TabsTrigger value="apps">التطبيقات</TabsTrigger>
+            <TabsTrigger value="finalCta">الدعوة النهائية</TabsTrigger>
             <TabsTrigger value="about">من نحن</TabsTrigger>
             <TabsTrigger value="faq">الأسئلة الشائعة</TabsTrigger>
             <TabsTrigger value="footer">التذييل</TabsTrigger>
@@ -527,8 +553,73 @@ export function SettingsPage() {
           />
           </TabsContent>
 
+          <TabsContent value="journey">
+          <Card title="رحلة التعلّم" subtitle="مسار بصري من خطوات يوضح كيف يتعلّم الطالب داخل ألف المستقبل">
+            <div className="space-y-4">
+              <Field label="العنوان"><Input value={config.learningJourney.title} onChange={(e) => setConfig({ ...config, learningJourney: { ...config.learningJourney, title: e.target.value } })} /></Field>
+              <Field label="الوصف"><RichTextEditor value={config.learningJourney.subtitle} onChange={(subtitle) => setConfig({ ...config, learningJourney: { ...config.learningJourney, subtitle } })} placeholder="وصف رحلة التعلّم..." /></Field>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Field label="نص زر الإجراء"><Input value={config.learningJourney.ctaLabel} onChange={(e) => setConfig({ ...config, learningJourney: { ...config.learningJourney, ctaLabel: e.target.value } })} /></Field>
+                <Field label="رابط الزر"><Input dir="ltr" value={config.learningJourney.ctaHref} onChange={(e) => setConfig({ ...config, learningJourney: { ...config.learningJourney, ctaHref: e.target.value } })} /></Field>
+              </div>
+              <div className="space-y-3 border-t pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">المراحل ({config.learningJourney.steps.length})</span>
+                  <Button type="button" size="sm" variant="outline" disabled={config.learningJourney.steps.length >= 8} onClick={() => setConfig({ ...config, learningJourney: { ...config.learningJourney, steps: [...config.learningJourney.steps, { title: '', body: '' }] } })}>إضافة مرحلة</Button>
+                </div>
+                {config.learningJourney.steps.map((step, index) => (
+                  <div key={index} className="space-y-3 rounded-lg border bg-muted/20 p-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-medium text-muted-foreground">مرحلة {String(index + 1).padStart(2, '0')}</span>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setConfig({ ...config, learningJourney: { ...config.learningJourney, steps: config.learningJourney.steps.filter((_, i) => i !== index) } })}>حذف</Button>
+                    </div>
+                    <Field label="عنوان المرحلة"><Input value={step.title} onChange={(e) => setConfig({ ...config, learningJourney: { ...config.learningJourney, steps: config.learningJourney.steps.map((s, i) => i === index ? { ...s, title: e.target.value } : s) } })} /></Field>
+                    <Field label="الوصف"><RichTextEditor value={step.body} onChange={(body) => setConfig({ ...config, learningJourney: { ...config.learningJourney, steps: config.learningJourney.steps.map((s, i) => i === index ? { ...s, body } : s) } })} placeholder="وصف المرحلة..." /></Field>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Card>
+          </TabsContent>
+
+          <TabsContent value="apps">
+          <Card title="قسم تحميل التطبيقات" subtitle="روابط متاجر التطبيقات والدخول إلى المنصة">
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Field label="العنوان العلوي (اختياري)"><Input value={config.appDownload.eyebrow} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, eyebrow: e.target.value } })} /></Field>
+                <Field label="العنوان"><Input value={config.appDownload.title} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, title: e.target.value } })} /></Field>
+              </div>
+              <Field label="الوصف"><RichTextEditor value={config.appDownload.subtitle} onChange={(subtitle) => setConfig({ ...config, appDownload: { ...config.appDownload, subtitle } })} placeholder="وصف قسم التطبيقات..." /></Field>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Field label="نص زر App Store"><Input value={config.appDownload.appStoreLabel} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, appStoreLabel: e.target.value } })} /></Field>
+                <Field label="رابط App Store"><Input dir="ltr" value={config.appDownload.appStoreHref} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, appStoreHref: e.target.value } })} placeholder="https://..." /></Field>
+                <Field label="نص زر Google Play"><Input value={config.appDownload.googlePlayLabel} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, googlePlayLabel: e.target.value } })} /></Field>
+                <Field label="رابط Google Play"><Input dir="ltr" value={config.appDownload.googlePlayHref} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, googlePlayHref: e.target.value } })} placeholder="https://..." /></Field>
+                <Field label="نص زر المنصة"><Input value={config.appDownload.webLabel} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, webLabel: e.target.value } })} /></Field>
+                <Field label="رابط المنصة"><Input dir="ltr" value={config.appDownload.webHref} onChange={(e) => setConfig({ ...config, appDownload: { ...config.appDownload, webHref: e.target.value } })} /></Field>
+              </div>
+              <MediaUploadField label="صورة القسم (اختياري)" value={config.appDownload.imageUrl} onChange={(imageUrl) => setConfig({ ...config, appDownload: { ...config.appDownload, imageUrl } })} hint="صورة واجهات التطبيق أو رمز QR للتحميل." />
+            </div>
+          </Card>
+          </TabsContent>
+
+          <TabsContent value="finalCta">
+          <Card title="الدعوة النهائية" subtitle="الشريط الأخير في الصفحة الرئيسية قبل التذييل">
+            <div className="space-y-4">
+              <Field label="العنوان"><Input value={config.finalCta.title} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, title: e.target.value } })} /></Field>
+              <Field label="الوصف"><RichTextEditor value={config.finalCta.subtitle} onChange={(subtitle) => setConfig({ ...config, finalCta: { ...config.finalCta, subtitle } })} placeholder="وصف الدعوة النهائية..." /></Field>
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <Field label="نص الزر الأساسي"><Input value={config.finalCta.primaryCta.label} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, primaryCta: { ...config.finalCta.primaryCta, label: e.target.value } } })} /></Field>
+                <Field label="رابط الزر الأساسي"><Input dir="ltr" value={config.finalCta.primaryCta.href} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, primaryCta: { ...config.finalCta.primaryCta, href: e.target.value } } })} /></Field>
+                <Field label="نص الزر الثانوي"><Input value={config.finalCta.secondaryCta.label} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, secondaryCta: { ...config.finalCta.secondaryCta, label: e.target.value } } })} /></Field>
+                <Field label="رابط الزر الثانوي"><Input dir="ltr" value={config.finalCta.secondaryCta.href} onChange={(e) => setConfig({ ...config, finalCta: { ...config.finalCta, secondaryCta: { ...config.finalCta.secondaryCta, href: e.target.value } } })} /></Field>
+              </div>
+            </div>
+          </Card>
+          </TabsContent>
+
           <TabsContent value="footer">
-          <Card title="التذييل" subtitle="نبذة المنصة وروابط التواصل الاجتماعي في جميع الصفحات العامة">
+          <Card title="التذييل" subtitle="نبذة المنصة وروابط التواصل ومجموعات الروابط في جميع الصفحات العامة">
             <div className="space-y-4">
               <Field label="نبذة أسفل الشعار" hint="وصف قصير يظهر بعد شعار ألف في التذييل">
                 <RichTextEditor
@@ -539,33 +630,14 @@ export function SettingsPage() {
               </Field>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <Field label="الجوال">
-                  <Input
-                    dir="ltr"
-                    type="tel"
-                    value={config.footer.contact.phone}
-                    onChange={(e) => setConfig({ ...config, footer: {
-                      ...config.footer, contact: { ...config.footer.contact, phone: e.target.value },
-                    } })}
-                  />
+                  <Input dir="ltr" type="tel" value={config.footer.contact.phone} onChange={(e) => setConfig({ ...config, footer: { ...config.footer, contact: { ...config.footer.contact, phone: e.target.value } } })} />
                 </Field>
                 <Field label="البريد الإلكتروني">
-                  <Input
-                    dir="ltr"
-                    type="email"
-                    value={config.footer.contact.email}
-                    onChange={(e) => setConfig({ ...config, footer: {
-                      ...config.footer, contact: { ...config.footer.contact, email: e.target.value },
-                    } })}
-                  />
+                  <Input dir="ltr" type="email" value={config.footer.contact.email} onChange={(e) => setConfig({ ...config, footer: { ...config.footer, contact: { ...config.footer.contact, email: e.target.value } } })} />
                 </Field>
               </div>
               <Field label="العنوان">
-                <Input
-                  value={config.footer.contact.address}
-                  onChange={(e) => setConfig({ ...config, footer: {
-                    ...config.footer, contact: { ...config.footer.contact, address: e.target.value },
-                  } })}
-                />
+                <Input value={config.footer.contact.address} onChange={(e) => setConfig({ ...config, footer: { ...config.footer, contact: { ...config.footer.contact, address: e.target.value } } })} />
               </Field>
               <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
                 {([
@@ -574,13 +646,30 @@ export function SettingsPage() {
                   ['instagramUrl', 'رابط Instagram'],
                 ] as const).map(([key, label]) => (
                   <Field key={key} label={label}>
-                    <Input
-                      dir="ltr"
-                      value={config.footer[key]}
-                      placeholder="https://..."
-                      onChange={(e) => setConfig({ ...config, footer: { ...config.footer, [key]: e.target.value } })}
-                    />
+                    <Input dir="ltr" value={config.footer[key]} placeholder="https://..." onChange={(e) => setConfig({ ...config, footer: { ...config.footer, [key]: e.target.value } })} />
                   </Field>
+                ))}
+              </div>
+              <div className="space-y-3 border-t pt-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-medium">مجموعات الروابط ({config.footer.linkGroups.length})</span>
+                  <Button type="button" size="sm" variant="outline" disabled={config.footer.linkGroups.length >= 6} onClick={() => setConfig({ ...config, footer: { ...config.footer, linkGroups: [...config.footer.linkGroups, { title: '', links: [] }] } })}>إضافة مجموعة</Button>
+                </div>
+                {config.footer.linkGroups.map((group, gi) => (
+                  <div key={gi} className="space-y-3 rounded-lg border bg-muted/20 p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <Field label="عنوان المجموعة"><Input value={group.title} onChange={(e) => setConfig({ ...config, footer: { ...config.footer, linkGroups: config.footer.linkGroups.map((g, i) => i === gi ? { ...g, title: e.target.value } : g) } })} /></Field>
+                      <Button type="button" size="sm" variant="ghost" className="mt-6" onClick={() => setConfig({ ...config, footer: { ...config.footer, linkGroups: config.footer.linkGroups.filter((_, i) => i !== gi) } })}>حذف المجموعة</Button>
+                    </div>
+                    {group.links.map((link, li) => (
+                      <div key={li} className="grid grid-cols-1 gap-2 md:grid-cols-[1fr_1fr_auto]">
+                        <Input placeholder="النص" value={link.label} onChange={(e) => setConfig({ ...config, footer: { ...config.footer, linkGroups: config.footer.linkGroups.map((g, i) => i === gi ? { ...g, links: g.links.map((l, j) => j === li ? { ...l, label: e.target.value } : l) } : g) } })} />
+                        <Input dir="ltr" placeholder="/path أو https://..." value={link.href} onChange={(e) => setConfig({ ...config, footer: { ...config.footer, linkGroups: config.footer.linkGroups.map((g, i) => i === gi ? { ...g, links: g.links.map((l, j) => j === li ? { ...l, href: e.target.value } : l) } : g) } })} />
+                        <Button type="button" size="sm" variant="ghost" onClick={() => setConfig({ ...config, footer: { ...config.footer, linkGroups: config.footer.linkGroups.map((g, i) => i === gi ? { ...g, links: g.links.filter((_, j) => j !== li) } : g) } })}>حذف</Button>
+                      </div>
+                    ))}
+                    <Button type="button" size="sm" variant="outline" disabled={group.links.length >= 12} onClick={() => setConfig({ ...config, footer: { ...config.footer, linkGroups: config.footer.linkGroups.map((g, i) => i === gi ? { ...g, links: [...g.links, { label: '', href: '' }] } : g) } })}>إضافة رابط</Button>
+                  </div>
                 ))}
               </div>
             </div>
@@ -627,6 +716,9 @@ export function SettingsPage() {
           <TabsContent value="faq">
           <Card title="الأسئلة الشائعة" subtitle="تُعرض حسب المجموعة في /faq">
             <div className="space-y-4">
+              <Field label="عنوان صفحة الأسئلة"><Input value={config.faqTitle} onChange={(e) => setConfig({ ...config, faqTitle: e.target.value })} /></Field>
+              <Field label="وصف تمهيدي (اختياري)"><RichTextEditor value={config.faqSubtitle} onChange={(faqSubtitle) => setConfig({ ...config, faqSubtitle })} placeholder="وصف قصير تحت العنوان..." /></Field>
+              <div className="border-t pt-1" />
               {config.faq.map((item, index) => (
                 <div key={index} className="rounded-xl border bg-card">
                   <div className="flex items-center gap-2 p-3">
@@ -665,7 +757,7 @@ export function SettingsPage() {
                   </div>
                 </div>
               ))}
-              <Button type="button" variant="outline" disabled={config.faq.length >= 30} onClick={() => {
+              <Button type="button" variant="outline" disabled={config.faq.length >= 60} onClick={() => {
                 setExpandedFaqIndex(config.faq.length);
                 setConfig({ ...config, faq: [...config.faq, { category: '', question: '', answer: '' }] });
               }}>إضافة سؤال</Button>

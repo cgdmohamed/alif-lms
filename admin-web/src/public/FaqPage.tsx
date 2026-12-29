@@ -9,8 +9,8 @@ export function FaqPage({ config }: { config: MarketingConfig }) {
     <div className="mx-auto max-w-4xl space-y-10 pt-10">
       <div className="text-center">
         <CircleHelp aria-hidden="true" className="mx-auto mb-4 h-9 w-9 text-[#4f46e5]" />
-        <h1 className="text-3xl font-bold text-[#1e1b4b] md:text-4xl">الأسئلة الشائعة</h1>
-        <p className="mt-3 text-[#475569]">إجابات عن التعلّم والدورات وحلول المدارس.</p>
+        <h1 className="text-3xl font-bold text-[#1e1b4b] md:text-4xl">{config.faqTitle || 'الأسئلة الشائعة'}</h1>
+        {config.faqSubtitle ? <MarketingRichText value={config.faqSubtitle} className="mt-3 text-[#475569]" /> : <p className="mt-3 text-[#475569]">إجابات عن البرامج التعليمية وخيارات التسجيل والمدارس.</p>}
       </div>
       {groups.length ? groups.map((group) => (
         <section key={group} className="space-y-3">
