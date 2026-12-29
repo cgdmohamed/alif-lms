@@ -250,7 +250,7 @@ export function DirectIndividualsPage() {
               <th className="p-3 font-medium">الاسم</th>
               <th className="p-3 font-medium">البريد</th>
               <th className="p-3 font-medium">الهاتف</th>
-              <th className="p-3 font-medium">المتعلمون</th>
+              <th className="p-3 font-medium">الطلاب</th>
               <th className="p-3 font-medium">التحقق</th>
               <th className="p-3 font-medium">التسجيل</th>
               <th className="p-3 font-medium">إجراء</th>
@@ -297,7 +297,7 @@ export function DirectIndividualsPage() {
           ) : (
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3 text-sm md:grid-cols-4">
-                <Stat label="المتعلمون" value={String(profile.stats.learnerCount)} />
+                <Stat label="الطلاب" value={String(profile.stats.learnerCount)} />
                 <Stat label="الطلبات" value={String(profile.stats.orderCount)} />
                 <Stat label="اشتراكات فعّالة" value={String(profile.stats.activeEntitlements)} />
                 <Stat label="إيراد مدفوع (بدون الهدايا)" value={formatSar(profile.stats.totalRevenueHalalas)} />
@@ -316,8 +316,8 @@ export function DirectIndividualsPage() {
               </section>
 
               <section className="space-y-2">
-                <h4 className="text-sm font-semibold">المتعلمون ({profile.learners.length})</h4>
-                {profile.learners.length === 0 ? <p className="text-xs text-muted-foreground">لا يوجد متعلمون.</p> : (
+                <h4 className="text-sm font-semibold">الطلاب ({profile.learners.length})</h4>
+                {profile.learners.length === 0 ? <p className="text-xs text-muted-foreground">لا يوجد طلاب.</p> : (
                   <div className="overflow-x-auto rounded-md border">
                     <table className="w-full text-xs">
                       <thead className="bg-muted/40 text-right"><tr><th className="p-2">الاسم</th><th className="p-2">الصف</th><th className="p-2">أُضيف</th></tr></thead>
@@ -387,9 +387,9 @@ export function DirectIndividualsPage() {
             <Field label="البريد الإلكتروني"><Input dir="ltr" type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></Field>
             <Field label="الهاتف (اختياري)"><Input dir="ltr" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} /></Field>
             <div className="border-t pt-3">
-              <p className="mb-2 text-sm font-medium">ملف المتعلم الأول</p>
+              <p className="mb-2 text-sm font-medium">ملف الطالب الأول</p>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="اسم المتعلم"><Input value={form.learnerName} onChange={(e) => setForm({ ...form, learnerName: e.target.value })} /></Field>
+                <Field label="اسم الطالب"><Input value={form.learnerName} onChange={(e) => setForm({ ...form, learnerName: e.target.value })} /></Field>
                 <Field label="الصف (اختياري)"><Input value={form.learnerGrade} onChange={(e) => setForm({ ...form, learnerGrade: e.target.value })} /></Field>
               </div>
             </div>
@@ -424,7 +424,7 @@ export function DirectIndividualsPage() {
           footer={<Button disabled={busy || !csvText.trim()} onClick={() => void runImport()}>{busy ? 'جارٍ الاستيراد...' : 'استيراد'}</Button>}
         >
           <div className="space-y-3">
-            <p className="text-sm text-muted-foreground">الصيغ: أعمدة CSV بنفس القالب. كل صف = متعلم. الصفوف لنفس البريد تُجمع في حساب واحد. لن تُنشأ طلبات نقدية بالاستيراد (منح مجاني فقط عند وجود course_id).</p>
+            <p className="text-sm text-muted-foreground">الصيغ: أعمدة CSV بنفس القالب. كل صف = طالب. الصفوف لنفس البريد تُجمع في حساب واحد. لن تُنشأ طلبات نقدية بالاستيراد (منح مجاني فقط عند وجود course_id).</p>
             <button type="button" className="text-xs text-primary underline" onClick={() => setCsvText(CSV_TEMPLATE)}>تحميل القالب</button>
             <Field label="محتوى CSV">
               <Textarea rows={10} dir="ltr" value={csvText} onChange={(e) => setCsvText(e.target.value)} placeholder={CSV_TEMPLATE} />

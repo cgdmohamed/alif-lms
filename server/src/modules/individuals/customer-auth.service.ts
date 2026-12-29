@@ -13,7 +13,7 @@ import { assertAttemptAllowed, recordFailure, recordSuccess } from '../../utils/
 import { comparePassword, hashPassword } from '../../utils/password.js';
 import { POLICY_VERSION } from './individuals.constants.js';
 import { listLearnerProfiles, type LearnerProfileDto } from './learner-profile.service.js';
-import { sendPasswordResetEmail, sendVerificationEmail } from './mailer.js';
+import { sendBackgroundEmail, sendConfirmedEmail, sendPasswordResetEmail, sendVerificationEmail } from './mailer.js';
 import type {
   CustomerLoginInput,
   CustomerRefreshInput,
@@ -132,8 +132,8 @@ export async function customerSignup(
       verification: { email, name, token: verificationToken },
     };
   });
-  // Email leaves only after the transaction commits; failures are logged, never thrown.
-  void sendVerificationEmail(verification.email, verification.name, verification.token).catch(() => undefined);
+  // Email leaves only after the transaction commits; signup stays usable if delivery fails.
+  sendBackgroundEmail('signup-verification', () => sendVerificationEmail(verification.email, verification.name, verification.token));
   return { ...session, needsVerification: true };
 }
 
@@ -224,7 +224,7 @@ export async function resendVerificationEmail(customerId: string): Promise<void>
     const token = await createEmailToken(tx, customer.id, 'VERIFY_EMAIL', VERIFY_EMAIL_TTL_MS);
     return { email: customer.email, name: customer.name, token };
   });
-  void sendVerificationEmail(email, name, token).catch(() => undefined);
+  await sendConfirmedEmail('resend-verification', () => sendVerificationEmail(email, name, token));
 }
 
 export async function forgotCustomerPassword(input: ForgotPasswordInput): Promise<{ sent: true }> {
@@ -236,7 +236,7 @@ export async function forgotCustomerPassword(input: ForgotPasswordInput): Promis
     return { email: customer.email, name: customer.name, token };
   });
   // Enumeration-safe: the response never reveals whether the email exists.
-  if (reset) void sendPasswordResetEmail(reset.email, reset.name, reset.token).catch(() => undefined);
+  if (reset) sendBackgroundEmail('password-reset', () => sendPasswordResetEmail(reset.email, reset.name, reset.token));
   return { sent: true };
 }
 

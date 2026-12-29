@@ -1,14 +1,46 @@
 import nodemailer, { type Transporter } from 'nodemailer';
 import { env } from '../../env.js';
+import { logger } from '../../middleware/logger.js';
+import { HttpError } from '../../utils/http-error.js';
 
 let transporter: Transporter | null = null;
 
 /**
- * Capture mode: when SMTP is not configured (or NODE_ENV=test), emails are
- * recorded here instead of being sent, keeping the flows assertable in CI
- * without ever exposing raw tokens in API responses.
+ * Test mode records emails instead of sending them, keeping the flows
+ * assertable in CI without exposing raw tokens in API responses.
  */
 const sentForTests: Array<{ to: string; subject: string; url?: string }> = [];
+
+/** Never log raw SMTP errors: server replies can echo addresses or credentials. */
+function deliveryFailure(kind: string, error: unknown): HttpError {
+  const code = typeof error === 'object' && error !== null && 'code' in error && typeof error.code === 'string'
+    ? error.code.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40) || 'UNKNOWN'
+    : 'UNKNOWN';
+  logger.warn({ kind, code }, 'Transactional email delivery failed');
+  return new HttpError(503, 'EMAIL_DELIVERY_FAILED', 'تعذّر إرسال البريد الإلكتروني. حاول مجددًا لاحقًا.');
+}
+
+/** For endpoints that promise delivery, fail rather than claiming an email was sent. */
+export async function sendConfirmedEmail(kind: string, sendEmail: () => Promise<void>): Promise<void> {
+  if (env.NODE_ENV !== 'test' && !env.SMTP_HOST) {
+    logger.warn({ kind, code: 'SMTP_NOT_CONFIGURED' }, 'Transactional email delivery failed');
+    throw new HttpError(503, 'EMAIL_DELIVERY_FAILED', 'خدمة البريد الإلكتروني غير مهيأة. تواصل مع الدعم.');
+  }
+  try {
+    await sendEmail();
+  } catch (error) {
+    throw deliveryFailure(kind, error);
+  }
+}
+
+export function isEmailConfigured(): boolean {
+  return env.NODE_ENV === 'test' || Boolean(env.SMTP_HOST);
+}
+
+/** Best-effort initial sends must still leave a safe diagnostic in API logs. */
+export function sendBackgroundEmail(kind: string, sendEmail: () => Promise<void>): void {
+  void sendConfirmedEmail(kind, sendEmail).catch(() => undefined);
+}
 
 function baseUrl(): string {
   const configured = env.STOREFRONT_URL?.trim();
@@ -50,12 +82,12 @@ async function send(
   url?: string,
   attachment?: { filename: string; content: Buffer },
 ): Promise<void> {
-  if (env.NODE_ENV === 'test' || !env.SMTP_HOST) {
+  if (env.NODE_ENV === 'test') {
     sentForTests.push({ to, subject, url });
     return;
   }
   const transport = getTransporter();
-  if (!transport) return;
+  if (!transport) throw new Error('SMTP_NOT_CONFIGURED');
   await transport.sendMail({
     from: env.SMTP_FROM,
     to,
@@ -107,7 +139,7 @@ export async function sendOrderPaidEmail(
     `تم تأكيد دفع طلبك ${order.orderNumber} — منصة ألف`,
     layout(
       'تم تأكيد الدفع نقداً',
-      `<p>مرحباً ${name}،</p><p>تم تأكيد استلام الدفع للطلب <b>${order.orderNumber}</b> (الفاتورة <b>${order.invoiceNumber}</b>) لدورة «${order.courseTitle}» بإجمالي <b>${order.totalLabel}</b>. ملفات التعلّم المرتبطة بالطلب صارت فعّالة الآن، ويمكن للمتعلمين الدخول من التطبيق بحسابك واختيار ملفهم.</p><p>تجد الفاتورة الضريبية مرفقة بهذا البريد، ويمكن تنزيلها لاحقاً من صفحة «طلباتي».</p>`,
+      `<p>مرحباً ${name}،</p><p>تم تأكيد استلام الدفع للطلب <b>${order.orderNumber}</b> (الفاتورة <b>${order.invoiceNumber}</b>) لدورة «${order.courseTitle}» بإجمالي <b>${order.totalLabel}</b>. ملفات التعلّم المرتبطة بالطلب صارت فعّالة الآن، ويمكن للطالبين الدخول من التطبيق بحسابك واختيار ملفهم.</p><p>تجد الفاتورة الضريبية مرفقة بهذا البريد، ويمكن تنزيلها لاحقاً من صفحة «طلباتي».</p>`,
     ),
     undefined,
     invoicePdf ? { filename: `invoice-${order.invoiceNumber}.pdf`, content: invoicePdf } : undefined,

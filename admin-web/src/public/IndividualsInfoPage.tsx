@@ -86,7 +86,7 @@ export function IndividualsInfoPage({ config }: { config: MarketingConfig }) {
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-2xl font-bold text-[#1e1b4b] md:text-3xl">دورات متاحة للبدء فوراً</h2>
-              <p className="mt-2 text-base text-[#6c757d]">اختر الدورة المناسبة لمستوى المتعلم.</p>
+              <p className="mt-2 text-base text-[#6c757d]">اختر الدورة المناسبة لمستوى الطالب.</p>
             </div>
             <PublicLink
               href="/individuals"
@@ -116,7 +116,7 @@ export function IndividualsInfoPage({ config }: { config: MarketingConfig }) {
 
       <MarketingCtaBand
         title="جاهز للبدء؟"
-        subtitle="أنشئ حساباً واحداً لأسرتك، وأضف المتعلمين وابدأ الدروس في دقائق."
+        subtitle="أنشئ حساباً واحداً لأسرتك، وأضف الطلاب وابدأ الدروس في دقائق."
         ctaLabel="إنشاء حساب للأفراد"
         ctaHref="/individuals/signup"
       />

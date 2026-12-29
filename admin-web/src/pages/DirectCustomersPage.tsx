@@ -191,7 +191,7 @@ export function DirectCustomersPage() {
               <tr>
                 <th className="p-3 text-right font-medium">العميل</th>
                 <th className="p-3 text-right font-medium">البريد</th>
-                <th className="p-3 text-right font-medium">المتعلمون</th>
+                <th className="p-3 text-right font-medium">الطلاب</th>
                 <th className="p-3 text-right font-medium">تاريخ الإنشاء</th>
                 <th className="p-3 text-right font-medium">الحالة</th>
                 <th className="p-3 text-right font-medium">إجراءات</th>
@@ -267,7 +267,7 @@ export function DirectCustomersPage() {
                 <div key={index} className="mb-2 grid grid-cols-[1fr_auto] gap-2">
                   <div className="grid grid-cols-2 gap-2">
                     <Input
-                      placeholder={`اسم المتعلم ${index + 1}`}
+                      placeholder={`اسم الطالب ${index + 1}`}
                       value={learner.name}
                       onChange={(e) => {
                         const next = [...form.learners];
@@ -297,7 +297,7 @@ export function DirectCustomersPage() {
               ))}
               {form.learners.length < 10 ? (
                 <Button size="sm" variant="outline" onClick={() => setForm({ ...form, learners: [...form.learners, { name: '', grade: '' }] })}>
-                  + متعلم إضافي
+                  + طالب إضافي
                 </Button>
               ) : null}
             </div>
@@ -340,7 +340,7 @@ export function DirectCustomersPage() {
             <p className="text-sm text-muted-foreground">
               الصيغة: customer_name, customer_email, learner_name, grade, course_id (اختياري), period_months
               <br />
-              عدة صفات بنفس البريد = عميل واحد بعدة متعلمين.
+              عدة صفوف بنفس البريد = عميل واحد بعدة طلاب.
             </p>
             <Textarea
               rows={8}

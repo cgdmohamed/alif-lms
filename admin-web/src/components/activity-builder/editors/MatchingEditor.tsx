@@ -60,7 +60,7 @@ export function MatchingEditor({
       <div>
         <p className="text-sm font-medium">الأزواج</p>
         <p className="text-xs text-muted-foreground">
-          اكتب كل زوج في سطر؛ سيُخلط العمود الأيمن تلقائياً عند عرضه للمتعلم.
+          اكتب كل زوج في سطر؛ سيُخلط العمود الأيمن تلقائياً عند عرضه للطالب.
         </p>
       </div>
       {pairs.map((pair, index) => (

@@ -61,7 +61,7 @@ export function DirectLearnersPage() {
         id, name, ownerId: '', grade: null, userId: null, createdAt: '', owner: { id: '', name: '', email: '' }, entitlements: [],
       })));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'تعذر تحميل المتعلمين.');
+      setError(err instanceof Error ? err.message : 'تعذر تحميل الطلاب.');
     }
   }, []);
 
@@ -136,7 +136,7 @@ export function DirectLearnersPage() {
           <table className="w-full text-sm">
             <thead className="border-b bg-muted/50">
               <tr>
-                <th className="p-3 text-right font-medium">المتعلم</th>
+                <th className="p-3 text-right font-medium">الطالب</th>
                 <th className="p-3 text-right font-medium">إجراءات</th>
               </tr>
             </thead>

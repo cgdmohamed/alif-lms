@@ -36,7 +36,7 @@ export function LearnerPickerSheet({
           <SelectableOption
             key={profile.id}
             label={profile.name}
-            detail={profile.grade ?? 'متعلم فردي'}
+            detail={profile.grade ?? 'طالب فردي'}
             icon="profile"
             role="button"
             selected={false}

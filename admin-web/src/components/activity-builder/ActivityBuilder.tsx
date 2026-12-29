@@ -72,7 +72,7 @@ export function ActivityBuilder({
       <Tabs defaultValue="build" dir="rtl">
         <TabsList>
           <TabsTrigger value="build">إعداد النشاط</TabsTrigger>
-          <TabsTrigger value="preview">معاينة المتعلم</TabsTrigger>
+          <TabsTrigger value="preview">معاينة الطالب</TabsTrigger>
         </TabsList>
         <TabsContent value="build" className="mt-3 space-y-4">
           <section className="rounded-lg border bg-muted/20 p-3">

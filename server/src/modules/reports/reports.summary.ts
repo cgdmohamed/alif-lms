@@ -158,7 +158,7 @@ export function summarizeReport(kind: ReportKind, rows: Row[], total: number): R
         ...base,
         metrics: [
           metric('courses', 'الدورات', total),
-          metric('learners', 'المتعلمون المسجلون', sum(rows, 'learners')),
+          metric('learners', 'الطلاب المسجلون', sum(rows, 'learners')),
           metric('completions', 'سجلات الإنجاز', sum(rows, 'completions')),
           metric('averageProgress', 'متوسط الإنجاز', average(rows, 'averageProgressPct'), 'percent'),
         ],
@@ -174,11 +174,11 @@ export function summarizeReport(kind: ReportKind, rows: Row[], total: number): R
           metric('instructors', 'المحاضرون', total),
           metric('sessions', 'اللقاءات', sum(rows, 'sessions')),
           metric('endedSessions', 'اللقاءات المنتهية', sum(rows, 'endedSessions')),
-          metric('attendedLearners', 'المتعلمون الحاضرون', sum(rows, 'attendedLearners')),
+          metric('attendedLearners', 'الطلاب الحاضرون', sum(rows, 'attendedLearners')),
         ],
         series: [
           bars('sessions', 'اللقاءات حسب المحاضر', 'أعلى ثمانية محاضرين حسب عدد اللقاءات.', compare(rows, ['instructorName', 'schoolName'], 'sessions')),
-          bars('attendance', 'الحضور حسب المحاضر', 'سجلات المتعلمين الحاضرين في كامل النطاق.', compare(rows, ['instructorName', 'schoolName'], 'attendedLearners')),
+          bars('attendance', 'الحضور حسب المحاضر', 'سجلات الطلاب الحاضرين في كامل النطاق.', compare(rows, ['instructorName', 'schoolName'], 'attendedLearners')),
         ],
       };
     case 'sessions':
@@ -187,7 +187,7 @@ export function summarizeReport(kind: ReportKind, rows: Row[], total: number): R
         metrics: [
           metric('sessions', 'اللقاءات', total),
           metric('attendance', 'سجلات الحضور', sum(rows, 'attendance')),
-          metric('learners', 'المتعلمون', sum(rows, 'learners')),
+          metric('learners', 'الطلاب', sum(rows, 'learners')),
           metric('launches', 'الأنشطة المطلقة', sum(rows, 'activityLaunches')),
         ],
         series: [

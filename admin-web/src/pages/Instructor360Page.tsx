@@ -227,7 +227,7 @@ export function Instructor360Page({
                   items={profile.courses.map((course) => ({ label: course.title || '—', value: course.sessions, formatted: String(course.sessions) }))}
                 />
                 <MetricBars
-                  description="عدد المتعلمين الحاضرين حسب الدورة؛ مقارنة حالية وليست اتجاهاً زمنياً."
+                  description="عدد الطلاب الحاضرين حسب الدورة؛ مقارنة حالية وليست اتجاهاً زمنياً."
                   items={profile.courses.map((course) => ({ label: course.title || '—', value: course.attendedLearners, formatted: String(course.attendedLearners) }))}
                 />
               </div>

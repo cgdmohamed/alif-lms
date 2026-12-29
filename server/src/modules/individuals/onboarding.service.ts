@@ -2,12 +2,12 @@ import { randomUUID } from 'node:crypto';
 import type { CourseEntitlement, DirectOrder } from '@prisma/client';
 import { withSystem, type Tx } from '../../db.js';
 import { writeAudit } from '../../utils/audit.js';
-import { badRequest, conflict, forbidden, notFound } from '../../utils/http-error.js';
+import { badRequest, conflict, forbidden, HttpError, notFound } from '../../utils/http-error.js';
 import { hashToken } from '../../utils/jwt.js';
 import { hashPassword } from '../../utils/password.js';
 import { ensureLearnerIdentity } from './individual-auth.service.js';
 import { MAX_LEARNER_PROFILES } from './individuals.constants.js';
-import { sendActivationEmail } from './mailer.js';
+import { isEmailConfigured, sendActivationEmail, sendBackgroundEmail, sendConfirmedEmail } from './mailer.js';
 import { grantCourseEntitlement } from './entitlement.service.js';
 import { createDirectOrder } from '../commerce/direct-orders.service.js';
 import type { CreateCustomerInput, ImportCustomersInput } from '../commerce/commerce.schemas.js';
@@ -211,6 +211,7 @@ export async function createCustomerOnboarded(
   staffUserId: string,
   input: CreateCustomerInput,
 ): Promise<ActivationResult> {
+  if (!isEmailConfigured()) throw new HttpError(503, 'EMAIL_DELIVERY_FAILED', 'خدمة البريد الإلكتروني غير مهيأة. تواصل مع الدعم.');
   const email = input.email.trim().toLowerCase();
   const activation = await withSystem(async (tx) => {
     const existing = await tx.directCustomer.findUnique({ where: { email } });
@@ -279,7 +280,7 @@ export async function createCustomerOnboarded(
       // Build the seat list for createDirectOrder.
       const seats = input.order.seats.map((seat) => {
         const profile = learners[seat.learnerIndex];
-        if (!profile) throw badRequest(`المتعلم رقم ${seat.learnerIndex + 1} غير موجود`);
+        if (!profile) throw badRequest(`الطالب رقم ${seat.learnerIndex + 1} غير موجود`);
         return { learnerProfileId: profile.id };
       });
       // Create a real order (PENDING_PAYMENT — finance confirms it separately).
@@ -323,7 +324,7 @@ export async function createCustomerOnboarded(
       const identityByProfile = new Map<string, string>();
       for (const grant of input.grants) {
         const profile = learners[grant.learnerIndex];
-        if (!profile) throw badRequest(`المتعلم رقم ${grant.learnerIndex + 1} غير موجود`);
+        if (!profile) throw badRequest(`الطالب رقم ${grant.learnerIndex + 1} غير موجود`);
         // Grants reference a courseId directly (same as the manual grant endpoint).
         const course = await tx.course.findUnique({
           where: { id: grant.courseId },
@@ -383,7 +384,7 @@ export async function createCustomerOnboarded(
   });
 
   // Post-commit: send the activation email.
-  void sendActivationEmail(activation.email, activation.name, activation.token).catch(() => undefined);
+  sendBackgroundEmail('onboarding-activation', () => sendActivationEmail(activation.email, activation.name, activation.token));
 
   return {
     customerId: activation.customerId,
@@ -417,6 +418,7 @@ export async function importCustomersOnboarded(
   errors: Array<{ line: number; reason: string }>;
   customers: Array<{ email: string; learners: number; grants: number }>;
 }> {
+  if (!isEmailConfigured()) throw new HttpError(503, 'EMAIL_DELIVERY_FAILED', 'خدمة البريد الإلكتروني غير مهيأة. تواصل مع الدعم.');
   const lines = input.csv
     .split(/\r?\n/)
     .map((line) => line.trim())
@@ -443,7 +445,7 @@ export async function importCustomersOnboarded(
     'اسم العميل',
     'البريد الإلكتروني',
     'البريد',
-    'اسم المتعلم',
+    'اسم الطالب',
     'الصف',
     'معرف الدورة',
     'مدة الاشتراك',
@@ -461,7 +463,7 @@ export async function importCustomersOnboarded(
   for (const [index, line] of lines.entries()) {
     const [name, email, learnerName, grade, courseId, periodMonths] = line.split(',').map((v) => v.trim());
     if (!name || !email || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email) || !learnerName) {
-      errors.push({ line: index + 2, reason: 'الاسم أو الإيميل أو اسم المتعلم غير صالح' });
+      errors.push({ line: index + 2, reason: 'الاسم أو الإيميل أو اسم الطالب غير صالح' });
       continue;
     }
     const key = email.toLowerCase();
@@ -621,12 +623,12 @@ export async function importCustomersOnboarded(
           metadata: { email, learners: learnerByName.size, grants: grantCount, via: 'bulk' },
         });
 
-        // Send activation email post-commit (non-blocking).
-        void sendActivationEmail(email, customer.name, token).catch(() => undefined);
-
-        return { email, learners: learnerByName.size, grants: grantCount };
+        return { email, name: customer.name, token, learners: learnerByName.size, grants: grantCount };
       });
-      results.push(result);
+      // The customer has committed; delivery failures must not count it as
+      // failed or suggest a retry that would duplicate the account.
+      sendBackgroundEmail('bulk-onboarding-activation', () => sendActivationEmail(result.email, result.name, result.token));
+      results.push({ email: result.email, learners: result.learners, grants: result.grants });
       created++;
     } catch (err) {
       if (err instanceof Error && err.message === 'duplicate') {
@@ -756,5 +758,5 @@ export async function resendActivation(staffUserId: string, customerId: string):
     });
     return { email: customer.email, name: customer.name, token };
   });
-  void sendActivationEmail(result.email, result.name, result.token).catch(() => undefined);
+  await sendConfirmedEmail('resend-activation', () => sendActivationEmail(result.email, result.name, result.token));
 }

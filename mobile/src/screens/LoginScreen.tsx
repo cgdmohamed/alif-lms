@@ -163,7 +163,7 @@ export function LoginScreen() {
               <SegmentedControl<AuthMode>
                 options={[
                   { value: 'school', label: 'طالب مدرسة' },
-                  { value: 'individual', label: 'متعلم مستقل' },
+                  { value: 'individual', label: 'طالب مستقل' },
                 ]}
                 value={mode}
                 onChange={(next) => {

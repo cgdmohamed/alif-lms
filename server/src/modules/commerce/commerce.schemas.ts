@@ -11,7 +11,7 @@ export const createDirectOrderSchema = z.object({
           grade: z.string().trim().max(50).optional(),
         })
         .refine((seat) => Boolean(seat.learnerProfileId) !== Boolean(seat.name), {
-          message: 'لكل مقعد: اختر ملف تعلّم موجوداً أو اكتب اسم متعلّم جديد',
+          message: 'لكل مقعد: اختر ملف تعلّم موجوداً أو اكتب اسم طالب جديد',
         }),
     )
     .min(1, 'مقعد واحد على الأقل')
@@ -78,7 +78,7 @@ export const createCustomerSchema = z.object({
         grade: z.string().trim().max(50).optional(),
       }),
     )
-    .min(1, 'أضف متعلماً واحداً على الأقل')
+    .min(1, 'أضف طالباً واحداً على الأقل')
     .max(10),
   /// Optional: create a pending cash order for specific seats.
   order: z

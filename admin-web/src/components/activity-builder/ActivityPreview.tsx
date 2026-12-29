@@ -253,7 +253,7 @@ export function ActivityPreview({ definition }: { definition: ActivityDefinition
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <p className="font-medium">{KIND_TITLES[config.kind]}</p>
-          <p className="text-xs text-muted-foreground">كما سيظهر للمتعلم داخل التطبيق</p>
+          <p className="text-xs text-muted-foreground">كما سيظهر للطالب داخل التطبيق</p>
         </div>
         <div className="flex items-center gap-2">
           {remaining !== null ? (

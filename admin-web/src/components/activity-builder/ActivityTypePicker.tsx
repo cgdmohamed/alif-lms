@@ -31,7 +31,7 @@ const GROUPS: Array<{ title: string; options: TypeOption[] }> = [
     options: [
       { kind: 'CROSSWORD', label: 'الكلمات المتقاطعة', description: 'كلمات وتلميحات مع شبكة تلقائية', icon: Grid3x3 },
       { kind: 'WORD_SEARCH', label: 'البحث عن الكلمات', description: 'شبكة تُنشأ من الكلمات', icon: Search },
-      { kind: 'MATCHING', label: 'المطابقة', description: 'أزواج مع خلط للمتعلم', icon: Link2 },
+      { kind: 'MATCHING', label: 'المطابقة', description: 'أزواج مع خلط للطالب', icon: Link2 },
       { kind: 'ORDERING', label: 'الترتيب', description: 'رتّب العناصر بالسحب', icon: ArrowDownUp },
       { kind: 'FILL_IN_THE_BLANKS', label: 'املأ الفراغات', description: 'حوّل كلمات النص إلى فراغات', icon: AlignLeft },
     ],

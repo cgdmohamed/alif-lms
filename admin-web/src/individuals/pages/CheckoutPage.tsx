@@ -169,7 +169,7 @@ export function CheckoutPage({ courseId }: { courseId: string; onAuth: () => voi
                     next[index] = { ...seat, name: e.target.value };
                     setSeats(next);
                   }}
-                  placeholder="اسم المتعلم"
+                  placeholder="اسم الطالب"
                   className="w-full rounded-lg border border-[#c7d2fe] bg-white px-3 py-2 text-sm text-[#1e1b4b]"
                 />
                 <input

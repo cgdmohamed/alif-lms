@@ -271,7 +271,7 @@ export function ProfileScreen() {
   const roleLabel = staffRole
     ? ROLE_LABELS[staffRole]
     : isIndividual
-      ? 'متعلم مستقل'
+      ? 'طالب مستقل'
       : isStudent
         ? 'طالب'
         : ROLE_LABELS[identity?.schoolRole ?? ''] ?? ROLE_LABELS[identity?.globalRole ?? ''] ?? 'عضو المدرسة';
