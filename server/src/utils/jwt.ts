@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import jwt from 'jsonwebtoken';
 import { env } from '../env.js';
 import type { AccessTokenPayload, AuthContext } from '../types/auth.js';
+import { unauthorized } from './http-error.js';
 
 const accessTtl = env.ACCESS_TOKEN_TTL as jwt.SignOptions['expiresIn'];
 const refreshTtl = env.REFRESH_TOKEN_TTL as jwt.SignOptions['expiresIn'];
@@ -61,10 +62,22 @@ export function signCustomerRefreshToken(customerId: string): string {
   });
 }
 
+/**
+ * An expired or invalid refresh token is a rejection (401), not a server fault:
+ * clients end the session on 401 and keep it on 5xx.
+ */
+function verifyRefresh(token: string) {
+  try {
+    return jwt.verify(token, env.JWT_REFRESH_SECRET);
+  } catch {
+    throw unauthorized('الجلسة منتهية');
+  }
+}
+
 export function verifyCustomerRefreshToken(token: string): { customerId: string } {
-  const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET);
+  const decoded = verifyRefresh(token);
   if (!decoded || typeof decoded === 'string' || decoded.type !== 'customer-refresh' || !decoded.customerId) {
-    throw new Error('Invalid customer refresh token');
+    throw unauthorized('الجلسة منتهية');
   }
   return { customerId: String(decoded.customerId) };
 }
@@ -77,9 +90,9 @@ export function signRefreshToken(userId: string): string {
 }
 
 export function verifyRefreshToken(token: string): { userId: string } {
-  const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET);
+  const decoded = verifyRefresh(token);
   if (!decoded || typeof decoded === 'string' || decoded.type !== 'refresh' || !decoded.userId) {
-    throw new Error('Invalid refresh token');
+    throw unauthorized('الجلسة منتهية');
   }
   return { userId: String(decoded.userId) };
 }
