@@ -33,9 +33,12 @@ type SeatRow = {
   expiresAt: string;
 };
 
+type SeatItem = { courseId: string; courseTitle: string; seats: number; used: number };
+
 type Action =
   | { kind: 'create' }
-  | { kind: 'approve' | 'activate' | 'terminate' | 'renew'; contract: Contract };
+  | { kind: 'approve' | 'activate' | 'terminate'; contract: Contract }
+  | { kind: 'renew'; contract: Contract; seatItems?: SeatItem[] };
 
 const TITLES: Record<Action['kind'], string> = {
   create: 'عقد جديد',
@@ -44,6 +47,16 @@ const TITLES: Record<Action['kind'], string> = {
   terminate: 'إنهاء العقد',
   renew: 'تجديد العقد',
 };
+
+/** Pickers need the whole list, not only its newest page. */
+async function fetchAll<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  for (let page = 1; ; page += 1) {
+    const result = await api<Paginated<T>>(`${path}&page=${page}&pageSize=100`);
+    items.push(...result.items);
+    if (page >= result.totalPages) return items;
+  }
+}
 
 const emptyPage = <T,>(): Paginated<T> => ({ items: [], total: 0, page: 1, pageSize: 10, totalPages: 1 });
 // Contract periods are Saudi calendar days, whatever time zone the viewer is in.
@@ -94,15 +107,26 @@ export function ContractsPanel({ schoolId, isOwner, onChanged }: {
     if (next.kind === 'create') {
       try {
         const [list, existing] = await Promise.all([
-          api<Paginated<Invoice & { offerId: string }>>(`/billing/invoices?schoolId=${schoolId}&pageSize=100`),
-          api<Paginated<Contract>>(`/billing/contracts?schoolId=${schoolId}&pageSize=100`),
+          fetchAll<Invoice & { offerId: string }>(`/billing/invoices?schoolId=${schoolId}`),
+          fetchAll<Contract>(`/billing/contracts?schoolId=${schoolId}`),
         ]);
-        const used = new Set(existing.items.map((item) => item.offerId));
-        setInvoices(list.items.filter((item) => item.status !== 'VOID' && item.status !== 'DRAFT' && !used.has(item.offerId)));
+        const used = new Set(existing.map((item) => item.offerId));
+        setInvoices(list.filter((item) => item.status !== 'VOID' && item.status !== 'DRAFT' && !used.has(item.offerId)));
       } catch (err) {
         setError(errorText(err));
         return;
       }
+    }
+    if (next.kind === 'renew') {
+      try {
+        const { seatItems } = await api<{ seatItems: SeatItem[] }>(
+          `/billing/contracts/${next.contract.id}?schoolId=${next.contract.schoolId}`,
+        );
+        setAction({ ...next, seatItems });
+      } catch (err) {
+        setError(errorText(err));
+      }
+      return;
     }
     setAction(next);
   };
@@ -128,15 +152,16 @@ export function ContractsPanel({ schoolId, isOwner, onChanged }: {
           },
         });
       } else if (action.kind === 'renew') {
-        const items = seats.items
-          .filter((row) => row.contractId === action.contract.id)
-          .map((row) => ({ courseId: row.courseId, seats: Number(form.get(`seats-${row.courseId}`)) }));
+        const items = (action.seatItems ?? []).map((item) => ({
+          courseId: item.courseId,
+          seats: Number(form.get(`seats-${item.courseId}`)),
+        }));
         await api(`/billing/contracts/${action.contract.id}/renew`, {
           method: 'POST',
           body: {
             startDate: startOfDay(text('startDate')),
             endDate: endOfDay(text('endDate')),
-            ...(items.length ? { items } : {}),
+            items,
           },
         });
       } else {
@@ -285,9 +310,9 @@ export function ContractsPanel({ schoolId, isOwner, onChanged }: {
                 </Field>
               </>
             )}
-            {action.kind === 'renew' && seats.items.filter((row) => row.contractId === action.contract.id).map((row) => (
-              <Field key={row.licenseId} label={`مقاعد ${row.courseTitle}`} hint={`المستخدم حالياً: ${row.used}`}>
-                <Input name={`seats-${row.courseId}`} type="number" required min={Math.max(1, row.used)} defaultValue={row.seats} />
+            {action.kind === 'renew' && action.seatItems?.map((item) => (
+              <Field key={item.courseId} label={`مقاعد ${item.courseTitle}`} hint={`المستخدم حالياً: ${item.used}`}>
+                <Input name={`seats-${item.courseId}`} type="number" required min={Math.max(1, item.used)} defaultValue={item.seats} />
               </Field>
             ))}
             {action.kind === 'approve' && (

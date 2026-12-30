@@ -447,6 +447,12 @@ describe('PR-8 contracts, renewals and seats', () => {
       terminationReason: 'طلب إدارة المدرسة',
     });
 
+    // The renewal form reads every course from the contract, not from active licences.
+    const detail = await request(api).get(`/api/v1/billing/contracts/${renewedContractId}`).set(auth(ownerToken));
+    expect(detail.body.seatItems).toEqual([
+      expect.objectContaining({ courseId, seats: expect.any(Number), used: 2, courseTitle: `PR8 Course ${unique}` }),
+    ]);
+
     // Termination ends access at once, not at the original end date.
     const ended = await withSystem((tx) => tx.license.findMany({ where: { contractId: renewedContractId } }));
     expect(ended.length).toBeGreaterThan(0);

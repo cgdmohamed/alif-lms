@@ -238,7 +238,22 @@ export async function getContract(id: string, ctx: DbContext, schoolId?: string)
       include: contractInclude,
     });
     if (!row) throw notFound('العقد غير موجود');
-    return toDto(row);
+    // What a renewal would copy: every course of the offer, whether or not its licence is still active.
+    const items = await tx.offerItem.findMany({
+      where: { offerId: row.offerId },
+      select: { courseId: true, seats: true, course: { select: { title: true } } },
+      orderBy: { id: 'asc' },
+    });
+    const seatItems = [];
+    for (const item of items) {
+      seatItems.push({
+        courseId: item.courseId,
+        courseTitle: item.course.title,
+        seats: item.seats,
+        used: (await listEffectiveStudentIds(tx, row.schoolId, item.courseId)).length,
+      });
+    }
+    return { ...toDto(row), seatItems };
   });
 }
 
