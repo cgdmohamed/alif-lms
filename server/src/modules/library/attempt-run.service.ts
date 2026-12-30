@@ -1,6 +1,6 @@
 import { ActivityResultStatus } from '@prisma/client';
 import { withDb, type DbContext, type Tx } from '../../db.js';
-import { forbidden, notFound } from '../../utils/http-error.js';
+import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import type { GradeActivityRunInput } from './library.schemas.js';
 import { assertGradeWithinMax, assertGrader } from './grading.js';
 import { distributePoints } from '../activities/activity-engine.js';
@@ -195,6 +195,10 @@ async function gradeQuizQuestion(
   if (!attempt) throw notFound('السؤال غير موجود في هذه المحاولة');
   if (attempt.resultStatus !== ActivityResultStatus.PENDING) {
     throw forbidden('هذا السؤال لا ينتظر التصحيح');
+  }
+  // A question leaves the grading list for good, so it must leave it with a grade.
+  if (input.status !== ActivityResultStatus.GRADED) {
+    throw badRequest('سؤال الاختبار يقبل الدرجة فقط');
   }
   const possible = attempt.pointsPossible ?? 0;
   assertGradeWithinMax(input.points, possible);

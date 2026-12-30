@@ -170,6 +170,11 @@ describe('grading open activities', () => {
     expect((await grade({ points: 2, attemptId: auto.id })).status).toBe(403);
     expect((await grade({ points: 6, attemptId: open.id })).status).toBe(400);
 
+    // Any other status would close the quiz without the question having a grade.
+    for (const status of ['UNANSWERED', 'INVALID', 'PENDING', 'POLL']) {
+      expect((await grade({ points: 3, attemptId: open.id, status })).status).toBe(400);
+    }
+
     const graded = await grade({ points: 3, attemptId: open.id });
     expect(graded.status).toBe(200);
     expect(graded.body).toMatchObject({ score: 8, scorePercent: 80, resultStatus: 'GRADED' });
