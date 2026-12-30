@@ -28,11 +28,13 @@ vi.mock('livekit-server-sdk', async () => {
   const actual = await vi.importActual<typeof import('livekit-server-sdk')>('livekit-server-sdk');
   return {
     ...actual,
-    EgressClient: vi.fn().mockImplementation(() => ({
+    EgressClient: vi.fn().mockImplementation(function () {
+    return {
       startRoomCompositeEgress: mocks.start,
       stopEgress: mocks.stop,
       listEgress: mocks.list,
-    })),
+    };
+  }),
   };
 });
 

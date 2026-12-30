@@ -23,9 +23,15 @@ vi.mock('node:fs/promises', () => ({
 }));
 vi.mock('node:stream/promises', () => ({ pipeline: mocks.pipeline }));
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn().mockImplementation(() => ({ send: mocks.send })),
-  GetObjectCommand: vi.fn().mockImplementation((input) => ({ type: 'get', input })),
-  PutObjectCommand: vi.fn().mockImplementation((input) => ({ type: 'put', input })),
+  S3Client: vi.fn().mockImplementation(function () {
+    return { send: mocks.send };
+  }),
+  GetObjectCommand: vi.fn().mockImplementation(function (input) {
+    return { type: 'get', input };
+  }),
+  PutObjectCommand: vi.fn().mockImplementation(function (input) {
+    return { type: 'put', input };
+  }),
 }));
 
 import { env } from '../src/env.js';
