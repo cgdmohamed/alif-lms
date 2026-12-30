@@ -13,7 +13,7 @@ import {
 import { withSystem } from '../../db.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
-import { badRequest, conflict, notFound, unauthorized } from '../../utils/http-error.js';
+import { badRequest, conflict, notFound, unauthorized, forbidden } from '../../utils/http-error.js';
 import { hasPlatformPermission } from '../../utils/permissions.js';
 import { effectiveGlobalRoles } from '../../utils/roles.js';
 import {
@@ -75,13 +75,21 @@ billingRouter.use(requireAuth);
 
 const financeWriteGuard = [requireAuth, requirePlatformPermission('FINANCE_MANAGE')] as const;
 
-/** Finance staff must name the tenant explicitly; owner/school users keep prior scopes. */
+/** Owner, finance staff and school admins only. Finance staff must name the tenant. */
 const requireFinanceReadScope: RequestHandler = (req, _res, next) => {
   if (!req.auth) {
     next(unauthorized());
     return;
   }
   const isOwner = effectiveGlobalRoles(req.auth).includes(GlobalRole.PLATFORM_OWNER);
+  if (
+    !isOwner &&
+    !hasPlatformPermission(req.auth, 'FINANCE_MANAGE') &&
+    req.auth.schoolRole !== 'SCHOOL_ADMIN'
+  ) {
+    next(forbidden('البيانات المالية لأدمن المدرسة أو مديري المنصة فقط'));
+    return;
+  }
   if (
     !isOwner &&
     hasPlatformPermission(req.auth, 'FINANCE_MANAGE') &&
