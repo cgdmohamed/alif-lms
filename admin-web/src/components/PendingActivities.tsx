@@ -10,6 +10,12 @@ type PendingRun = {
   courseTitle: string;
   lessonTitle: string;
   instructions: string;
+  parts: Part[];
+};
+
+type Part = {
+  attemptId: string | null;
+  prompt: string;
   guidance: string;
   answer: string;
   maxScore: number;
@@ -35,16 +41,20 @@ export function PendingActivities() {
 
   useEffect(() => load(), [load]);
 
-  const grade = async (event: FormEvent<HTMLFormElement>, run: PendingRun) => {
+  const grade = async (event: FormEvent<HTMLFormElement>, run: PendingRun, part: Part) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    setBusyId(run.id);
+    setBusyId(part.attemptId ?? run.id);
     setError(null);
     setNotice(null);
     try {
       await api(`/library/attempt-runs/${run.id}/grade`, {
         method: 'PATCH',
-        body: { points: Number(form.get('points')), feedback: String(form.get('feedback') ?? '') },
+        body: {
+          points: Number(form.get('points')),
+          feedback: String(form.get('feedback') ?? ''),
+          ...(part.attemptId ? { attemptId: part.attemptId } : {}),
+        },
       });
       setNotice(`تم تصحيح إجابة ${run.studentName}.`);
       load();
@@ -62,34 +72,37 @@ export function PendingActivities() {
       <ErrorBanner error={error} />
       <SuccessBanner message={notice} />
       <div className="space-y-3">
-        {result?.items.map((run) => (
-          <form
-            key={run.id}
-            className="space-y-2 rounded-lg border border-border bg-muted/20 p-3"
-            onSubmit={(event) => void grade(event, run)}
-          >
-            <div>
-              <strong>{run.studentName}</strong>
-              <small className="muted block">{run.courseTitle} · {run.lessonTitle}</small>
-            </div>
-            {run.instructions && <p className="whitespace-pre-wrap text-sm">{run.instructions}</p>}
-            {run.guidance && <p className="muted whitespace-pre-wrap text-sm">إرشاد التصحيح: {run.guidance}</p>}
-            <p className="whitespace-pre-wrap rounded-md border border-border bg-background p-2 text-sm">{run.answer}</p>
-            <div className="grid gap-2 sm:grid-cols-[8rem_1fr_auto]">
-              <Input
-                name="points"
-                type="number"
-                required
-                min={0}
-                max={run.maxScore}
-                aria-label={`درجة ${run.studentName}`}
-                placeholder={`من ${run.maxScore}`}
-              />
-              <Input name="feedback" aria-label={`ملاحظات ${run.studentName}`} placeholder="ملاحظات للطالب (اختياري)" />
-              <Button type="submit" disabled={busyId !== null}>حفظ الدرجة</Button>
-            </div>
-          </form>
-        ))}
+        {result?.items.flatMap((run) =>
+          run.parts.map((part) => (
+            <form
+              key={part.attemptId ?? run.id}
+              className="space-y-2 rounded-lg border border-border bg-muted/20 p-3"
+              onSubmit={(event) => void grade(event, run, part)}
+            >
+              <div>
+                <strong>{run.studentName}</strong>
+                <small className="muted block">{run.courseTitle} · {run.lessonTitle}</small>
+              </div>
+              {run.instructions && <p className="whitespace-pre-wrap text-sm">{run.instructions}</p>}
+              {part.prompt && <p className="whitespace-pre-wrap text-sm">{part.prompt}</p>}
+              {part.guidance && <p className="muted whitespace-pre-wrap text-sm">إرشاد التصحيح: {part.guidance}</p>}
+              <p className="whitespace-pre-wrap rounded-md border border-border bg-background p-2 text-sm">{part.answer}</p>
+              <div className="grid gap-2 sm:grid-cols-[8rem_1fr_auto]">
+                <Input
+                  name="points"
+                  type="number"
+                  required
+                  min={0}
+                  max={part.maxScore}
+                  aria-label={`درجة ${run.studentName}`}
+                  placeholder={`من ${part.maxScore}`}
+                />
+                <Input name="feedback" aria-label={`ملاحظة ${run.studentName}`} placeholder="ملاحظة للطالب (اختياري)" />
+                <Button type="submit" disabled={busyId !== null}>حفظ الدرجة</Button>
+              </div>
+            </form>
+          )),
+        )}
       </div>
       {result && result.totalPages > 1 && (
         <Pagination
