@@ -491,6 +491,15 @@ describe('individuals commerce (unified plan PR-3)', () => {
       .set('Authorization', `Bearer ${select.body.accessToken}`);
     expect(content.status).toBe(200);
 
+    // The invoice for money that was paid stays downloadable, labelled as refunded.
+    for (const [path, token] of [
+      [`/api/v1/storefront/orders/${orderId}/invoice.pdf`, login.body.session.accessToken],
+      [`/api/v1/storefront/admin/orders/${orderId}/invoice.pdf`, financeToken],
+    ]) {
+      const invoice = await request(app).get(path).set('Authorization', `Bearer ${token}`);
+      expect(invoice.status).toBe(200);
+    }
+
     // Refunding again is rejected (not PAID anymore).
     const replay = await request(app)
       .post(`/api/v1/storefront/admin/orders/${orderId}/refund`)

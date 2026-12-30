@@ -749,7 +749,9 @@ function invoiceData(order: NonNullable<OrderDetail>) {
 export async function buildOrderInvoicePdf(orderId: string): Promise<{ buffer: Buffer; invoiceNumber: string; filename: string }> {
   const order = await withSystem((tx) => loadOrder(tx, orderId));
   if (!order) throw notFound('الطلب غير موجود');
-  if (order.status !== 'PAID' || order.kind === 'GIFT' || !order.invoiceNumber) {
+  // An invoice number exists only once money was received, so a later refund or
+  // revocation keeps the document available; the PDF prints the current status.
+  if (order.kind === 'GIFT' || !order.invoiceNumber) {
     throw badRequest('لا توجد فاتورة لهذا الطلب بعد');
   }
   const buffer = await buildDirectInvoicePdf(invoiceData(order));
