@@ -10,7 +10,7 @@ import { listSchools } from '../schools/schools.service.js';
 import type { ListStaffQuery } from '../staff/staff.schemas.js';
 import { listStaff } from '../staff/staff.service.js';
 
-export type ExportKind = 'STAFF' | 'SCHOOLS' | 'MEMBERS' | 'CLASSES';
+export type ExportKind = 'STAFF' | 'SCHOOLS' | 'MEMBERS' | 'CLASSES' | 'STUDENT_CODES';
 
 /** Walk an existing paginated list service so exports share its filters and guards. */
 async function collectAll<T>(
@@ -129,6 +129,25 @@ export async function exportMembersCsv(
     ]),
   );
   await auditExport(auth, 'MEMBERS', rows.length, schoolId);
+  return csv;
+}
+
+/** Login codes for handing out. Separate from the member export, which never has them. */
+export async function exportStudentCodesCsv(
+  auth: AuthContext,
+  ctx: DbContext,
+  schoolId: string,
+  classGroupId?: string,
+): Promise<string> {
+  const students = await collectAll((page) =>
+    listMembers(schoolId, ctx, MembershipRole.STUDENT, { page, pageSize: MAX_PAGE_SIZE }, classGroupId),
+  );
+  const rows = students.filter((row) => row.status === 'ACTIVE' && row.studentCode);
+  const csv = toCsv(
+    ['الاسم', 'البريد الإلكتروني', 'الصف', 'رمز الدخول'],
+    rows.map((row) => [row.user.name, row.user.email, row.classGroup?.name ?? '', row.studentCode]),
+  );
+  await auditExport(auth, 'STUDENT_CODES', rows.length, schoolId);
   return csv;
 }
 
