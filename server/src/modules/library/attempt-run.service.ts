@@ -34,7 +34,11 @@ const textOf = (value: unknown, key: string): string => {
 export async function listPendingActivityRuns(ctx: DbContext, paging: Pagination) {
   return withDb(ctx, async (tx) => {
     assertGrader(ctx);
-    const where = { resultStatus: ActivityResultStatus.PENDING };
+    // Standalone open activities only: a quiz run holds many questions, some already scored.
+    const where = {
+      resultStatus: ActivityResultStatus.PENDING,
+      definitionSnapshot: { path: ['kind'], equals: 'OPEN' },
+    };
     const [rows, total] = await Promise.all([
       tx.attemptRun.findMany({
         where,
@@ -82,11 +86,15 @@ export async function gradeActivityRun(
     assertGrader(ctx);
     const run = await tx.attemptRun.findUnique({
       where: { id: runId },
-      select: { maxScore: true, resultStatus: true },
+      select: { maxScore: true, resultStatus: true, definitionSnapshot: true },
     });
     if (!run) throw notFound('محاولة النشاط غير موجودة');
     if (run.resultStatus === ActivityResultStatus.POLL) {
       throw notFound('استطلاع الرأي لا يُصحّح');
+    }
+    // One run-level score would be spread over every question, replacing auto-graded ones.
+    if (textOf(run.definitionSnapshot, 'kind') === 'QUIZ_LESSON') {
+      throw forbidden('لا يمكن تصحيح محاولة اختبار بدرجة واحدة');
     }
     // Score bounds are checked for every run, including already graded ones,
     // before the auto-graded guard reports an invalid manual edit.

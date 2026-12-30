@@ -15,6 +15,7 @@ const users: Record<string, string> = {};
 const schoolIds: string[] = [];
 let courseId: string;
 let runId: string;
+let quizRunId: string;
 
 beforeAll(async () => {
   await withSystem(async (tx) => {
@@ -72,6 +73,33 @@ beforeAll(async () => {
       });
     runId = (await run('PENDING')).id;
     await run('GRADED');
+    // A quiz with an open question: one auto-graded answer already scored, one waiting.
+    quizRunId = (
+      await tx.attemptRun.create({
+        data: {
+          schoolId: schoolIds[0],
+          studentId: users.student,
+          courseId,
+          lessonId: lesson.id,
+          mode: 'PRACTICE',
+          contextKey: lesson.id,
+          idempotencyKey: randomUUID(),
+          definitionSnapshot: { kind: 'QUIZ_LESSON', questions: [] },
+          answerSpecSnapshot: { questions: [] },
+          answerSnapshot: { answers: [] },
+          score: 5,
+          maxScore: 10,
+          resultStatus: 'PENDING',
+          completedAt: new Date(),
+          attempts: {
+            create: [
+              { schoolId: schoolIds[0], studentId: users.student, ordinal: 0, answerIndex: 0, isCorrect: true, score: 5, pointsEarned: 5, pointsPossible: 5 },
+              { schoolId: schoolIds[0], studentId: users.student, ordinal: 1, answerIndex: -1, isCorrect: false, score: 0, pointsEarned: 0, pointsPossible: 5, resultStatus: 'PENDING' },
+            ],
+          },
+        },
+      })
+    ).id;
   });
 });
 
@@ -123,5 +151,19 @@ describe('grading open activities', () => {
 
     expect((await grade('teacher')).status).toBe(200);
     expect((await pending('teacher')).body.items).toEqual([]);
+  });
+
+  it('leaves quiz attempts alone, so earned question scores are not overwritten', async () => {
+    const list = await pending('teacher');
+    expect(list.body.items.map((item: { id: string }) => item.id)).not.toContain(quizRunId);
+    const res = await request(app)
+      .patch(`/api/v1/library/attempt-runs/${quizRunId}/grade`)
+      .set(await as('teacher'))
+      .send({ points: 2 });
+    expect(res.status).toBe(403);
+    const attempts = await withSystem((tx) =>
+      tx.attempt.findMany({ where: { runId: quizRunId }, orderBy: { ordinal: 'asc' } }),
+    );
+    expect(attempts.map((attempt) => attempt.score)).toEqual([5, 0]);
   });
 });
