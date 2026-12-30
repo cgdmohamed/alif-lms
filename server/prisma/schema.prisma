@@ -1565,6 +1565,8 @@ model StaffPasswordReset {
   userId    String    @db.Uuid
   /// Address the link was sent to; a later email change voids it.
   email     String
+  /// Fingerprint of the password at issue time; any later password change voids it.
+  credential String
   tokenHash String    @unique
   expiresAt DateTime
   usedAt    DateTime?

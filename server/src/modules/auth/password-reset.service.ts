@@ -44,6 +44,12 @@ export async function requestStaffPasswordReset(email: string): Promise<{ sent: 
       select: { id: true, email: true, name: true },
     });
     if (!user || !(await isResettable(tx, user.id))) return null;
+    // One request per account at a time, so a burst cannot slip past the check below.
+    await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${user.id}::uuid FOR NO KEY UPDATE`;
+    const { passwordHash } = await tx.user.findUniqueOrThrow({
+      where: { id: user.id },
+      select: { passwordHash: true },
+    });
     const recent = await tx.staffPasswordReset.findFirst({
       where: { userId: user.id, usedAt: null, createdAt: { gt: new Date(Date.now() - RESEND_AFTER_MS) } },
       select: { id: true },
@@ -54,6 +60,7 @@ export async function requestStaffPasswordReset(email: string): Promise<{ sent: 
       data: {
         userId: user.id,
         email: user.email,
+        credential: hashToken(passwordHash),
         tokenHash: hashToken(token),
         expiresAt: new Date(Date.now() + LINK_TTL_MS),
       },
@@ -68,28 +75,45 @@ export async function requestStaffPasswordReset(email: string): Promise<{ sent: 
   return { sent: true };
 }
 
+const invalidLink = () => badRequest('رابط إعادة التعيين غير صالح أو منتهي');
+
+/** The link and its account, or an error if the link can no longer be used. */
+async function findUsableLink(tx: Tx, token: string) {
+  const stored = await tx.staffPasswordReset.findUnique({
+    where: { tokenHash: hashToken(token) },
+    include: { user: { select: { email: true, passwordHash: true } } },
+  });
+  if (!stored || stored.usedAt || stored.expiresAt <= new Date()) throw invalidLink();
+  // Void once the account's email or password has changed since the link was sent.
+  if (stored.email !== stored.user.email || stored.credential !== hashToken(stored.user.passwordHash)) {
+    throw invalidLink();
+  }
+  if (!(await isResettable(tx, stored.userId))) throw invalidLink();
+  return stored;
+}
+
 export async function resetStaffPassword(token: string, newPassword: string): Promise<void> {
-  const invalid = () => badRequest('رابط إعادة التعيين غير صالح أو منتهي');
+  // Reject bad links before the deliberately slow password hash.
+  await withSystem((tx) => findUsableLink(tx, token));
   const passwordHash = await hashPassword(newPassword);
   const revoked = await withSystem(async (tx) => {
-    const stored = await tx.staffPasswordReset.findUnique({
-      where: { tokenHash: hashToken(token) },
-      include: { user: { select: { email: true } } },
-    });
-    if (!stored || stored.usedAt || stored.expiresAt <= new Date()) throw invalid();
-    // A link sent to an address the account no longer uses must not work.
-    if (stored.email !== stored.user.email || !(await isResettable(tx, stored.userId))) throw invalid();
-    // Claim every open link at once; only one of two simultaneous requests can win.
+    const stored = await findUsableLink(tx, token);
+    // Only one of two simultaneous requests can claim the link.
     const claimed = await tx.staffPasswordReset.updateMany({
       where: { id: stored.id, usedAt: null },
       data: { usedAt: new Date() },
     });
-    if (claimed.count !== 1) throw invalid();
+    if (claimed.count !== 1) throw invalidLink();
     await tx.staffPasswordReset.updateMany({
       where: { userId: stored.userId, usedAt: null },
       data: { usedAt: new Date() },
     });
-    await tx.user.update({ where: { id: stored.userId }, data: { passwordHash } });
+    // Conditional, so a password changed a moment ago is never overwritten.
+    const changed = await tx.user.updateMany({
+      where: { id: stored.userId, email: stored.email, passwordHash: stored.user.passwordHash },
+      data: { passwordHash },
+    });
+    if (changed.count !== 1) throw invalidLink();
     const sessions = await revokeOtherTokens(tx, stored.userId);
     await writeAudit(tx, {
       actorId: stored.userId,

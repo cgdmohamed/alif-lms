@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { MembershipRole } from '@prisma/client';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
 import {
@@ -10,12 +10,19 @@ import {
 } from '../src/modules/individuals/mailer.js';
 import { hashPassword } from '../src/utils/password.js';
 
+// The real hashing, wrapped so the tests can see when the expensive step runs.
+vi.mock('../src/utils/password.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/utils/password.js')>();
+  return { ...actual, hashPassword: vi.fn(actual.hashPassword) };
+});
+
 const unique = randomUUID().slice(0, 8);
 const app = createApp();
 const password = 'Password123!';
 const next = 'NewPass456!';
 const email = (name: string) => `reset-${name}-${unique}@test.local`;
 const users: Record<string, string> = {};
+const members: Record<string, string> = {};
 let schoolId: string;
 
 beforeAll(async () => {
@@ -27,13 +34,20 @@ beforeAll(async () => {
       ['teacher', MembershipRole.SCHOOL_TEACHER, 'NONE'],
       ['moved', MembershipRole.SCHOOL_ADMIN, 'NONE'],
       ['student', MembershipRole.STUDENT, 'NONE'],
+      ['boss', MembershipRole.SCHOOL_ADMIN, 'NONE'],
+      ['self', MembershipRole.SCHOOL_TEACHER, 'NONE'],
+      ['managed', MembershipRole.SCHOOL_TEACHER, 'NONE'],
+      ['burst', MembershipRole.SCHOOL_TEACHER, 'NONE'],
       ['platform', MembershipRole.SCHOOL_TEACHER, 'PLATFORM_OWNER'],
     ] as const) {
       const user = await tx.user.create({
         data: { email: email(name), name, passwordHash, globalRole },
       });
       users[name] = user.id;
-      await tx.schoolMembership.create({ data: { userId: user.id, schoolId, role } });
+      const membership = await tx.schoolMembership.create({
+        data: { userId: user.id, schoolId, role },
+      });
+      members[name] = membership.id;
     }
   });
 });
@@ -99,5 +113,44 @@ describe('staff password reset', () => {
       tx.user.update({ where: { id: users.moved }, data: { email: email('moved-on') } }),
     );
     expect((await reset(token)).status).toBe(400);
+  });
+
+  it.each([
+    ['self', async () => {
+      const session = await login('self', password);
+      await request(app)
+        .post('/api/v1/auth/profile/password')
+        .set('Authorization', `Bearer ${session.body.accessToken}`)
+        .send({ currentPassword: password, newPassword: 'Changed789!' })
+        .expect(204);
+    }],
+    ['managed', async () => {
+      const admin = await login('boss', password);
+      await request(app)
+        .patch(`/api/v1/schools/${schoolId}/members/${members.managed}`)
+        .set('Authorization', `Bearer ${admin.body.accessToken}`)
+        .send({ password: 'Changed789!' })
+        .expect(200);
+    }],
+  ])('voids the link when the password of %s is changed another way', async (name, change) => {
+    __clearSentEmailsForTests();
+    await forgot(name);
+    const token = tokenFor(name);
+    await change();
+    expect((await reset(token)).status).toBe(400);
+    expect((await login(name, 'Changed789!')).status).toBe(200);
+  });
+
+  it('sends one email for a burst of simultaneous requests', async () => {
+    __clearSentEmailsForTests();
+    await Promise.all(Array.from({ length: 6 }, () => forgot('burst')));
+    expect(linksTo('burst')).toHaveLength(1);
+  });
+
+  it('does not hash a password for a link that cannot work', async () => {
+    __clearSentEmailsForTests();
+    vi.mocked(hashPassword).mockClear();
+    expect((await reset('0'.repeat(64))).status).toBe(400);
+    expect(hashPassword).not.toHaveBeenCalled();
   });
 });

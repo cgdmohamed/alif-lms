@@ -3,6 +3,7 @@ CREATE TABLE "StaffPasswordReset" (
     "id" UUID NOT NULL,
     "userId" UUID NOT NULL,
     "email" TEXT NOT NULL,
+    "credential" TEXT NOT NULL,
     "tokenHash" TEXT NOT NULL,
     "expiresAt" TIMESTAMP(3) NOT NULL,
     "usedAt" TIMESTAMP(3),
