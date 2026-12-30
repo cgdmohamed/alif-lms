@@ -16,6 +16,7 @@ import { effectiveGlobalRoles } from '../../utils/roles.js';
 import { normalizeStudentCode } from '../../utils/student-code.js';
 import { assertAttemptAllowed, recordFailure, recordSuccess } from '../../utils/login-backoff.js';
 import { isIndividualsEnabled } from '../individuals/individuals.constants.js';
+import { isBlockedBySchool } from '../../utils/school-access.js';
 import { realtime } from '../realtime/realtime.js';
 import { notifySecurityChanged } from '../notifications/notification.events.js';
 import type {
@@ -181,13 +182,21 @@ export async function login(input: LoginInput, meta: RequestMeta = {}): Promise<
 
     const memberships = await tx.schoolMembership.findMany({
       where: { userId: user.id, status: 'ACTIVE' },
-      select: { schoolId: true, role: true },
+      select: { schoolId: true, role: true, school: { select: { status: true } } },
       orderBy: { createdAt: 'asc' },
     });
 
+    const usable = memberships.filter((m) => !isBlockedBySchool(m));
     const selected = input.schoolId
-      ? memberships.find((m) => m.schoolId === input.schoolId)
-      : memberships[0];
+      ? usable.find((m) => m.schoolId === input.schoolId)
+      : usable[0];
+    const isPlatformStaff = user.globalRole !== 'NONE';
+    const wanted = input.schoolId
+      ? memberships.filter((m) => m.schoolId === input.schoolId)
+      : memberships;
+    if (!selected && !isPlatformStaff && wanted.some((m) => isBlockedBySchool(m))) {
+      throw forbidden('المدرسة موقوفة حالياً. تواصل مع إدارة المدرسة.');
+    }
 
     if (input.schoolId && !selected) {
       throw unauthorized('لا توجد صلاحية نشطة لهذه المدرسة');
@@ -210,7 +219,10 @@ export async function studentLogin(input: StudentLoginInput, meta: RequestMeta =
   assertAttemptAllowed(key);
 
   const membership = await withSystem((tx) =>
-    tx.schoolMembership.findUnique({ where: { studentCode: code }, include: { user: true } }),
+    tx.schoolMembership.findUnique({
+      where: { studentCode: code },
+      include: { user: true, school: { select: { status: true } } },
+    }),
   );
 
   if (
@@ -232,6 +244,7 @@ export async function studentLogin(input: StudentLoginInput, meta: RequestMeta =
   }
 
   recordSuccess(key);
+  if (isBlockedBySchool(membership)) throw forbidden('المدرسة موقوفة حالياً. تواصل مع إدارة المدرسة.');
   const user = membership.user;
   return withSystem((tx) =>
     issueSession(tx, user, {
@@ -278,11 +291,15 @@ export async function refresh(refreshToken: string): Promise<SessionDto> {
 
     const memberships = await tx.schoolMembership.findMany({
       where: { userId, status: 'ACTIVE' },
-      select: { schoolId: true, role: true },
+      select: { schoolId: true, role: true, school: { select: { status: true } } },
       orderBy: { createdAt: 'asc' },
     });
 
-    return issueSession(tx, user, memberships[0], { individual });
+    const usable = memberships.filter((m) => !isBlockedBySchool(m));
+    if (!usable.length && memberships.length && user.globalRole === 'NONE') {
+      throw unauthorized('المدرسة موقوفة حالياً');
+    }
+    return issueSession(tx, user, usable[0], { individual });
   });
 }
 
