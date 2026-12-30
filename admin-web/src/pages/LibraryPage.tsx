@@ -29,6 +29,7 @@ import { ActivityBuilder } from '../components/activity-builder/ActivityBuilder'
 import { makeDefinition, validateDefinition, type ActivityDefinition } from '../components/activity-builder/definition';
 import { CourseCover } from '../components/CourseCover';
 import { CourseRecordingsPanel } from '../components/CourseRecordingsPanel';
+import { PendingActivities } from '../components/PendingActivities';
 import { RichTextEditor } from '../components/RichTextEditor';
 import { VideoPlayer } from '../components/VideoPlayer';
 import { ActionsMenu, Badge, Button, Card, CategoryPicker, CoverUpload, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, NativeSelect, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SortableList, SuccessBanner, Textarea } from '../components/ui';
@@ -822,6 +823,8 @@ export function LibraryPage({
 
       <SuccessBanner message={notice} />
       <ErrorBanner error={error} />
+
+      {isOwner || me?.schoolRole === 'SCHOOL_TEACHER' || me?.schoolRole === 'SCHOOL_ADMIN' ? <PendingActivities /> : null}
 
       {isCatalogOnly ? (
         <div className="space-y-4">
