@@ -168,7 +168,7 @@ export function OrdersPanel() {
 
               {/* Actions */}
               <div className="mt-4 flex flex-wrap gap-2">
-                {order.status === 'PAID' && order.invoiceNumber ? (
+                {order.invoiceNumber ? (
                   <button
                     type="button"
                     onClick={() => void downloadInvoice(order.id, order.invoiceNumber!)}

@@ -354,7 +354,7 @@ export function DirectOrdersPage() {
                       >
                         تأكيد الدفع
                       </Button>
-                    ) : order.status === 'PAID' && order.kind !== 'GIFT' && order.invoiceNumber ? (
+                    ) : order.kind !== 'GIFT' && order.invoiceNumber ? (
                       <Button
                         size="sm"
                         variant="outline"
@@ -410,17 +410,17 @@ export function DirectOrdersPage() {
                   </Button>
                 </>
               ) : null}
+              {selected.invoiceNumber && selected.kind !== 'GIFT' ? (
+                <Button
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void downloadInvoice(selected.id, selected.invoiceNumber!)}
+                >
+                  تنزيل الفاتورة
+                </Button>
+              ) : null}
               {selected.status === 'PAID' ? (
                 <>
-                  {selected.invoiceNumber && selected.kind !== 'GIFT' ? (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() => void downloadInvoice(selected.id, selected.invoiceNumber!)}
-                    >
-                      تنزيل الفاتورة
-                    </Button>
-                  ) : null}
                   {selected.kind !== 'GIFT' ? (
                     <Button
                       variant="destructive"
