@@ -45,7 +45,7 @@ export function LearnerPickerSheet({
           />
         ))}
         {profiles.length === 0 ? (
-          <Text style={localStyles.empty}>لا توجد ملفات تعلّم بعد.</Text>
+          <Text style={localStyles.empty}>لا يوجد طلاب في حسابك بعد. أضف طالباً من صفحة «حسابي» في موقع ألف، ثم سجّل الدخول من جديد.</Text>
         ) : null}
       </View>
       <View style={localStyles.footer}>

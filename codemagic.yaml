@@ -130,6 +130,7 @@ workflows:
       groups: [alif_android_development]
       vars:
         APP_VARIANT: development
+        EXPO_PUBLIC_INDIVIDUAL_AUTH: "true"
     scripts:
       - *sdk
       - *install
@@ -149,6 +150,7 @@ workflows:
       android_signing: [alif_android_production]
       vars:
         APP_VARIANT: production
+        EXPO_PUBLIC_INDIVIDUAL_AUTH: "true"
     scripts:
       - *sdk
       - *install
