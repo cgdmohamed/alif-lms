@@ -17,6 +17,7 @@ import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, ModalCancel, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { ContractsPanel } from '../components/ContractsPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
 import { BusyButton, ErrorState, LoadingState, PageHeader } from '../components/system';
@@ -820,6 +821,8 @@ export function BillingPage({
           }}
         />}
       </Card>
+
+      <ContractsPanel schoolId={filterSchool} isOwner={isOwner} onChanged={load} />
       </>}
 
       {showOffer && (

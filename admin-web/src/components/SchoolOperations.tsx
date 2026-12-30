@@ -259,19 +259,21 @@ export function SchoolOperations({
                     {Math.max(1, Math.ceil(document.sizeBytes / 1024))} KB — {formatDate(document.createdAt)}
                   </small>
                 </span>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    void apiDownload(
-                      `/schools/${schoolId}/documents/${document.id}/file`,
-                      document.fileName,
-                    )
-                  }
-                >
-                  تنزيل
-                </Button>
+                {canEdit && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={() =>
+                      void apiDownload(
+                        `/schools/${schoolId}/documents/${document.id}/file`,
+                        document.fileName,
+                      )
+                    }
+                  >
+                    تنزيل
+                  </Button>
+                )}
                 {canEdit && (
                   <Button
                     type="button"

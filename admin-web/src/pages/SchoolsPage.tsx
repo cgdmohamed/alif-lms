@@ -185,7 +185,7 @@ export function SchoolsPage({
                       <Button
                         type="button"
                         size="sm"
-                        onClick={() => onProfile(school.id, school.name, 'members')}
+                        onClick={() => onProfile(school.id, school.name, isOwner ? 'members' : 'overview')}
                       >
                         إدارة المدرسة
                       </Button>

@@ -137,6 +137,12 @@ export function CourseRunsPage({
     Boolean(
       schoolId && session?.user.schoolId === schoolId && session?.user.schoolRole === 'SCHOOL_ADMIN',
     );
+  // A new run needs this school's classes and students, which platform operations cannot read.
+  const canCreate =
+    canManage &&
+    (isOwner ||
+      session?.user.schoolId === schoolId ||
+      Boolean(me?.memberships.some((item) => item.schoolId === schoolId)));
   const [result, setResult] = useState<Paginated<CourseRunSummary>>(emptyPage<CourseRunSummary>(10));
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -267,14 +273,14 @@ export function CourseRunsPage({
 
   useEffect(() => {
     if (!initialModal) return;
-    if (canManage) {
+    if (canCreate) {
       setForm(EMPTY_FORM);
       setDetail(null);
       setModal('create');
       setNotice(null);
     }
     onActionConsumed?.();
-  }, [initialModal, canManage, onActionConsumed]);
+  }, [initialModal, canCreate, onActionConsumed]);
 
   const labelFor = {
     course: (id: string) => courses.find((course) => course.id === id)?.title ?? '—',
@@ -475,7 +481,7 @@ export function CourseRunsPage({
       title="المجموعات التدريبية"
       description="إدارة الطلاب والمحاضرين واللقاءات في مجموعة واحدة."
       actions={
-        canManage ? (
+        canCreate ? (
           <Button type="button" size="sm" onClick={openCreate}>
             <Plus className="size-4" aria-hidden />
             مجموعة جديدة
