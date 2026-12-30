@@ -279,7 +279,11 @@ export async function getStudentProfile(
         membershipId: membership.id,
         name: membership.user.name,
         email: membership.user.email,
-        studentCode: membership.studentCode,
+        // Only the student, their school admin and the platform owner see the code.
+        studentCode:
+          ctx.isPlatform || ctx.schoolRole === MembershipRole.SCHOOL_ADMIN || ctx.userId === studentId
+            ? membership.studentCode
+            : null,
         status: membership.status,
         joinedAt: membership.createdAt,
         userJoinedAt: membership.user.createdAt,

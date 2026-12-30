@@ -4,6 +4,7 @@ import {
   requireAuth,
   requirePlatformPermission,
   requireSchoolParamAccess,
+  requireSchoolStaff,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
@@ -59,6 +60,7 @@ adminExportsRouter.get(
   '/schools/:schoolId/members.csv',
   requireAuth,
   requireSchoolParamAccess,
+  requireSchoolStaff,
   validate(listMembersQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
@@ -85,6 +87,7 @@ adminExportsRouter.get(
   '/schools/:schoolId/classes.csv',
   requireAuth,
   requireSchoolParamAccess,
+  requireSchoolStaff,
   validate(listClassesQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     if (!req.auth) return;

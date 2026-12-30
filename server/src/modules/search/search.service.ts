@@ -126,6 +126,7 @@ export async function search(query: string, auth: AuthContext): Promise<SearchRe
     // Students and school trainers are available to platform owners and school staff.
     if (isOwner || isSchoolAdmin || isTeacher) {
       const schoolFilter = isOwner ? {} : { schoolId: auth.schoolId ?? '' };
+      const seesCodes = isOwner || isSchoolAdmin;
       const [students, trainers] = await Promise.all([
         tx.schoolMembership.findMany({
           where: {
@@ -133,7 +134,7 @@ export async function search(query: string, auth: AuthContext): Promise<SearchRe
             role: MembershipRole.STUDENT,
             OR: [
               { user: { is: { OR: [{ name: text }, { email: text }] } } },
-              { studentCode: text },
+              ...(seesCodes ? [{ studentCode: text }] : []),
               { classGroup: { is: { name: text } } },
             ],
           },
@@ -176,7 +177,7 @@ export async function search(query: string, auth: AuthContext): Promise<SearchRe
         schoolId: row.schoolId,
         name: row.user.name,
         email: row.user.email,
-        studentCode: row.studentCode,
+        studentCode: seesCodes ? row.studentCode : null,
         className: row.classGroup?.name ?? null,
         schoolName: row.school.name,
       }));
