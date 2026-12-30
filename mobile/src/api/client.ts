@@ -114,6 +114,7 @@ async function parseError(response: Response): Promise<ApiError> {
   }
 }
 
+/** Null means the server rejected the refresh token; other failures throw. */
 async function refreshSession(): Promise<Session | null> {
   if (refreshInFlight) return refreshInFlight;
   const current = session;
@@ -125,12 +126,16 @@ async function refreshSession(): Promise<Session | null> {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken: current.refreshToken }),
       });
-      if (!response.ok) return null;
+      // Only a rejected token ends the session. A rate limit or server error
+      // says nothing about it, so keep it and let the caller retry.
+      if ([400, 401, 403].includes(response.status)) return null;
+      if (!response.ok) throw await parseError(response);
       const next = (await response.json()) as Session;
       await saveSession(next);
       return next;
-    } catch {
-      return null;
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+      throw new ApiError('تعذر الاتصال بالخادم. تحقق من عنوان API والشبكة.', 0, 'NETWORK');
     } finally {
       refreshInFlight = null;
     }
