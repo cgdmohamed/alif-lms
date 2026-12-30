@@ -258,6 +258,12 @@ export async function resetCustomerPassword(input: ResetPasswordInput): Promise<
       where: { id: stored.customerId },
       data: { passwordHash: await hashPassword(input.newPassword), needsSetup: false },
     });
+    // Using the emailed link proves ownership of the address. Without this, a
+    // lost verification link leaves the account unable to sign in.
+    await tx.directCustomer.updateMany({
+      where: { id: stored.customerId, emailVerifiedAt: null },
+      data: { emailVerifiedAt: new Date() },
+    });
     // A pending email change may have been requested by whoever the reset is locking out.
     await tx.customerEmailToken.updateMany({
       where: { customerId: stored.customerId, purpose: 'CHANGE_EMAIL', usedAt: null },

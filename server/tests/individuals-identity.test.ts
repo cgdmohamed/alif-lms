@@ -380,6 +380,35 @@ describe('individuals identity (unified plan PR-1)', () => {
     expect(deadAccess.status).toBe(401);
   });
 
+  it('blocks orders until the email is verified, and a password reset verifies it', async () => {
+    const email = `buyer-${unique}-unverified@test.local`;
+    const signup = await request(app).post('/api/v1/storefront/auth/signup').send({
+      email,
+      password: 'Password123!',
+      name: 'Unverified Buyer',
+      policyVersion: '2026-12-11',
+    });
+    expect(signup.status).toBe(201);
+    const order = () =>
+      request(app)
+        .post('/api/v1/storefront/orders')
+        .set('Authorization', `Bearer ${signup.body.accessToken}`)
+        .send({});
+    expect((await order()).status).toBe(403);
+
+    // The verification link is lost or expired: recovery must not need staff.
+    __clearSentEmailsForTests();
+    await request(app).post('/api/v1/storefront/auth/forgot-password').send({ email }).expect(200);
+    const url = __getSentEmailsForTests().at(-1)?.url ?? '';
+    const token = new URL(url).searchParams.get('token') as string;
+    await request(app)
+      .post('/api/v1/storefront/auth/reset-password')
+      .send({ token, newPassword: 'NewPass456!' })
+      .expect(204);
+
+    await loginCustomer(email, 'NewPass456!');
+  });
+
   it('password reset revokes sessions and stays enumeration-safe', async () => {
     __clearSentEmailsForTests();
     const forgot = await request(app)
