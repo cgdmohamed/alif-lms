@@ -84,8 +84,8 @@ beforeAll(async () => {
           mode: 'PRACTICE',
           contextKey: lesson.id,
           idempotencyKey: randomUUID(),
-          definitionSnapshot: { kind: 'QUIZ_LESSON', questions: [] },
-          answerSpecSnapshot: { questions: [] },
+          definitionSnapshot: { kind: 'QUIZ_LESSON', questions: [{ prompt: 'Choose' }, { prompt: 'Explain' }] },
+          answerSpecSnapshot: { questions: [{}, { guidance: 'Mention both reasons' }] },
           answerSnapshot: { answers: [] },
           score: 5,
           maxScore: 10,
@@ -94,7 +94,7 @@ beforeAll(async () => {
           attempts: {
             create: [
               { schoolId: schoolIds[0], studentId: users.student, ordinal: 0, answerIndex: 0, isCorrect: true, score: 5, pointsEarned: 5, pointsPossible: 5 },
-              { schoolId: schoolIds[0], studentId: users.student, ordinal: 1, answerIndex: -1, isCorrect: false, score: 0, pointsEarned: 0, pointsPossible: 5, resultStatus: 'PENDING' },
+              { schoolId: schoolIds[0], studentId: users.student, ordinal: 1, answer: { kind: 'OPEN', text: 'Because' }, answerIndex: -1, isCorrect: false, score: 0, pointsEarned: 0, pointsPossible: 5, resultStatus: 'PENDING' },
             ],
           },
         },
@@ -138,32 +138,42 @@ describe('grading open activities', () => {
   it('lists what waits for the teacher and drops it once graded', async () => {
     const before = await pending('teacher');
     expect(before.status).toBe(200);
-    expect(before.body.total).toBe(1);
-    expect(before.body.items[0]).toMatchObject({
-      id: runId,
+    expect(before.body.total).toBe(2);
+    expect(before.body.items.find((item: { id: string }) => item.id === runId)).toMatchObject({
       studentName: 'student',
       lessonTitle: 'Open question',
       instructions: 'Explain your idea',
-      guidance: 'Look for a reason',
-      answer: 'PENDING answer',
-      maxScore: 10,
+      parts: [{ attemptId: null, guidance: 'Look for a reason', answer: 'PENDING answer', maxScore: 10 }],
     });
 
     expect((await grade('teacher')).status).toBe(200);
-    expect((await pending('teacher')).body.items).toEqual([]);
+    expect((await pending('teacher')).body.items.map((item: { id: string }) => item.id)).toEqual([quizRunId]);
   });
 
-  it('leaves quiz attempts alone, so earned question scores are not overwritten', async () => {
+  it('grades a quiz one open question at a time and keeps the earned scores', async () => {
     const list = await pending('teacher');
-    expect(list.body.items.map((item: { id: string }) => item.id)).not.toContain(quizRunId);
-    const res = await request(app)
-      .patch(`/api/v1/library/attempt-runs/${quizRunId}/grade`)
-      .set(await as('teacher'))
-      .send({ points: 2 });
-    expect(res.status).toBe(403);
-    const attempts = await withSystem((tx) =>
-      tx.attempt.findMany({ where: { runId: quizRunId }, orderBy: { ordinal: 'asc' } }),
-    );
-    expect(attempts.map((attempt) => attempt.score)).toEqual([5, 0]);
+    const quiz = list.body.items.find((item: { id: string }) => item.id === quizRunId);
+    expect(quiz.parts).toEqual([
+      expect.objectContaining({ prompt: 'Explain', guidance: 'Mention both reasons', answer: 'Because', maxScore: 5 }),
+    ]);
+    const attempts = () =>
+      withSystem((tx) => tx.attempt.findMany({ where: { runId: quizRunId }, orderBy: { ordinal: 'asc' } }));
+    const [auto, open] = await attempts();
+    const grade = async (body: object) =>
+      request(app)
+        .patch(`/api/v1/library/attempt-runs/${quizRunId}/grade`)
+        .set(await as('teacher'))
+        .send(body);
+
+    // Neither one score for the whole quiz, nor a change to an auto-graded answer.
+    expect((await grade({ points: 2 })).status).toBe(403);
+    expect((await grade({ points: 2, attemptId: auto.id })).status).toBe(403);
+    expect((await grade({ points: 6, attemptId: open.id })).status).toBe(400);
+
+    const graded = await grade({ points: 3, attemptId: open.id });
+    expect(graded.status).toBe(200);
+    expect(graded.body).toMatchObject({ score: 8, scorePercent: 80, resultStatus: 'GRADED' });
+    expect((await attempts()).map((attempt) => attempt.score)).toEqual([5, 3]);
   });
+
 });

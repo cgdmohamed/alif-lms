@@ -275,6 +275,8 @@ export const submitQuizSchema = z.object({
 /** Grading for open/non-auto-graded activity runs reuses assignment grade limits. */
 export const gradeActivityRunSchema = gradeSubmissionSchema.omit({ status: true }).extend({
   status: z.nativeEnum(ActivityResultStatus).default(ActivityResultStatus.GRADED),
+  /** The open question being graded; required for quiz attempts. */
+  attemptId: z.string().uuid().optional(),
 });
 
 /** Shared paging query for list responses (courses, submissions, attachments). */
