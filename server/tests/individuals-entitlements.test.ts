@@ -628,4 +628,40 @@ describe('individual entitlements & course access resolver (unified plan PR-2)',
     expect((await list(entitled)).body.total).toBe(0);
     await join(entitled).expect(404);
   });
+
+  it('profile lists entitled courses and only the live sessions open to individuals', async () => {
+    await withSystem((tx) =>
+      grantCourseEntitlement(tx, {
+        learnerProfileId: profileAId,
+        courseId: course1Id,
+        source: 'ORDER',
+        grantKey: `seat:profile:${unique}`,
+        expiresAt: new Date(Date.now() + 30 * day),
+      }),
+    );
+    const token = await learnerSession(`ent-a-${unique}@test.local`, profileAId);
+    const profile = () =>
+      request(app).get('/api/v1/profiles/me').set('Authorization', `Bearer ${token}`);
+
+    const open = (visibleToIndividuals: boolean) =>
+      withSystem((tx) =>
+        tx.liveSession.update({ where: { id: liveSessionId }, data: { visibleToIndividuals } }),
+      );
+    await open(false);
+    const hidden = await profile().expect(200);
+    expect(hidden.body.courses.map((course: { courseId: string }) => course.courseId)).toEqual([course1Id]);
+    expect(hidden.body.courses[0].access.allowed).toBe(true);
+    expect(hidden.body.summary).toMatchObject({ assignedCourses: 1, accessibleCourses: 1 });
+    // A school's own session stays private to that school.
+    expect(hidden.body.liveSessions).toEqual([]);
+
+    await open(true);
+    try {
+      const shown = await profile().expect(200);
+      expect(shown.body.liveSessions.map((session: { id: string }) => session.id)).toEqual([liveSessionId]);
+      expect(JSON.stringify(shown.body)).not.toContain('live-recordings/');
+    } finally {
+      await open(false);
+    }
+  });
 });

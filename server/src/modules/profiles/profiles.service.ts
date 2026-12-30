@@ -1,7 +1,10 @@
-import { AssignmentTarget, MembershipRole, MembershipStatus } from '@prisma/client';
+import { AssignmentTarget, MembershipRole, MembershipStatus, type Prisma } from '@prisma/client';
 import { withDb, withSystem, type DbContext } from '../../db.js';
 import { forbidden, notFound } from '../../utils/http-error.js';
 import { evaluateCourseAccess, listEffectiveStudentIds } from '../billing/license-access.service.js';
+import { getDirectSchoolId } from '../individuals/direct-school.js';
+import { entitledCourseFilter } from '../individuals/individual-access.provider.js';
+import { individualVisibility } from '../live/live.service.js';
 
 const ACTIVITY_LIMIT = 8;
 
@@ -38,6 +41,8 @@ export async function getStudentProfile(
   schoolId: string,
   membershipId: string,
 ) {
+  // Individual learners have no assignments: entitlements are their course list.
+  const isDirect = schoolId === (await getDirectSchoolId());
   return withDb(ctx, async (tx) => {
     const membership = await tx.schoolMembership.findFirst({
       where: { id: membershipId, schoolId, role: MembershipRole.STUDENT },
@@ -74,13 +79,39 @@ export async function getStudentProfile(
     for (const row of assignmentRows) {
       if (!assignmentByCourse.has(row.courseId)) assignmentByCourse.set(row.courseId, row);
     }
-    const courseIds = [...assignmentByCourse.keys()];
+    // Entitlement rows are platform-context only; the filter is this learner's own.
+    const entitled = isDirect
+      ? await withSystem((system) =>
+          system.course.findMany({ where: entitledCourseFilter(studentId), select: { id: true } }),
+        )
+      : [];
+    const courseIds = [...new Set([...assignmentByCourse.keys(), ...entitled.map((row) => row.id)])];
 
     const courses = await tx.course.findMany({
       where: { id: { in: courseIds } },
       select: { id: true, title: true, status: true },
       orderBy: { title: 'asc' },
     });
+
+    const liveQuery = {
+      select: {
+        id: true,
+        status: true,
+        scheduledAt: true,
+        startedAt: true,
+        endedAt: true,
+        deliverySource: true,
+        recordingKey: true,
+        course: { select: { title: true } },
+        attendance: {
+          where: { userId: studentId, role: 'LEARNER' },
+          select: { joinedAt: true, lastSeenAt: true, leftAt: true },
+          take: 1,
+        },
+      },
+      orderBy: { scheduledAt: 'desc' },
+      take: 20,
+    } satisfies Prisma.LiveSessionFindManyArgs;
 
     const [progressRows, attempts, submissions, liveSessions, completions, achievements] = await Promise.all([
       tx.progress.findMany({
@@ -124,26 +155,11 @@ export async function getStudentProfile(
         orderBy: { submittedAt: 'desc' },
         take: 60,
       }),
-      tx.liveSession.findMany({
-        where: { schoolId, courseId: { in: courseIds } },
-        select: {
-          id: true,
-          status: true,
-          scheduledAt: true,
-          startedAt: true,
-          endedAt: true,
-          deliverySource: true,
-          recordingKey: true,
-          course: { select: { title: true } },
-          attendance: {
-            where: { userId: studentId, role: 'LEARNER' },
-            select: { joinedAt: true, lastSeenAt: true, leftAt: true },
-            take: 1,
-          },
-        },
-        orderBy: { scheduledAt: 'desc' },
-        take: 20,
-      }),
+      isDirect
+        ? withSystem((system) =>
+            system.liveSession.findMany({ where: individualVisibility({ userId: studentId }), ...liveQuery }),
+          )
+        : tx.liveSession.findMany({ where: { schoolId, courseId: { in: courseIds } }, ...liveQuery }),
       tx.lessonCompletion.findMany({
         where: { schoolId, studentId },
         select: { courseId: true, lessonId: true, completedAt: true },
@@ -182,12 +198,10 @@ export async function getStudentProfile(
 
     const courseViews = [];
     for (const course of courses) {
-      const access = await evaluateCourseAccess(tx, {
-        schoolId,
-        courseId: course.id,
-        userId: studentId,
-        schoolRole: MembershipRole.STUDENT,
-      });
+      const params = { schoolId, courseId: course.id, userId: studentId, schoolRole: MembershipRole.STUDENT };
+      const access = isDirect
+        ? await withSystem((system) => evaluateCourseAccess(system, params))
+        : await evaluateCourseAccess(tx, params);
       const quiz = attemptsByCourse.get(course.id) ?? { count: 0, correct: 0, score: 0 };
       const assignment = assignmentByCourse.get(course.id);
       courseViews.push({
