@@ -27,6 +27,7 @@ const ACTION_LABELS: Record<string, string> = {
   CLASS_PROMOTED: 'ترقية صف',
   STUDENT_CODE_REGENERATED: 'تجديد رمز الطالب',
   STUDENT_STATUS_CHANGED: 'تغيير حالة طالب',
+  STAFF_STATUS_CHANGED: 'تغيير حالة موظف',
   STUDENTS_IMPORTED: 'استيراد طلاب',
   STUDENTS_PROMOTED: 'ترقية طلاب',
   CUSTOMER_PROFILE_UPDATED: 'تحديث بيانات العميل',

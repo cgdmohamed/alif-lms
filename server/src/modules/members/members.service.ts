@@ -663,14 +663,37 @@ async function findChangeableMembership(
       classGroupId: true,
     },
   });
-  if (
-    !membership ||
-    (membership.role !== MembershipRole.STUDENT &&
-      membership.role !== MembershipRole.SCHOOL_TEACHER)
-  ) {
+  if (!membership) {
     throw notFound('الطالب أو المعلم غير موجود في هذه المدرسة');
   }
   return membership;
+}
+
+/** A school must keep its primary admin (replaced, not removed) and at least one admin. */
+async function assertStaffCanBeDeactivated(
+  tx: Tx,
+  schoolId: string,
+  membership: ChangeableMembership,
+  actorId: string,
+): Promise<void> {
+  if (membership.userId === actorId) throw badRequest('لا يمكنك إيقاف حسابك');
+  if (membership.role !== MembershipRole.SCHOOL_ADMIN) return;
+  const school = await tx.school.findUnique({
+    where: { id: schoolId },
+    select: { primaryAdminMembershipId: true },
+  });
+  if (school?.primaryAdminMembershipId === membership.id) {
+    throw badRequest('عيّن مديراً أساسياً آخر قبل إيقاف هذا الحساب');
+  }
+  const others = await tx.schoolMembership.count({
+    where: {
+      schoolId,
+      role: MembershipRole.SCHOOL_ADMIN,
+      status: MembershipStatus.ACTIVE,
+      id: { not: membership.id },
+    },
+  });
+  if (others === 0) throw badRequest('يجب أن يبقى للمدرسة مدير واحد على الأقل');
 }
 
 async function setStudentStatusInTx(
@@ -684,14 +707,15 @@ async function setStudentStatusInTx(
   actorSessionId?: string,
 ) {
   const membership = await findChangeableMembership(tx, schoolId, membershipId);
-  if (membership.role !== MembershipRole.STUDENT) {
-    throw badRequest('تغيير الحالة متاح للطلاب فقط');
+  const isStudent = membership.role === MembershipRole.STUDENT;
+  if (!isStudent && status === MembershipStatus.INACTIVE) {
+    await assertStaffCanBeDeactivated(tx, schoolId, membership, actorId);
   }
   if (membership.status === status) {
     throw badRequest('العضو على هذه الحالة بالفعل');
   }
 
-  if (status === MembershipStatus.ACTIVE) {
+  if (isStudent && status === MembershipStatus.ACTIVE) {
     await assertStudentAssignmentsSeatCapacity(
       tx,
       schoolId,
@@ -716,7 +740,7 @@ async function setStudentStatusInTx(
     });
     await writeAudit(tx, {
       actorId,
-      action: 'STUDENT_STATUS_CHANGED',
+      action: isStudent ? 'STUDENT_STATUS_CHANGED' : 'STAFF_STATUS_CHANGED',
       targetType: 'SchoolMembership',
       targetId: membership.id,
       schoolId,
