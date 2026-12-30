@@ -293,7 +293,10 @@ export function listMembers(
       }),
       tx.schoolMembership.count({ where }),
     ]);
-    return paginate(rows, total, paging);
+    // A login code is a full credential, so teachers do not receive it.
+    const seesCodes = ctx.isPlatform || ctx.schoolRole === MembershipRole.SCHOOL_ADMIN;
+    const items = seesCodes ? rows : rows.map((row) => ({ ...row, studentCode: null }));
+    return paginate(items, total, paging);
   });
 }
 

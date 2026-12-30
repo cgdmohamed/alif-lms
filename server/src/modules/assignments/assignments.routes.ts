@@ -5,6 +5,7 @@ import {
   requireAuth,
   requireSchoolAdminOrPlatform,
   requireSchoolParamAccess,
+  requireSchoolStaff,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
@@ -27,6 +28,7 @@ assignmentsRouter.use('/:schoolId', requireSchoolParamAccess, requireActiveSchoo
 
 assignmentsRouter.get(
   '/:schoolId/assignments/seats',
+  requireSchoolStaff,
   validate(seatQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     const { courseId } = req.query as { courseId: string };
@@ -36,6 +38,7 @@ assignmentsRouter.get(
 
 assignmentsRouter.get(
   '/:schoolId/assignments',
+  requireSchoolStaff,
   validate(assignmentQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     const { courseId, page, pageSize } = req.query as unknown as {

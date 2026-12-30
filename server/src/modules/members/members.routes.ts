@@ -5,6 +5,7 @@ import {
   requireAuth,
   requireSchoolAdminOrPlatform,
   requireSchoolParamAccess,
+  requireSchoolStaff,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
@@ -47,6 +48,7 @@ membersRouter.use('/:schoolId', requireSchoolParamAccess, requireActiveSchoolFor
 
 membersRouter.get(
   '/:schoolId/classes',
+  requireSchoolStaff,
   validate(listClassesQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     const { page, pageSize, q } = req.query as unknown as {
@@ -103,6 +105,7 @@ membersRouter.delete(
 
 membersRouter.get(
   '/:schoolId/members',
+  requireSchoolStaff,
   validate(listMembersQuerySchema, 'query'),
   asyncHandler(async (req, res) => {
     const { role, page, pageSize, classGroupId } = req.query as unknown as {
