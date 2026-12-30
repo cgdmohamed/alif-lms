@@ -14,3 +14,7 @@ process.env.LIVEKIT_URL = 'ws://127.0.0.1:7880';
 process.env.LIVEKIT_API_KEY = 'test-livekit-key';
 process.env.LIVEKIT_API_SECRET = 'test-livekit-secret-at-least-16-chars';
 process.env.LIVEKIT_WEBHOOK_SECRET = 'test-livekit-webhook-secret';
+
+// Recording playback needs a URL source. Without one a clean machine (no
+// server/.env) cannot exercise the authorized-playback path.
+process.env.LIVE_RECORDING_PLAYBACK_URL_TEMPLATE ??= 'https://cdn.example.invalid/recordings/{recordingKey}';
