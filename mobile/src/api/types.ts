@@ -211,6 +211,7 @@ export type Submission = {
   text?: string | null;
   fileName?: string | null;
   status: SubmissionStatus;
+  isLate?: boolean;
   points?: number | null;
   feedback?: string | null;
   submittedAt: string;

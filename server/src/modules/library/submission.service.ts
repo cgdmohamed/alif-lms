@@ -2,7 +2,7 @@ import { CourseStatus, LessonKind, MembershipRole, SubmissionStatus, SubmissionT
 import { withDb } from '../../db.js';
 import type { DbContext, Tx } from '../../db.js';
 import { assertCourseContentAccess } from '../billing/license-access.service.js';
-import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
+import { badRequest, conflict, forbidden, notFound } from '../../utils/http-error.js';
 import type { CreateSubmissionInput, GradeSubmissionInput } from './library.schemas.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 import {
@@ -67,6 +67,8 @@ export function listAssignmentSubmissions(lessonId: string, ctx: DbContext, pagi
           text: true,
           fileName: true,
           status: true,
+
+          isLate: true,
           points: true,
           feedback: true,
           submittedAt: true,
@@ -92,6 +94,8 @@ export function getMySubmission(lessonId: string, ctx: DbContext) {
         text: true,
         fileName: true,
         status: true,
+
+        isLate: true,
         points: true,
         feedback: true,
         submittedAt: true,
@@ -123,10 +127,16 @@ export async function createSubmission(
     }
     if (!text && !file) throw badRequest('أدخل إجابة أو أرفق ملفاً');
 
+    // Lock the hand-in so a grade saved at the same moment cannot be overwritten.
+    await tx.$queryRaw`SELECT id FROM "Submission" WHERE "lessonId" = ${lessonId}::uuid AND "studentId" = ${userId}::uuid FOR UPDATE`;
     const existing = await tx.submission.findUnique({
       where: { lessonId_studentId: { lessonId, studentId: userId } },
-      select: { fileKey: true },
+      select: { fileKey: true, status: true },
     });
+    if (existing?.status === SubmissionStatus.GRADED) {
+      throw conflict('تم تقييم تسليمك. اطلب من المعلم إعادته إليك لتعديله.');
+    }
+    const isLate = lesson.dueAt !== null && new Date() > lesson.dueAt;
     const submission = await tx.submission.upsert({
       where: { lessonId_studentId: { lessonId, studentId: userId } },
       create: {
@@ -137,12 +147,14 @@ export async function createSubmission(
         fileKey: file?.key,
         fileName: file?.name,
         status: SubmissionStatus.SUBMITTED,
+        isLate,
       },
       update: {
         text,
         fileKey: file?.key ?? null,
         fileName: file?.name ?? null,
         status: SubmissionStatus.SUBMITTED,
+        isLate,
         points: null,
         feedback: null,
         gradedById: null,
@@ -156,6 +168,8 @@ export async function createSubmission(
         text: true,
         fileName: true,
         status: true,
+
+        isLate: true,
         points: true,
         feedback: true,
         submittedAt: true,
@@ -201,6 +215,8 @@ export async function gradeSubmission(submissionId: string, input: GradeSubmissi
         text: true,
         fileName: true,
         status: true,
+
+        isLate: true,
         points: true,
         feedback: true,
         submittedAt: true,

@@ -66,6 +66,12 @@ const CONTENT_KIND_LABELS: Record<LessonKind, string> = {
   ACTIVITY: 'نشاط تفاعلي',
 };
 
+/** Value for a datetime-local input: the stored instant shown in local time. */
+function toLocalInput(iso: string): string {
+  const date = new Date(iso);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 const SUBMISSION_TYPE_LABELS: Record<SubmissionType, string> = {
   TEXT: 'نص',
   FILE: 'ملف',
@@ -570,7 +576,7 @@ export function LibraryPage({
       content: lesson.content ?? '',
       publicPreview: lesson.publicPreview ?? false,
       instructions: lesson.instructions ?? '',
-      dueAt: lesson.dueAt ? lesson.dueAt.slice(0, 16) : '',
+      dueAt: lesson.dueAt ? toLocalInput(lesson.dueAt) : '',
       submissionType: lesson.submissionType,
       maxPoints: lesson.maxPoints ? String(lesson.maxPoints) : '',
       timeLimitMinutes: lesson.timeLimitMinutes ? String(lesson.timeLimitMinutes) : '',
@@ -713,6 +719,27 @@ export function LibraryPage({
 
   const reloadSubmissions = () => {
     if (parentId) loadSubmissions(parentId);
+  };
+
+  const returnToStudent = async (submission: Submission) => {
+    setError(null);
+    setBusy(true);
+    try {
+      await api(`/library/submissions/${submission.id}/grade`, {
+        method: 'PATCH',
+        body: {
+          points: submission.points ?? 0,
+          feedback: submission.feedback ?? '',
+          status: 'RETURNED' satisfies SubmissionStatus,
+        },
+      });
+      setNotice('أُعيد التسليم إلى الطالب');
+      reloadSubmissions();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const grade = async (submission: Submission) => {
@@ -1901,6 +1928,12 @@ export function LibraryPage({
                     </div>
                     <div className="flex flex-wrap items-center justify-end gap-2">
                       <StatusBadge status={submission.status} domain="submission" />
+                      {submission.isLate && <small className="muted">متأخر</small>}
+                      {submission.status === 'GRADED' && (
+                        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void returnToStudent(submission)}>
+                          إعادة للطالب
+                        </Button>
+                      )}
                       {submission.fileName && (
                         <Button
                           type="button"
