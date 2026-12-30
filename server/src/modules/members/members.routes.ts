@@ -129,7 +129,12 @@ membersRouter.post(
   validate(createMemberSchema),
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
-    res.status(201).json(await createMember(req.params.schoolId, req.body, req.auth.userId));
+    res.status(201).json(await createMember(
+        req.params.schoolId,
+        req.body,
+        req.auth.userId,
+        req.auth.globalRole === 'PLATFORM_OWNER',
+      ));
   }),
 );
 
@@ -145,6 +150,7 @@ membersRouter.patch(
         req.params.membershipId,
         req.body,
         req.auth.userId,
+        req.auth.globalRole === 'PLATFORM_OWNER',
         req.auth.sessionId,
       ),
     );

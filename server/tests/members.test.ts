@@ -216,6 +216,86 @@ async function userIdFor(email: string): Promise<string> {
   return withSystem(async (tx) => (await tx.user.findUniqueOrThrow({ where: { email } })).id);
 }
 
+describe('accounts a school admin must not control', () => {
+  const members = () => `/api/v1/schools/${schoolId}/members`;
+  const attach = async (actorEmail: string, email: string) =>
+    request(app)
+      .post(members())
+      .set('Authorization', `Bearer ${await login(actorEmail)}`)
+      .send({ email, name: 'Attached', role: MembershipRole.SCHOOL_TEACHER });
+  const edit = async (actorEmail: string, membershipId: string, body: object) =>
+    request(app)
+      .patch(`${members()}/${membershipId}`)
+      .set('Authorization', `Bearer ${await login(actorEmail)}`)
+      .send(body);
+  const membershipIdFor = async (email: string) => {
+    const userId = await userIdFor(email);
+    return withSystem(async (tx) =>
+      (await tx.schoolMembership.findFirstOrThrow({ where: { userId, schoolId } })).id,
+    );
+  };
+
+  it('refuses to attach a platform account', async () => {
+    const res = await attach(adminEmail, ownerEmail);
+    expect(res.status).toBe(403);
+    const ownerId = await userIdFor(ownerEmail);
+    expect(
+      await withSystem((tx) => tx.schoolMembership.count({ where: { userId: ownerId } })),
+    ).toBe(0);
+  });
+
+  it('refuses to attach platform staff who hold only an assigned role', async () => {
+    const email = `mem-finance-${unique}@test.local`;
+    const user = await withSystem((tx) =>
+      tx.user.create({
+        data: {
+          email,
+          name: 'Finance Staff',
+          passwordHash: 'unused',
+          globalRoles: { create: { role: 'PLATFORM_FINANCE' } },
+        },
+      }),
+    );
+    userIds.push(user.id);
+    expect((await attach(adminEmail, email)).status).toBe(403);
+  });
+
+  it('does not let a school admin change the sign-in of a platform account', async () => {
+    expect((await attach(ownerEmail, ownerEmail)).status).toBe(201);
+    const membershipId = await membershipIdFor(ownerEmail);
+
+    expect((await edit(adminEmail, membershipId, { password: 'Hijacked123!' })).status).toBe(403);
+    expect(
+      (await edit(adminEmail, membershipId, { email: `hijack-${unique}@test.local` })).status,
+    ).toBe(403);
+    expect((await login(ownerEmail)).length).toBeGreaterThan(0);
+
+    await withSystem((tx) => tx.schoolMembership.delete({ where: { id: membershipId } }));
+  });
+
+  it('does not let a school admin change the sign-in of another school\'s staff', async () => {
+    expect((await attach(adminEmail, otherAdminEmail)).status).toBe(201);
+    const membershipId = await membershipIdFor(otherAdminEmail);
+
+    expect((await edit(adminEmail, membershipId, { password: 'Hijacked123!' })).status).toBe(403);
+    expect(
+      (await edit(adminEmail, membershipId, { email: `hijack-${unique}@test.local` })).status,
+    ).toBe(403);
+    expect((await login(otherAdminEmail)).length).toBeGreaterThan(0);
+
+    // Editing forms send the current email with every save: that is not a change.
+    const renamed = await edit(adminEmail, membershipId, {
+      name: 'Shared Teacher',
+      email: otherAdminEmail.toUpperCase(),
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toMatchObject({ name: 'Shared Teacher', email: otherAdminEmail, sessionsEnded: 0 });
+
+    // The platform owner keeps the ability.
+    expect((await edit(ownerEmail, membershipId, { password })).status).toBe(200);
+  });
+});
+
 describe('class management', () => {
   const className = `صف الاختبار ${unique}`;
   const renamedClass = `صف معدل ${unique}`;
