@@ -10,6 +10,7 @@ type CustomerRow = {
   name: string;
   phone: string | null;
   emailVerifiedAt: string | null;
+  deletionRequestedAt: string | null;
   createdAt: string;
   learnerCount: number;
 };
@@ -262,6 +263,7 @@ export function DirectIndividualsPage() {
                   {c.emailVerifiedAt
                     ? <Badge variant="default">البريد مؤكّد</Badge>
                     : <Badge variant="secondary">بانتظار تأكيد البريد</Badge>}
+                  {c.deletionRequestedAt ? <Badge variant="destructive" className="mr-1">طلب حذف الحساب</Badge> : null}
                 </td>
                 <td className="p-3 text-xs">{formatDate(c.createdAt)}</td>
                 <td className="p-3" onClick={(e) => e.stopPropagation()}>

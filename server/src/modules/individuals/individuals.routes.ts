@@ -9,6 +9,10 @@ import { forbidden, unauthorized } from '../../utils/http-error.js';
 import type { CustomerAuthContext } from '../../types/auth.js';
 import { isIndividualsEnabled } from './individuals.constants.js';
 import {
+  changePasswordSchema,
+  confirmEmailChangeSchema,
+  requestEmailChangeSchema,
+  updateAccountSchema,
   createLearnerProfileSchema,
   customerLoginSchema,
   customerRefreshSchema,
@@ -32,6 +36,14 @@ import {
 } from './customer-auth.service.js';
 import { createLearnerProfile, listMyLearnerProfiles, updateLearnerProfile } from './learner-profile.service.js';
 import { selectLearnerProfile } from './individual-auth.service.js';
+import {
+  changePassword,
+  confirmEmailChange,
+  getAccount,
+  requestEmailChange,
+  setDeletionRequest,
+  updateAccount,
+} from './account.service.js';
 
 /** Kill switch (plan §12): one middleware gates the whole individuals channel. */
 const individualsEnabledGuard: RequestHandler = (_req, _res, next) => {
@@ -129,6 +141,14 @@ storefrontAuthRouter.post(
   }),
 );
 
+storefrontAuthRouter.post(
+  '/confirm-email-change',
+  validate(confirmEmailChangeSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await confirmEmailChange(req.body.token));
+  }),
+);
+
 /**
  * Web buyer surface (the public `/individuals` section consumes these).
  * Commerce endpoints (catalog, orders) join in PR-3; admin endpoints in PR-6.
@@ -142,6 +162,67 @@ storefrontRouter.get(
   requireCustomer,
   asyncHandler(async (req, res) => {
     res.json(await getCustomerMe(customer(req).customerId));
+  }),
+);
+
+storefrontRouter.get(
+  '/me/account',
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await getAccount(customer(req).customerId));
+  }),
+);
+
+storefrontRouter.patch(
+  '/me',
+  requireCustomer,
+  validate(updateAccountSchema),
+  asyncHandler(async (req, res) => {
+    await updateAccount(customer(req).customerId, req.body);
+    res.status(204).send();
+  }),
+);
+
+storefrontRouter.post(
+  '/me/password',
+  authLimiter,
+  requireCustomer,
+  validate(changePasswordSchema),
+  asyncHandler(async (req, res) => {
+    const { customerId, sessionId } = customer(req);
+    if (!sessionId) throw unauthorized();
+    await changePassword(customerId, sessionId, req.body);
+    res.status(204).send();
+  }),
+);
+
+storefrontRouter.post(
+  '/me/email-change',
+  authLimiter,
+  requireCustomer,
+  validate(requestEmailChangeSchema),
+  asyncHandler(async (req, res) => {
+    await requestEmailChange(customer(req).customerId, req.body);
+    res.status(204).send();
+  }),
+);
+
+storefrontRouter.post(
+  '/me/deletion-request',
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    await setDeletionRequest(customer(req).customerId, true);
+    res.status(204).send();
+  }),
+);
+
+storefrontRouter.delete(
+  '/me/deletion-request',
+  requireCustomer,
+  asyncHandler(async (req, res) => {
+    await setDeletionRequest(customer(req).customerId, false);
+    res.status(204).send();
   }),
 );
 

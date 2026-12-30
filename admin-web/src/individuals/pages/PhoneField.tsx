@@ -34,10 +34,11 @@ export function isValidPhone({ dial, number }: PhoneValue): boolean {
   return COUNTRIES.some((country) => country.dial === dial && country.pattern.test(number));
 }
 
-export function PhoneField({ value, onChange, disabled }: {
+export function PhoneField({ value, onChange, disabled, required = true }: {
   value: PhoneValue;
   onChange: (value: PhoneValue) => void;
   disabled?: boolean;
+  required?: boolean;
 }) {
   const id = useId();
   const country = COUNTRIES.find((item) => item.dial === value.dial) ?? COUNTRIES[0];
@@ -68,7 +69,7 @@ export function PhoneField({ value, onChange, disabled }: {
             placeholder={country.example}
             value={value.number}
             disabled={disabled}
-            required
+            required={required}
             aria-invalid={invalid}
             aria-describedby={`${id}-hint`}
             onChange={(event) => onChange({ dial: value.dial, number: cleanNumber(event.target.value).slice(0, country.digits) })}

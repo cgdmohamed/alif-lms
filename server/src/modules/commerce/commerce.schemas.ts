@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { customerPhone } from '../individuals/individuals.schemas.js';
 
 export const createDirectOrderSchema = z.object({
   courseId: z.string().uuid(),
@@ -124,33 +125,11 @@ export const activationDetailsSchema = z.object({
   token: z.string().min(16),
 });
 
-/** National mobile format per dial code. Keep in step with the web `PhoneField`. */
-const PHONE_RULES: Record<string, RegExp> = {
-  '+966': /^5\d{8}$/,
-  '+971': /^5\d{8}$/,
-  '+965': /^[4569]\d{7}$/,
-  '+974': /^[3567]\d{7}$/,
-  '+973': /^[36]\d{7}$/,
-  '+968': /^[79]\d{7}$/,
-  '+962': /^7\d{8}$/,
-  '+20': /^1\d{9}$/,
-};
-
-/** International format, stored without spaces or dashes. */
-const activationPhone = z
-  .string()
-  .max(30)
-  .transform((value) => value.replace(/[\s-]/g, ''))
-  .refine(
-    (value) => Object.entries(PHONE_RULES).some(([dial, rule]) => value.startsWith(dial) && rule.test(value.slice(dial.length))),
-    { message: 'رقم الجوال غير صحيح لرمز الدولة' },
-  );
-
 export const setActivationPasswordSchema = z.object({
   token: z.string().min(16),
   newPassword: z.string().min(8).max(72),
   name: z.string().trim().min(2).max(100).optional(),
-  phone: activationPhone.optional(),
+  phone: customerPhone.optional(),
   learners: z.array(z.object({
     id: z.string().uuid(),
     name: z.string().trim().min(1).max(100),
