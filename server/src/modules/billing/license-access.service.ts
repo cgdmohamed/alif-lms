@@ -1,7 +1,8 @@
-import { AssignmentTarget, LicenseStatus, MembershipRole, MembershipStatus } from '@prisma/client';
+import { AssignmentTarget, GlobalRole, LicenseStatus, MembershipRole, MembershipStatus } from '@prisma/client';
 import type { License } from '@prisma/client';
 import type { DbContext, Tx } from '../../db.js';
 import { conflict, forbidden } from '../../utils/http-error.js';
+import { effectiveGlobalRoles } from '../../utils/roles.js';
 import { getDirectSchoolId } from '../individuals/direct-school.js';
 import { individualCourseAccess } from '../individuals/individual-access.provider.js';
 
@@ -230,13 +231,35 @@ export function courseAccessDenialMessage(reason: CourseAccess['reason']): strin
   return ACCESS_MESSAGES[reason ?? 'NO_LICENSE'];
 }
 
+/** Platform roles that read the library without belonging to a school. */
+const LIBRARY_ROLES: GlobalRole[] = [GlobalRole.PLATFORM_CONTENT_MANAGER, GlobalRole.PLATFORM_INSTRUCTOR];
+
+async function isLibraryStaff(tx: Tx, userId: string | undefined): Promise<boolean> {
+  if (!userId) return false;
+  const user = await tx.user.findUnique({
+    where: { id: userId },
+    select: { globalRole: true, globalRoles: { select: { role: true } } },
+  });
+  if (!user) return false;
+  const roles = effectiveGlobalRoles({
+    globalRole: user.globalRole,
+    globalRoles: user.globalRoles.map((link) => link.role),
+  });
+  return roles.some((role) => LIBRARY_ROLES.includes(role));
+}
+
 /** Used by library service so content cannot be read through an alternate route. */
 export async function assertCourseContentAccess(
   tx: Tx,
   ctx: DbContext,
   courseId: string,
 ): Promise<void> {
-  if (ctx.isPlatform || !ctx.schoolId) return;
+  if (ctx.isPlatform) return;
+  if (!ctx.schoolId) {
+    // No active school: a former member must not fall through to open access.
+    if (await isLibraryStaff(tx, ctx.userId)) return;
+    throw forbidden('لا توجد صلاحية لمحتوى هذه الدورة');
+  }
   const access = await evaluateCourseAccess(tx, {
     schoolId: ctx.schoolId,
     courseId,
