@@ -183,7 +183,14 @@ export async function updateMember(
       throw badRequest('بيانات الطلاب تُدار برمز الدخول ولا يمكن تعديلها هنا');
     }
 
-    const email = input.email?.trim().toLowerCase();
+    // Editing forms send the current email back with every save; only a different
+    // one is a change to the person's sign-in.
+    const requested = input.email?.trim().toLowerCase();
+    const current = await tx.user.findUniqueOrThrow({
+      where: { id: membership.userId },
+      select: { email: true },
+    });
+    const email = requested === current.email.toLowerCase() ? undefined : requested;
     // Sign-in details are global to the person, so a school may only change them
     // for someone who belongs to that school alone.
     if (!actorIsOwner && (email !== undefined || input.password !== undefined)) {

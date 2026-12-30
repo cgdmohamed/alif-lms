@@ -283,6 +283,14 @@ describe('accounts a school admin must not control', () => {
     ).toBe(403);
     expect((await login(otherAdminEmail)).length).toBeGreaterThan(0);
 
+    // Editing forms send the current email with every save: that is not a change.
+    const renamed = await edit(adminEmail, membershipId, {
+      name: 'Shared Teacher',
+      email: otherAdminEmail.toUpperCase(),
+    });
+    expect(renamed.status).toBe(200);
+    expect(renamed.body).toMatchObject({ name: 'Shared Teacher', email: otherAdminEmail, sessionsEnded: 0 });
+
     // The platform owner keeps the ability.
     expect((await edit(ownerEmail, membershipId, { password })).status).toBe(200);
   });
