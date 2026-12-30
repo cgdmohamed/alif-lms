@@ -57,7 +57,8 @@
       "@excalidraw/mermaid-to-excalidraw": {
         "nanoid": "^5.1.16"
       }
-    }
+    },
+    "katex": "^0.19.6"
   },
   "allowScripts": {
     "esbuild@0.28.2": true
