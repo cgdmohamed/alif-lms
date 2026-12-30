@@ -4,6 +4,7 @@ import { forbidden, notFound } from '../../utils/http-error.js';
 import type { GradeActivityRunInput } from './library.schemas.js';
 import { assertGradeWithinMax, assertGrader } from './grading.js';
 import { distributePoints } from '../activities/activity-engine.js';
+import { pageSkipTake, paginate, type Pagination } from '../../utils/pagination.js';
 
 /** Weighted integer split with largest remainders; zeroes get no points. */
 function distributeManualPoints(total: number, weights: number[]): number[] {
@@ -22,6 +23,50 @@ function distributeManualPoints(total: number, weights: number[]): number[] {
     remaining -= 1;
   }
   return points;
+}
+
+const textOf = (value: unknown, key: string): string => {
+  const field = value && typeof value === 'object' ? (value as Record<string, unknown>)[key] : null;
+  return typeof field === 'string' ? field : '';
+};
+
+/** Activity answers waiting for a teacher, oldest first. Row security limits them to the school. */
+export async function listPendingActivityRuns(ctx: DbContext, paging: Pagination) {
+  return withDb(ctx, async (tx) => {
+    assertGrader(ctx);
+    const where = { resultStatus: ActivityResultStatus.PENDING };
+    const [rows, total] = await Promise.all([
+      tx.attemptRun.findMany({
+        where,
+        ...pageSkipTake(paging),
+        orderBy: [{ completedAt: 'asc' }, { id: 'asc' }],
+        select: {
+          id: true,
+          maxScore: true,
+          completedAt: true,
+          answerSnapshot: true,
+          answerSpecSnapshot: true,
+          student: { select: { name: true, email: true } },
+          course: { select: { title: true } },
+          lesson: { select: { title: true, instructions: true } },
+        },
+      }),
+      tx.attemptRun.count({ where }),
+    ]);
+    const items = rows.map((row) => ({
+      id: row.id,
+      studentName: row.student.name,
+      studentEmail: row.student.email,
+      courseTitle: row.course.title,
+      lessonTitle: row.lesson?.title ?? '',
+      instructions: row.lesson?.instructions ?? '',
+      guidance: textOf(row.answerSpecSnapshot, 'guidance'),
+      answer: textOf(row.answerSnapshot, 'text'),
+      maxScore: row.maxScore,
+      completedAt: row.completedAt?.toISOString() ?? null,
+    }));
+    return paginate(items, total, paging);
+  });
 }
 
 /**

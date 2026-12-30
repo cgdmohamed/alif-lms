@@ -78,7 +78,7 @@ import {
   gradeSubmission,
   listAssignmentSubmissions,
 } from './submission.service.js';
-import { gradeActivityRun } from './attempt-run.service.js';
+import { gradeActivityRun, listPendingActivityRuns } from './attempt-run.service.js';
 import { MEDIA_KEY_PATTERN, mediaDirPath, videoUpload } from './video-upload.js';
 import { coverTypeForFilename, coverUpload } from './cover-upload.js';
 import { ATTACHMENT_KEY_PATTERN, attachmentUpload } from './lesson-attachment-upload.js';
@@ -252,6 +252,19 @@ libraryRouter.patch(
   validate(gradeSubmissionSchema),
   asyncHandler(async (req, res) => {
     res.json(await gradeSubmission(req.params.id, req.body, dbContext(req)));
+  }),
+);
+
+libraryRouter.get(
+  '/attempt-runs/pending',
+  validate(listQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    res.json(
+      await listPendingActivityRuns(
+        dbContext(req),
+        req.query as unknown as { page: number; pageSize: number },
+      ),
+    );
   }),
 );
 
