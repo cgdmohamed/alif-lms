@@ -3,6 +3,7 @@ import { api } from '../api/client';
 import { Badge, Button, Modal, Input, Field } from '../components/ui';
 import { CustomerCsvImportDialog } from '../components/CsvImportDialog';
 import { DirectOrdersPage } from './DirectOrdersPage';
+import { createCustomerBody } from './createCustomerBody';
 
 type CustomerRow = {
   id: string;
@@ -15,7 +16,7 @@ type CustomerRow = {
   learnerCount: number;
 };
 
-type CourseOption = { id: string; title: string };
+type CourseOption = { id: string; title: string; directPeriodMonths?: number | null };
 
 type Customer360 = {
   customer: {
@@ -160,14 +161,7 @@ export function DirectIndividualsPage() {
     try {
       await api('/storefront/admin/onboarding/create-customer', {
         method: 'POST',
-        body: {
-          email: form.email,
-          name: form.name,
-          ...(form.phone ? { phone: form.phone } : {}),
-          learners: [{ name: form.learnerName, ...(form.learnerGrade ? { grade: form.learnerGrade } : {}) }],
-          ...(form.courseId ? { grants: [{ courseId: form.courseId, ...(form.periodMonths ? { periodMonths: Number(form.periodMonths) } : {}) }] } : {}),
-          ...(form.cashOrder && form.courseId ? { cashOrder: { courseId: form.courseId, seatIndexes: [0] } } : {}),
-        },
+        body: createCustomerBody(form, courses.find((c) => c.id === form.courseId)?.directPeriodMonths),
       });
       setCreateOpen(false);
       setForm({ name: '', email: '', phone: '', learnerName: '', learnerGrade: '', courseId: '', periodMonths: '', cashOrder: false });
@@ -427,7 +421,9 @@ export function DirectIndividualsPage() {
               </Field>
               {form.courseId ? (
                 <>
-                  <Field label="المدة بالأشهر (اختياري — يُستخدم افتراضي الدورة)"><Input type="number" min={1} max={36} value={form.periodMonths} onChange={(e) => setForm({ ...form, periodMonths: e.target.value })} /></Field>
+                  {form.cashOrder ? null : (
+                    <Field label="المدة بالأشهر (اختياري — يُستخدم افتراضي الدورة)"><Input type="number" min={1} max={36} value={form.periodMonths} onChange={(e) => setForm({ ...form, periodMonths: e.target.value })} /></Field>
+                  )}
                   <label className="flex items-center gap-2 text-sm">
                     <input type="checkbox" checked={form.cashOrder} onChange={(e) => setForm({ ...form, cashOrder: e.target.checked })} />
                     إنشاء طلب نقدي معلّق (بدلاً من منح مجاني)
