@@ -3,6 +3,7 @@ const ACTION_LABELS: Record<string, string> = {
   USER_NAME_CHANGED: 'تحديث اسم المستخدم',
   USER_EMAIL_CHANGED: 'تحديث البريد الإلكتروني',
   USER_PASSWORD_CHANGED: 'تغيير كلمة المرور',
+  USER_PASSWORD_RESET: 'إعادة تعيين كلمة المرور',
   USER_SESSION_REVOKED: 'إنهاء جلسة',
   USER_SESSIONS_REVOKED: 'إنهاء الجلسات',
   STAFF_CREATED: 'إضافة موظف',

@@ -5,8 +5,10 @@
 import { AuthProvider } from './auth/AuthProvider';
 import { NotificationProvider } from './notifications/NotificationProvider';
 import App from './App';
+import { ResetPasswordPage } from './pages/ResetPasswordPage';
 
 export default function AdminRoot() {
+  if (window.location.pathname === '/admin/reset-password') return <ResetPasswordPage />;
   return (
     <AuthProvider>
       <NotificationProvider>

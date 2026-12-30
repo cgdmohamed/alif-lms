@@ -427,7 +427,7 @@ export async function getAccount(userId: string, currentSessionId?: string): Pro
   });
 }
 
-async function revokeOtherTokens(
+export async function revokeOtherTokens(
   tx: Tx,
   userId: string,
   currentSessionId?: string,

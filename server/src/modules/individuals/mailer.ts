@@ -123,6 +123,19 @@ export async function sendPasswordResetEmail(to: string, name: string, token: st
   );
 }
 
+export async function sendStaffPasswordResetEmail(to: string, name: string, token: string): Promise<void> {
+  const url = `${baseUrl()}/admin/reset-password?token=${token}`;
+  await send(
+    to,
+    'إعادة تعيين كلمة المرور — منصة ألف',
+    layout(
+      'إعادة تعيين كلمة المرور',
+      `<p>مرحباً ${name}،</p><p>وصلنا طلب لإعادة تعيين كلمة مرور حسابك المدرسي. الرابط صالح لمدة ساعة ولاستخدام واحد. إذا لم تطلب ذلك فتجاهل هذه الرسالة.</p>${buttonHtml(url, 'تعيين كلمة مرور جديدة')}`,
+    ),
+    url,
+  );
+}
+
 export async function sendOrderPaidEmail(
   to: string,
   name: string,

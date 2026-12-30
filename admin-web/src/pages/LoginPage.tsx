@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { api } from '../api/client';
 import { useAuth } from '../auth/AuthProvider';
 import { Button, ErrorBanner, Field, Input, errorText } from '../components/ui';
 import { BrandArtwork } from '../components/BrandArtwork';
@@ -10,6 +11,26 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const forgotPassword = async () => {
+    if (busy) return;
+    setError(null);
+    setNotice(null);
+    if (!email.includes('@')) {
+      setNotice('اكتب بريدك الإلكتروني أولاً.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/auth/forgot-password', { method: 'POST', body: { email: email.trim() }, auth: false });
+      setNotice('إذا كان البريد لمعلم أو مدير مدرسة فستصلك رسالة لتعيين كلمة المرور.');
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -53,6 +74,11 @@ export function LoginPage() {
                 onChange={(event) => setPassword(event.target.value)}
               />
             </Field>
+
+            <Button type="button" variant="link" size="sm" className="self-start p-0" disabled={busy} onClick={() => void forgotPassword()}>
+              نسيت كلمة المرور؟
+            </Button>
+            {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
 
             <ErrorBanner error={error} />
             <Button type="submit" size="lg" className="w-full" disabled={busy}>

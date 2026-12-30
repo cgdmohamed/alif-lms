@@ -8,6 +8,8 @@ import {
   changeEmailSchema,
   changeNameSchema,
   changePasswordSchema,
+  forgotPasswordSchema,
+  resetPasswordSchema,
   loginSchema,
   refreshSchema,
   revokeSessionSchema,
@@ -27,6 +29,7 @@ import {
   studentLogin,
   type RequestMeta,
 } from './auth.service.js';
+import { requestStaffPasswordReset, resetStaffPassword } from './password-reset.service.js';
 
 export const authRouter = Router();
 
@@ -53,6 +56,23 @@ authRouter.post(
   validate(studentLoginSchema),
   asyncHandler(async (req, res) => {
     res.json(await studentLogin(req.body, requestMeta(req)));
+  }),
+);
+
+authRouter.post(
+  '/forgot-password',
+  validate(forgotPasswordSchema),
+  asyncHandler(async (req, res) => {
+    res.json(await requestStaffPasswordReset(req.body.email));
+  }),
+);
+
+authRouter.post(
+  '/reset-password',
+  validate(resetPasswordSchema),
+  asyncHandler(async (req, res) => {
+    await resetStaffPassword(req.body.token, req.body.newPassword);
+    res.status(204).send();
   }),
 );
 
