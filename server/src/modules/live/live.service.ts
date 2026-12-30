@@ -105,7 +105,7 @@ function visibilityWhere(auth: AuthContext): Prisma.LiveSessionWhereInput {
   return { OR: or };
 }
 
-function individualVisibility(auth: AuthContext): Prisma.LiveSessionWhereInput {
+export function individualVisibility(auth: Pick<AuthContext, 'userId'>): Prisma.LiveSessionWhereInput {
   return {
     courseRunId: null,
     course: entitledCourseFilter(auth.userId),
