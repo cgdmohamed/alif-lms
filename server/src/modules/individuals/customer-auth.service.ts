@@ -66,12 +66,13 @@ async function issueCustomerSession(tx: Tx, customerId: string) {
 }
 
 /** Raw tokens exist only inside emailed links; the database stores hashes. */
-async function createEmailToken(tx: Tx, customerId: string, purpose: string, ttlMs: number) {
+async function createEmailToken(tx: Tx, customerId: string, purpose: string, ttlMs: number, selfRequested = false) {
   const raw = randomBytes(32).toString('hex');
   await tx.customerEmailToken.create({
     data: {
       customerId,
       purpose,
+      selfRequested,
       tokenHash: hashToken(raw),
       expiresAt: new Date(Date.now() + ttlMs),
     },
@@ -228,6 +229,8 @@ export async function resendVerificationEmail(customerId: string): Promise<void>
   await sendConfirmedEmail('resend-verification', () => sendVerificationEmail(email, name, token));
 }
 
+const RESEND_AFTER_MS = 2 * 60_000;
+
 export async function forgotCustomerPassword(input: ForgotPasswordInput): Promise<{ sent: true }> {
   const email = input.email.trim().toLowerCase();
   const reset = await withSystem(async (tx) => {
@@ -235,8 +238,20 @@ export async function forgotCustomerPassword(input: ForgotPasswordInput): Promis
     if (!customer) return null;
     // An account with no password yet gets the setup form (details and password) instead of a reset.
     const setup = customer.needsSetup;
+    // One request per account at a time, so a burst cannot flood the inbox.
+    await tx.$queryRaw`SELECT id FROM "DirectCustomer" WHERE id = ${customer.id}::uuid FOR NO KEY UPDATE`;
+    const recent = await tx.customerEmailToken.findFirst({
+      where: {
+        customerId: customer.id,
+        selfRequested: true,
+        usedAt: null,
+        createdAt: { gt: new Date(Date.now() - RESEND_AFTER_MS) },
+      },
+      select: { id: true },
+    });
+    if (recent) return null;
     const token = await createEmailToken(
-      tx, customer.id, setup ? 'SET_PASSWORD' : 'RESET_PASSWORD', setup ? SETUP_LINK_TTL_MS : RESET_PASSWORD_TTL_MS,
+      tx, customer.id, setup ? 'SET_PASSWORD' : 'RESET_PASSWORD', setup ? SETUP_LINK_TTL_MS : RESET_PASSWORD_TTL_MS, true,
     );
     return { email: customer.email, name: customer.name, token, setup };
   });
