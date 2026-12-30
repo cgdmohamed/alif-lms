@@ -153,6 +153,17 @@ export function MembersPage({
 
   useEffect(() => { load(); return () => { ++request.current; }; }, [load]);
 
+  /** Login codes for handing out, limited to the selected class if one is chosen. */
+  const downloadCodes = async () => {
+    if (!schoolId) return;
+    const query = classFilter ? `?classGroupId=${classFilter.id}` : '';
+    try {
+      await apiDownload(`/exports/schools/${encodeURIComponent(schoolId)}/student-codes.csv${query}`, 'student-codes.csv');
+    } catch (err) {
+      setError(errorText(err));
+    }
+  };
+
   /** Exports reuse the same filters as the two lists and never include login codes. */
   const downloadCsv = async (kind: 'classes' | 'members') => {
     if (!schoolId) return;
@@ -565,8 +576,8 @@ export function MembersPage({
         />
       )}
       {importResult && importResult.codes.length > 0 && (
-        <div className="list">
-          {importResult.codes.slice(0, 20).map((item) => (
+        <div className="list max-h-80 overflow-y-auto">
+          {importResult.codes.map((item) => (
             <div key={item.email} className="list-item">
               <span dir="ltr">{item.email}</span>
               <code dir="ltr">{item.code}</code>
@@ -714,6 +725,12 @@ export function MembersPage({
                   <Download className="size-4" aria-hidden />
                    {classFilter ? 'تصدير طلاب الصف (CSV)' : 'تصدير جميع الطلاب (CSV)'}
                 </Button>
+                {canManage ? (
+                  <Button type="button" variant="outline" onClick={() => void downloadCodes()}>
+                    <Download className="size-4" aria-hidden />
+                    رموز دخول الطلاب (CSV)
+                  </Button>
+                ) : null}
                 {canManage ? (
                   <>
                     <Button type="button" onClick={() => setModal('member')}>

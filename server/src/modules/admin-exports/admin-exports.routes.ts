@@ -3,6 +3,7 @@ import {
   dbContext,
   requireAuth,
   requirePlatformPermission,
+  requireSchoolAdminOrPlatform,
   requireSchoolParamAccess,
   requireSchoolStaff,
 } from '../../middleware/auth.js';
@@ -16,6 +17,7 @@ import {
   exportMembersCsv,
   exportSchoolsCsv,
   exportStaffCsv,
+  exportStudentCodesCsv,
 } from './admin-exports.service.js';
 
 export const adminExportsRouter = Router();
@@ -78,6 +80,23 @@ adminExportsRouter.get(
         role,
         classGroupId,
       ),
+    );
+  }),
+);
+
+adminExportsRouter.get(
+  '/schools/:schoolId/student-codes.csv',
+  requireAuth,
+  requireSchoolParamAccess,
+  requireSchoolAdminOrPlatform,
+  validate(listMembersQuerySchema, 'query'),
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    const { classGroupId } = req.query as unknown as { classGroupId?: string };
+    sendCsv(
+      res,
+      'student-codes.csv',
+      await exportStudentCodesCsv(req.auth, dbContext(req), req.params.schoolId, classGroupId),
     );
   }),
 );
