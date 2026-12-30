@@ -58,7 +58,7 @@ export async function adminListCustomers(
   return withSystem(async (tx) => {
     const [rows, total] = await Promise.all([
       tx.directCustomer.findMany({
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ deletionRequestedAt: { sort: 'desc', nulls: 'last' } }, { createdAt: 'desc' }],
         skip: (page - 1) * pageSize,
         take: pageSize,
         select: {
@@ -67,6 +67,7 @@ export async function adminListCustomers(
           name: true,
           phone: true,
           emailVerifiedAt: true,
+          deletionRequestedAt: true,
           createdAt: true,
           _count: { select: { learnerProfiles: true } },
         },
@@ -80,6 +81,7 @@ export async function adminListCustomers(
         name: row.name,
         phone: row.phone,
         emailVerifiedAt: row.emailVerifiedAt,
+        deletionRequestedAt: row.deletionRequestedAt,
         createdAt: row.createdAt,
         learnerCount: row._count.learnerProfiles,
       })),

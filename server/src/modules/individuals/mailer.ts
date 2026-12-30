@@ -159,6 +159,31 @@ export async function sendActivationEmail(to: string, name: string, token: strin
   );
 }
 
+export async function sendEmailChangeEmail(to: string, name: string, token: string): Promise<void> {
+  const url = `${baseUrl()}/individuals/confirm-email?token=${token}`;
+  await send(
+    to,
+    'تأكيد بريدك الجديد — منصة ألف',
+    layout(
+      'تأكيد البريد الجديد',
+      `<p>مرحباً ${name}،</p><p>طلبت استخدام هذا البريد لحسابك في منصة ألف. الرابط صالح لمدة 24 ساعة ولمرة واحدة؛ لن يتغير شيء قبل الضغط عليه.</p>${buttonHtml(url, 'تأكيد البريد الجديد')}`,
+    ),
+    url,
+  );
+}
+
+/** Tells the current address, so a change the owner did not make is noticed. */
+export async function sendEmailChangeNotice(to: string, name: string, newEmail: string): Promise<void> {
+  await send(
+    to,
+    'طلب تغيير بريد حسابك — منصة ألف',
+    layout(
+      'طلب تغيير البريد',
+      `<p>مرحباً ${name}،</p><p>وصلنا طلب لتغيير بريد حسابك إلى <b dir="ltr">${newEmail}</b>. إن لم تطلب ذلك فغيّر كلمة المرور فوراً؛ تغييرها يلغي الطلب.</p>`,
+    ),
+  );
+}
+
 export function __getSentEmailsForTests(): ReadonlyArray<{ to: string; subject: string; url?: string }> {
   return sentForTests;
 }

@@ -63,9 +63,15 @@ export function MarketingHeader({ path = '/' }: { path?: string }) {
         </nav>
         <div className="flex items-center gap-2 text-sm font-medium">
           {session ? (
-            <span className="rounded-full bg-[#4f46e5] px-4 py-2 text-sm font-medium text-white">
+            <PublicLink
+              href="/individuals/account"
+              rel="nofollow"
+              aria-current={currentPath === '/individuals/account' ? 'page' : undefined}
+              className="inline-flex items-center gap-2 rounded-full bg-[#4f46e5] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[#312e81]"
+            >
+              <UserRound className="size-4 shrink-0" aria-hidden />
               {session.customer.name}
-            </span>
+            </PublicLink>
           ) : (
             <PublicLink
               href="/individuals/login"

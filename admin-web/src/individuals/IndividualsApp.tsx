@@ -8,7 +8,8 @@ import { ActivationPage } from './pages/ActivationPage';
 import { ForgotPasswordPage } from './pages/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/ResetPasswordPage';
 import { CheckoutPage } from './pages/CheckoutPage';
-import { MyOrdersPage } from './pages/MyOrdersPage';
+import { AccountPage, isAccountTab, type AccountTab } from './pages/AccountPage';
+import { ConfirmEmailPage } from './pages/ConfirmEmailPage';
 import { getCustomerSession } from './api';
 
 /** Navigate within the SPA without a full page reload, starting at the top. */
@@ -28,7 +29,8 @@ type Route =
   | { page: 'forgot-password' }
   | { page: 'reset-password'; token: string }
   | { page: 'checkout'; courseId: string }
-  | { page: 'orders' };
+  | { page: 'account'; tab: AccountTab }
+  | { page: 'confirm-email'; token: string };
 
 function parseRoute(): Route {
   const path = window.location.pathname;
@@ -51,7 +53,12 @@ function parseRoute(): Route {
   if (path.startsWith('/individuals/checkout/')) {
     return { page: 'checkout', courseId: path.split('/')[3] ?? '' };
   }
-  if (path === '/individuals/orders') return { page: 'orders' };
+  if (path === '/individuals/orders') return { page: 'account', tab: 'orders' };
+  if (path === '/individuals/account') {
+    const tab = params.get('tab');
+    return { page: 'account', tab: isAccountTab(tab) ? tab : 'profile' };
+  }
+  if (path === '/individuals/confirm-email') return { page: 'confirm-email', token: params.get('token') ?? '' };
   return { page: 'catalog' };
 }
 
@@ -78,7 +85,8 @@ export default function IndividualsApp() {
       case 'forgot-password': return <ForgotPasswordPage />;
       case 'reset-password': return <ResetPasswordPage token={route.token} />;
       case 'checkout': return <CheckoutPage courseId={route.courseId} onAuth={refreshAuth} />;
-      case 'orders': return <MyOrdersPage />;
+      case 'account': return <AccountPage tab={route.tab} />;
+      case 'confirm-email': return <ConfirmEmailPage token={route.token} />;
       default: return <CatalogPage />;
     }
   })();

@@ -1523,6 +1523,8 @@ model DirectCustomer {
   passwordHash     String
   /// Created by staff and has no password of its own yet; setup happens by emailed link.
   needsSetup       Boolean   @default(false)
+  /// Set by the customer asking for deletion; staff act on it manually.
+  deletionRequestedAt DateTime?
   phone            String?
   emailVerifiedAt  DateTime?
   /// Terms + privacy acceptance snapshot at signup.
@@ -1559,8 +1561,10 @@ model CustomerRefreshToken {
 model CustomerEmailToken {
   id         String    @id @default(uuid()) @db.Uuid
   customerId String    @db.Uuid
-  /// VERIFY_EMAIL | RESET_PASSWORD
+  /// VERIFY_EMAIL | RESET_PASSWORD | SET_PASSWORD | CHANGE_EMAIL
   purpose    String
+  /// CHANGE_EMAIL only: the address the link confirms.
+  newEmail   String?
   tokenHash  String    @unique
   expiresAt  DateTime
   usedAt     DateTime?

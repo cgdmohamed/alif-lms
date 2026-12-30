@@ -258,6 +258,11 @@ export async function resetCustomerPassword(input: ResetPasswordInput): Promise<
       where: { id: stored.customerId },
       data: { passwordHash: await hashPassword(input.newPassword), needsSetup: false },
     });
+    // A pending email change may have been requested by whoever the reset is locking out.
+    await tx.customerEmailToken.updateMany({
+      where: { customerId: stored.customerId, purpose: 'CHANGE_EMAIL', usedAt: null },
+      data: { usedAt: new Date() },
+    });
     // A password change ends every open customer session AND every learner
     // session owned by this customer: account recovery must also close an
     // attacker's already-issued learner access, which lives in RefreshToken.

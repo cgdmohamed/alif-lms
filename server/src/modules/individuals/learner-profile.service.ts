@@ -63,6 +63,9 @@ export async function updateLearnerProfile(
       },
       select: { id: true, name: true, grade: true, userId: true, createdAt: true },
     });
+    if (updated.userId && input.name !== undefined) {
+      await tx.user.update({ where: { id: updated.userId }, data: { name: updated.name } });
+    }
     await writeAudit(tx, {
       actorCustomerId: customerId,
       action: 'LEARNER_PROFILE_UPDATED',

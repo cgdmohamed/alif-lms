@@ -40,6 +40,21 @@ export type LearnerProfile = {
   createdAt: string;
 };
 
+export type AccountCourse = {
+  courseId: string;
+  title: string;
+  slug: string | null;
+  status: 'ACTIVE' | 'UPCOMING' | 'EXPIRED';
+  expiresAt: string;
+};
+
+export type Account = {
+  customer: { id: string; name: string; email: string; phone: string | null; emailVerifiedAt: string | null };
+  pendingEmail: string | null;
+  deletionRequestedAt: string | null;
+  learners: Array<{ id: string; name: string; grade: string | null; courses: AccountCourse[] }>;
+};
+
 export type StorefrontCourse = {
   id: string;
   slug: string | null;
