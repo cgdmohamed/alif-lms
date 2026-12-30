@@ -36,6 +36,22 @@ beforeAll(async () => {
       where: { id: schoolId },
       data: { primaryAdminMembershipId: members.primary },
     });
+    // Platform accounts: the owner, and a staff member who also works for the platform.
+    for (const [name, globalRole] of [
+      ['owner', 'PLATFORM_OWNER'],
+      ['instructor', 'PLATFORM_INSTRUCTOR'],
+    ] as const) {
+      const user = await tx.user.create({
+        data: { email: email(name), name, passwordHash, globalRole },
+      });
+      userIds.push(user.id);
+      if (name === 'instructor') {
+        const membership = await tx.schoolMembership.create({
+          data: { userId: user.id, schoolId, role: MembershipRole.SCHOOL_TEACHER },
+        });
+        members[name] = membership.id;
+      }
+    }
   });
 });
 
@@ -97,5 +113,37 @@ describe('staff deactivation', () => {
 
     // The last admin cannot go, even when someone else asks.
     expect((await setStatus(admin, 'primary', 'INACTIVE')).status).toBe(400);
+  });
+
+  it('leaves platform accounts to the platform owner', async () => {
+    const admin = await login('primary');
+    expect((await setStatus(admin, 'instructor', 'INACTIVE')).status).toBe(403);
+    const bulk = await request(app)
+      .post(`/api/v1/schools/${schoolId}/members/bulk`)
+      .set(bearer(admin))
+      .send({ items: [{ action: 'DEACTIVATE', membershipId: members.instructor }] });
+    expect(bulk.body.succeeded).toBe(0);
+    const owner = await login('owner');
+    expect((await setStatus(owner, 'instructor', 'INACTIVE')).status).toBe(200);
+  });
+
+  it('cannot lose both admins to simultaneous requests', async () => {
+    const owner = await login('owner');
+    await withSystem((tx) =>
+      tx.school.update({ where: { id: schoolId }, data: { primaryAdminMembershipId: null } }),
+    );
+    for (let round = 0; round < 5; round += 1) {
+      await withSystem((tx) =>
+        tx.schoolMembership.updateMany({
+          where: { id: { in: [members.primary, members.second] } },
+          data: { status: 'ACTIVE' },
+        }),
+      );
+      const results = await Promise.all([
+        setStatus(owner, 'primary', 'INACTIVE'),
+        setStatus(owner, 'second', 'INACTIVE'),
+      ]);
+      expect(results.map((result) => result.status).sort()).toEqual([200, 400]);
+    }
   });
 });
