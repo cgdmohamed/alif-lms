@@ -10,16 +10,22 @@ const run = promisify(execFile);
 const sends: Array<{ type: string; input?: { Key?: string } }> = [];
 
 vi.mock('@aws-sdk/client-s3', () => ({
-  S3Client: vi.fn().mockImplementation(() => ({ send: (command: { type: string; input?: { Key?: string } }) => {
+  S3Client: vi.fn().mockImplementation(function () {
+    return { send: (command: { type: string; input?: { Key?: string } }) => {
     sends.push(command);
     if (command.type === 'get') {
       const name = (command.input?.Key ?? '').endsWith('silent.mp4') ? 'silent.mp4' : 'segment.mp4';
       return Promise.resolve({ Body: createReadStream(join(workDir, name)) });
     }
     return Promise.resolve({});
-  } })),
-  GetObjectCommand: vi.fn().mockImplementation((input) => ({ type: 'get', input })),
-  PutObjectCommand: vi.fn().mockImplementation((input) => ({ type: 'put', input })),
+  } };
+  }),
+  GetObjectCommand: vi.fn().mockImplementation(function (input) {
+    return { type: 'get', input };
+  }),
+  PutObjectCommand: vi.fn().mockImplementation(function (input) {
+    return { type: 'put', input };
+  }),
 }));
 
 import { env } from '../src/env.js';
