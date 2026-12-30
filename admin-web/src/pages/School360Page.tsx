@@ -100,11 +100,16 @@ function MemberRows({
   students,
   onStudent,
   onEditStaff,
+  onToggleStaff,
+  primaryAdminId,
 }: {
   items: Member[];
   students: boolean;
   onStudent?: (membershipId: string) => void;
   onEditStaff?: (member: Member) => void;
+  onToggleStaff?: (member: Member) => void;
+  /** The primary admin is replaced, never deactivated. */
+  primaryAdminId?: string | null;
 }) {
   return (
     <div className="table-wrap">
@@ -155,6 +160,16 @@ function MemberRows({
                     <Pencil className="size-4" aria-hidden />
                     تعديل
                   </Button>
+                  {onToggleStaff && member.id !== primaryAdminId ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onToggleStaff(member)}
+                    >
+                      {member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'}
+                    </Button>
+                  ) : null}
                 </TableCell>
               )}
             </TableRow>
@@ -253,6 +268,7 @@ export function School360Page({
   const [showEdit, setShowEdit] = useState(false);
   const [form, setForm] = useState<SchoolForm>(EMPTY_FORM);
   const [editingStaff, setEditingStaff] = useState<Member | null>(focusedStaff);
+  const [pendingStaff, setPendingStaff] = useState<Member | null>(null);
   const [staffForm, setStaffForm] = useState<UpdateMemberInput>(
     focusedStaff
       ? { name: focusedStaff.user.name, email: focusedStaff.user.email, password: '' }
@@ -428,6 +444,23 @@ export function School360Page({
     }
   };
 
+  const toggleStaff = async () => {
+    if (!pendingStaff) return;
+    const status = pendingStaff.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+    setBusy(true);
+    setError(null);
+    try {
+      await api(`/schools/${schoolId}/members/${pendingStaff.id}/status`, { method: 'PATCH', body: { status } });
+      setNotice(status === 'ACTIVE' ? `تم تفعيل ${pendingStaff.user.name}.` : `تم إيقاف ${pendingStaff.user.name} وإنهاء جلساته.`);
+      await loadMembers();
+    } catch (err: unknown) {
+      setError(errorText(err));
+    } finally {
+      setPendingStaff(null);
+      setBusy(false);
+    }
+  };
+
   const openAddStaff = () => {
     setNewStaffForm({ name: '', email: '', role: 'SCHOOL_TEACHER', password: '' });
     setNotice(null);
@@ -593,6 +626,8 @@ export function School360Page({
                   items={staffResult.items}
                   students={false}
                   onEditStaff={canEdit ? openStaffEdit : undefined}
+                  onToggleStaff={canEdit ? setPendingStaff : undefined}
+                  primaryAdminId={profile?.school.primaryAdminMembershipId}
                 />
               )}
               <Pagination
@@ -936,6 +971,27 @@ export function School360Page({
               </Button>
             </div>
           </form>
+        </Modal>
+      )}
+
+      {pendingStaff && (
+        <Modal
+          title={`${pendingStaff.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'} ${pendingStaff.user.name}`}
+          onClose={() => setPendingStaff(null)}
+        >
+          <p className="muted text-sm">
+            {pendingStaff.status === 'ACTIVE'
+              ? 'سيفقد هذا الحساب الوصول إلى المدرسة وتنتهي جلساته فوراً. يمكن إعادة تفعيله لاحقاً.'
+              : 'سيستعيد هذا الحساب الوصول إلى المدرسة.'}
+          </p>
+          <div className="form-actions">
+            <Button type="button" variant="ghost" onClick={() => setPendingStaff(null)}>
+              إلغاء
+            </Button>
+            <Button type="button" disabled={busy} onClick={() => void toggleStaff()}>
+              تأكيد
+            </Button>
+          </div>
         </Modal>
       )}
 

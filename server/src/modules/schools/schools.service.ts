@@ -414,6 +414,8 @@ export async function replacePrimaryAdmin(
   actorId: string,
 ) {
   const result = await withSystem(async (tx) => {
+    // Same lock as staff deactivation, so the incoming admin cannot be deactivated midway.
+    await tx.$queryRaw`SELECT id FROM "School" WHERE id = ${schoolId}::uuid FOR NO KEY UPDATE`;
     const school = await tx.school.findUnique({
       where: { id: schoolId },
       select: { primaryAdminMembershipId: true },

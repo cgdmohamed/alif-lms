@@ -663,14 +663,39 @@ async function findChangeableMembership(
       classGroupId: true,
     },
   });
-  if (
-    !membership ||
-    (membership.role !== MembershipRole.STUDENT &&
-      membership.role !== MembershipRole.SCHOOL_TEACHER)
-  ) {
+  if (!membership) {
     throw notFound('الطالب أو المعلم غير موجود في هذه المدرسة');
   }
   return membership;
+}
+
+/** A school must keep its primary admin (replaced, not removed) and at least one admin. */
+async function assertStaffCanBeDeactivated(
+  tx: Tx,
+  schoolId: string,
+  membership: ChangeableMembership,
+  actorId: string,
+): Promise<void> {
+  if (membership.userId === actorId) throw badRequest('لا يمكنك إيقاف حسابك');
+  if (membership.role !== MembershipRole.SCHOOL_ADMIN) return;
+  // One admin change per school at a time, so two requests cannot each count the other as remaining.
+  await tx.$queryRaw`SELECT id FROM "School" WHERE id = ${schoolId}::uuid FOR NO KEY UPDATE`;
+  const school = await tx.school.findUnique({
+    where: { id: schoolId },
+    select: { primaryAdminMembershipId: true },
+  });
+  if (school?.primaryAdminMembershipId === membership.id) {
+    throw badRequest('عيّن مديراً أساسياً آخر قبل إيقاف هذا الحساب');
+  }
+  const others = await tx.schoolMembership.count({
+    where: {
+      schoolId,
+      role: MembershipRole.SCHOOL_ADMIN,
+      status: MembershipStatus.ACTIVE,
+      id: { not: membership.id },
+    },
+  });
+  if (others === 0) throw badRequest('يجب أن يبقى للمدرسة مدير واحد على الأقل');
 }
 
 async function setStudentStatusInTx(
@@ -682,16 +707,22 @@ async function setStudentStatusInTx(
   actorId: string,
   dryRun: boolean,
   actorSessionId?: string,
+  actorIsOwner = false,
 ) {
   const membership = await findChangeableMembership(tx, schoolId, membershipId);
-  if (membership.role !== MembershipRole.STUDENT) {
-    throw badRequest('تغيير الحالة متاح للطلاب فقط');
+  // Deactivation ends every session of the account, including platform ones.
+  if (status === MembershipStatus.INACTIVE && !actorIsOwner && (await isPlatformAccount(tx, membership.userId))) {
+    throw forbidden('هذا الحساب تديره إدارة المنصة.');
+  }
+  const isStudent = membership.role === MembershipRole.STUDENT;
+  if (!isStudent && status === MembershipStatus.INACTIVE) {
+    await assertStaffCanBeDeactivated(tx, schoolId, membership, actorId);
   }
   if (membership.status === status) {
     throw badRequest('العضو على هذه الحالة بالفعل');
   }
 
-  if (status === MembershipStatus.ACTIVE) {
+  if (isStudent && status === MembershipStatus.ACTIVE) {
     await assertStudentAssignmentsSeatCapacity(
       tx,
       schoolId,
@@ -716,7 +747,7 @@ async function setStudentStatusInTx(
     });
     await writeAudit(tx, {
       actorId,
-      action: 'STUDENT_STATUS_CHANGED',
+      action: isStudent ? 'STUDENT_STATUS_CHANGED' : 'STAFF_STATUS_CHANGED',
       targetType: 'SchoolMembership',
       targetId: membership.id,
       schoolId,
@@ -743,6 +774,7 @@ export async function setStudentStatus(
   input: SetMemberStatusInput,
   actorId: string,
   actorSessionId?: string,
+  actorIsOwner = false,
 ) {
   const result = await withSystem((tx) =>
     setStudentStatusInTx(
@@ -754,6 +786,7 @@ export async function setStudentStatus(
       actorId,
       false,
       actorSessionId,
+      actorIsOwner,
     ),
   );
   for (const sessionId of result.revokedSessionIds) realtime.closeSession(sessionId);
@@ -784,6 +817,7 @@ async function applyBulkAction(
   actorId: string,
   dryRun: boolean,
   actorSessionId?: string,
+  actorIsOwner = false,
 ) {
   if (item.action === 'DEACTIVATE' || item.action === 'ACTIVATE') {
     return setStudentStatusInTx(
@@ -797,6 +831,7 @@ async function applyBulkAction(
       actorId,
       dryRun,
       actorSessionId,
+      actorIsOwner,
     );
   }
 
@@ -860,13 +895,14 @@ async function applyBulkRows(
   items: BulkMembersInput['items'],
   actorId: string,
   actorSessionId?: string,
+  actorIsOwner = false,
 ): Promise<AppliedBulkRow[]> {
   const applied: AppliedBulkRow[] = [];
   for (const [index, item] of items.entries()) {
     const savepoint = `bulk_row_${index}`;
     await tx.$executeRawUnsafe(`SAVEPOINT ${savepoint}`);
     try {
-      const result = await applyBulkAction(tx, schoolId, item, actorId, false, actorSessionId);
+      const result = await applyBulkAction(tx, schoolId, item, actorId, false, actorSessionId, actorIsOwner);
       await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${savepoint}`);
       applied.push({
         row: {
@@ -912,6 +948,7 @@ export async function bulkUpdateMembers(
   input: BulkMembersInput,
   actorId: string,
   actorSessionId?: string,
+  actorIsOwner = false,
 ) {
   const dryRun = input.dryRun === true;
   let applied: AppliedBulkRow[];
@@ -920,7 +957,7 @@ export async function bulkUpdateMembers(
     try {
       await withSystem(async (tx) => {
         throw new DryRunRollback(
-          await applyBulkRows(tx, schoolId, input.items, actorId, actorSessionId),
+          await applyBulkRows(tx, schoolId, input.items, actorId, actorSessionId, actorIsOwner),
         );
       });
       throw new Error('dry run did not return a result');
@@ -932,7 +969,7 @@ export async function bulkUpdateMembers(
     applied = [];
     for (const item of input.items) {
       const [result] = await withSystem((tx) =>
-        applyBulkRows(tx, schoolId, [item], actorId, actorSessionId),
+        applyBulkRows(tx, schoolId, [item], actorId, actorSessionId, actorIsOwner),
       );
       applied.push(result);
     }

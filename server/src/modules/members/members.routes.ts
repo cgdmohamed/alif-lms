@@ -173,6 +173,7 @@ membersRouter.patch(
         req.body,
         req.auth.userId,
         req.auth.sessionId,
+        req.auth.globalRole === 'PLATFORM_OWNER',
       ),
     );
   }),
@@ -190,6 +191,7 @@ membersRouter.post(
         req.body,
         req.auth.userId,
         req.auth.sessionId,
+        req.auth.globalRole === 'PLATFORM_OWNER',
       ),
     );
   }),
