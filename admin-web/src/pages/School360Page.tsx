@@ -213,6 +213,10 @@ export function School360Page({
     me?.globalRole === 'PLATFORM_OWNER' ||
     Boolean(me?.permissions?.includes('SCHOOL_MANAGE')) ||
     Boolean(me?.memberships.some((m) => m.schoolId === schoolId && m.role === 'SCHOOL_ADMIN'));
+  // Staff, students and assignments need the owner or a member of this school; the server
+  // refuses platform operations, which can still manage the school itself.
+  const hasSchoolAccess =
+    me?.globalRole === 'PLATFORM_OWNER' || Boolean(me?.memberships.some((m) => m.schoolId === schoolId));
   // Notes follow the school-management capability, not the profile/document edit capability.
   const canManageNotes = canManage;
   const canGrantCourses = me?.globalRole === 'PLATFORM_OWNER';
@@ -292,7 +296,7 @@ export function School360Page({
   }, [load]);
 
   const loadMembers = useCallback(async () => {
-    if (!schoolId) {
+    if (!schoolId || !hasSchoolAccess) {
       setStaffResult(emptyMemberPage(memberPageSize));
       setMemberError(null);
       return;
@@ -306,7 +310,7 @@ export function School360Page({
     } catch (err: unknown) {
       setMemberError(errorText(err));
     }
-  }, [schoolId, staffPage, memberPageSize]);
+  }, [schoolId, hasSchoolAccess, staffPage, memberPageSize]);
 
   useEffect(() => {
     setStaffPage(1);
@@ -508,11 +512,14 @@ export function School360Page({
       ) : loading && !profile ? (
         <LoadingState label="جارٍ تحميل الملف..." />
       ) : profile ? (
-        <Tabs value={activeTab} onValueChange={setActiveTab}>
+        <Tabs
+          value={!hasSchoolAccess && (activeTab === 'staff' || activeTab === 'members') ? 'overview' : activeTab}
+          onValueChange={setActiveTab}
+        >
           <TabsList>
             <TabsTrigger value="overview">نظرة عامة</TabsTrigger>
-            <TabsTrigger value="staff">الفريق المدرسي</TabsTrigger>
-            <TabsTrigger value="members">الطلاب والصفوف</TabsTrigger>
+            {hasSchoolAccess && <TabsTrigger value="staff">الفريق المدرسي</TabsTrigger>}
+            {hasSchoolAccess && <TabsTrigger value="members">الطلاب والصفوف</TabsTrigger>}
             <TabsTrigger value="course-runs">المجموعات التدريبية</TabsTrigger>
             <TabsTrigger value="licenses">التراخيص وإسناد الدورات</TabsTrigger>
             <TabsTrigger value="billing">الفوترة</TabsTrigger>
@@ -690,12 +697,12 @@ export function School360Page({
             <Card
               title="آخر الإسنادات"
               subtitle="أحدث 50 إسناداً. للتعديل، اختر «إدارة الإسنادات»."
-              actions={
+              actions={hasSchoolAccess ? (
                 <Button type="button" size="sm" variant="outline" onClick={openAssignmentsManager}>
                   <Settings2 className="size-4" aria-hidden />
                   إدارة الإسنادات
                 </Button>
-              }
+              ) : undefined}
             >
               {profile.assignments.length === 0 ? (
                 <Empty>لا توجد إسنادات.</Empty>

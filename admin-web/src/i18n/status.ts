@@ -61,6 +61,13 @@ const REGISTRY = {
     ACTIVE: { label: 'نشط', tone: 'success', icon: CheckCircle2 },
     INACTIVE: { label: 'غير نشط', tone: 'neutral', icon: Ban },
   },
+  contract: {
+    DRAFT: { label: 'مسودة', tone: 'neutral', icon: Clock3 },
+    APPROVED: { label: 'معتمد', tone: 'info', icon: CheckCircle2 },
+    ACTIVE: { label: 'ساري', tone: 'success', icon: CheckCircle2 },
+    EXPIRED: { label: 'منتهي', tone: 'warning', icon: AlertCircle },
+    TERMINATED: { label: 'منهي', tone: 'danger', icon: AlertCircle },
+  },
   license: {
     ACTIVE: { label: 'ساري', tone: 'success', icon: CheckCircle2 },
     PENDING: { label: 'قيد الانتظار', tone: 'warning', icon: Clock3 },

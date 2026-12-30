@@ -282,6 +282,13 @@ export async function changeContractStatus(
     }
 
     await tx.contract.update({ where: { id }, data });
+    if (input.status === ContractStatus.TERMINATED) {
+      const ended = await tx.license.updateMany({
+        where: { contractId: id, status: { not: LicenseStatus.EXPIRED } },
+        data: { status: LicenseStatus.EXPIRED, expiresAt: new Date() },
+      });
+      metadata.licensesEnded = ended.count;
+    }
     await writeAudit(tx, {
       actorId,
       action: 'CONTRACT_STATUS_CHANGED',
