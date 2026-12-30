@@ -2,6 +2,7 @@ import type { Request, RequestHandler } from 'express';
 import { Router } from 'express';
 import { z } from 'zod';
 import { requireAuth, requireCustomer, requirePlatformPermission } from '../../middleware/auth.js';
+import { withSystem } from '../../db.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import type { CustomerAuthContext } from '../../types/auth.js';
@@ -94,8 +95,19 @@ catalogRouter.get(
 // Customer orders (buyer session; ownership enforced in the services).
 const customerOrdersRouter = Router();
 customerOrdersRouter.use(individualsEnabledGuard, requireCustomer);
+const requireVerifiedEmail = asyncHandler(async (req, _res, next) => {
+  const row = await withSystem((tx) =>
+    tx.directCustomer.findUnique({
+      where: { id: customer(req).customerId },
+      select: { emailVerifiedAt: true },
+    }),
+  );
+  if (!row?.emailVerifiedAt) throw forbidden('يجب تأكيد البريد الإلكتروني قبل إنشاء طلب');
+  next();
+});
 customerOrdersRouter.post(
   '/',
+  requireVerifiedEmail,
   validate(createDirectOrderSchema),
   asyncHandler(async (req, res) => {
     res.status(201).json(await createDirectOrder(customer(req).customerId, req.body));
@@ -103,6 +115,7 @@ customerOrdersRouter.post(
 );
 customerOrdersRouter.post(
   '/renewal',
+  requireVerifiedEmail,
   validate(createRenewalOrderSchema),
   asyncHandler(async (req, res) => {
     res.status(201).json(await createRenewalOrder(customer(req).customerId, req.body));
