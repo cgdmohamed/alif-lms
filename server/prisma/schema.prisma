@@ -819,6 +819,8 @@ model Submission {
   fileKey     String?
   fileName    String?
   status      SubmissionStatus @default(SUBMITTED)
+  /// Handed in after the lesson's due date; fixed at hand-in time.
+  isLate      Boolean          @default(false)
   points      Int?
   feedback    String?          @db.Text
   gradedById  String?          @db.Uuid

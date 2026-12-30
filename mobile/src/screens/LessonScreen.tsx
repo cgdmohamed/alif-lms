@@ -912,66 +912,75 @@ export function LessonScreen({
                 {submission?.fileName ? (
                   <Text style={styles.tiny}>الملف: {submission.fileName}</Text>
                 ) : null}
+                {submission?.isLate ? (
+                  <Text style={styles.tiny}>سُلِّم بعد الموعد</Text>
+                ) : null}
 
-                {lesson.submissionType !== 'FILE' ? (
-                  <LabeledInput
-                    ref={inputRef}
-                    label="نص التسليم"
-                    style={localStyles.assignmentInput}
-                    multiline
-                    placeholder="اكتب إجابتك هنا"
-                    placeholderTextColor={colors.muted}
-                    accessibilityLabel="نص التسليم"
-                    returnKeyType="done"
-                    blurOnSubmit
-                    value={submissionText}
-                    onChangeText={(value) => {
-                      setSubmissionText(value);
-                      setSuccess('');
-                    }}
-                    onFocus={scrollFocusedFieldIntoView}
-                  />
-                ) : null}
-                {lesson.submissionType !== 'TEXT' ? (
+                {/* A graded hand-in is final until the teacher returns it. */}
+                {submission?.status === 'GRADED' ? null : (
                   <>
-                    <AppButton
-                      label="اختر ملفاً"
-                      variant="secondary"
-                      icon="attach"
-                      hint="PDF أو Word أو نص أو صورة أو ZIP"
-                      onPress={() => void pickFile()}
-                    />
-                    {submissionFile ? (
-                      <View
-                        style={localStyles.fileChip}
-                        accessible
-                        accessibilityLabel={`الملف المختار: ${submissionFile.name}`}
-                      >
-                        <Icon name="document" size={18} color={colors.primary} />
-                        <View style={localStyles.fileCopy}>
-                          <Text style={styles.text} numberOfLines={1}>
-                            {submissionFile.name}
-                          </Text>
-                          <Text style={styles.tiny}>{formatAttachmentSize(submissionFile.size)}</Text>
-                        </View>
-                        <IconButton
-                          icon="close"
-                          label="إزالة الملف المختار"
-                          tone="danger"
-                          onPress={() => setSubmissionFile(null)}
-                        />
-                      </View>
+
+                    {lesson.submissionType !== 'FILE' ? (
+                      <LabeledInput
+                        ref={inputRef}
+                        label="نص التسليم"
+                        style={localStyles.assignmentInput}
+                        multiline
+                        placeholder="اكتب إجابتك هنا"
+                        placeholderTextColor={colors.muted}
+                        accessibilityLabel="نص التسليم"
+                        returnKeyType="done"
+                        blurOnSubmit
+                        value={submissionText}
+                        onChangeText={(value) => {
+                          setSubmissionText(value);
+                          setSuccess('');
+                        }}
+                        onFocus={scrollFocusedFieldIntoView}
+                      />
                     ) : null}
+                    {lesson.submissionType !== 'TEXT' ? (
+                      <>
+                        <AppButton
+                          label="اختر ملفاً"
+                          variant="secondary"
+                          icon="attach"
+                          hint="PDF أو Word أو نص أو صورة أو ZIP"
+                          onPress={() => void pickFile()}
+                        />
+                        {submissionFile ? (
+                          <View
+                            style={localStyles.fileChip}
+                            accessible
+                            accessibilityLabel={`الملف المختار: ${submissionFile.name}`}
+                          >
+                            <Icon name="document" size={18} color={colors.primary} />
+                            <View style={localStyles.fileCopy}>
+                              <Text style={styles.text} numberOfLines={1}>
+                                {submissionFile.name}
+                              </Text>
+                              <Text style={styles.tiny}>{formatAttachmentSize(submissionFile.size)}</Text>
+                            </View>
+                            <IconButton
+                              icon="close"
+                              label="إزالة الملف المختار"
+                              tone="danger"
+                              onPress={() => setSubmissionFile(null)}
+                            />
+                          </View>
+                        ) : null}
+                      </>
+                    ) : null}
+                    <AppButton
+                      label={submission ? 'تحديث التسليم' : 'إرسال التسليم'}
+                      icon="send"
+                      busy={submitting}
+                      disabled={!hasSubmission}
+                      hint={!hasSubmission ? 'اكتب إجابة أو اختر ملفاً أولاً' : undefined}
+                      onPress={() => void submitAssignment()}
+                    />
                   </>
-                ) : null}
-                <AppButton
-                  label={submission ? 'تحديث التسليم' : 'إرسال التسليم'}
-                  icon="send"
-                  busy={submitting}
-                  disabled={!hasSubmission}
-                  hint={!hasSubmission ? 'اكتب إجابة أو اختر ملفاً أولاً' : undefined}
-                  onPress={() => void submitAssignment()}
-                />
+                )}
               </ContentSection>
             ) : null}
           </>

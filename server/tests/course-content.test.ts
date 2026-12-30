@@ -419,6 +419,41 @@ describe('assignment submissions', () => {
     expect(mine.body.points).toBe(8);
   });
 
+  it('keeps a grade until the teacher returns the work, and marks late hand-ins', async () => {
+    const send = (text: string) =>
+      request(app)
+        .post(`/api/v1/library/lessons/${assignmentId}/submissions`)
+        .set('Authorization', `Bearer ${studentToken}`)
+        .field('text', text);
+    const mine = () =>
+      request(app)
+        .get(`/api/v1/library/lessons/${assignmentId}/submissions/me`)
+        .set('Authorization', `Bearer ${studentToken}`);
+    const setDue = (dueAt: Date | null) =>
+      withSystem((tx) => tx.lesson.update({ where: { id: assignmentId }, data: { dueAt } }));
+
+    expect((await send('replacement')).status).toBe(409);
+    const kept = await mine();
+    expect(kept.body.points).toBe(8);
+    expect(kept.body.isLate).toBe(false);
+
+    const returned = await request(app)
+      .patch(`/api/v1/library/submissions/${kept.body.id}/grade`)
+      .set('Authorization', `Bearer ${teacherToken}`)
+      .send({ points: 8, status: 'RETURNED' });
+    expect(returned.status).toBe(200);
+
+    await setDue(new Date(Date.now() - 60_000));
+    const late = await send('after the due date');
+    expect(late.status).toBe(201);
+    expect(late.body.isLate).toBe(true);
+    expect(late.body.status).toBe('SUBMITTED');
+
+    await setDue(new Date(Date.now() + 86_400_000));
+    expect((await send('before the due date')).body.isLate).toBe(false);
+    await setDue(null);
+  });
+
   it('accepts file hand-ins and protects downloads', async () => {
     const submitted = await request(app)
       .post(`/api/v1/library/lessons/${assignmentId}/submissions`)
