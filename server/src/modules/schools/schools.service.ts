@@ -119,18 +119,28 @@ export async function setSchoolStatus(
       where: { id: schoolId },
       data: { status: input.status },
     });
+    // Students and teachers are signed out; reactivating lets them sign in again.
+    const sessions: string[] = [];
+    if (input.status !== SchoolStatus.ACTIVE) {
+      const shutOut = await tx.schoolMembership.findMany({
+        where: { schoolId, role: { not: MembershipRole.SCHOOL_ADMIN }, user: { globalRole: 'NONE' } },
+        select: { userId: true },
+      });
+      for (const { userId } of shutOut) sessions.push(...(await revokeUserSessions(tx, userId)));
+    }
     await writeAudit(tx, {
       actorId,
       action: 'SCHOOL_STATUS_CHANGED',
       targetType: 'School',
       targetId: schoolId,
       schoolId,
-      metadata: { from: existing.status, to: input.status, reason: input.reason },
+      metadata: { from: existing.status, to: input.status, reason: input.reason, sessionsEnded: sessions.length },
     });
-    return updated;
+    return { updated, sessions };
   });
+  for (const sessionId of school.sessions) realtime.closeSession(sessionId);
   await notifySchoolUpdated(schoolId, ['status'], actorId).catch(() => undefined);
-  return school;
+  return school.updated;
 }
 
 export function listSchools(paging: Pagination) {

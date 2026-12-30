@@ -8,6 +8,7 @@ import {
   verifyCustomerAccessToken,
   type CustomerAccessTokenPayload,
 } from '../utils/jwt.js';
+import { isBlockedBySchool } from '../utils/school-access.js';
 import { isIndividualsEnabled } from '../modules/individuals/individuals.constants.js';
 import {
   hasPlatformPermission,
@@ -66,7 +67,7 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       const membership = auth.schoolId
         ? await tx.schoolMembership.findFirst({
             where: { userId: auth.userId, schoolId: auth.schoolId, status: 'ACTIVE' },
-            select: { role: true, school: { select: { isDirectTenant: true } } },
+            select: { role: true, school: { select: { isDirectTenant: true, status: true } } },
           })
         : null;
       return { user, session, membership };
@@ -87,7 +88,11 @@ export const requireAuth: RequestHandler = async (req, _res, next) => {
       next();
       return;
     }
-    if (state.membership) {
+    if (state.membership && isBlockedBySchool(state.membership) && auth.globalRole === 'NONE') {
+      next(unauthorized('المدرسة موقوفة حالياً'));
+      return;
+    }
+    if (state.membership && !isBlockedBySchool(state.membership)) {
       auth.schoolRole = state.membership.role;
       // Runtime-only flag (never signed): drives the D11 restrictive policies
       // and the direct-tenant branches in discovery and playback.

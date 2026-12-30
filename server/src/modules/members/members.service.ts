@@ -473,6 +473,8 @@ export async function regenerateStudentCode(
       where: { id: membership.id },
       data: { studentCode },
     });
+    // Whoever signed in with the old code must not stay signed in.
+    const sessions = await revokeUserSessions(tx, membership.userId);
 
     await writeAudit(tx, {
       actorId,
@@ -480,11 +482,12 @@ export async function regenerateStudentCode(
       targetType: 'SchoolMembership',
       targetId: membership.id,
       schoolId,
-      metadata: {},
+      metadata: { sessionsEnded: sessions.length },
     });
 
-    return { studentCode, membershipId: membership.id };
+    return { studentCode, membershipId: membership.id, sessions };
   });
+  for (const sessionId of result.sessions) realtime.closeSession(sessionId);
   await notifyStudentCodeRegenerated(result.membershipId, actorId).catch(() => undefined);
   return { studentCode: result.studentCode };
 }

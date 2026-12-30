@@ -260,6 +260,8 @@ export async function assertCourseContentAccess(
     if (await isLibraryStaff(tx, ctx.userId)) return;
     throw forbidden('لا توجد صلاحية لمحتوى هذه الدورة');
   }
+  const school = await tx.school.findUnique({ where: { id: ctx.schoolId }, select: { status: true } });
+  if (school && school.status !== 'ACTIVE') throw forbidden('المدرسة موقوفة حالياً');
   const access = await evaluateCourseAccess(tx, {
     schoolId: ctx.schoolId,
     courseId,
