@@ -909,6 +909,10 @@ export function LessonScreen({
                 {submission?.feedback ? (
                   <Text style={styles.text}>ملاحظة المعلم: {submission.feedback}</Text>
                 ) : null}
+                {/* The form is gone once graded, so show the answer the grade refers to. */}
+                {submission?.status === 'GRADED' && submission.text ? (
+                  <Text style={styles.text} selectable>إجابتك: {submission.text}</Text>
+                ) : null}
                 {submission?.fileName ? (
                   <Text style={styles.tiny}>الملف: {submission.fileName}</Text>
                 ) : null}
