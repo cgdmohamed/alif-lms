@@ -52,6 +52,7 @@ export function LoginScreen() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [resetNotice, setResetNotice] = useState<string | null>(null);
   const [pickerVisible, setPickerVisible] = useState(false);
   const [pendingCustomerSession, setPendingCustomerSession] = useState<Session | null>(null);
   const [pendingProfiles, setPendingProfiles] = useState<LearnerProfileOption[]>([]);
@@ -69,6 +70,30 @@ export function LoginScreen() {
       } else {
         await submitIndividual();
       }
+    } catch (err) {
+      setError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** The reset link opens on the website; the reply never says whether the account exists. */
+  const requestPasswordReset = async () => {
+    if (busy) return;
+    setError(null);
+    setResetNotice(null);
+    if (email.trim().length <= 3) {
+      setResetNotice('اكتب بريدك الإلكتروني أولاً.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/storefront/auth/forgot-password', {
+        method: 'POST',
+        body: { email: email.trim().toLowerCase() },
+        auth: false,
+      });
+      setResetNotice('إذا كان البريد مسجّلاً فستصلك رسالة لتعيين كلمة المرور.');
     } catch (err) {
       setError(err);
     } finally {
@@ -169,6 +194,7 @@ export function LoginScreen() {
                 onChange={(next) => {
                   setMode(next);
                   setError(null);
+                  setResetNotice(null);
                 }}
                 accessibilityLabel="طريقة تسجيل الدخول"
                 style={localStyles.modeSwitch}
@@ -203,6 +229,7 @@ export function LoginScreen() {
                     onChangeText={(next) => {
                       setEmail(next);
                       setError(null);
+                      setResetNotice(null);
                     }}
                     autoCapitalize="none"
                     autoComplete="email"
@@ -232,6 +259,15 @@ export function LoginScreen() {
                 <Text style={localStyles.helper}>
                   سجّل الدخول بحسابك الذي اشتريت به، ثم اختر ملف التعلم.
                 </Text>
+                <AppButton
+                  label="نسيت كلمة المرور؟"
+                  variant="quiet"
+                  onPress={() => void requestPasswordReset()}
+                  disabled={busy}
+                />
+                {resetNotice ? (
+                  <Text style={localStyles.helper} accessibilityLiveRegion="polite">{resetNotice}</Text>
+                ) : null}
               </>
             )}
 
