@@ -1,0 +1,81 @@
+name: Server and web checks
+on:
+  pull_request:
+    paths:
+      - 'server/**'
+      - 'admin-web/**'
+      - 'shared/activities/**'
+      - '.github/workflows/server-web.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: alif
+          POSTGRES_PASSWORD: alif
+          POSTGRES_DB: alif_platform_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U alif -d alif_platform_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://alif:alif@localhost:5432/alif_platform_test?schema=public
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            shared/activities/package-lock.json
+            server/package-lock.json
+      # The recording media tests run the real ffmpeg and ffprobe.
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      # The API connects as a restricted role that migrations grant access to.
+      - run: psql "postgresql://alif:alif@localhost:5432/alif_platform_test" -v ON_ERROR_STOP=1 -c "CREATE ROLE alif_app LOGIN PASSWORD 'alif_app' NOSUPERUSER NOBYPASSRLS"
+      - run: npm ci
+        working-directory: shared/activities
+      - run: npm run build
+        working-directory: shared/activities
+      - run: npm ci
+        working-directory: server
+      - run: npx prisma generate
+        working-directory: server
+      - run: npx prisma migrate deploy
+        working-directory: server
+      - run: npm run typecheck
+        working-directory: server
+      - run: npm test
+        working-directory: server
+
+  admin-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: |
+            shared/activities/package-lock.json
+            admin-web/package-lock.json
+      - run: npm ci
+        working-directory: shared/activities
+      - run: npm run build
+        working-directory: shared/activities
+      - run: npm ci
+        working-directory: admin-web
+      - run: npm run typecheck
+        working-directory: admin-web
+      - run: npm run build
+        working-directory: admin-web

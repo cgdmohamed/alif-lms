@@ -70,7 +70,7 @@ export function AuditLogsPage() {
         .catch((err: unknown) => {
           if (id !== requestId.current) return;
           setResult(EMPTY);
-          setError(err instanceof Error ? err.message : 'تعذر تحميل سجل التدقيق');
+          setError(err instanceof Error ? err.message : 'تعذّر تحميل سجل إجراءات الإدارة.');
         })
         .finally(() => {
           if (id === requestId.current) setLoading(false);
@@ -94,7 +94,7 @@ export function AuditLogsPage() {
   return (
     <div className="page-stack">
       <PageHeader
-        title="سجل التدقيق"
+        title="سجل إجراءات الإدارة"
         description={
           isOwner
             ? 'جميع الإجراءات المسجلة على مستوى المنصة.'
@@ -124,7 +124,7 @@ export function AuditLogsPage() {
               onChange={(e) => setTargetType(e.target.value)}
             />
           </Field>
-          <Field label="معرف الفاعل">
+          <Field label="معرّف المستخدم">
             <Input
               dir="ltr"
               placeholder="User ID"
@@ -132,7 +132,7 @@ export function AuditLogsPage() {
               onChange={(e) => setActorId(e.target.value)}
             />
           </Field>
-          <Field label="معرف الهدف">
+          <Field label="معرّف السجل">
             <Input
               dir="ltr"
               placeholder="Target ID"

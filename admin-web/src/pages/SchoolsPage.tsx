@@ -122,12 +122,12 @@ export function SchoolsPage({
     <div className="page-stack">
       <PageHeader
         title="المدارس"
-        description="كل مدرسة مستأجر مستقل بصلاحيات ومستخدمين منفصلين."
+        description="إدارة المدارس وحساباتها وصلاحياتها."
         actions={
           <div className="row">
             <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
               <Download className="size-4" aria-hidden />
-              تصدير CSV
+              تصدير جميع المدارس (CSV)
             </Button>
             {isOwner && (
               <Button type="button" onClick={() => setShowForm(true)}>
@@ -213,7 +213,7 @@ export function SchoolsPage({
             <Field label="اسم المدرسة">
               <Input required minLength={2} value={form.name} onChange={(e) => set('name', e.target.value)} />
             </Field>
-            <Field label="كود المدرسة" hint="حروف أو أرقام أو _ أو - فقط">
+            <Field label="رمز المدرسة" hint="حروف أو أرقام أو _ أو - فقط">
               <Input
                 required
                 dir="ltr"
@@ -228,7 +228,7 @@ export function SchoolsPage({
             <Field label="العنوان (اختياري)">
               <Input value={form.address} onChange={(e) => set('address', e.target.value)} />
             </Field>
-            <Field label="نمط تسليم اللقاءات" hint="يمكن تعديله لاحقاً من صفحة المدرسة" className="md:col-span-2">
+            <Field label="طريقة تقديم اللقاءات" className="md:col-span-2">
               <SegmentedToggle
                 value={form.liveDeliveryMode}
                 onChange={(value) => set('liveDeliveryMode', value as LiveDeliveryMode)}

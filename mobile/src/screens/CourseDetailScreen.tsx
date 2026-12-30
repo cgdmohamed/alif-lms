@@ -43,6 +43,8 @@ export function CourseDetailScreen({
 }) {
   const { me, session } = useAuth();
   const r = useResponsive();
+  // Individual learners carry schoolRole STUDENT through the compatibility
+  // tenant; isLearner covers both school students and individual learners.
   const isStudent = (me?.schoolRole ?? session?.user.schoolRole) === 'STUDENT';
   const [detail, setDetail] = useState<CourseDetail | null>(null);
   const [allowed, setAllowed] = useState(true);
@@ -63,7 +65,9 @@ export function CourseDetailScreen({
         const course = await api<CourseDetail>(`/library/courses/${courseId}`);
         setDetail(course);
         onTitleChange?.(course.title);
-        if (me?.globalRole === 'PLATFORM_OWNER' || !me?.schoolId) {
+        // Individual learners always check billing/access like school students;
+        // the old `!me?.schoolId` bypass is closed (plan F10 fix).
+        if (me?.globalRole === 'PLATFORM_OWNER') {
           setAllowed(true);
         } else {
           const access = await api<CourseAccess>(`/billing/access/${courseId}`);

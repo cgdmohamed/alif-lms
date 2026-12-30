@@ -129,6 +129,7 @@ export function CourseRunsPage({
   const { me, session } = useAuth();
   const isOwner =
     me?.globalRole === 'PLATFORM_OWNER' || session?.user.globalRole === 'PLATFORM_OWNER';
+  const canAssignCourse = isOwner || (session?.user.schoolId === schoolId && session?.user.schoolRole === 'SCHOOL_ADMIN');
   const canManage =
     isOwner ||
     Boolean(me?.permissions?.includes('SCHOOL_MANAGE')) ||
@@ -378,6 +379,22 @@ export function CourseRunsPage({
     }
   };
 
+  const assignGroupCourse = async () => {
+    if (!detail || busy || !canAssignCourse) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const { assigned } = await courseRunsApi.assignCourse(schoolId, detail.id);
+      setNotice(assigned ? `تم إسناد الدورة إلى ${assigned} طالب.` : 'لا يوجد طلاب بحاجة إلى إسناد.');
+      await refreshDetail();
+      onChanged?.();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const addMembers = async () => {
     if (!detail || (pendingClassIds.length === 0 && pendingStudentIds.length === 0)) return;
     setBusy(true);
@@ -456,7 +473,7 @@ export function CourseRunsPage({
   const content = (
     <PageSection
       title="المجموعات التدريبية"
-      description="تجميد عضوية الطلاب وربط المحاضرين واللقاءات بمجموعة تدريبية واحدة"
+      description="إدارة الطلاب والمحاضرين واللقاءات في مجموعة واحدة."
       actions={
         canManage ? (
           <Button type="button" size="sm" onClick={openCreate}>
@@ -722,7 +739,7 @@ export function CourseRunsPage({
                     }
                   />
                 </div>
-                <Field label="إضافة طلاب مباشرة" hint="تُسجَّل العضوية تلقائياً عند الإنشاء ولا تتغير مع تنقّل الصفوف لاحقاً">
+                <Field label="إضافة طلاب مباشرة" hint="يبقى الطالب في المجموعة إذا انتقل إلى صف آخر.">
                   <SearchableSelect
                     options={studentOptions}
                     value={pickStudent}
@@ -804,8 +821,12 @@ export function CourseRunsPage({
             <div className="mt-5 space-y-4 border-t pt-4">
               <section className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-base font-semibold">الأعضاء المجمدون</h3>
-                  <span className="muted tiny tabular-nums" dir="ltr">{detail.members.length} عضو</span>
+                  <h3 className="text-base font-semibold">طلاب المجموعة</h3>
+                  {canAssignCourse && detail.members.some((member) => member.courseAccess === 'UNASSIGNED') && (
+                    <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void assignGroupCourse()}>
+                      إسناد الدورة للطلاب
+                    </Button>
+                  )}
                 </div>
                 {detail.members.length === 0 ? (
                   <Empty>لا يوجد أعضاء في هذه المجموعة.</Empty>
@@ -815,8 +836,9 @@ export function CourseRunsPage({
                       <TableHeader>
                         <TableRow>
                           <TableHead>الطالب</TableHead>
-                          <TableHead>الصف المصدر</TableHead>
+                          <TableHead>الصف عند الإضافة</TableHead>
                           <TableHead>تاريخ الإضافة</TableHead>
+                          <TableHead>الوصول إلى الدورة</TableHead>
                           <TableHead>إزالة</TableHead>
                         </TableRow>
                       </TableHeader>
@@ -829,6 +851,12 @@ export function CourseRunsPage({
                             </TableCell>
                             <TableCell>{labelFor.classGroup(member.sourceClassGroupId ?? '')}</TableCell>
                             <TableCell>{formatDate(member.joinedAt)}</TableCell>
+                            <TableCell>{{
+                              GRANTED: 'متاح',
+                              UNASSIGNED: 'لم تُسند الدورة',
+                              UNAVAILABLE: 'الترخيص أو المقاعد غير متاحة',
+                              INACTIVE: 'الطالب غير نشط',
+                            }[member.courseAccess]}</TableCell>
                             <TableCell>
                               {canManage && (
                                 <Button
@@ -926,7 +954,7 @@ export function CourseRunsPage({
                       <TableHeader>
                         <TableRow>
                           <TableHead>الاسم</TableHead>
-                          <TableHead>الإيميل</TableHead>
+                          <TableHead>البريد الإلكتروني</TableHead>
                           <TableHead>تاريخ الإضافة</TableHead>
                           <TableHead>إزالة</TableHead>
                         </TableRow>

@@ -254,6 +254,34 @@ enum PushPlatform {
   ANDROID
 }
 
+/// Origin of an individual learner's course entitlement (unified plan PR-2).
+enum EntitlementSource {
+  ORDER
+  MANUAL
+}
+
+/// Cash is the payment method for sales; GIFT marks zero-value stakeholder gifts.
+/// Moyasar joins additively in PR-8.
+enum DirectPaymentMethod {
+  CASH
+  GIFT
+}
+
+enum DirectOrderKind {
+  PURCHASE
+  RENEWAL
+  GIFT
+}
+
+enum DirectOrderStatus {
+  DRAFT
+  PENDING_PAYMENT
+  PAID
+  CANCELLED
+  REFUNDED
+  REVOKED
+}
+
 // ---------------------------- Platform -------------------------------------
 
 model User {
@@ -317,7 +345,10 @@ model User {
   ledCourseRuns           CourseRun[]              @relation("CourseRunLeadInstructor")
   courseRunMemberships    CourseRunMember[]        @relation("CourseRunMemberStudent")
   additionalCourseRuns    CourseRunInstructor[]    @relation("CourseRunAdditionalInstructor")
+  /// Compatibility identity owned by a B2C learner profile (unified plan PR-1).
+  learnerProfile          LearnerProfile?         @relation("LearnerProfileUser")
 
+  platformSettings PlatformSetting[] @relation("PlatformSettingUpdatedBy")
   @@index([globalRole, name])
 }
 
@@ -345,10 +376,18 @@ model RefreshToken {
   expiresAt DateTime
   revokedAt DateTime?
   createdAt DateTime  @default(now())
+  /**
+   * Individual (B2C) learner sessions: the profile this session belongs to.
+   * Refresh re-issues the individual context only while ownership still holds;
+   * deleting the profile cascades its sessions away.
+   */
+  learnerProfileId String?   @db.Uuid
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user           User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  learnerProfile LearnerProfile? @relation(fields: [learnerProfileId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+  @@index([learnerProfileId])
 }
 
 model School {
@@ -363,6 +402,12 @@ model School {
   contactEmail             String?
   status                   SchoolStatus     @default(ACTIVE)
   liveDeliveryMode         LiveDeliveryMode @default(BOTH)
+  /**
+   * Marks the platform-owned compatibility tenant for individual (B2C)
+   * learners. Never managed like a real school; holds no codes, licenses,
+   * assignments, or seats (unified plan PR-1).
+   */
+  isDirectTenant           Boolean          @default(false)
   /**
    * Explicit primary admin; replacement happens in one audited transaction.
    */
@@ -502,6 +547,8 @@ model ClassGroup {
 
 model Course {
   id             String          @id @default(uuid()) @db.Uuid
+  /// Unique human-readable URL slug for the public course page.
+  slug           String?         @unique @db.VarChar(255)
   title          String
   description    String?
   /**
@@ -514,6 +561,10 @@ model Course {
   lengthLabel    String          @default("")
   status         CourseStatus    @default(DRAFT)
   createdById    String?         @db.Uuid
+  /// Individuals channel (plan v3.2 PR-3): direct-purchase storefront pricing.
+  directPurchaseEnabled Boolean  @default(false)
+  directPriceHalalas    Int?
+  directPeriodMonths   Int?
   createdAt      DateTime        @default(now())
   updatedAt      DateTime        @updatedAt
 
@@ -528,8 +579,23 @@ model Course {
   categories        CourseCategoryLink[]
   accessRequests    CourseAccessRequest[]
   courseRuns        CourseRun[]
+  /// Individual (B2C) entitlement grants attached to this course (PR-2+).
+  entitlements      CourseEntitlement[]
+  /// Individual (B2C) cash orders for this course (PR-3).
+  directOrders      DirectOrder[]
+  slugHistory       CourseSlug[]
 
   @@index([status, createdAt])
+}
+
+/** Previous course slugs kept as 301/redirect aliases when a title changes. */
+model CourseSlug {
+  slug      String   @id @db.VarChar(255)
+  courseId  String   @db.Uuid
+  course    Course   @relation(fields: [courseId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@index([courseId])
 }
 
 /**
@@ -674,6 +740,7 @@ model Lesson {
   /// Marks a quiz/activity as the PRE or POST measurement of a training run.
   assessmentPhase  AssessmentPhase?
   videoKey         String?
+  publicPreview    Boolean          @default(false)
   durationSeconds  Int?
   instructions     String?          @db.Text
   dueAt            DateTime?
@@ -874,6 +941,7 @@ model License {
   courseId     String        @db.Uuid
   invoiceId    String?       @db.Uuid
   contractId   String?       @db.Uuid
+  complimentary Boolean      @default(false)
   seats        Int
   periodMonths Int           @default(1)
   status       LicenseStatus @default(PENDING)
@@ -1123,6 +1191,7 @@ model LiveSession {
   roomName          String             @unique
   recordingKey      String?
   visibleSchoolIds  Json               @default("[]")
+  visibleToIndividuals Boolean         @default(false)
   createdAt         DateTime           @default(now())
 
   school              School                   @relation(fields: [schoolId], references: [id], onDelete: Cascade)
@@ -1311,15 +1380,22 @@ model LiveModerationAction {
 model AuditLog {
   id         String   @id @default(uuid()) @db.Uuid
   schoolId   String?  @db.Uuid
-  actorId    String   @db.Uuid
+  /**
+   * Staff/student actor. Null for commerce/identity events performed by a
+   * DirectCustomer (unified plan PR-1).
+   */
+  actorId         String?  @db.Uuid
+  /// DirectCustomer actor for commerce/identity events.
+  actorCustomerId String?  @db.Uuid
   action     String
   targetType String
   targetId   String?
   metadata   Json?
   createdAt  DateTime @default(now())
 
-  school School? @relation(fields: [schoolId], references: [id], onDelete: SetNull)
-  actor  User    @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  school        School?         @relation(fields: [schoolId], references: [id], onDelete: SetNull)
+  actor         User?           @relation("AuditActor", fields: [actorId], references: [id], onDelete: Restrict)
+  actorCustomer DirectCustomer? @relation("CommerceActor", fields: [actorCustomerId], references: [id], onDelete: SetNull)
 
   @@index([schoolId, createdAt])
   @@index([actorId, createdAt])
@@ -1429,4 +1505,226 @@ model PushSubscription {
   user User @relation("UserPushSubscriptions", fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, platform])
+}
+
+// ------------------------- Individuals (B2C) ---------------------------------
+// Unified platform PR-1: buyer accounts, learner profiles, customer sessions,
+// and one-time email tokens. Entitlements land in PR-2; commerce in PR-3.
+
+/**
+ * Web/mobile buyer account. Kept strictly separate from the school-scoped
+ * `User` surface; customers authenticate with email/password through their
+ * own endpoints and never log in with student codes.
+ */
+model DirectCustomer {
+  id               String    @id @default(uuid()) @db.Uuid
+  email            String    @unique
+  name             String
+  passwordHash     String
+  /// Created by staff and has no password of its own yet; setup happens by emailed link.
+  needsSetup       Boolean   @default(false)
+  /// Set by the customer asking for deletion; staff act on it manually.
+  deletionRequestedAt DateTime?
+  phone            String?
+  emailVerifiedAt  DateTime?
+  /// Terms + privacy acceptance snapshot at signup.
+  policyVersion    String?
+  policyAcceptedAt DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  learnerProfiles LearnerProfile[]
+  orders          DirectOrder[]
+  refreshTokens   CustomerRefreshToken[]
+  emailTokens     CustomerEmailToken[]
+  auditLogs       AuditLog[]            @relation("CommerceActor")
+}
+
+/** Customer-owned session; mirrors RefreshToken but never links to User. */
+model CustomerRefreshToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  customerId String    @db.Uuid
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+
+  customer DirectCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId])
+}
+
+/**
+ * One-time hashed tokens for email verification and password reset.
+ * Raw tokens exist only inside the emailed links, never in API responses.
+ */
+model CustomerEmailToken {
+  id         String    @id @default(uuid()) @db.Uuid
+  customerId String    @db.Uuid
+  /// VERIFY_EMAIL | RESET_PASSWORD | SET_PASSWORD | CHANGE_EMAIL
+  purpose    String
+  /// CHANGE_EMAIL only: the address the link confirms.
+  newEmail   String?
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  customer DirectCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, purpose])
+}
+
+/**
+ * A customer-owned learner (self-learner or a child). Course consumption
+ * happens through entitlements (PR-2) attached to a lazily created
+ * compatibility `User` inside the virtual school; no student code is ever
+ * issued for this identity.
+ */
+model LearnerProfile {
+  id        String    @id @default(uuid()) @db.Uuid
+  /// Explicit customer-to-learner ownership (parents own many).
+  ownerId   String    @db.Uuid
+  name      String
+  /// Compatibility identity; created on first individual login or grant.
+  userId    String?   @unique @db.Uuid
+  grade     String?   @db.VarChar(50)
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  owner    DirectCustomer @relation(fields: [ownerId], references: [id], onDelete: Restrict)
+  user     User?          @relation("LearnerProfileUser", fields: [userId], references: [id])
+  sessions RefreshToken[]
+  entitlements CourseEntitlement[]
+  orderSeats   DirectOrderSeat[]
+
+  @@index([ownerId])
+}
+
+/**
+ * ONE ROW PER GRANT — purchase (PR-3), renewal, or manual staff grant. Runtime
+ * authorization only requires startsAt <= now < expiresAt AND revokedAt IS
+ * NULL (plan v3.2 §3.4); the scheduler never gates access, and refund
+ * revocation targets rows via sourceSeatId so unrelated grants survive.
+ */
+model CourseEntitlement {
+  id               String            @id @default(uuid()) @db.Uuid
+  /// Stable idempotency key per grant operation (seat:<seatId> | manual:<uuid>).
+  grantKey         String            @unique
+  learnerProfileId String            @db.Uuid
+  courseId         String            @db.Uuid
+  source           EntitlementSource
+  /// ORDER grants: the exact seat of origin — refunds revoke only these rows.
+  sourceSeatId     String?           @unique @db.Uuid
+  /// MANUAL provenance note (actor/reference).
+  sourceRef        String?
+  status           String            @default("ACTIVE") // ACTIVE | REVOKED
+  startsAt         DateTime          @default(now())
+  /// Runtime gate: access requires now() < expiresAt.
+  expiresAt        DateTime
+  grantedAt        DateTime          @default(now())
+  revokedAt        DateTime?
+  revocationReason String?
+
+  learnerProfile LearnerProfile @relation(fields: [learnerProfileId], references: [id], onDelete: Restrict)
+  course         Course         @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  /// The order seat this entitlement was granted for (ORDER grants only).
+  seat           DirectOrderSeat?
+
+  @@index([learnerProfileId, courseId])
+  @@index([expiresAt])
+  @@index([courseId])
+}
+
+/// A buyer's cash order in the individuals channel (plan v3.2 §5). Financial
+/// rows are never hard-deleted: customer/course FKs are RESTRICT.
+model DirectOrder {
+  id                   String              @id @default(uuid()) @db.Uuid
+  /// Human-readable sequential reference: DO-<year>-<seq>.
+  number               String              @unique
+  customerId           String              @db.Uuid
+  courseId             String              @db.Uuid
+  kind                 DirectOrderKind     @default(PURCHASE)
+  /// Seats purchased; invariant: quantity == seats.length (set at creation).
+  quantity             Int
+  unitPriceHalalas     Int
+  vatBasisPoints       Int                 @default(1500)
+  vatAmountHalalas     Int
+  totalHalalas         Int
+  periodMonths         Int
+  paymentMethod         DirectPaymentMethod @default(CASH)
+  status               DirectOrderStatus   @default(PENDING_PAYMENT)
+  /// Cash confirmation details recorded by finance staff.
+  paymentNote          String?             @db.VarChar(500)
+  receiptRef           String?             @db.VarChar(120)
+  paymentConfirmedById String?             @db.Uuid
+  /// Sequential invoice reference: DI-<year>-<seq>, set on first PAID.
+  invoiceNumber        String?             @unique
+  refundedAt           DateTime?
+  refundAmountHalalas  Int?
+  refundReason        String?             @db.VarChar(500)
+  paidAt               DateTime?
+  /// Idempotency marker: confirmation is the only PENDING_PAYMENT → PAID
+  /// transition and provisions exactly once.
+  provisionedAt       DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+
+  customer DirectCustomer    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  course   Course            @relation(fields: [courseId], references: [id], onDelete: Restrict)
+  seats    DirectOrderSeat[]
+
+  @@index([customerId, createdAt])
+  @@index([status, createdAt])
+  @@index([courseId])
+  @@index([createdAt])
+}
+
+/// One row per purchased seat. The entitlement granted at confirmation is
+/// linked here; targeted refunds revoke exactly this seat's grant.
+model DirectOrderSeat {
+  id               String    @id @default(uuid()) @db.Uuid
+  orderId          String    @db.Uuid
+  learnerProfileId String    @db.Uuid
+  /// Set at confirmation: the entitlement granted for this seat.
+  entitlementId    String?   @unique @db.Uuid
+  accessExpiresAt  DateTime
+  createdAt        DateTime  @default(now())
+
+  order          DirectOrder        @relation(fields: [orderId], references: [id], onDelete: Restrict)
+  learnerProfile LearnerProfile     @relation(fields: [learnerProfileId], references: [id], onDelete: Restrict)
+  entitlement    CourseEntitlement? @relation(fields: [entitlementId], references: [id])
+
+  @@index([orderId])
+  @@index([accessExpiresAt])
+}
+
+
+/// Global platform configuration (e.g. public marketing page sections).
+/// Not tenant-scoped: read via withSystem behind platform auth guards.
+model PlatformSetting {
+  key          String   @id @db.VarChar(80)
+  value        Json
+  updatedById  String?  @db.Uuid
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+
+  updatedBy   User?    @relation("PlatformSettingUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
+}
+
+/// Public enquiries are platform-wide and visible only in the owner inbox.
+model MarketingInquiry {
+  id           String   @id @default(uuid()) @db.Uuid
+  audience     String   @db.VarChar(20)
+  name         String   @db.VarChar(120)
+  email        String   @db.VarChar(254)
+  phone        String?  @db.VarChar(40)
+  organization String?  @db.VarChar(160)
+  message      String   @db.VarChar(3000)
+  status       String   @default("NEW") @db.VarChar(20)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([createdAt])
+  @@index([status, createdAt])
 }

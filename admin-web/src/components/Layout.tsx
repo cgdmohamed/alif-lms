@@ -16,6 +16,8 @@ import {
   Radio,
   ReceiptText,
   School,
+  Settings,
+  MessageSquareText,
   ShieldCheck,
   UserPlus,
   UserRound,
@@ -42,7 +44,10 @@ export type TabKey =
   | 'staff'
   | 'instructors'
   | 'audit'
-  | 'reports';
+  | 'reports'
+  | 'direct-individuals'
+  | 'settings'
+  | 'inquiries';
 
 export type NavAction =
   | 'manage-school'
@@ -71,14 +76,19 @@ const TABS: Array<{ key: TabKey; label: string; icon: LucideIcon }> = [
   { key: 'announcements', label: 'الإعلانات', icon: Megaphone },
   { key: 'staff', label: 'فريق المنصة', icon: ShieldCheck },
   { key: 'instructors', label: 'المحاضرون', icon: GraduationCap },
-  { key: 'audit', label: 'سجل التدقيق', icon: ShieldCheck },
+  { key: 'audit', label: 'سجل إجراءات الإدارة', icon: ShieldCheck },
   { key: 'reports', label: 'التقارير', icon: BarChart3 },
+  { key: 'direct-individuals', label: 'الأفراد', icon: UserPlus },
+  { key: 'settings', label: 'الإعدادات العامة', icon: Settings },
+  { key: 'inquiries', label: 'طلبات التواصل', icon: MessageSquareText },
 ];
 
 const NAV_SECTIONS: Array<{ label: string; keys: TabKey[] }> = [
   { label: 'الرئيسية', keys: ['overview'] },
   { label: 'الإدارة', keys: ['schools', 'billing', 'announcements', 'staff', 'instructors', 'audit', 'reports'] },
   { label: 'المحتوى واللقاءات', keys: ['library', 'live'] },
+  { label: 'الأفراد', keys: ['direct-individuals'] },
+  { label: 'النظام', keys: ['inquiries', 'settings'] },
 ];
 
 const ACTION_ITEMS: Record<NavAction, string> = {
@@ -161,6 +171,8 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
   const staffTabs: TabKey[] = canViewStaff(me, session) ? ['staff', 'instructors'] : [];
   const schoolManageTab: TabKey[] = hasPlatformPermission(me, 'SCHOOL_MANAGE') ? ['schools'] : [];
   const financeTab: TabKey[] = hasPlatformPermission(me, 'FINANCE_MANAGE') ? ['billing'] : [];
+  // Individuals workspace: visible to anyone with INDIVIDUALS_READ.
+  const directTabs: TabKey[] = hasPlatformPermission(me, 'INDIVIDUALS_READ') ? ['direct-individuals'] : [];
   // Audit is not a new static permission: only the owner and school admins may
   // read the log, and the server scopes school admins to their own schoolId.
   const auditTab: TabKey[] =
@@ -177,15 +189,18 @@ export function visibleTabs(me: Me | null, session: Session | null): TabKey[] {
       ...staffTabs,
       ...auditTab,
       ...reportsTab,
+      ...directTabs,
+      'inquiries',
+      'settings',
     ];
   }
   // Operations can inspect and manage schools through SCHOOL_MANAGE; the rest
   // of the platform tabs remain owner-only.
   if (globalRole === 'PLATFORM_OPERATIONS') {
-    return ['overview', ...schoolManageTab, ...financeTab, ...staffTabs, ...reportsTab];
+    return ['overview', ...schoolManageTab, ...financeTab, ...staffTabs, ...reportsTab, ...directTabs];
   }
   if (hasPlatformPermission(me, 'FINANCE_MANAGE')) {
-    return ['overview', ...financeTab, ...staffTabs, ...reportsTab];
+    return ['overview', ...financeTab, ...staffTabs, ...reportsTab, ...directTabs];
   }
   if (schoolRole === 'SCHOOL_ADMIN') {
     return [

@@ -28,7 +28,7 @@ export function ChoiceEditor({
         <p className="text-xs text-muted-foreground">
           {hasKey
             ? 'اكتب الخيارات ثم اضغط على الخيار الصحيح — لا حاجة لأرقام أو إعدادات إضافية.'
-            : 'أضف الخيارات التي يمكن للمتعلم اختيارها.'}
+            : 'أضف الخيارات التي يمكن للطالب اختيارها.'}
         </p>
       </div>
       {options.map((option, index) => {

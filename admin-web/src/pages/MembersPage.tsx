@@ -8,34 +8,28 @@ import { useAuth } from '../auth/AuthProvider';
 import type {
   BulkMemberAction,
   BulkMembersResult,
-  ChangeableRole,
   ClassGroup,
   Member,
-  MembershipRole,
   MembershipStatus,
   Paginated,
   PromoteStudentsResult,
-  SetMemberRoleInput,
   SetMemberStatusInput,
 } from '../api/types';
-import { ROLE_LABELS } from '../components/Layout';
 import { AssignmentsPanel } from '../components/AssignmentsPanel';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { StatusBadge } from '../components/StatusBadge';
-import { Badge, Button, ErrorBanner, errorText, Field, FileDropzone, Input, Modal, ModalCancel, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { Badge, Button, ErrorBanner, errorText, Field, Input, Modal, ModalCancel, Pagination, RadioGroup, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow, Textarea } from '../components/ui';
+import { CsvImportDialog, studentCsvFields, type CsvImportResult } from '../components/CsvImportDialog';
 import { PageHeader, PageSection, EmptyState, BusyButton, LoadingState, ErrorState } from '@/components/system';
 
-type ImportResult = { created: number; failed: number; errors: Array<{ line: number; reason: string }>; codes: Array<{ email: string; code: string }> };
+type ImportResult = CsvImportResult & { codes: Array<{ email: string; code: string }> };
 type ClassFilter = { id: string; name: string };
 type BulkActionKind = BulkMemberAction['action'];
 
-const ROLES: MembershipRole[] = ['SCHOOL_ADMIN', 'SCHOOL_TEACHER', 'STUDENT'];
-const CHANGEABLE_ROLES: ChangeableRole[] = ['STUDENT', 'SCHOOL_TEACHER'];
 const BULK_ACTIONS: Array<{ value: BulkActionKind; label: string }> = [
   { value: 'DEACTIVATE', label: 'إيقاف' },
   { value: 'ACTIVATE', label: 'تفعيل' },
   { value: 'SET_CLASS', label: 'نقل إلى صف' },
-  { value: 'SET_ROLE', label: 'تغيير الدور' },
 ];
 
 export function MembersPage({
@@ -43,7 +37,6 @@ export function MembersPage({
   onSchoolChange = () => {},
   onStudentProfile,
   embedded = false,
-  memberRole,
   onChanged,
   initialModal,
   onActionConsumed,
@@ -52,7 +45,6 @@ export function MembersPage({
   onSchoolChange?: (id: string) => void;
   onStudentProfile?: (schoolId: string, membershipId: string) => void;
   embedded?: boolean;
-  memberRole?: MembershipRole;
   onChanged?: () => void;
   initialModal?: 'class' | 'member' | 'import' | null;
   onActionConsumed?: () => void;
@@ -82,17 +74,15 @@ export function MembersPage({
   const [editingClassId, setEditingClassId] = useState<string | null>(null);
   const [pendingClassDeletion, setPendingClassDeletion] = useState<ClassGroup | null>(null);
   const [classForm, setClassForm] = useState({ name: '', grade: '' });
-  const [memberForm, setMemberForm] = useState({ email: '', name: '', role: 'STUDENT' as MembershipRole, password: '', classGroupId: '' });
-  const [csv, setCsv] = useState('');
+  const [memberForm, setMemberForm] = useState({ email: '', name: '', classGroupId: '' });
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
   const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
   const [bulkForm, setBulkForm] = useState<{
     action: BulkActionKind;
     reason: string;
     classGroupId: string;
-    role: ChangeableRole;
     dryRun: boolean;
-  }>({ action: 'DEACTIVATE', reason: '', classGroupId: '', role: 'STUDENT', dryRun: true });
+  }>({ action: 'DEACTIVATE', reason: '', classGroupId: '', dryRun: true });
   const [bulkResult, setBulkResult] = useState<BulkMembersResult | null>(null);
   const [promotionForm, setPromotionForm] = useState({ targetClassGroupId: '', period: '', reason: '' });
   const [promotingClass, setPromotingClass] = useState<ClassGroup | null>(null);
@@ -106,16 +96,13 @@ export function MembersPage({
   const [memberLoadError, setMemberLoadError] = useState<string | null>(null);
   const [classOptionsError, setClassOptionsError] = useState<string | null>(null);
   const [classOptions, setClassOptions] = useState<ClassGroup[]>([]);
-  const [importFile, setImportFile] = useState<File | null>(null);
-  const [pendingMemberAction, setPendingMemberAction] = useState<{ kind: 'status' | 'role' | 'code'; member: Member } | null>(null);
+  const [pendingMemberAction, setPendingMemberAction] = useState<{ kind: 'status' | 'code'; member: Member } | null>(null);
   const request = useRef(0);
   const { dirty, markSaved } = useFormChanges(
-    modal === 'class' ? classForm : modal === 'member' ? memberForm : modal === 'import' ? csv
+    modal === 'class' ? classForm : modal === 'member' ? memberForm
       : modal === 'bulk' ? bulkForm : modal === 'promote' ? promotionForm : classPromotionForm,
     modal ?? (promotingClass ? `class-promotion:${promotingClass.id}` : null),
   );
-  const roleOptions = memberRole ? [memberRole] : ROLES;
-  const effectiveMemberRole = classFilter ? 'STUDENT' : memberRole;
 
   const load = useCallback(() => {
     const current = ++request.current;
@@ -138,7 +125,7 @@ export function MembersPage({
     const classQuery = new URLSearchParams({ page: String(classPage), pageSize: String(classPageSize) });
     if (classSearch) classQuery.set('q', classSearch);
     const memberQuery = new URLSearchParams({ page: String(memberPage), pageSize: String(memberPageSize) });
-    if (effectiveMemberRole) memberQuery.set('role', effectiveMemberRole);
+    memberQuery.set('role', 'STUDENT');
     if (classFilter) memberQuery.set('classGroupId', classFilter.id);
 
     void api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?${classQuery}`)
@@ -162,7 +149,7 @@ export function MembersPage({
     void fetchAllPages<ClassGroup>((page) => api<Paginated<ClassGroup>>(`/schools/${schoolId}/classes?page=${page}&pageSize=100`))
       .then((allClasses) => { if (current === request.current) setClassOptions(allClasses); })
       .catch((err: unknown) => { if (current === request.current) setClassOptionsError(errorText(err)); });
-  }, [schoolId, classPage, classPageSize, classSearch, memberPage, memberPageSize, effectiveMemberRole, classFilter]);
+  }, [schoolId, classPage, classPageSize, classSearch, memberPage, memberPageSize, classFilter]);
 
   useEffect(() => { load(); return () => { ++request.current; }; }, [load]);
 
@@ -172,7 +159,7 @@ export function MembersPage({
     const params = new URLSearchParams();
     if (kind === 'classes' && classSearch) params.set('q', classSearch);
     if (kind === 'members') {
-      if (effectiveMemberRole) params.set('role', effectiveMemberRole);
+      params.set('role', 'STUDENT');
       if (classFilter) params.set('classGroupId', classFilter.id);
     }
     const suffix = params.toString();
@@ -218,9 +205,7 @@ export function MembersPage({
     setBulkResult(null);
     setError(null);
     setClassForm({ name: '', grade: '' });
-    setMemberForm({ email: '', name: '', role: memberRole ?? 'STUDENT', password: '', classGroupId: '' });
-    setCsv('');
-    setImportFile(null);
+    setMemberForm({ email: '', name: '', classGroupId: '' });
   };
 
   const openClassForm = (item?: ClassGroup) => {
@@ -249,7 +234,7 @@ export function MembersPage({
   };
 
   const toggleMemberSelection = (member: Member) => {
-    if (!CHANGEABLE_ROLES.includes(member.role as ChangeableRole)) return;
+    if (member.role !== 'STUDENT') return;
     setSelectedMemberIds((current) =>
       current.includes(member.id)
         ? current.filter((id) => id !== member.id)
@@ -259,7 +244,7 @@ export function MembersPage({
 
   const selectAllChangeable = () => {
     const selectable = memberResult.items
-      .filter((member) => CHANGEABLE_ROLES.includes(member.role as ChangeableRole))
+      .filter((member) => member.role === 'STUDENT')
       .map((member) => member.id);
     setSelectedMemberIds((current) =>
       selectable.every((id) => current.includes(id)) ? [] : selectable,
@@ -271,7 +256,7 @@ export function MembersPage({
 
   const openBulk = () => {
     if (selectedMemberIds.length === 0) {
-      setError('اختر الأعضاء المطلوب تعديلهم أولاً');
+      setError('اختر الطلاب أولاً.');
       return;
     }
     setError(null);
@@ -302,7 +287,7 @@ export function MembersPage({
     const status: MembershipStatus = member.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     const body: SetMemberStatusInput = {
       status,
-      ...(status === 'INACTIVE' ? { reason: 'تغيير من لوحة الأعضاء' } : {}),
+      ...(status === 'INACTIVE' ? { reason: 'تغيير من قائمة الطلاب' } : {}),
     };
     setBusy(true);
     setError(null);
@@ -316,33 +301,6 @@ export function MembersPage({
         status === 'INACTIVE'
           ? `تم إيقاف ${member.user.name} وإنهاء ${result.sessionsEnded} جلسة`
           : `تم تفعيل ${member.user.name}`,
-      );
-      load();
-      onChanged?.();
-      return true;
-    } catch (err) {
-      setError(errorText(err));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const changeMemberRole = async (member: Member): Promise<boolean> => {
-    const role: ChangeableRole = member.role === 'STUDENT' ? 'SCHOOL_TEACHER' : 'STUDENT';
-    const body: SetMemberRoleInput = { role };
-    setBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const result = await api<{ studentCode: string | null; sessionsEnded: number }>(
-        `/schools/${schoolId}/members/${member.id}/role`,
-        { method: 'PATCH', body },
-      );
-      setNotice(
-        result.studentCode
-          ? `تم تحويل ${member.user.name} إلى طالب — رمز الدخول: ${result.studentCode}`
-          : `تم تحويل ${member.user.name} إلى معلم`,
       );
       load();
       onChanged?.();
@@ -379,8 +337,6 @@ export function MembersPage({
               membershipId,
               classGroupId: bulkForm.classGroupId || null,
             };
-          case 'SET_ROLE':
-            return { action: 'SET_ROLE', membershipId, role: bulkForm.role };
         }
       });
       const result = await api<BulkMembersResult>(`/schools/${schoolId}/members/bulk`, {
@@ -503,34 +459,19 @@ export function MembersPage({
         setEditingClassId(null);
         setClassPage(1);
       } else if (modal === 'member') {
-        const created = await api<Member & { generatedPassword?: string }>(`/schools/${schoolId}/members`, {
+        const created = await api<Member>(`/schools/${schoolId}/members`, {
           method: 'POST',
           body: {
             email: memberForm.email,
             name: memberForm.name,
-            role: memberForm.role,
-            ...(memberForm.role !== 'STUDENT' && memberForm.password
-              ? { password: memberForm.password }
-              : {}),
+            role: 'STUDENT',
             ...(memberForm.classGroupId ? { classGroupId: memberForm.classGroupId } : {}),
           },
         });
         setNotice(
-          created.role === 'STUDENT' && created.studentCode
-            ? `تم إنشاء الطالب — رمز الدخول: ${created.studentCode}`
-            : created.generatedPassword
-              ? `تم إنشاء العضو — كلمة المرور: ${created.generatedPassword}`
-              : 'تمت إضافة العضو',
+          created.studentCode ? `تمت إضافة الطالب — رمز الدخول: ${created.studentCode}` : 'تمت إضافة الطالب',
         );
-        setMemberForm({ email: '', name: '', role: 'STUDENT', password: '', classGroupId: '' });
-        setMemberPage(1);
-      } else if (modal === 'import') {
-        const result = await api<ImportResult>(`/schools/${schoolId}/members/import`, {
-          method: 'POST',
-          body: { csv },
-        });
-        setImportResult(result);
-        setNotice(`تم استيراد ${result.created} طالب`);
+        setMemberForm({ email: '', name: '', classGroupId: '' });
         setMemberPage(1);
       }
       closeModal();
@@ -541,12 +482,6 @@ export function MembersPage({
     } finally {
       setBusy(false);
     }
-  };
-
-  const readFile = async (file: File | undefined) => {
-    if (!file) return;
-    try { setCsv(await file.text()); setImportFile(file); }
-    catch { setError('تعذر قراءة الملف. جرّب اختيار الملف مرة أخرى أو لصق المحتوى.'); }
   };
 
   const regenerateCode = async (member: Member): Promise<boolean> => {
@@ -594,8 +529,8 @@ export function MembersPage({
     <div className={embedded ? 'space-y-4' : 'page-stack'}>
       {!embedded && (
         <PageHeader
-          title="الأعضاء والصفوف"
-          description="أضف الطلاب والمعلمين يدوياً أو استوردهم من ملف CSV."
+          title="الطلاب والصفوف"
+          description="أضف الطلاب أو استوردهم من ملف CSV."
         />
       )}
 
@@ -651,7 +586,7 @@ export function MembersPage({
               <div className="row">
                 <Button type="button" variant="outline" onClick={() => void downloadCsv('classes')}>
                   <Download className="size-4" aria-hidden />
-                  تصدير CSV
+                   {classSearch ? 'تصدير الصفوف المطابقة (CSV)' : 'تصدير جميع الصفوف (CSV)'}
                 </Button>
                 {canManage ? (
                   <Button type="button" onClick={() => openClassForm()}>
@@ -771,19 +706,19 @@ export function MembersPage({
           </PageSection>
 
           <PageSection
-            title={effectiveMemberRole === 'STUDENT' ? 'الطلاب' : 'الأعضاء'}
-            description={memberLoading || memberLoadError ? undefined : `${memberResult.total} ${effectiveMemberRole === 'STUDENT' ? 'طالب' : 'عضو'}`}
+            title="الطلاب"
+            description={memberLoading || memberLoadError ? undefined : `${memberResult.total} طالب`}
             actions={
               <div className="row">
                 <Button type="button" variant="outline" onClick={() => void downloadCsv('members')}>
                   <Download className="size-4" aria-hidden />
-                  تصدير CSV
+                   {classFilter ? 'تصدير طلاب الصف (CSV)' : 'تصدير جميع الطلاب (CSV)'}
                 </Button>
                 {canManage ? (
                   <>
                     <Button type="button" onClick={() => setModal('member')}>
                       <Plus className="size-4" aria-hidden />
-                      عضو جديد
+                      إضافة طالب
                     </Button>
                     <Button type="button" variant="outline" onClick={() => setModal('import')}>
                       <Upload className="size-4" aria-hidden />
@@ -818,14 +753,14 @@ export function MembersPage({
             )}
             {canManage && memberResult.items.length > 0 && (
               <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
-                <span className="muted">{selectedMemberIds.length} عضو محدد</span>
+                <span className="muted">{selectedMemberIds.length} طالب محدد</span>
                 <Button type="button" variant="ghost" size="sm" onClick={selectAllChangeable}>
                   تحديد/إلغاء كل الصف الحالي
                 </Button>
               </div>
             )}
-            {memberLoading ? <LoadingState label="جارٍ تحميل الأعضاء..." /> : memberLoadError ? <ErrorState message={memberLoadError} onRetry={load} /> : memberResult.items.length === 0 ? (
-              <EmptyState title="لا يوجد أعضاء لعرضهم." action={canManage ? <Button onClick={() => setModal('member')}>إضافة عضو</Button> : undefined} />
+            {memberLoading ? <LoadingState label="جارٍ تحميل الطلاب..." /> : memberLoadError ? <ErrorState message={memberLoadError} onRetry={load} /> : memberResult.items.length === 0 ? (
+              <EmptyState title="لا يوجد طلاب لعرضهم." action={canManage ? <Button onClick={() => setModal('member')}>إضافة طالب</Button> : undefined} />
             ) : (
               <div className="table-wrap">
                 <Table>
@@ -833,9 +768,8 @@ export function MembersPage({
                     <TableRow>
                       <TableHead><span className="sr-only">تحديد</span></TableHead>
                       <TableHead>الاسم</TableHead>
-                      <TableHead>الإيميل</TableHead>
+                      <TableHead>البريد الإلكتروني</TableHead>
                       <TableHead>رمز الدخول</TableHead>
-                      <TableHead>الدور</TableHead>
                       <TableHead>الصف</TableHead>
                       <TableHead>الحالة</TableHead>
                       <TableHead>إجراءات</TableHead>
@@ -845,7 +779,7 @@ export function MembersPage({
                     {memberResult.items.map((member) => (
                       <TableRow key={member.id}>
                         <TableCell>
-                          {CHANGEABLE_ROLES.includes(member.role as ChangeableRole) && (
+                          {canManage && (
                             <input
                               type="checkbox"
                               className="size-4 accent-primary"
@@ -891,33 +825,19 @@ export function MembersPage({
                             <span className="muted">—</span>
                           )}
                         </TableCell>
-                        <TableCell>{ROLE_LABELS[member.role] ?? member.role}</TableCell>
                         <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
                         <TableCell><StatusBadge status={member.status} domain="member" /></TableCell>
                         <TableCell>
-                          {canManage && CHANGEABLE_ROLES.includes(member.role as ChangeableRole) && (
-                            <div className="row">
-                              {member.role === 'STUDENT' && (
-                                <Button
-                                  type="button"
-                                  variant={member.status === 'ACTIVE' ? 'destructive' : 'default'}
-                                  size="sm"
-                                  disabled={busy}
-                                  onClick={() => setPendingMemberAction({ kind: 'status', member })}
-                                >
-                                  {member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'}
-                                </Button>
-                              )}
-                              <Button
-                                type="button"
-                                variant="ghost"
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => setPendingMemberAction({ kind: 'role', member })}
-                              >
-                                {member.role === 'STUDENT' ? 'تحويل لمعلم' : 'تحويل لطالب'}
-                              </Button>
-                            </div>
+                          {canManage && (
+                            <Button
+                              type="button"
+                              variant={member.status === 'ACTIVE' ? 'destructive' : 'default'}
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => setPendingMemberAction({ kind: 'status', member })}
+                            >
+                              {member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'}
+                            </Button>
                           )}
                         </TableCell>
                       </TableRow>
@@ -960,19 +880,12 @@ export function MembersPage({
       )}
 
       {modal === 'member' && (
-        <Modal title="عضو جديد" onClose={closeModal} dirty={dirty} busy={busy}>
+        <Modal title="إضافة طالب" onClose={closeModal} dirty={dirty} busy={busy}>
           <ErrorBanner error={error} />
           <ErrorBanner error={classOptionsError} onRetry={load} />
           <form className="form-grid" onSubmit={(event) => void submit(event)}>
             <Field label="الاسم"><Input required minLength={2} value={memberForm.name} onChange={(e) => setMemberForm({ ...memberForm, name: e.target.value })} /></Field>
-            <Field label="الإيميل"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
-            <Field label="الدور" className="md:col-span-2">
-              {roleOptions.length === 1 ? <Badge>{ROLE_LABELS[roleOptions[0]]}</Badge> : <RadioGroup
-                cards name="new-member-role" value={memberForm.role}
-                onValueChange={(role) => setMemberForm({ ...memberForm, role })}
-                options={roleOptions.map((role) => ({ value: role, label: ROLE_LABELS[role] }))}
-              />}
-            </Field>
+            <Field label="البريد الإلكتروني"><Input required type="email" dir="ltr" value={memberForm.email} onChange={(e) => setMemberForm({ ...memberForm, email: e.target.value })} /></Field>
             <Field label="الصف">
               <SearchableSelect
                 clearable
@@ -991,15 +904,7 @@ export function MembersPage({
                 }))}
               />
             </Field>
-            {memberForm.role !== 'STUDENT' ? (
-              <Field label="كلمة المرور (اختياري)" hint="تُولَّد تلقائياً وتظهر بعد الإنشاء إن تُركت فارغة">
-                <Input type="password" value={memberForm.password ?? ''} onChange={(e) => setMemberForm({ ...memberForm, password: e.target.value })} />
-              </Field>
-            ) : (
-              <Field label="رمز الدخول" hint="يُولَّد تلقائياً للطالب ويظهر في جدول الأعضاء؛ الإيميل للمراسلة فقط">
-                <span className="text-sm text-muted-foreground">سيُولَّد بعد الحفظ</span>
-              </Field>
-            )}
+            <p className="self-center text-sm text-muted-foreground">يظهر رمز الدخول بعد إضافة الطالب. البريد الإلكتروني للمراسلة فقط.</p>
             <div className="form-actions">
               <ModalCancel disabled={busy} />
               <BusyButton type="submit" busy={busy}>حفظ</BusyButton>
@@ -1009,34 +914,26 @@ export function MembersPage({
       )}
 
       {modal === 'import' && (
-        <Modal title="استيراد طلاب من CSV" onClose={closeModal} wide dirty={dirty} busy={busy}>
-          <ErrorBanner error={error} />
-          <form className="form-grid" onSubmit={(event) => void submit(event)}>
-            <Field label="ملف CSV" className="md:col-span-2" hint="كل سطر: الاسم,الإيميل,اسم الصف (اختياري). تظهر رموز الدخول في جدول الأعضاء بعد الاستيراد.">
-              <FileDropzone
-                label="اختر ملف CSV"
-                hint="ملف CSV بصيغة UTF-8"
-                accept=".csv,text/csv"
-                value={importFile}
-                disabled={busy}
-                onChange={(file) => {
-                  if (file) void readFile(file);
-                  else {
-                    setImportFile(null);
-                    setCsv('');
-                  }
-                }}
-              />
-            </Field>
-            <Field label="أو الصق محتوى الملف" className="md:col-span-2">
-              <Textarea dir="ltr" rows={6} value={csv} onChange={(e) => { setCsv(e.target.value); setImportFile(null); }} placeholder="احمد,ahmad@example.com,أول متوسط" />
-            </Field>
-            <div className="form-actions">
-              <ModalCancel disabled={busy} />
-              <BusyButton type="submit" busy={busy} disabled={!csv.trim()}>استيراد</BusyButton>
-            </div>
-          </form>
-        </Modal>
+        <CsvImportDialog
+          title="استيراد الطلاب"
+          fields={studentCsvFields}
+          sampleName="alif-students-example.csv"
+          sampleRows={[
+            ['أحمد محمد', 'ahmed@example.com', ''],
+            ['سارة علي', 'sara@example.com', ''],
+          ]}
+          description="إذا استوردت عمود الصف، استخدم أسماء الصفوف المسجّلة في المدرسة."
+          endpoint={`/schools/${schoolId}/members/import`}
+          schoolId={schoolId}
+          onClose={closeModal}
+          onImported={(result) => {
+            setImportResult({ ...result, codes: result.codes ?? [] });
+            setNotice(`تم استيراد ${result.created} طالب`);
+            if (memberPage === 1) load();
+            else setMemberPage(1);
+            onChanged?.();
+          }}
+        />
       )}
 
       {modal === 'bulk' && (
@@ -1062,7 +959,7 @@ export function MembersPage({
               </Field>
             )}
             {bulkForm.action === 'SET_CLASS' && (
-              <Field label="الصف الهدف" hint="اتركه فارغاً لإزالة الطالب من صفه الحالي">
+              <Field label="الصف الجديد" hint="اتركه فارغاً لإزالة الطالب من صفه الحالي">
                 <SearchableSelect
                   clearable
                   label="الصف الهدف"
@@ -1076,23 +973,13 @@ export function MembersPage({
                 />
               </Field>
             )}
-            {bulkForm.action === 'SET_ROLE' && (
-              <Field label="الدور الجديد">
-                <RadioGroup
-                  cards name="bulk-member-role"
-                  value={bulkForm.role}
-                  onValueChange={(role) => setBulkForm({ ...bulkForm, role })}
-                  options={CHANGEABLE_ROLES.map((role) => ({ value: role, label: ROLE_LABELS[role] }))}
-                />
-              </Field>
-            )}
             <Field label="طريقة التنفيذ" className="md:col-span-2">
               <RadioGroup
                 cards name="bulk-execution-mode"
                 value={bulkForm.dryRun ? 'yes' : 'no'}
                 onValueChange={(value) => setBulkForm({ ...bulkForm, dryRun: value === 'yes' })}
                 options={[
-                  { value: 'yes', label: 'معاينة فقط', description: 'التحقق من الأعضاء دون تعديل أي بيانات.' },
+                  { value: 'yes', label: 'معاينة فقط', description: 'معاينة تغييرات الطلاب دون حفظها.' },
                   { value: 'no', label: 'تنفيذ التغييرات', description: 'تُطبّق التغييرات عند الضغط على تنفيذ.' },
                 ]}
               />
@@ -1179,13 +1066,11 @@ export function MembersPage({
       <ConfirmDialog
         open={Boolean(pendingMemberAction)}
         onOpenChange={(open) => { if (!open) setPendingMemberAction(null); }}
-        title={pendingMemberAction?.kind === 'code' ? 'تجديد رمز دخول الطالب' : pendingMemberAction?.kind === 'role' ? 'تغيير دور العضو' : 'تغيير حالة الطالب'}
+        title={pendingMemberAction?.kind === 'code' ? 'تجديد رمز دخول الطالب' : 'تغيير حالة الطالب'}
         description={pendingMemberAction
           ? pendingMemberAction.kind === 'code'
             ? `سيُولَّد رمز جديد للطالب «${pendingMemberAction.member.user.name}». سيحل محل رمز الدخول الحالي.`
-            : pendingMemberAction.kind === 'role'
-              ? `سيتغير دور «${pendingMemberAction.member.user.name}» إلى ${ROLE_LABELS[pendingMemberAction.member.role === 'STUDENT' ? 'SCHOOL_TEACHER' : 'STUDENT']}.`
-              : `سيتم ${pendingMemberAction.member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'} «${pendingMemberAction.member.user.name}». الإيقاف ينهي جلسات الدخول الحالية.`
+            : `سيتم ${pendingMemberAction.member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'} «${pendingMemberAction.member.user.name}». الإيقاف ينهي جلسات الدخول الحالية.`
           : undefined}
         busy={busy}
         error={error}
@@ -1194,9 +1079,7 @@ export function MembersPage({
           const { kind, member } = pendingMemberAction;
           const succeeded = kind === 'code'
             ? await regenerateCode(member)
-            : kind === 'role'
-              ? await changeMemberRole(member)
-              : await changeMemberStatus(member);
+            : await changeMemberStatus(member);
           if (succeeded) setPendingMemberAction(null);
         }}
       />

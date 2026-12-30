@@ -136,7 +136,7 @@ export function CourseDetailsPage({
 
           <PageSection
             title="نظرة عامة"
-            description="تظهر هنا بيانات الكتالوج فقط، بينما تُعرض محتويات الدورة بعد منح الترخيص."
+            description="تحتاج المدرسة إلى ترخيص لفتح محتوى الدورة."
           >
             <div className="space-y-4">
               <CourseCover
@@ -184,7 +184,7 @@ export function CourseDetailsPage({
 
           <CourseRecordingsPanel courseId={courseId} onOpenSession={onOpenSession} />
 
-          <PageSection title="حالة الوصول" description="تُحدَّث الحالة بعد مراجعة مدير المنصة للطلب" className="p-3">
+          <PageSection title="حالة طلب الوصول" className="p-3">
             {hasAccess ? (
               <p className="text-sm">مدرستك تملك ترخيصاً فعّالاً لهذه الدورة.</p>
             ) : pending ? (

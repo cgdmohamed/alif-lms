@@ -103,7 +103,7 @@ export function CrosswordEditor({
             <Input
               className="mt-2"
               value={row.clue}
-              placeholder="التلميح الذي يراه المتعلم"
+              placeholder="التلميح الذي يراه الطالب"
               aria-label={`تلميح الكلمة ${index + 1}`}
               onChange={(event) =>
                 setRows((current) =>

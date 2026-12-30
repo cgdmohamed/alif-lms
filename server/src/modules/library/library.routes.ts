@@ -390,6 +390,9 @@ libraryRouter.post(
 /**
  * Course creation is a single multipart request so a course is never saved
  * without its cover and the client never handles the raw storage key.
+ * Multipart bodies arrive as strings — normalize the typed fields before
+ * the zod schema sees them (review fix: booleans and numbers from FormData
+ * are always strings).
  */
 libraryRouter.post(
   '/courses',
@@ -402,7 +405,17 @@ libraryRouter.post(
       if (!MEDIA_KEY_PATTERN.test(file.filename)) {
         throw badRequest('صيغة غلاف الدورة غير مدعومة');
       }
-      const parsed = createCourseSchema.safeParse(req.body);
+      const body = { ...req.body } as Record<string, unknown>;
+      if (body.directPurchaseEnabled !== undefined) {
+        body.directPurchaseEnabled = body.directPurchaseEnabled === 'true' || body.directPurchaseEnabled === true;
+      }
+      if (body.directPriceHalalas !== undefined && typeof body.directPriceHalalas === 'string') {
+        body.directPriceHalalas = Number(body.directPriceHalalas);
+      }
+      if (body.directPeriodMonths !== undefined && typeof body.directPeriodMonths === 'string') {
+        body.directPeriodMonths = Number(body.directPeriodMonths);
+      }
+      const parsed = createCourseSchema.safeParse(body);
       if (!parsed.success) {
         throw badRequest('بيانات غير صحيحة', parsed.error.flatten());
       }

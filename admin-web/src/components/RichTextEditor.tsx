@@ -20,6 +20,8 @@ type Props = {
   onChange: (html: string) => void;
   placeholder?: string;
   disabled?: boolean;
+  'aria-labelledby'?: string;
+  'aria-describedby'?: string;
 };
 
 function ToolButton({
@@ -60,6 +62,8 @@ export function RichTextEditor({
   onChange,
   placeholder = 'اكتب محتوى الدرس هنا...',
   disabled = false,
+  'aria-labelledby': labelledBy,
+  'aria-describedby': describedBy,
 }: Props) {
   const editor = useEditor({
     extensions: [
@@ -76,7 +80,8 @@ export function RichTextEditor({
       attributes: {
         class: 'rich-text-content',
         dir: 'rtl',
-        'aria-label': placeholder,
+        ...(labelledBy ? { 'aria-labelledby': labelledBy } : { 'aria-label': placeholder }),
+        ...(describedBy ? { 'aria-describedby': describedBy } : {}),
       },
     },
     onUpdate: ({ editor: current }) => onChange(current.isEmpty ? '' : current.getHTML()),

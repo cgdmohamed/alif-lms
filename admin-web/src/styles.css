@@ -448,6 +448,45 @@
     @apply float-start h-0 text-muted-foreground pointer-events-none;
   }
 
+  .marketing-rich-text > * + * {
+    margin-block-start: 0.75em;
+  }
+
+  .marketing-rich-text h2, .marketing-rich-text h3 {
+    font-weight: 700;
+    line-height: 1.5;
+  }
+
+  .marketing-rich-text h2 { font-size: 1.25em; }
+  .marketing-rich-text h3 { font-size: 1.1em; }
+  .marketing-rich-text ul { list-style: disc; padding-inline-start: 1.5em; }
+  .marketing-rich-text ol { list-style: decimal; padding-inline-start: 1.5em; }
+  .marketing-rich-text blockquote { border-inline-start: 2px solid currentColor; padding-inline-start: 1em; }
+  .marketing-rich-text a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+
+  @keyframes partner-logo-scroll {
+    to { transform: translateX(-50%); }
+  }
+
+  .partner-marquee {
+    mask-image: linear-gradient(to right, transparent, black 8%, black 92%, transparent);
+  }
+
+  .partner-marquee-track {
+    direction: ltr;
+    animation: partner-logo-scroll 44s linear infinite;
+  }
+
+  .partner-marquee-reverse { animation-direction: reverse; }
+  .partner-marquee:hover .partner-marquee-track,
+  .partner-marquee:focus-within .partner-marquee-track { animation-play-state: paused; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .partner-marquee { overflow-x: auto; mask-image: none; }
+    .partner-marquee-track { animation: none; }
+    .partner-marquee-copy { display: none; }
+  }
+
   .kv-list {
     @apply grid min-w-0 grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-4;
   }

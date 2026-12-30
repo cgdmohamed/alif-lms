@@ -12,9 +12,25 @@ This guide takes you from DNS and credentials to logging in on Android, hosting 
 | LiveKit, Redis, and Egress | Your media host; public signaling at `wss://livekit.aliffuture.com` |
 | Recording storage | A private Amazon S3 bucket |
 | Admin dashboard | A static host, for example `https://admin.aliffuture.com` |
-| Android QA APK | Built by Codemagic; connects to the public API |
+| Android app | Built with Expo (local release build or Codemagic Production APK/AAB); connects to the public API |
 
 You can use one VPS with two stacks if it has capacity for a live class and a recording. Use the existing HTTPS proxy for both hostnames when sharing a VPS. With two VPSs, put Coolify/API/PostgreSQL on one and LiveKit/Redis/Egress on the other; each points to the other's public hostname, and Redis and PostgreSQL stay private. If you already run LiveKit and Egress, reuse them and apply the settings below to that deployment.
+
+### Quick path: one server, one script
+
+`deploy/deploy.sh` deploys the full stack on a single Linux server with Docker Compose: PostgreSQL + migrations + API (the same images as the Coolify path), the admin dashboard as an nginx container, LiveKit + Redis + Egress, and Caddy for automatic HTTPS on the three public hostnames. The script creates `deploy/.env` from [`deploy/.env.prod.example`](deploy/.env.prod.example) with generated secrets, renders the LiveKit webhook and Egress S3 settings into `deploy/runtime/`, builds, starts, and verifies the public endpoints.
+
+Prerequisites: a Linux server with root or sudo — the script checks for Docker with Compose v2, `openssl`, and `curl`, and installs whatever is missing (distro package manager, or Docker's official `get.docker.com` script) before deploying; DNS A records for the API, dashboard, and LiveKit hostnames pointing at the server (DNS-only for LiveKit); firewall open on TCP 80/443/7881 and UDP 50000–60000. Nothing else may use ports 80/443 on the server — if a proxy already runs there (for example Coolify's Traefik), use a clean server or stop it.
+
+```bash
+bash deploy/deploy.sh     # creates deploy/.env with generated secrets, then edit it
+nano deploy/.env          # domains, ACME email, S3 bucket + keys, first owner account
+bash deploy/deploy.sh     # deploys and verifies
+```
+
+Re-running is safe: existing `deploy/.env`, data volumes, and certificates are kept, and only changed images and containers are rebuilt. Prefer a host with ≥4 GB RAM; one room-composite recording needs ~2 GB of headroom. Manual follow-ups remain: apply the bucket CORS rule with `https://<ADMIN_DOMAIN>` as an allowed origin ([`deploy/livekit/s3-cors.example.json`](deploy/livekit/s3-cors.example.json), plus the lifecycle policy), and rebuild the Android APK with `EXPO_PUBLIC_API_URL` pointing at the new API.
+
+The numbered sections below describe the component-by-component alternative (Coolify for the API and a separate media host for LiveKit/Egress).
 
 ### 1. Set up DNS and network access
 
@@ -67,6 +83,8 @@ Run one API replica with this stack and back up `postgres_data` and `api_uploads
 ### 4. Configure and start LiveKit and Egress
 
 For a new media stack, clone the repository on the media host and work in [`deploy/livekit/`](deploy/livekit/). The [Compose file](deploy/livekit/docker-compose.yml) runs LiveKit, Redis, and one Egress worker. A room-composite recording needs dedicated CPU and memory headroom; start by validating one recording at a time.
+
+**Quick path:** run `bash deploy/livekit/deploy.sh` on the media host instead of the manual steps. It installs missing prerequisites (Docker + Compose v2, `openssl`, `curl`), creates `deploy/livekit/.env` from [`deploy/livekit/.env.prod.example`](deploy/livekit/.env.prod.example) with generated LiveKit credentials, renders the webhook URL and the Egress S3 settings into `deploy/livekit/runtime/`, and starts Redis, LiveKit, Egress, and a Caddy container that obtains the certificate for `wss://<LIVEKIT_DOMAIN>` automatically. It refuses to run on a host that already runs the single-server `alif-prod` stack. Afterwards, copy the generated `LIVEKIT_API_KEY`/`LIVEKIT_API_SECRET` pair to the API host's environment (with `LIVEKIT_URL` and the Egress S3 variables) and redeploy the API. Re-running is safe. The manual flow below remains for hosts that already run their own TLS proxy.
 
 ```bash
 cd deploy/livekit
@@ -155,16 +173,27 @@ Build with Node.js 24 from the repository root:
 npm --prefix shared/activities ci
 cd admin-web
 npm ci
-VITE_API_URL=https://api.aliffuture.com/api/v1 npm run build
+VITE_API_URL=https://api.aliffuture.com/api/v1 VITE_SITE_URL=https://admin.aliffuture.com npm run build
 ```
 
-Publish `admin-web/dist/` over HTTPS with a fallback to `index.html` for client routes. Confirm the dashboard origin is in `CORS_ORIGIN`. Sign in with the platform owner account, create a school, publish a course and license it to that school, then create a student access code. Assign an instructor and schedule a live class visible to the school to test live delivery.
+The build prerenders indexable marketing HTML, `robots.txt`, `sitemap.xml`, and `404.html` into `admin-web/dist/`, plus `admin.html` (noindex) and `shell.html` for live-Settings routes. Publish `dist/` over HTTPS using `deploy/admin.nginx.conf`: direct static marketing routes, SPA shells only for `/admin` and `/individuals` (with `X-Robots-Tag: noindex`), and a real HTTP 404 for unknown paths — do **not** fall back every unknown path to `index.html`. Confirm the dashboard origin is in `CORS_ORIGIN`. Sign in with the platform owner account, create a school, publish a course and license it to that school, then create a student access code. Assign an instructor and schedule a live class visible to the school to test live delivery.
 
 ### 7. Build and connect the Android app
 
-Connect the repository in Codemagic, start a new build from `main`, and choose **Android QA (standalone APK, no signing upload)**. Download `app-release.apk` from the build artifacts. This workflow uses Expo's bundled debug key, needs no signing upload or variable group, and runs without Metro. It installs as `com.alif.platform.qa` and connects to the Coolify API above.
+Two ways to get an app that runs without Metro:
 
-Install it on a test device and sign in with the student access code. If you change the public API host, update `EXPO_PUBLIC_API_URL` in [`codemagic.yaml`](codemagic.yaml) and build a new APK. The [Android testing reference](docs/ANDROID_TESTING.md) covers Preview and Production signing and device checks.
+- **Local release APK (quick path, no Codemagic needed):** from `mobile/`, with Node 24 and the Android SDK installed:
+
+  ```bash
+  npm --prefix ../shared/activities ci
+  npm ci
+  EXPO_PUBLIC_API_URL=https://api.aliffuture.com/api/v1 npx expo run:android --variant release
+  ```
+
+  The command prebuilds the native project, builds a release APK signed with the generated debug key, and installs it on the connected device. It installs as `com.alif.platform`, opens directly, and connects to the Coolify API above.
+- **Codemagic Production (signed and managed):** connect this repository in Codemagic, start a new build from `main`, and choose **Android Production (signed APK and AAB)**. Set `EXPO_PUBLIC_API_URL` (HTTPS, `/api/v1`) and `ANDROID_VERSION_CODE` in the `alif_android_production` group and upload the production keystore once; the workflow returns a signed APK for devices and an AAB for Google Play.
+
+Install it on a test device and sign in with the student access code. If you change the public API host, set `EXPO_PUBLIC_API_URL` accordingly when building (`mobile/.env` locally, or the Codemagic production group) and build a new APK. The [Android testing reference](docs/ANDROID_TESTING.md) covers Development (debug/Metro) builds and device checks.
 
 ### 8. Verify the whole setup
 
@@ -182,6 +211,27 @@ Install it on a test device and sign in with the student access code. If you cha
 | Recording appears but does not play | Check the S3 bucket, object key, region, and `GetObject` permission. If only browser playback fails, check S3 CORS and byte-range requests. |
 
 Back up the database and upload volumes, protect your S3 data with a lifecycle policy, and keep a secure copy of deployment secrets. Re-run the live and recording checks after changes to the proxy, LiveKit, Egress, or storage.
+
+### Individuals channel («ألف للأفراد»)
+
+The individuals channel shares the same API, dashboard build, and mobile app — no separate deployment.
+
+**Single-server (`deploy/deploy.sh`):** add the variables below to `deploy/.env` — the compose file (`deploy/docker-compose.prod.yml`) maps them into the API container automatically.
+
+**Coolify:** add each variable in the Coolify application's runtime environment for the `api` service. The Docker container only reads `process.env`; it never mounts `server/.env`.
+
+| Variable | Used for |
+| --- | --- |
+| `INDIVIDUALS_ENABLED` | Channel kill switch (`true`/`false`). When `false`, buyer signup/login and catalog return 403; admin order management stays available. |
+| `PLATFORM_VAT_NUMBER` | Platform VAT number printed on direct-sale invoices and embedded in the ZATCA QR (TLV base64). Without it, invoices generate without the QR. |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_USER` / `SMTP_PASSWORD` / `SMTP_FROM` | Transactional email: buyer email verification, order-paid confirmation with the invoice attached. **SMTP is required for the interactive signup-to-purchase flow** — without it, verification links are captured in-memory (tests only) and cannot be retrieved. See the three local-development options in [`docs/STOREFRONT.md`](docs/STOREFRONT.md#بيئة-التطوير-بدون-smtp). |
+| `STOREFRONT_URL` | Absolute public `http(s)` base URL used in email links (e.g. `https://your-domain`). Required when SMTP is configured; blank falls back to `http://localhost:5173` only for local dev/test. |
+
+- **Staff-assisted onboarding:** Finance staff (`INDIVIDUALS_MANAGE`) can create buyer accounts and learner profiles from the admin workspace (*Individuals → Customer Management*), either one at a time or by CSV import. The system emails the buyer a single-use “set your password / activate your account” link (valid for 48 hours). Staff never set passwords and never mark an email as verified. See [`docs/STOREFRONT.md`](docs/STOREFRONT.md).
+
+Mobile app: add `EXPO_PUBLIC_INDIVIDUAL_AUTH=true` to the build environment to show the «متعلم مستقل» login mode. Without it, the app behaves identically to before.
+
+Full operations guide: [`docs/STOREFRONT.md`](docs/STOREFRONT.md) · Architecture decisions: [`docs/adr/README.md`](docs/adr/README.md)
 
 ## Run locally
 

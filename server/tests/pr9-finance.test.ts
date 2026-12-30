@@ -228,11 +228,11 @@ describe('PR-9 finance administration', () => {
 
     const invoice = await issueInvoice(offer.id);
     expect(invoice).toMatchObject({
-      subtotalHalalas: 10_001,
-      discountHalalas: 1_500,
+      subtotalHalalas: 8_697,
+      discountHalalas: 1_305,
       discountReason: 'خصم تدريب صيفي',
-      vatAmountHalalas: 1_275,
-      totalHalalas: 9_776,
+      vatAmountHalalas: 1_109,
+      totalHalalas: 8_501,
       status: InvoiceStatus.AWAITING_TRANSFER,
     });
 

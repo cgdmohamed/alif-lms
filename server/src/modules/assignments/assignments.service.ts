@@ -5,6 +5,7 @@ import { writeAudit } from '../../utils/audit.js';
 import {
   assertSeatAvailable,
   getSeatUsage,
+  lockSeatSlot,
   type SeatUsage,
 } from '../billing/license-access.service.js';
 import type { CreateAssignmentInput } from './assignments.schemas.js';
@@ -98,6 +99,7 @@ export async function createAssignment(
       select: { id: true },
     });
     if (!course) throw notFound('الدورة غير موجودة');
+    await lockSeatSlot(tx, schoolId, input.courseId);
 
     const targetKey =
       input.target === AssignmentTarget.CLASS

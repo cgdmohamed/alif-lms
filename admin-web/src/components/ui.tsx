@@ -355,7 +355,7 @@ export function SearchableSelect<T extends string>({
         <Popover.Content
           align="start"
           sideOffset={6}
-          className="z-50 w-[var(--radix-popover-trigger-width)] max-w-[calc(100vw-2rem)] rounded-lg border bg-popover p-1 text-popover-foreground shadow-floating outline-none"
+          className="z-50 w-[max(16rem,var(--radix-popover-trigger-width))] max-w-[var(--radix-popover-content-available-width)] rounded-lg border bg-popover p-1 text-popover-foreground shadow-floating outline-none"
         >
           <div className="flex items-center gap-2 px-2 pb-1">
             <Search className="size-4 shrink-0 text-muted-foreground" />
@@ -379,7 +379,7 @@ export function SearchableSelect<T extends string>({
                     ? `${listId}-${activeValue}`
                     : undefined
               }
-              className="h-10 border-0 bg-transparent px-0 shadow-none outline-none focus-visible:border-0 focus-visible:ring-0"
+              className="h-10 min-w-0 border-0 bg-transparent px-0 shadow-none outline-none focus-visible:border-0 focus-visible:ring-0"
             />
           </div>
           <div id={listId} role="listbox" aria-label={label} className="max-h-56 overflow-y-auto">
@@ -405,15 +405,15 @@ export function SearchableSelect<T extends string>({
                     }}
                     onClick={() => choose(option)}
                     className={cn(
-                      'flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 text-start text-sm',
+                      'flex min-h-11 w-full cursor-pointer items-center justify-between gap-2 rounded-md px-3 py-2 text-start text-sm',
                       'focus-visible:bg-accent focus-visible:ring-2 focus-visible:ring-ring',
                       active && 'bg-accent',
                       option.disabled && 'cursor-not-allowed text-muted-foreground',
                     )}
                   >
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    <span className="min-w-0 wrap-anywhere">{option.label}</span>
                     {option.hint && (
-                      <span className="min-w-0 shrink-0 truncate text-xs text-muted-foreground">
+                      <span className="min-w-0 max-w-[45%] shrink-0 text-end text-xs text-muted-foreground wrap-anywhere">
                         {option.hint}
                       </span>
                     )}

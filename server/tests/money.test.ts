@@ -12,13 +12,13 @@ describe('money helpers', () => {
     );
   });
 
-  it('adds 15% VAT and never uses floats', () => {
+  it('takes 15% VAT out of the entered price and never uses floats', () => {
     const totals = invoiceTotals([{ seats: 1, periodMonths: 1, unitPriceHalalas: 10_000 }]);
     expect(totals).toEqual({
-      subtotalHalalas: 10_000,
+      subtotalHalalas: 8_696,
       discountHalalas: 0,
-      vatAmountHalalas: 1_500,
-      totalHalalas: 11_500,
+      vatAmountHalalas: 1_304,
+      totalHalalas: 10_000,
     });
   });
 
@@ -28,9 +28,10 @@ describe('money helpers', () => {
       1500,
       3_333,
     );
-    expect(totals.discountHalalas).toBe(3_333);
-    expect(totals.vatAmountHalalas).toBe(1_000);
-    expect(totals.totalHalalas).toBe(7_668);
+    expect(totals.subtotalHalalas).toBe(8_697);
+    expect(totals.discountHalalas).toBe(2_899);
+    expect(totals.vatAmountHalalas).toBe(870);
+    expect(totals.totalHalalas).toBe(6_668);
   });
 
   it('converts basis points to integer halalas and rejects invalid discounts', () => {

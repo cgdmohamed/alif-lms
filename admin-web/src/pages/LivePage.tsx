@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import { Plus, Settings2 } from 'lucide-react';
-import { api, formatDate, formatTime } from '../api/client';
+import { api, courseRunsApi, formatDate, formatTime } from '../api/client';
+import { fetchAllPages } from '../api/pagination';
 import { canManageLiveSession } from '../api/live';
 import { useAuth } from '../auth/AuthProvider';
 import type { PageActionProps } from '../components/Layout';
 import { useCourseOptions, useSchoolOptions } from '../api/hooks';
-import type { BulkLiveScheduleResult, LiveDeliverySource, LiveSession, Member, Paginated, PlatformInstructor } from '../api/types';
+import type { BulkLiveScheduleResult, CourseRunSummary, LiveDeliverySource, LiveSession, Member, Paginated, PlatformInstructor } from '../api/types';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { dateKey, dayLabel, LiveCalendar, monthTitle } from '../components/LiveCalendar';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge, Button, Card, Empty, ErrorBanner, errorText, Field, Input, Modal, Pagination, SearchableSelect, SegmentedToggle, SuccessBanner, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../components/ui';
 import { StatusBadge } from '../components/StatusBadge';
 
-type FormState = {
+type SessionAudience = { courseRunId: string; visibleToIndividuals: boolean };
+
+type FormState = SessionAudience & {
   schoolId: string;
   courseId: string;
   instructorId: string;
@@ -33,12 +36,71 @@ function toLocalInput(iso: string): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+function SessionAudienceFields({
+  schoolId, courseId, value, onChange, canShareWithIndividuals,
+}: {
+  schoolId: string;
+  courseId: string;
+  value: SessionAudience;
+  onChange: (value: SessionAudience) => void;
+  canShareWithIndividuals: boolean;
+}) {
+  const [runs, setRuns] = useState<CourseRunSummary[]>([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!schoolId || !courseId) return;
+    let current = true;
+    setLoading(true);
+    void fetchAllPages((page) => courseRunsApi.list(schoolId, { courseId, page, pageSize: 100 }))
+      .then((items) => { if (current) setRuns(items); })
+      .catch((err) => { if (current) setError(errorText(err)); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [schoolId, courseId]);
+  const options = runs
+    .filter((run) => run.status !== 'CANCELLED' || run.id === value.courseRunId)
+    .map((run) => ({ value: run.id, label: run.name, hint: run.leadInstructor.name }));
+  if (value.courseRunId && !options.some((option) => option.value === value.courseRunId)) {
+    options.push({ value: value.courseRunId, label: 'المجموعة الحالية', hint: '' });
+  }
+  return (
+    <>
+      <Field label="المجموعة التدريبية (اختياري)" hint={error ?? 'يقتصر دخول الطلاب على أعضاء المجموعة الذين لديهم وصول للدورة.'}>
+        <SearchableSelect
+          value={value.courseRunId}
+          options={options}
+          placeholder="بدون مجموعة"
+          disabled={!schoolId || !courseId || loading || Boolean(error)}
+          clearable
+          onValueChange={(courseRunId) => onChange({
+            courseRunId,
+            visibleToIndividuals: !courseRunId && value.visibleToIndividuals,
+          })}
+        />
+      </Field>
+      {canShareWithIndividuals && !value.courseRunId && (
+        <label className="flex min-h-11 items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="size-4 accent-primary"
+            checked={value.visibleToIndividuals}
+            onChange={(event) => onChange({ ...value, visibleToIndividuals: event.target.checked })}
+          />
+          إتاحة اللقاء للأفراد الذين لديهم وصول للدورة
+        </label>
+      )}
+    </>
+  );
+}
+
 type LivePageProps = PageActionProps & {
   onManage?: (session: LiveSession) => void;
 };
 
 export function LivePage({ initialAction, onActionConsumed, onManage }: LivePageProps) {
   const { me, session: authSession } = useAuth();
+  const canShareWithIndividuals = (me?.globalRole ?? authSession?.user.globalRole) === 'PLATFORM_OWNER';
   const { schools } = useSchoolOptions();
   const { courses } = useCourseOptions();
   const [page, setPage] = useState(1);
@@ -68,6 +130,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
   const [form, setForm] = useState<FormState>({
     schoolId: '',
     courseId: '',
+    courseRunId: '',
+    visibleToIndividuals: false,
     instructorId: '',
     scheduledAt: '',
     durationMinutes: '60',
@@ -78,6 +142,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
   const [bulkForm, setBulkForm] = useState<BulkFormState>({
     schoolId: '',
     courseId: '',
+    courseRunId: '',
+    visibleToIndividuals: false,
     instructorId: '',
     durationMinutes: '60',
     deliverySource: 'PLATFORM',
@@ -87,7 +153,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
   const [bulkResult, setBulkResult] = useState<BulkLiveScheduleResult | null>(null);
   const [bulkError, setBulkError] = useState<string | null>(null);
   const [editing, setEditing] = useState<LiveSession | null>(null);
-  const [editForm, setEditForm] = useState({ scheduledAt: '', durationMinutes: '60' });
+  const [editForm, setEditForm] = useState({ scheduledAt: '', durationMinutes: '60', courseRunId: '', visibleToIndividuals: false });
   const [editError, setEditError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState<LiveSession | null>(null);
   const [cancelReason, setCancelReason] = useState('');
@@ -172,6 +238,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
         body: {
           schoolId: form.schoolId || undefined,
           courseId: form.courseId,
+          courseRunId: form.courseRunId || undefined,
+          visibleToIndividuals: form.visibleToIndividuals,
           instructorId: form.instructorId,
           scheduledAt: new Date(form.scheduledAt).toISOString(),
           durationMinutes: Number(form.durationMinutes),
@@ -196,6 +264,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
     setForm({
       schoolId: schools[0]?.id ?? '',
       courseId: courses[0]?.id ?? '',
+      courseRunId: '',
+      visibleToIndividuals: false,
       instructorId: '',
       scheduledAt: '',
       durationMinutes: '60',
@@ -222,6 +292,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
     setBulkForm({
       schoolId: schools[0]?.id ?? '',
       courseId: courses[0]?.id ?? '',
+      courseRunId: '',
+      visibleToIndividuals: false,
       instructorId: '',
       durationMinutes: '60',
       deliverySource: 'PLATFORM',
@@ -249,6 +321,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
           sessions: slots.map((slot) => ({
             schoolId: bulkForm.schoolId || undefined,
             courseId: bulkForm.courseId,
+            courseRunId: bulkForm.courseRunId || undefined,
+            visibleToIndividuals: bulkForm.visibleToIndividuals,
             instructorId: bulkForm.instructorId,
             scheduledAt: new Date(slot).toISOString(),
             durationMinutes: Number(bulkForm.durationMinutes),
@@ -276,6 +350,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
     setEditForm({
       scheduledAt: toLocalInput(session.scheduledAt),
       durationMinutes: String(session.durationMinutes ?? 60),
+      courseRunId: session.courseRunId ?? '',
+      visibleToIndividuals: session.visibleToIndividuals ?? false,
     });
     setEditError(null);
   };
@@ -291,6 +367,8 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
         body: {
           scheduledAt: new Date(editForm.scheduledAt).toISOString(),
           durationMinutes: Number(editForm.durationMinutes),
+          ...(editing.status === 'SCHEDULED' ? { courseRunId: editForm.courseRunId || null } : {}),
+          ...(editing.status === 'SCHEDULED' && canShareWithIndividuals ? { visibleToIndividuals: editForm.visibleToIndividuals } : {}),
         },
       });
       setEditing(null);
@@ -499,7 +577,11 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
               <TableBody>
                 {sessions.map((session) => (
                   <TableRow key={session.id}>
-                    <TableCell>{session.course?.title ?? '—'}</TableCell>
+                     <TableCell>
+                       {session.course?.title ?? '—'}
+                       {session.courseRun && <div className="text-xs text-muted-foreground">{session.courseRun.name}</div>}
+                       {session.visibleToIndividuals && <Badge tone="info" className="mt-1">متاح للأفراد</Badge>}
+                     </TableCell>
                     <TableCell>{session.school?.name ?? '—'}</TableCell>
                     <TableCell>{session.instructor?.name ?? session.instructorId}</TableCell>
                     <TableCell>
@@ -640,7 +722,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                 searchPlaceholder="ابحث عن مدرسة"
                 emptyMessage="لا توجد مدارس"
                 value={form.schoolId}
-                onValueChange={(schoolId) => setForm({ ...form, schoolId, instructorId: '' })}
+                onValueChange={(schoolId) => setForm({ ...form, schoolId, instructorId: '', courseRunId: '', visibleToIndividuals: false })}
                 options={schools.map((school) => ({
                   value: school.id,
                   label: school.name,
@@ -655,13 +737,21 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                 searchPlaceholder="ابحث عن دورة"
                 emptyMessage="لا توجد دورات"
                 value={form.courseId}
-                onValueChange={(courseId) => setForm({ ...form, courseId })}
+                onValueChange={(courseId) => setForm({ ...form, courseId, courseRunId: '', visibleToIndividuals: false })}
                 options={courses.map((course) => ({
                   value: course.id,
                   label: course.name,
                 }))}
               />
             </Field>
+            <SessionAudienceFields
+              key={`${form.schoolId}:${form.courseId}`}
+              schoolId={form.schoolId}
+              courseId={form.courseId}
+              value={form}
+              onChange={(audience) => setForm((current) => ({ ...current, ...audience }))}
+              canShareWithIndividuals={canShareWithIndividuals}
+            />
             <div className="mb-3 flex flex-col gap-1.5">
               <span className="text-sm font-medium leading-none">نوع المحاضر</span>
               <SegmentedToggle<LiveDeliverySource>
@@ -701,7 +791,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
             ) : (
               <Field
                 label="المحاضر من المنصة"
-                hint="اختر من طاقم المنصة؛ لا حاجة لإدخال أي معرّف يدوياً"
+                hint="اختر محاضراً من القائمة."
               >
                 <SearchableSelect
                   required
@@ -728,7 +818,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
             )}
             <Field
               label="الموعد"
-              hint="يحجز اللقاء المدة المحددة بالكامل؛ لا يمكن تعارضه مع لقاء آخر للمحاضر أو للمدرسة."
+              hint="اختر وقتاً لا يتداخل مع لقاء آخر للمحاضر أو للمدرسة."
             >
               <Input
                 required
@@ -751,7 +841,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
               />
             </Field>
             <ErrorBanner error={createError} />
-            <Field label="استثناء لنمط المدرسة" hint="لأدمن المدرسة أو مدير المنصة فقط">
+            <Field label="تقديم هذا اللقاء بطريقة مختلفة" hint="لمدير المدرسة أو مدير المنصة فقط">
               <Input
                 type="checkbox"
                 checked={form.deliveryException}
@@ -777,7 +867,7 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                 searchPlaceholder="ابحث عن مدرسة"
                 emptyMessage="لا توجد مدارس"
                 value={bulkForm.schoolId}
-                onValueChange={(schoolId) => setBulkForm({ ...bulkForm, schoolId, instructorId: '' })}
+                onValueChange={(schoolId) => setBulkForm({ ...bulkForm, schoolId, instructorId: '', courseRunId: '', visibleToIndividuals: false })}
                 options={schools.map((school) => ({ value: school.id, label: school.name }))}
               />
             </Field>
@@ -789,10 +879,18 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                 searchPlaceholder="ابحث عن دورة"
                 emptyMessage="لا توجد دورات"
                 value={bulkForm.courseId}
-                onValueChange={(courseId) => setBulkForm({ ...bulkForm, courseId })}
+                onValueChange={(courseId) => setBulkForm({ ...bulkForm, courseId, courseRunId: '', visibleToIndividuals: false })}
                 options={courses.map((course) => ({ value: course.id, label: course.name }))}
               />
             </Field>
+            <SessionAudienceFields
+              key={`${bulkForm.schoolId}:${bulkForm.courseId}`}
+              schoolId={bulkForm.schoolId}
+              courseId={bulkForm.courseId}
+              value={bulkForm}
+              onChange={(audience) => setBulkForm((current) => ({ ...current, ...audience }))}
+              canShareWithIndividuals={canShareWithIndividuals}
+            />
             <div className="mb-3 flex flex-col gap-1.5">
               <span className="text-sm font-medium leading-none">نوع المحاضر</span>
               <SegmentedToggle<LiveDeliverySource>
@@ -915,6 +1013,16 @@ export function LivePage({ initialAction, onActionConsumed, onManage }: LivePage
                 onChange={(e) => setEditForm({ ...editForm, durationMinutes: e.target.value })}
               />
             </Field>
+            {editing.status === 'SCHEDULED' && (
+              <SessionAudienceFields
+                key={editing.id}
+                schoolId={editing.schoolId}
+                courseId={editing.courseId}
+                value={editForm}
+                onChange={(audience) => setEditForm((current) => ({ ...current, ...audience }))}
+                canShareWithIndividuals={canShareWithIndividuals}
+              />
+            )}
             <ErrorBanner error={editError} />
             <div className="form-actions">
               <Button type="button" variant="ghost" onClick={() => setEditing(null)}>إلغاء</Button>

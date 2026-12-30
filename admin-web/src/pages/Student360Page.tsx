@@ -34,6 +34,7 @@ import {
 } from '../components/ui';
 import { ErrorState, LoadingState, PageHeader, PageSection } from '../components/system';
 import { ActivityTimeline } from '../components/ActivityTimeline';
+import { MetricBars } from '../components/MetricBars';
 import { StatusBadge } from '../components/StatusBadge';
 import { statusLabel } from '../i18n/status';
 
@@ -93,7 +94,7 @@ export function Student360Page({
       <PageHeader
         back={<PageBack label={backLabel} onClick={onBack} />}
         title={profile?.identity.name ?? 'ملف الطالب'}
-        description="نظرة شاملة على الهوية والوصول والتقدّم والتسليمات والنشاط."
+        description="بيانات الطالب ودوراته وتقدّمه وحضوره."
         actions={
           membershipId ? (
             <Button type="button" variant="ghost" onClick={load} disabled={loading}>
@@ -115,15 +116,15 @@ export function Student360Page({
           <TabsList>
             <TabsTrigger value="overview">نظرة عامة</TabsTrigger>
             <TabsTrigger value="courses">الدورات والتقدّم</TabsTrigger>
-            <TabsTrigger value="activity">التسليمات واللقاءات</TabsTrigger>
+            <TabsTrigger value="activity">الواجبات والحضور</TabsTrigger>
             <TabsTrigger value="log">سجل النشاط</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="space-y-4">
-            <PageSection title="الهوية والدخول" description="بيانات الطالب ورمز دخوله">
+            <PageSection title="بيانات الطالب وتسجيل الدخول">
               <div className="kv-list">
                 <div><span className="muted">الاسم</span><strong>{profile.identity.name}</strong></div>
-                <div><span className="muted">الإيميل</span><strong dir="ltr">{profile.identity.email}</strong></div>
+                <div><span className="muted">البريد الإلكتروني</span><strong dir="ltr">{profile.identity.email}</strong></div>
                 <div><span className="muted">رمز الدخول</span><strong dir="ltr" className="font-mono tabular-nums">{profile.identity.studentCode ?? '—'}</strong></div>
                 <div><span className="muted">المدرسة</span><strong>{profile.identity.school.name}</strong></div>
                 <div><span className="muted">الصف</span><strong>{profile.identity.classGroup?.name ?? '—'}</strong></div>
@@ -143,7 +144,19 @@ export function Student360Page({
           </TabsContent>
 
           <TabsContent value="courses" className="space-y-4">
-            <Card title="الدورات والوصول" subtitle="التراخيص والمقاعد والتقدّم ونتائج الاختبارات">
+            <Card title="دورات الطالب">
+              {profile.courses.length > 0 && (
+                <div className="mb-6 border-b pb-6">
+                  <MetricBars
+                    description="نسبة الإنجاز الحالية في كل دورة."
+                    items={profile.courses.map((course) => ({
+                      label: course.title,
+                      value: course.progress?.pct ?? 0,
+                      formatted: `${course.progress?.pct ?? 0}%`,
+                    }))}
+                  />
+                </div>
+              )}
               {profile.courses.length === 0 ? (
                 <Empty>لا توجد دورات مُسندة لهذا الطالب.</Empty>
               ) : (
@@ -234,7 +247,7 @@ export function Student360Page({
           </TabsContent>
 
           <TabsContent value="activity" className="space-y-4">
-            <Card title="التسليمات" subtitle="الواجبات المُسلَّمة ودرجاتها">
+            <Card title="الواجبات المُسلّمة">
               {profile.submissions.length === 0 ? (
                 <Empty>لا توجد تسليمات.</Empty>
               ) : (
@@ -267,7 +280,7 @@ export function Student360Page({
               )}
             </Card>
 
-            <Card title="اللقاءات" subtitle="اللقاءات المرتبطة بدورات الطالب وحضوره الفعلي">
+            <Card title="حضور اللقاءات">
               {profile.liveSessions.length === 0 ? (
                 <Empty>لا توجد لقاءات مرتبطة.</Empty>
               ) : (

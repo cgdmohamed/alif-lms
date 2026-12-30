@@ -101,7 +101,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
         method: 'PATCH',
         body: { email: emailForm.email.trim(), currentPassword: emailForm.currentPassword },
       });
-      setNotice(`تم تحديث الإيميل إلى ${result.email}. انتهت الجلسات الأخرى.`);
+      setNotice(`تم تحديث البريد الإلكتروني إلى ${result.email} وإنهاء الجلسات الأخرى.`);
       setEmailForm(emptyEmailForm);
       setModal(null);
       await refreshMe();
@@ -187,7 +187,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
       <PageHeader
         back={<PageBack label={backLabel} onClick={onBack} />}
         title="حسابي"
-        description="بيانات الدخول والأمان وجلساتك وسجل الدخول."
+        description="إدارة حسابك وكلمة مرورك والجلسات النشطة."
       />
 
       <SuccessBanner message={modal ? null : notice} />
@@ -230,7 +230,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
                     setModal('email');
                   }}
                 >
-                  تعديل الإيميل
+                  تعديل البريد الإلكتروني
                 </Button>
               </div>
             }
@@ -241,7 +241,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
                 <strong>{profile.user.name}</strong>
               </div>
               <div className="flex flex-col gap-1">
-                <span className="text-sm text-muted-foreground">الإيميل</span>
+                <span className="text-sm text-muted-foreground">البريد الإلكتروني</span>
                 <strong dir="ltr">{profile.user.email}</strong>
               </div>
               <div className="flex flex-col gap-1">
@@ -424,10 +424,10 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
           )}
 
           {modal === 'email' && (
-            <Modal title="تعديل الإيميل" onClose={closeModal}>
+            <Modal title="تعديل البريد الإلكتروني" onClose={closeModal}>
               <ErrorBanner error={error} />
               <form className="form-grid" onSubmit={(event) => void submitEmail(event)}>
-                <Field label="الإيميل الجديد">
+                <Field label="البريد الإلكتروني الجديد">
                   <Input
                     type="email"
                     dir="ltr"
@@ -436,7 +436,7 @@ export function AccountPage({ backLabel, onBack }: { backLabel: string; onBack: 
                     onChange={(event) => setEmailForm({ ...emailForm, email: event.target.value })}
                   />
                 </Field>
-                <Field label="كلمة المرور الحالية" hint="مطلوبة لتأكيد تغيير الإيميل.">
+                <Field label="كلمة المرور الحالية" hint="لتأكيد تغيير البريد الإلكتروني.">
                   <Input
                     type="password"
                     required

@@ -17,6 +17,7 @@ import {
   findActiveLicense,
 } from '../billing/license-access.service.js';
 import { assertCourseRunForSession } from '../course-runs/course-runs.service.js';
+import { entitledCourseFilter } from '../individuals/individual-access.provider.js';
 import {
   availabilitySchema,
   availabilityWindowCovers,
@@ -102,6 +103,35 @@ function visibilityWhere(auth: AuthContext): Prisma.LiveSessionWhereInput {
     or.push({ visibleSchoolIds: { path: [], array_contains: auth.schoolId } });
   }
   return { OR: or };
+}
+
+function individualVisibility(auth: AuthContext): Prisma.LiveSessionWhereInput {
+  return {
+    courseRunId: null,
+    course: entitledCourseFilter(auth.userId),
+    OR: [
+      { visibleToIndividuals: true },
+      // Preserve discovery of recordings already hosted in the individual tenant.
+      { status: 'ENDED', recordingKey: { not: null }, school: { isDirectTenant: true } },
+    ],
+  };
+}
+
+function isSchoolLearner(auth: AuthContext, instructorId?: string) {
+  return auth.globalRole !== 'PLATFORM_OWNER' && auth.schoolRole === 'STUDENT' && auth.userId !== instructorId;
+}
+
+async function assertSchoolGroupAccess(tx: Tx, session: LiveSession, auth: AuthContext) {
+  if (!session.courseRunId || !isSchoolLearner(auth, session.instructorId)) return;
+  const member = auth.schoolId === session.schoolId && await tx.courseRunMember.findFirst({
+    where: { courseRunId: session.courseRunId, studentId: auth.userId },
+    select: { id: true },
+  });
+  if (!member) throw forbidden('هذا اللقاء مخصص لطلاب المجموعة التدريبية');
+  const access = await evaluateCourseAccess(tx, {
+    schoolId: session.schoolId, courseId: session.courseId, userId: auth.userId, schoolRole: 'STUDENT',
+  });
+  if (!access.allowed) throw forbidden(courseAccessDenialMessage(access.reason));
 }
 
 /**
@@ -335,6 +365,11 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
     instructorId: input.instructorId,
     courseRunId: input.courseRunId,
   });
+  const visibleToIndividuals = input.visibleToIndividuals ?? false;
+  if (visibleToIndividuals && auth.globalRole !== 'PLATFORM_OWNER') {
+    throw forbidden('إتاحة اللقاء للأفراد مقتصرة على مدير المنصة');
+  }
+  if (visibleToIndividuals && courseRunId) throw badRequest('لا يمكن إتاحة لقاء المجموعة التدريبية للأفراد');
 
   await lockScheduleSlots(tx, schoolId, input.instructorId);
   await assertNoScheduleConflict(tx, schoolId, {
@@ -354,6 +389,7 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
       scheduledAt,
       durationMinutes,
       visibleSchoolIds,
+      visibleToIndividuals,
       roomName: `alif-${randomBytes(10).toString('hex')}`,
       status: 'SCHEDULED',
     },
@@ -371,6 +407,7 @@ export async function createSessionInTx(tx: Tx, input: CreateLiveSessionInput, a
       deliverySource: source,
       deliveryException,
       durationMinutes,
+      visibleToIndividuals,
     },
   });
 
@@ -415,6 +452,14 @@ export async function updateSession(
     if (sharingChanged && auth.globalRole !== 'PLATFORM_OWNER') {
       throw forbidden('مشاركة الجلسة مع مدارس أخرى مقتصرة على مدير المنصة');
     }
+    const audienceChanged = input.visibleToIndividuals !== undefined && input.visibleToIndividuals !== session.visibleToIndividuals;
+    if (audienceChanged && auth.globalRole !== 'PLATFORM_OWNER') {
+      throw forbidden('إتاحة اللقاء للأفراد مقتصرة على مدير المنصة');
+    }
+    const groupChanged = input.courseRunId !== undefined && input.courseRunId !== session.courseRunId;
+    if ((audienceChanged || groupChanged) && session.status !== 'SCHEDULED') {
+      throw conflict('لا يمكن تغيير جمهور اللقاء أو مجموعته بعد بدء اللقاء');
+    }
 
     const next = {
       scheduledAt: input.scheduledAt ?? session.scheduledAt,
@@ -423,7 +468,10 @@ export async function updateSession(
       deliverySource: input.deliverySource ?? session.deliverySource,
       deliveryException: input.deliveryException ?? session.deliveryException,
       visibleSchoolIds: input.visibleSchoolIds ?? storedVisibility,
+      visibleToIndividuals: input.visibleToIndividuals ?? session.visibleToIndividuals,
+      courseRunId: input.courseRunId === undefined ? session.courseRunId : input.courseRunId,
     };
+    if (next.visibleToIndividuals && next.courseRunId) throw badRequest('لا يمكن إتاحة لقاء المجموعة التدريبية للأفراد');
 
     if (input.deliverySource !== undefined || input.deliveryException !== undefined) {
       const school = await tx.school.findUnique({ where: { id: session.schoolId } });
@@ -451,7 +499,7 @@ export async function updateSession(
       schoolId: session.schoolId,
       courseId: session.courseId,
       instructorId: next.instructorId,
-      courseRunId: session.courseRunId,
+      courseRunId: next.courseRunId,
     });
 
     await lockScheduleSlots(tx, session.schoolId, next.instructorId);
@@ -475,6 +523,8 @@ export async function updateSession(
         deliverySource: next.deliverySource,
         deliveryException: next.deliveryException,
         visibleSchoolIds: next.visibleSchoolIds,
+        visibleToIndividuals: next.visibleToIndividuals,
+        courseRunId: next.courseRunId,
       },
     });
     await writeAudit(tx, {
@@ -488,11 +538,15 @@ export async function updateSession(
           scheduledAt: session.scheduledAt.toISOString(),
           durationMinutes: session.durationMinutes,
           instructorId: session.instructorId,
+          visibleToIndividuals: session.visibleToIndividuals,
+          courseRunId: session.courseRunId,
         },
         to: {
           scheduledAt: next.scheduledAt.toISOString(),
           durationMinutes: next.durationMinutes,
           instructorId: next.instructorId,
+          visibleToIndividuals: next.visibleToIndividuals,
+          courseRunId: next.courseRunId,
         },
       },
     });
@@ -670,13 +724,33 @@ export async function listSessions(filters: ListLiveSessionsInput, auth: AuthCon
   // RLS confines the page and its count to the caller's tenant/teaching scope.
   // Labels are hydrated with a trusted read so unrelated users (e.g. a platform
   // instructor teaching another school's course) remain visible in the picker.
-  const { rows, total } = await withDb(liveDbContext(auth), async (tx) => {
+  const readPage = async (tx: Tx) => {
+    const visibility = auth.isDirectTenant ? individualVisibility(auth) : visibilityWhere(auth);
+    let groupVisibility: Prisma.LiveSessionWhereInput = {};
+    if (!auth.isDirectTenant && isSchoolLearner(auth)) {
+      const groups = auth.schoolId ? await tx.courseRun.findMany({
+        where: { schoolId: auth.schoolId, members: { some: { studentId: auth.userId } } },
+        select: { id: true, courseId: true },
+      }) : [];
+      const courses = new Set<string>();
+      for (const courseId of new Set(groups.map((group) => group.courseId))) {
+        const access = await evaluateCourseAccess(tx, {
+          schoolId: auth.schoolId!, courseId, userId: auth.userId, schoolRole: 'STUDENT',
+        });
+        if (access.allowed) courses.add(courseId);
+      }
+      groupVisibility = { OR: [
+        { instructorId: auth.userId },
+        { courseRunId: null },
+        { courseRunId: { in: groups.filter((group) => courses.has(group.courseId)).map((group) => group.id) } },
+      ] };
+    }
     const where: Prisma.LiveSessionWhereInput = {
       ...(filters.schoolId ? { schoolId: filters.schoolId } : {}),
       ...(filters.courseId ? { courseId: filters.courseId } : {}),
       ...(filters.courseRunId ? { courseRunId: filters.courseRunId } : {}),
       ...(filters.status ? { status: filters.status } : {}),
-      ...visibilityWhere(auth),
+      AND: [visibility, groupVisibility],
     };
     const [page, count] = await Promise.all([
       tx.liveSession.findMany({
@@ -687,7 +761,8 @@ export async function listSessions(filters: ListLiveSessionsInput, auth: AuthCon
       tx.liveSession.count({ where }),
     ]);
     return { rows: page, total: count };
-  });
+  };
+  const { rows, total } = auth.isDirectTenant ? await withSystem(readPage) : await withDb(liveDbContext(auth), readPage);
 
   return withSystem(async (tx) => {
     const relations = await tx.liveSession.findMany({
@@ -695,6 +770,7 @@ export async function listSessions(filters: ListLiveSessionsInput, auth: AuthCon
       select: {
         id: true,
         course: { select: { id: true, title: true } },
+        courseRun: { select: { id: true, name: true } },
         instructor: {
           select: { id: true, name: true, instructorSpecializations: true },
         },
@@ -712,19 +788,29 @@ export async function listSessions(filters: ListLiveSessionsInput, auth: AuthCon
   });
 }
 
-export async function getSession(id: string, auth: AuthContext) {
-  // The protected row is read under RLS; display-only relations use a trusted
-  // read so the caller can see the instructor's name on shared sessions.
-  const session = await withDb(liveDbContext(auth), (tx) =>
-    tx.liveSession.findUnique({ where: { id } }),
-  );
+async function readVisibleSession(id: string, auth: AuthContext) {
+  if (auth.isDirectTenant) {
+    const session = await withSystem((tx) => tx.liveSession.findFirst({ where: { id, ...individualVisibility(auth) } }));
+    if (!session) throw notFound('الجلسة غير موجودة');
+    return session;
+  }
+  const session = await withDb(liveDbContext(auth), (tx) => tx.liveSession.findUnique({ where: { id } }));
   if (!session) throw notFound('الجلسة غير موجودة');
   assertCanView(auth, session);
+  return session;
+}
+
+export async function getSession(id: string, auth: AuthContext) {
+  const session = await readVisibleSession(id, auth);
+  if (!auth.isDirectTenant && session.courseRunId && isSchoolLearner(auth, session.instructorId)) {
+    await withSystem((tx) => assertSchoolGroupAccess(tx, session, auth));
+  }
   const detailed = await withSystem((tx) =>
     tx.liveSession.findUnique({
       where: { id },
       include: {
         course: { select: { id: true, title: true } },
+        courseRun: { select: { id: true, name: true } },
         instructor: {
           select: { id: true, name: true, instructorSpecializations: true },
         },
@@ -752,13 +838,56 @@ function playbackMimeType(url: string): string {
   return 'video/mp4';
 }
 
+/**
+ * Live playback uses the session audience rules. Recordings retain the
+ * existing school visibility or individual course entitlement rules.
+ */
+async function resolvePlaybackSession(id: string, auth: AuthContext) {
+  if (auth.isDirectTenant !== true) {
+    const session = await readVisibleSession(id, auth);
+    if (session.status === 'LIVE' && session.courseRunId && isSchoolLearner(auth, session.instructorId)) {
+      await withSystem((tx) => assertSchoolGroupAccess(tx, session, auth));
+    }
+    return session;
+  }
+  // Entitlement rows are platform-context only; the read is trusted and the
+  // authorization is the explicit runtime entitlement check below.
+  const row = await withSystem((tx) =>
+    tx.liveSession.findUnique({
+      where: { id },
+      select: {
+        id: true,
+        courseId: true,
+        status: true,
+        roomName: true,
+        recordingKey: true,
+        scheduledAt: true,
+        startedAt: true,
+        endedAt: true,
+      },
+    }),
+  );
+  if (!row) throw notFound('الجلسة غير موجودة');
+  if (row.status === 'LIVE') return readVisibleSession(id, auth);
+  const access = await withSystem((tx) =>
+    evaluateCourseAccess(tx, {
+      schoolId: auth.schoolId as string,
+      courseId: row.courseId,
+      userId: auth.userId,
+      schoolRole: 'STUDENT',
+    }),
+  );
+  if (!access.allowed) throw forbidden(courseAccessDenialMessage(access.reason));
+  return row;
+}
+
 /** Resolves a player URL server-side so no channel, token, or recording key reaches the UI. */
 export async function getPlaybackSource(
   id: string,
   auth: AuthContext,
   forceRefresh = false,
 ): Promise<LivePlaybackSource> {
-  const session = await getSession(id, auth);
+  const session = await resolvePlaybackSession(id, auth);
   const empty: LivePlaybackSource = { url: null, kind: null, mimeType: null };
 
   if (session.status === 'LIVE') {

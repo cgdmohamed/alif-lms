@@ -131,6 +131,10 @@ export type SessionUser = {
   globalRoles?: GlobalRole[];
   schoolId?: string;
   schoolRole?: SchoolRole;
+  /** Present on individual (B2C) learner sessions only (PR-4). */
+  scope?: 'individual';
+  /** The learner profile this session acts for (individual sessions only). */
+  learnerProfileId?: string;
 };
 
 export type Session = {

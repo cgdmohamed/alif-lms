@@ -382,7 +382,7 @@ describe('PR-0 security hardening', () => {
     expect((await register(tokenA)).status).toBe(403);
   });
 
-  it('resolves CSV class names per school row, reports unknown classes, and uses the default class', async () => {
+  it('imports mapped student rows, reports unknown classes, and uses the default class', async () => {
     const firstEmail = `pr0-import-a-${unique}@test.local`;
     const unknownEmail = `pr0-import-unknown-${unique}@test.local`;
     const defaultEmail = `pr0-import-default-${unique}@test.local`;
@@ -393,25 +393,26 @@ describe('PR-0 security hardening', () => {
       .set(auth(adminToken))
       .send({
         defaultClassId: classBId,
-        csv: [
-          `طالب,${firstEmail},Class A ${unique}`,
-          `طالب,${unknownEmail},Class Missing ${unique}`,
-          `طالب,${defaultEmail}`,
-        ].join('\n'),
+        rows: [
+          { line: 2, name: 'طالب, أول', email: firstEmail, className: `Class A ${unique}` },
+          { line: 4, name: 'طالب', email: unknownEmail, className: `Class Missing ${unique}` },
+          { line: 5, name: 'طالب', email: defaultEmail, className: '' },
+        ],
       });
 
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ created: 2, failed: 1 });
     expect(res.body.errors).toEqual([
-      { line: 2, reason: 'الصف غير موجود في هذه المدرسة' },
+      { line: 4, reason: 'الصف غير موجود في هذه المدرسة' },
     ]);
 
     const memberships = await withSystem((tx) =>
       tx.schoolMembership.findMany({
         where: { user: { email: { in: [firstEmail, defaultEmail] } } },
-        select: { classGroupId: true, user: { select: { email: true } } },
+        select: { classGroupId: true, user: { select: { email: true, name: true } } },
       }),
     );
+    expect(memberships.find((item) => item.user.email === firstEmail)?.user.name).toBe('طالب, أول');
     const byEmail = new Map(
       memberships.map((membership) => [membership.user.email, membership.classGroupId]),
     );
@@ -420,6 +421,36 @@ describe('PR-0 security hardening', () => {
     expect(
       await withSystem((tx) => tx.user.count({ where: { email: unknownEmail } })),
     ).toBe(0);
+
+    const duplicateClass = await withSystem((tx) => tx.classGroup.create({
+      data: { schoolId, name: `Class A ${unique}`, grade: '2' },
+    }));
+    try {
+      const endpoint = `/api/v1/schools/${schoolId}/members/import`;
+      const rows = [
+        { line: 2, name: 'طالب, أول', email: firstEmail, className: `Class A ${unique}` },
+        { line: 3, name: 'طالب', email: unknownEmail, className: `Class A ${unique}` },
+        { line: 4, name: 'طالب', email: unknownEmail.toUpperCase(), className: `Class A ${unique}` },
+      ];
+      const preview = await request(app).post(`${endpoint}/preview`).set(auth(adminToken)).send({ rows });
+      expect(preview.status).toBe(200);
+      expect(preview.body).toMatchObject({
+        ready: 0,
+        classIssues: [{ name: `Class A ${unique}`, ambiguous: true }],
+        errors: [{ line: 3 }],
+        skipped: [{ line: 2 }, { line: 4 }],
+      });
+      const resolved = await request(app).post(endpoint).set(auth(adminToken))
+        .send({ rows, classChoices: [{ name: `Class A ${unique}`, classId: null }] });
+      expect(resolved.status).toBe(200);
+      expect(resolved.body).toMatchObject({ created: 1, failed: 0, skipped: [{ line: 2 }, { line: 4 }] });
+      const unassigned = await withSystem((tx) => tx.schoolMembership.findFirst({
+        where: { schoolId, user: { email: unknownEmail } },
+      }));
+      expect(unassigned?.classGroupId).toBeNull();
+    } finally {
+      await withSystem((tx) => tx.classGroup.delete({ where: { id: duplicateClass.id } }));
+    }
   });
 
   it('seat-checks the class resolved from the CSV row', async () => {

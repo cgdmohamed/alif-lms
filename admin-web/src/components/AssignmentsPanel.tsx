@@ -239,7 +239,7 @@ export function AssignmentsPanel({ schoolId }: Props) {
   return (
     <Card
       title="تعيين الدورات والمقاعد"
-      subtitle="التعيين هو ما يمنح الطالب أو الصف الوصول إلى الدورة ضمن المقاعد المرخّصة."
+      subtitle="أسند الدورة إلى طالب أو صف حسب المقاعد المتاحة."
       actions={<Button type="button" onClick={openCreate}>تعيين جديد</Button>}
     >
       <ErrorBanner error={error} />
@@ -274,8 +274,8 @@ export function AssignmentsPanel({ schoolId }: Props) {
               <TableRow>
                 <TableHead>الدورة</TableHead>
                 <TableHead>نوع التعيين</TableHead>
-                <TableHead>الهدف</TableHead>
-                <TableHead>موعد الاستحقاق</TableHead>
+                <TableHead>الطالب أو الصف</TableHead>
+                <TableHead>آخر موعد للتسليم</TableHead>
                 <TableHead>إجراء</TableHead>
               </TableRow>
             </TableHeader>
@@ -290,7 +290,7 @@ export function AssignmentsPanel({ schoolId }: Props) {
                   <TableCell>
                     {assignment.dueAt ? (
                       <span dir="ltr" className="tabular-nums">
-                        {new Date(assignment.dueAt).toLocaleDateString('ar-SA-u-nu-latn')}
+                        {new Date(assignment.dueAt).toLocaleDateString()}
                       </span>
                     ) : (
                       '—'
@@ -390,7 +390,7 @@ export function AssignmentsPanel({ schoolId }: Props) {
                 />
               </Field>
             )}
-            <Field label="موعد الاستحقاق (اختياري)">
+            <Field label="آخر موعد للتسليم (اختياري)">
               <Input
                 type="datetime-local"
                 value={form.dueAt}

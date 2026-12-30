@@ -230,12 +230,12 @@ export function StaffPage() {
     <div className="page-stack">
       <PageHeader
         title="فريق المنصة"
-        description="إدارة مستخدمي المنصة وأدوارهم على مستوى المنصة ككل."
+        description="إدارة حسابات موظفي المنصة وأدوارهم."
         actions={
           <div className="row">
             <Button type="button" variant="outline" onClick={() => void downloadCsv()}>
               <Download className="size-4" aria-hidden />
-              تصدير CSV
+              {search || role || status ? 'تصدير الموظفين المطابقين (CSV)' : 'تصدير جميع الموظفين (CSV)'}
             </Button>
             <Button type="button" disabled={!canCreate} onClick={openCreate}>
               <Plus className="size-4" aria-hidden />

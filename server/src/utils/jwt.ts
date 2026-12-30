@@ -13,10 +13,60 @@ export function signAccessToken(auth: AuthContext): string {
 
 export function verifyAccessToken(token: string): AccessTokenPayload {
   const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET);
-  if (!decoded || typeof decoded === 'string' || decoded.type !== 'access') {
+  if (
+    !decoded ||
+    typeof decoded === 'string' ||
+    decoded.type !== 'access' ||
+    // Buyer tokens live on a separate surface; they must never pass staff auth.
+    decoded.scope === 'customer' ||
+    !decoded.userId
+  ) {
     throw new Error('Invalid access token');
   }
   return decoded as AccessTokenPayload;
+}
+
+/** Buyer (customer) sessions: a distinct token surface from staff/students. */
+export type CustomerAccessTokenPayload = {
+  type: 'access';
+  scope: 'customer';
+  customerId: string;
+  sessionId: string;
+};
+
+export function signCustomerAccessToken(customerId: string, sessionId: string): string {
+  const payload: CustomerAccessTokenPayload = { type: 'access', scope: 'customer', customerId, sessionId };
+  return jwt.sign(payload, env.JWT_ACCESS_SECRET, { expiresIn: accessTtl });
+}
+
+export function verifyCustomerAccessToken(token: string): CustomerAccessTokenPayload {
+  const decoded = jwt.verify(token, env.JWT_ACCESS_SECRET);
+  if (
+    !decoded ||
+    typeof decoded === 'string' ||
+    decoded.type !== 'access' ||
+    decoded.scope !== 'customer' ||
+    !decoded.customerId ||
+    !decoded.sessionId
+  ) {
+    throw new Error('Invalid customer access token');
+  }
+  return decoded as CustomerAccessTokenPayload;
+}
+
+export function signCustomerRefreshToken(customerId: string): string {
+  // jti keeps concurrent logins unique; tokenHash is a unique column.
+  return jwt.sign({ customerId, type: 'customer-refresh', jti: randomUUID() }, env.JWT_REFRESH_SECRET, {
+    expiresIn: refreshTtl,
+  });
+}
+
+export function verifyCustomerRefreshToken(token: string): { customerId: string } {
+  const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET);
+  if (!decoded || typeof decoded === 'string' || decoded.type !== 'customer-refresh' || !decoded.customerId) {
+    throw new Error('Invalid customer refresh token');
+  }
+  return { customerId: String(decoded.customerId) };
 }
 
 export function signRefreshToken(userId: string): string {

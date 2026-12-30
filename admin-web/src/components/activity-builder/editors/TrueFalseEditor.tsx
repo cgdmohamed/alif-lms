@@ -13,7 +13,7 @@ export function TrueFalseEditor({
   return (
     <div className="space-y-2">
       <p className="text-sm font-medium">الإجابة الصحيحة</p>
-      <p className="text-xs text-muted-foreground">اختر «صح» أو «خطأ»؛ سيظهر للمتعلم زرّان فقط.</p>
+      <p className="text-xs text-muted-foreground">اختر «صح» أو «خطأ»؛ سيظهر للطالب زرّان فقط.</p>
       <div className="grid grid-cols-2 gap-2">
         {[
           { value: true, label: 'صح' },

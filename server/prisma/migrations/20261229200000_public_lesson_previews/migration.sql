@@ -1,0 +1,1 @@
+ALTER TABLE "Lesson" ADD COLUMN "publicPreview" BOOLEAN NOT NULL DEFAULT false;

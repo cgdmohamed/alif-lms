@@ -9,9 +9,9 @@ type Day = { day: string; count: number };
 const DAY_MS = 86_400_000;
 const COLUMN_WIDTH = 52;
 const RANGES = [
-  { value: '14', label: '١٤ يومًا' },
-  { value: '30', label: '٣٠ يومًا' },
-  { value: '90', label: '٩٠ يومًا' },
+  { value: '14', label: `${(14).toLocaleString()} يومًا` },
+  { value: '30', label: `${(30).toLocaleString()} يومًا` },
+  { value: '90', label: `${(90).toLocaleString()} يومًا` },
 ] as const;
 
 export function CompletionHistory({ days, asOf }: { days: Day[]; asOf?: string }) {
@@ -43,9 +43,9 @@ export function CompletionHistory({ days, asOf }: { days: Day[]; asOf?: string }
       setSelected(null);
     }} accessibilityLabel="الفترة الزمنية لسجل الإكمال" />
     {active ? <>
-      <Text style={styles.detail}>{data[0].day} — {data[data.length - 1].day} (UTC)</Text>
-      <Text style={styles.detail}>{total ? `إجمالي الإكمال في الفترة: ${total}` : 'لم يُسجل إكمال في هذه الفترة.'}</Text>
-      <Text style={styles.title} accessibilityLiveRegion="polite">{active.day} · {active.count} مكتمل</Text>
+      <Text style={styles.detail}>{new Date(`${data[0].day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC' })} — {new Date(`${data[data.length - 1].day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC' })} (UTC)</Text>
+      <Text style={styles.detail}>{total ? `إجمالي الإكمال في الفترة: ${total.toLocaleString()}` : 'لم يُسجل إكمال في هذه الفترة.'}</Text>
+      <Text style={styles.title} accessibilityLiveRegion="polite">{new Date(`${active.day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC' })} · {active.count.toLocaleString()} مكتمل</Text>
       <View {...ltrViewProps} style={ltrLayoutStyle}>
         <ScrollView ref={chart} horizontal showsHorizontalScrollIndicator
           onLayout={event => {
@@ -54,13 +54,13 @@ export function CompletionHistory({ days, asOf }: { days: Day[]; asOf?: string }
           }}
           onContentSizeChange={scrollToSelection}>
           <View style={styles.chart}>{data.map(d => <Pressable key={d.day}
-          accessibilityRole="button" accessibilityLabel={`${d.day}، عدد العناصر المكتملة: ${d.count}`}
+           accessibilityRole="button" accessibilityLabel={`${new Date(`${d.day}T00:00:00Z`).toLocaleDateString(undefined, { timeZone: 'UTC' })}، عدد العناصر المكتملة: ${d.count.toLocaleString()}`}
           accessibilityState={{ selected: d.day === active.day }}
           onPress={() => setSelected(d.day)}
           style={[styles.column, d.day === active.day && styles.activeColumn]}>
           <View style={[styles.bar, { height: 88 * d.count / max,
             backgroundColor: d.day === active.day ? colors.primary : colors.lavender }]} />
-          <Text style={styles.detail}>{d.day.slice(5)}</Text>
+           <Text style={styles.detail}>{new Date(`${d.day}T00:00:00Z`).toLocaleDateString(undefined, { month: 'numeric', day: 'numeric', timeZone: 'UTC' })}</Text>
           </Pressable>)}</View>
         </ScrollView>
       </View>

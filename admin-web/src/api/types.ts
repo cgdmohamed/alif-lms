@@ -19,7 +19,9 @@ export type PlatformPermission =
   | 'STAFF_UPDATE'
   | 'STAFF_DEACTIVATE'
   | 'SCHOOL_MANAGE'
-  | 'FINANCE_MANAGE';
+  | 'FINANCE_MANAGE'
+  | 'INDIVIDUALS_READ'
+  | 'INDIVIDUALS_MANAGE';
 export type SchoolRole = 'SCHOOL_ADMIN' | 'SCHOOL_TEACHER' | 'STUDENT';
 export type MembershipRole = SchoolRole;
 export type LiveDeliveryMode = 'PLATFORM_ONLY' | 'SCHOOL_ONLY' | 'BOTH';
@@ -238,6 +240,28 @@ export type ReportQuery = {
 export type ReportResult = Paginated<ReportRow> & {
   kind: ReportKind;
   columns: ReportColumn[];
+};
+export type ReportSummaryFormat = 'number' | 'percent' | 'currency';
+export type ReportSummaryMetric = {
+  key: string;
+  label: string;
+  value: number;
+  format: ReportSummaryFormat;
+};
+export type ReportSummarySeries = {
+  key: string;
+  title: string;
+  description: string;
+  format: ReportSummaryFormat;
+  style: 'bars' | 'donut';
+  items: Array<{ key: string; label: string; value: number }>;
+};
+/** GET /reports/:kind/summary — complete filtered data, independent of table pagination. */
+export type ReportSummary = {
+  kind: ReportKind;
+  total: number;
+  metrics: ReportSummaryMetric[];
+  series: ReportSummarySeries[];
 };
 
 /** Compact results from GET /search; no credentials or gated content is included. */
@@ -487,6 +511,7 @@ export type CourseRunDetail = CourseRunSummary & {
     studentId: string;
     sourceClassGroupId: string | null;
     joinedAt: string;
+    courseAccess: 'GRANTED' | 'UNASSIGNED' | 'UNAVAILABLE' | 'INACTIVE';
     student: { id: string; name: string; email: string };
   }>;
   instructors: Array<{
@@ -628,7 +653,6 @@ export type School = {
 };
 
 export type MembershipStatus = 'ACTIVE' | 'INACTIVE';
-export type ChangeableRole = Extract<MembershipRole, 'STUDENT' | 'SCHOOL_TEACHER'>;
 
 export type ClassGroup = {
   id: string;
@@ -659,12 +683,10 @@ export type Member = {
 };
 
 export type SetMemberStatusInput = { status: MembershipStatus; reason?: string };
-export type SetMemberRoleInput = { role: ChangeableRole };
 export type BulkMemberAction =
   | { action: 'DEACTIVATE'; membershipId: string; reason?: string }
   | { action: 'ACTIVATE'; membershipId: string }
-  | { action: 'SET_CLASS'; membershipId: string; classGroupId: string | null }
-  | { action: 'SET_ROLE'; membershipId: string; role: ChangeableRole };
+  | { action: 'SET_CLASS'; membershipId: string; classGroupId: string | null };
 export type BulkMembersInput = { items: BulkMemberAction[]; dryRun?: boolean };
 export type BulkMemberResult = {
   membershipId: string;
@@ -672,7 +694,6 @@ export type BulkMemberResult = {
   ok: boolean;
   error?: string;
   status?: MembershipStatus;
-  role?: ChangeableRole;
   classGroupId?: string | null;
   sessionsEnded?: number;
 };
@@ -775,6 +796,7 @@ export type Lesson = {
   kind: LessonKind;
   /** Safe playback URL or null; raw storage keys never leave the API. */
   videoUrl: string | null;
+  publicPreview?: boolean;
   durationSeconds?: number;
   order: number;
   instructions?: string | null;
@@ -916,6 +938,7 @@ export type Invoice = {
   discountHalalas: number;
   discountBasisPoints?: number;
   discountReason?: string;
+  vatBasisPoints?: number;
   vatAmountHalalas: number;
   totalHalalas: number;
   paidAmountHalalas: number;
@@ -927,6 +950,15 @@ export type Invoice = {
   voidReason?: string;
   createdAt: string;
   school?: { id: string; name: string; code: string; vatNumber?: string; address?: string };
+  /** Per-course breakdown, present in the detail response. */
+  offer?: {
+    items: Array<{
+      seats: number;
+      periodMonths: number;
+      unitPriceHalalas: number;
+      course?: { id: string; title: string };
+    }>;
+  };
   installments: Installment[];
   licenses?: License[];
 };
@@ -966,6 +998,8 @@ export type LiveSession = {
   id: string;
   schoolId: string;
   courseId: string;
+  courseRunId?: string | null;
+  visibleToIndividuals?: boolean;
   instructorId: string;
   deliverySource: LiveDeliverySource;
   deliveryException: boolean;
@@ -981,6 +1015,7 @@ export type LiveSession = {
   recording?: RecordingAutomationResult;
   visibleSchoolIds: string[];
   course?: { id: string; title: string };
+  courseRun?: { id: string; name: string } | null;
   instructor?: { id: string; name: string; specializations: string[] };
   school?: { id: string; name: string };
 };
@@ -1266,6 +1301,7 @@ export type SchoolProfile = {
   licenses: Array<{
     id: string;
     course: { id: string; title: string };
+    complimentary: boolean;
     status: LicenseStatus;
     seats: number;
     used: number;

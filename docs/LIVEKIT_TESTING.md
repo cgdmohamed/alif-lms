@@ -25,7 +25,7 @@
 | توقيع التشغيل | `LIVE_PLAYBACK_SIGNING_SECRET` (أو `JWT_ACCESS_SECRET`) و`LIVE_PLAYBACK_URL_TTL_SECONDS`؛ على الـ CDN/الحد التحقق من `expires` و`signature` بنفس السر قبل خدمة الملف. القيمة الأخيرة تحدد أيضاً عمر رابط S3 Presigned |
 | بروفايل Egress | `LIVE_EGRESS_RESOLUTION` و`LIVE_EGRESS_FPS` و`LIVE_EGRESS_VIDEO_BITRATE_KBPS` و`LIVE_EGRESS_AUDIO_BITRATE_KBPS` و`LIVE_EGRESS_FORMAT` و`LIVE_EGRESS_LAYOUT`؛ الافتراضي `1920x1080` / 15 fps / 2500 kbps / 128 kbps / MP4 / `speaker` |
 | مدة الحفظ | `LIVE_RECORDING_RETENTION_DAYS` افتراضي 30 يوماً؛ يجب أن يطابق `Expiration.Days` في `deploy/livekit/s3-lifecycle.example.json`، وبعده تُخفى روابط التشغيل ويُنظَّف مفتاح التسجيل من قاعدة البيانات |
-| الموبايل | اختبار الانضمام الصوتي/المرئي يحتاج **بناء Android أصلي** (لا يعمل داخل Expo Go لأن وحدة LiveKit أصلية). اختبر Dev Client وPreview مستقل وفق [دليل Android](ANDROID_TESTING.md). |
+| الموبايل | اختبار الانضمام الصوتي/المرئي يحتاج **بناء Android أصلي** (لا يعمل داخل Expo Go لأن وحدة LiveKit أصلية). اختبر بناء التطوير (debug مع Metro) ثم بناء production مستقل وفق [دليل Android](ANDROID_TESTING.md). |
 
 > لا تُطبع البيانات الحساسة في السجلات: السيرفر يحجب ترويسات `Authorization` و`Cookie` وتوقيع الـ webhook، ولا يُعيد مفاتيح API أو السر أو مسارات S3 الخام في أي استجابة.
 
@@ -58,7 +58,7 @@ ALIF_LIVEKIT_E2E=1 npm run test:livekit
 
 ## ما لا يمكن إثباته من Node وحده
 
-- **الانضمام الفعلي للصوت والصورة**: افتح نسخة الويب من لوحة الإدارة وتطبيق الطلاب، وابدأ الجلسة، ثم تحقق من ظهور المشاركين والبث والاشتراك. على Android استخدم Dev Client أولاً ثم Preview دون Metro، مع `EXPO_PUBLIC_API_URL` قابل للوصول؛ الثوابت الحقيقية لا تُدخل يدوياً في الواجهة.
+- **الانضمام الفعلي للصوت والصورة**: افتح نسخة الويب من لوحة الإدارة وتطبيق الطلاب، وابدأ الجلسة، ثم تحقق من ظهور المشاركين والبث والاشتراك. على Android استخدم بناء التطوير (debug مع Metro) أولاً ثم بناء production دون Metro، مع `EXPO_PUBLIC_API_URL` قابل للوصول؛ الثوابت الحقيقية لا تُدخل يدوياً في الواجهة.
 - **تسليم LiveKit لحدث Egress**: السكربت يختبر معالج الـ webhook بتوقيع حقيقي، لكنه لا يضمن وصول حدث الخدمة نفسها؛ عند النشر تحقق من سجلات عامل Egress ووجود درس `LIVE_RECORDING` بعد جلسة حقيقية، وأن عنوان الـ webhook عام وHTTPS.
 - **الوصول إلى S3/CDN**: تأكد من دور IAM أو مفاتيح التطوير على العامل، وأن الـ bucket والمنطقة يطابقان الإعداد، وأن روابط CDN تفتح من متصفح عام.
 

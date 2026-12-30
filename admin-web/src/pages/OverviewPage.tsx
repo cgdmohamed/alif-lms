@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ArrowUpLeft, LibraryBig, Radio, ReceiptText, School as SchoolIcon, type LucideIcon } from 'lucide-react';
+import { ArrowUpLeft, CircleAlert, LibraryBig, Mail, Radio, ReceiptText, School as SchoolIcon, ShieldCheck, UsersRound, type LucideIcon } from 'lucide-react';
 import { api, monitoringApi } from '../api/client';
 import type {
   Course,
@@ -220,7 +220,7 @@ export function OverviewPage({
           title="الحالة التشغيلية"
           description={
             monitoring
-              ? `آخر تحديث: ${new Date(monitoring.timestamp).toLocaleTimeString('ar')} · فحص الجدولة كل ${Math.round(monitoring.scheduler.intervalMs / 1000)} ثانية`
+              ? `آخر تحديث: ${new Date(monitoring.timestamp).toLocaleTimeString()} · فحص الجدولة كل ${Math.round(monitoring.scheduler.intervalMs / 1000).toLocaleString()} ثانية`
               : undefined
           }
         >
@@ -229,61 +229,62 @@ export function OverviewPage({
           ) : !monitoring ? (
             <LoadingState label="جارٍ التحميل..." />
           ) : (
-            <div className="grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))] gap-3">
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-muted-foreground">إعلانات مجدولة</span>
-                <strong>{monitoring.scheduler.announcements.SCHEDULED}</strong>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-muted-foreground">قيد الإرسال</span>
-                <strong>{monitoring.scheduler.announcements.SENDING}</strong>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-muted-foreground">إرسال متأخر</span>
-                <strong className={monitoring.scheduler.staleSending > 0 ? 'text-status-warning' : undefined}>{monitoring.scheduler.staleSending}</strong>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-muted-foreground">قائمة إعادة المحاولة</span>
-                <strong>{monitoring.scheduler.outboxPending}</strong>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-muted-foreground">تراخيص منتهية</span>
-                <strong className={monitoring.recovery.expiredLicenses > 0 ? 'text-status-warning' : undefined}>{monitoring.recovery.expiredLicenses}</strong>
-              </div>
-              <div className="flex flex-col gap-1">
-                <span className="text-sm text-muted-foreground">عقود منتهية</span>
-                <strong className={monitoring.recovery.expiredContracts > 0 ? 'text-status-warning' : undefined}>{monitoring.recovery.expiredContracts}</strong>
-              </div>
-            </div>
+            <dl className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-3">
+              {[
+                { label: 'إعلانات مجدولة', value: monitoring.scheduler.announcements.SCHEDULED },
+                { label: 'قيد الإرسال', value: monitoring.scheduler.announcements.SENDING },
+                { label: 'إرسال متأخر', value: monitoring.scheduler.staleSending, warn: true },
+                { label: 'قائمة إعادة المحاولة', value: monitoring.scheduler.outboxPending },
+                { label: 'تراخيص منتهية', value: monitoring.recovery.expiredLicenses, warn: true },
+                { label: 'عقود منتهية', value: monitoring.recovery.expiredContracts, warn: true },
+              ].map(({ label, value, warn }) => {
+                const attention = warn && value > 0;
+                return (
+                  <div key={label} className={`flex min-w-0 flex-col justify-between gap-2 rounded-lg border p-3 sm:p-4 ${attention ? 'border-status-warning/30 bg-status-warning/10' : 'bg-muted/35'}`}>
+                    <dt className="flex items-start justify-between gap-2 text-sm text-muted-foreground">
+                      {label}
+                      {attention && <CircleAlert className="size-4 shrink-0 text-status-warning" aria-hidden />}
+                    </dt>
+                    <dd className="m-0 text-2xl font-semibold tabular-nums">{value}</dd>
+                  </div>
+                );
+              })}
+            </dl>
           )}
         </PageSection>
       )}
 
       <PageSection title="حسابك">
-        <div className="grid grid-cols-[repeat(auto-fit,minmax(190px,1fr))] gap-3">
-          <div className="flex flex-col gap-1">
-            <span className="text-sm text-muted-foreground">الدور</span>
-            <strong>{ROLE_LABELS[me?.globalRole ?? ''] ?? me?.globalRole ?? '—'}</strong>
+        <dl className="grid gap-3 sm:grid-cols-2">
+          <div className="min-w-0 space-y-2 rounded-lg border bg-muted/35 p-3 sm:p-4">
+            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+              <ShieldCheck className="size-4 shrink-0 text-primary" aria-hidden /> الدور
+            </dt>
+            <dd className="m-0 font-semibold wrap-anywhere">{ROLE_LABELS[me?.globalRole ?? ''] ?? me?.globalRole ?? '—'}</dd>
           </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-sm text-muted-foreground">البريد</span>
-            <strong dir="ltr" className="text-start wrap-anywhere">{me?.email ?? '—'}</strong>
+          <div className="min-w-0 space-y-2 rounded-lg border bg-muted/35 p-3 sm:p-4">
+            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+              <Mail className="size-4 shrink-0 text-primary" aria-hidden /> البريد
+            </dt>
+            <dd className="m-0 font-semibold wrap-anywhere"><bdi dir="ltr">{me?.email ?? '—'}</bdi></dd>
           </div>
-          <div className="flex flex-col gap-1">
-            <span className="text-sm text-muted-foreground">العضويات النشطة</span>
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="min-w-0 space-y-3 rounded-lg border bg-muted/35 p-3 sm:col-span-2 sm:p-4">
+            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+              <UsersRound className="size-4 shrink-0 text-primary" aria-hidden /> العضويات النشطة
+            </dt>
+            <dd className="m-0 flex flex-wrap items-center gap-2">
               {me?.memberships.length ? (
                 me.memberships.map((membership) => (
-                  <Badge key={membership.schoolId} tone="info">
+                  <Badge key={membership.schoolId} tone="info" className="h-auto min-w-0 max-w-full whitespace-normal py-1 text-start wrap-anywhere">
                     {membership.school.name} — {ROLE_LABELS[membership.role] ?? membership.role}
                   </Badge>
                 ))
               ) : (
                 <span className="text-sm text-muted-foreground">لا توجد عضويات</span>
               )}
-            </div>
+            </dd>
           </div>
-        </div>
+        </dl>
       </PageSection>
     </div>
   );

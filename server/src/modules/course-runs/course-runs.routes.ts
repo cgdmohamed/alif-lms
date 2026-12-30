@@ -3,9 +3,11 @@ import {
   dbContext,
   requireActiveSchoolForWrite,
   requireAuth,
+  requireSchoolAdminOrPlatform,
   requireSchoolManagerOrSchoolAdmin,
   requireSchoolManagerParamAccess,
   requireSchoolManagerRead,
+  requireSchoolParamAccess,
 } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
@@ -21,6 +23,7 @@ import {
 import {
   addRunInstructors,
   addRunMembers,
+  assignRunCourse,
   createCourseRun,
   getCourseRun,
   listCourseRuns,
@@ -117,6 +120,16 @@ courseRunsRouter.patch(
   asyncHandler(async (req, res) => {
     if (!req.auth) return;
     res.json(await updateCourseRun(req.params.schoolId, req.params.runId, req.body, req.auth));
+  }),
+);
+
+courseRunsRouter.post(
+  '/:schoolId/course-runs/:runId/assign-course',
+  requireSchoolParamAccess,
+  requireSchoolAdminOrPlatform,
+  asyncHandler(async (req, res) => {
+    if (!req.auth) return;
+    res.json(await assignRunCourse(req.params.schoolId, req.params.runId, req.auth));
   }),
 );
 

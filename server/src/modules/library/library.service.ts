@@ -28,6 +28,8 @@ import {
   assertCourseContentAccess,
   evaluateCourseAccess,
 } from '../billing/license-access.service.js';
+import { entitledCourseFilter } from '../individuals/individual-access.provider.js';
+import { getDirectSchoolId } from '../individuals/direct-school.js';
 import { badRequest, forbidden, notFound } from '../../utils/http-error.js';
 import { writeAudit } from '../../utils/audit.js';
 import { createSessionInTx } from '../live/live.service.js';
@@ -35,6 +37,7 @@ import { notifyLiveSessionCreated } from '../notifications/notification.events.j
 import type { AuthContext } from '../../types/auth.js';
 import { publicMediaUrl } from './video-upload.js';
 import { removeStoredCover } from './cover-upload.js';
+import { assignCourseSlug } from '../commerce/course-slug.js';
 import type {
   CreateCategoryInput,
   CreateCourseInput,
@@ -48,7 +51,7 @@ import type {
 } from './library.schemas.js';
 import { sanitizeLessonContent } from './lesson-content.js';
 import { toPublicActivityConfig } from '../activities/activity-public.js';
-import { toPublicLesson } from './lesson-public.js';
+import { resolvePublicLessonVideoUrl, toPublicLesson } from './lesson-public.js';
 import { paginate, pageSkipTake, type Pagination } from '../../utils/pagination.js';
 
 type CourseCoverInput = {
@@ -58,6 +61,7 @@ type CourseCoverInput = {
 
 type CatalogCourse = {
   id: string;
+  slug: string | null;
   title: string;
   description: string | null;
   coverUrl: string | null;
@@ -96,7 +100,13 @@ async function activeSeatTotals(tx: Tx, courseId: string, schoolId?: string) {
 }
 
 /** Seat totals are global: run them with platform context so RLS cannot scope them to one school. */
-function courseSeats(courseId: string, schoolId?: string) {
+async function courseSeats(courseId: string, schoolId?: string) {
+  // Seat metering is license-based and meaningless for the direct tenant;
+  // individual discovery shows entitlement state instead (plan correction 4).
+  const directSchoolId = await getDirectSchoolId();
+  if (schoolId && directSchoolId && schoolId === directSchoolId) {
+    return { totalStudents: 0, schoolStudents: 0 };
+  }
   return withSystem((tx) => activeSeatTotals(tx, courseId, schoolId));
 }
 
@@ -119,6 +129,15 @@ export async function listCourses(ctx: DbContext, paging: Pagination, categoryId
   // A signed-in student with no school must never fall back to the public catalog.
   if (isStudent && !studentSchoolId) return paginate([], 0, paging);
 
+  // Unified plan (discovery audit): direct-tenant students discover courses
+  // through entitlements — the license filter below would hide everything
+  // for them. The per-row evaluateCourseAccess filter agrees because the
+  // resolver dispatches on the same predicate.
+  const directSchoolId = await getDirectSchoolId();
+  const isDirectStudent = Boolean(
+    studentSchoolId && directSchoolId && studentSchoolId === directSchoolId,
+  );
+
   const now = new Date();
   const result = await withDb(ctx, async (tx) => {
     const where = {
@@ -126,16 +145,19 @@ export async function listCourses(ctx: DbContext, paging: Pagination, categoryId
       ...(categoryId ? { categories: { some: { categoryId } } } : {}),
       // Students only browse courses their school licenses; the assignment check
       // below narrows this further to courses actually opened to that student.
+      // Direct-tenant students browse their entitled courses instead.
       ...(studentSchoolId
-        ? {
-            licenses: {
-              some: {
-                schoolId: studentSchoolId,
-                status: LicenseStatus.ACTIVE,
-                expiresAt: { gt: now },
+        ? isDirectStudent
+          ? entitledCourseFilter(ctx.userId as string, now)
+          : {
+              licenses: {
+                some: {
+                  schoolId: studentSchoolId,
+                  status: LicenseStatus.ACTIVE,
+                  expiresAt: { gt: now },
+                },
               },
-            },
-          }
+            }
         : {}),
     };
     const findOptions = {
@@ -1107,6 +1129,17 @@ async function savedCourse(tx: Tx, courseId: string) {
   return toCatalogCourse(course, await activeSeatTotals(tx, courseId));
 }
 
+/** Enabling direct purchase requires a price and an access period. */
+function assertDirectPricing(input: {
+  directPurchaseEnabled?: boolean;
+  directPriceHalalas?: number | null;
+  directPeriodMonths?: number | null;
+}) {
+  if (input.directPurchaseEnabled && (input.directPriceHalalas == null || input.directPeriodMonths == null)) {
+    throw badRequest('فعّل البيع المباشر بتحديد السعر والمدة');
+  }
+}
+
 export function createCourse(
   input: CreateCourseInput,
   actorId: string,
@@ -1114,6 +1147,7 @@ export function createCourse(
 ) {
   return withSystem(async (tx) => {
     if (!cover?.key) throw badRequest('ارفع غلاف الدورة أولاً');
+    assertDirectPricing(input);
     const course = await tx.course.create({
       data: {
         title: input.title,
@@ -1124,8 +1158,12 @@ export function createCourse(
         coverType: cover.type,
         status: input.status,
         createdById: actorId,
+        directPurchaseEnabled: input.directPurchaseEnabled,
+        directPriceHalalas: input.directPriceHalalas ?? null,
+        directPeriodMonths: input.directPeriodMonths ?? null,
       },
     });
+    await assignCourseSlug(tx, course.id, input.title);
     await replaceCourseCategories(tx, course.id, input.categoryIds);
     await writeAudit(tx, {
       actorId,
@@ -1142,8 +1180,19 @@ export async function updateCourse(courseId: string, input: UpdateCourseInput) {
   return withSystem(async (tx) => {
     const existing = await tx.course.findUnique({ where: { id: courseId } });
     if (!existing) throw notFound('الدورة غير موجودة');
+    // Partial updates may enable purchase while relying on stored pricing.
+    if (input.directPurchaseEnabled) {
+      assertDirectPricing({
+        directPurchaseEnabled: true,
+        directPriceHalalas: input.directPriceHalalas ?? existing.directPriceHalalas,
+        directPeriodMonths: input.directPeriodMonths ?? existing.directPeriodMonths,
+      });
+    }
     const { categoryIds, ...data } = input;
     await tx.course.update({ where: { id: courseId }, data });
+    if (!existing.slug || (input.title && input.title !== existing.title)) {
+      await assignCourseSlug(tx, courseId, input.title ?? existing.title);
+    }
     await replaceCourseCategories(tx, courseId, categoryIds);
     return savedCourse(tx, courseId);
   });
@@ -1220,6 +1269,19 @@ function assertVideoFieldsAllowed(
   }
 }
 
+function assertPublicPreviewAllowed(
+  lesson: Pick<Lesson, 'kind' | 'type'>,
+  content: string | null,
+  videoKey: string | null,
+) {
+  if (lesson.kind !== LessonKind.LESSON || (lesson.type !== LessonType.TEXT && lesson.type !== LessonType.VIDEO)) {
+    throw badRequest('المعاينة المجانية متاحة للدروس النصية والفيديو فقط');
+  }
+  if (lesson.type === LessonType.VIDEO ? !resolvePublicLessonVideoUrl(videoKey) : !content) {
+    throw badRequest('أضف محتوى الدرس قبل إتاحة المعاينة المجانية');
+  }
+}
+
 /** Assignment-only fields never leak onto lessons, activities, videos or recordings. */
 function assertAssignmentFieldsAllowed(
   lesson: Pick<Lesson, 'kind'>,
@@ -1243,16 +1305,19 @@ export function createLesson(moduleId: string, input: CreateLessonInput) {
     if (!module) throw notFound('الوحدة غير موجودة');
     assertVideoFieldsAllowed({ kind: input.kind, type: input.type }, input);
     assertAssignmentFieldsAllowed({ kind: input.kind }, input, true);
+    const content = sanitizeLessonContent(input.content);
+    if (input.publicPreview) assertPublicPreviewAllowed(input, content, input.videoKey ?? null);
     const lesson = await tx.lesson.create({
       data: {
         moduleId,
         title: input.title,
-        content: sanitizeLessonContent(input.content),
+        content,
         order: input.order,
         type: input.type,
         kind: input.kind,
         assessmentPhase: input.assessmentPhase,
         videoKey: input.videoKey,
+        publicPreview: input.publicPreview,
         durationSeconds: input.durationSeconds,
         instructions: sanitizeLessonContent(input.instructions),
         dueAt: input.dueAt,
@@ -1309,17 +1374,21 @@ export function updateLesson(lessonId: string, input: UpdateLessonInput) {
   return withSystem(async (tx) => {
     const lesson = await tx.lesson.findUnique({
       where: { id: lessonId },
-      select: { id: true, kind: true, type: true },
+      select: { id: true, kind: true, type: true, content: true, videoKey: true, publicPreview: true },
     });
     if (!lesson) throw notFound('الدرس غير موجود');
     assertVideoFieldsAllowed(lesson, input);
     assertAssignmentFieldsAllowed(lesson, input, false);
     const { content, instructions, ...rest } = input;
+    const sanitized = content === undefined ? lesson.content : sanitizeLessonContent(content);
+    if (input.publicPreview ?? lesson.publicPreview) {
+      assertPublicPreviewAllowed(lesson, sanitized, input.videoKey ?? lesson.videoKey);
+    }
     const updated = await tx.lesson.update({
       where: { id: lessonId },
       data: {
         ...rest,
-        ...(content === undefined ? {} : { content: sanitizeLessonContent(content) }),
+        ...(content === undefined ? {} : { content: sanitized }),
         ...(instructions === undefined ? {} : { instructions: sanitizeLessonContent(instructions) }),
       },
     });

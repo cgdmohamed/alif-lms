@@ -9,6 +9,8 @@ export const PLATFORM_PERMISSIONS = [
   'STAFF_DEACTIVATE',
   'SCHOOL_MANAGE',
   'FINANCE_MANAGE',
+  'INDIVIDUALS_READ',
+  'INDIVIDUALS_MANAGE',
 ] as const;
 
 export type PlatformPermission = (typeof PLATFORM_PERMISSIONS)[number];
@@ -19,9 +21,14 @@ const OPERATIONS_MANAGEMENT: PlatformPermission[] = [
   'STAFF_UPDATE',
   'STAFF_DEACTIVATE',
   'SCHOOL_MANAGE',
+  'INDIVIDUALS_READ',
 ];
 
-const FINANCE_MANAGEMENT: PlatformPermission[] = ['FINANCE_MANAGE'];
+const FINANCE_MANAGEMENT: PlatformPermission[] = [
+  'FINANCE_MANAGE',
+  'INDIVIDUALS_READ',
+  'INDIVIDUALS_MANAGE',
+];
 
 /**
  * Deny by default: a role missing from this map has no permissions. Do not add
