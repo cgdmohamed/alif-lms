@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { MembershipRole, MembershipStatus, Prisma } from '@prisma/client';
 import { withDb, withSystem, type DbContext, type Tx } from '../../db.js';
-import { badRequest, conflict, HttpError, notFound } from '../../utils/http-error.js';
+import { badRequest, conflict, forbidden, HttpError, notFound } from '../../utils/http-error.js';
 import { hashPassword } from '../../utils/password.js';
 import { generateStudentCode } from '../../utils/student-code.js';
 import { writeAudit } from '../../utils/audit.js';
@@ -56,6 +56,15 @@ export async function revokeUserSessions(
   return sessions.map((session) => session.id);
 }
 
+/** Platform staff accounts are managed by the platform owner, never by a school. */
+async function isPlatformAccount(tx: Tx, userId: string): Promise<boolean> {
+  const user = await tx.user.findUniqueOrThrow({
+    where: { id: userId },
+    select: { globalRole: true, globalRoles: { select: { role: true } } },
+  });
+  return user.globalRole !== 'NONE' || user.globalRoles.length > 0;
+}
+
 /** Student codes are stored in plain text so staff can read and share them. */
 async function uniqueStudentCode(tx: Tx): Promise<string> {
   for (let attempt = 0; attempt < 12; attempt += 1) {
@@ -70,12 +79,16 @@ export async function createMember(
   schoolId: string,
   input: CreateMemberInput,
   actorId: string,
+  actorIsOwner: boolean,
 ) {
   const result = await withSystem(async (tx) => {
     const email = input.email.toLowerCase();
     const isStudent = input.role === MembershipRole.STUDENT;
     const existingUser = await tx.user.findUnique({ where: { email } });
     if (existingUser) {
+      if (!actorIsOwner && (await isPlatformAccount(tx, existingUser.id))) {
+        throw forbidden('لا يمكن إضافة هذا الحساب. تواصل مع إدارة المنصة.');
+      }
       // Serialize onboarding for an existing identity across schools.
       await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${existingUser.id}::uuid FOR UPDATE`;
       const conflictingMembership = await tx.schoolMembership.findFirst({
@@ -157,6 +170,7 @@ export async function updateMember(
   membershipId: string,
   input: UpdateMemberInput,
   actorId: string,
+  actorIsOwner: boolean,
   actorSessionId?: string,
 ) {
   const result = await withSystem(async (tx) => {
@@ -170,6 +184,16 @@ export async function updateMember(
     }
 
     const email = input.email?.trim().toLowerCase();
+    // Sign-in details are global to the person, so a school may only change them
+    // for someone who belongs to that school alone.
+    if (!actorIsOwner && (email !== undefined || input.password !== undefined)) {
+      const elsewhere = await tx.schoolMembership.count({
+        where: { userId: membership.userId, schoolId: { not: schoolId } },
+      });
+      if (elsewhere > 0 || (await isPlatformAccount(tx, membership.userId))) {
+        throw forbidden('بيانات دخول هذا الحساب تُدار من إدارة المنصة.');
+      }
+    }
     if (email) {
       const duplicate = await tx.user.findFirst({
         where: { email, id: { not: membership.userId } },
