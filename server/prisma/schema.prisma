@@ -1590,6 +1590,8 @@ model CustomerEmailToken {
   expiresAt  DateTime
   usedAt     DateTime?
   createdAt  DateTime  @default(now())
+  /// Asked for by the account holder through "forgot password"; used to limit those emails.
+  selfRequested Boolean @default(false)
 
   customer DirectCustomer @relation(fields: [customerId], references: [id], onDelete: Cascade)
 
