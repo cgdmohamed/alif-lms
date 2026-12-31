@@ -1,11 +1,11 @@
 import cors from 'cors';
 import express from 'express';
-import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { prisma } from './db.js';
 import { env } from './env.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
 import { httpLogger } from './middleware/logger.js';
+import { apiRateLimit } from './middleware/rate-limit.js';
 import { mediaRouter } from './modules/library/media.routes.js';
 import { apiRouter } from './routes.js';
 
@@ -73,12 +73,7 @@ export function createApp() {
       res.setHeader('Cache-Control', 'no-store');
       next();
     },
-    rateLimit({
-      windowMs: 60_000,
-      limit: 120,
-      standardHeaders: 'draft-7',
-      legacyHeaders: false,
-    }),
+    apiRateLimit(),
     apiRouter,
   );
 
