@@ -673,7 +673,7 @@ export type Member = {
   status: MembershipStatus;
   studentCode?: string | null;
   createdAt: string;
-  user: { id: string; name: string; email: string };
+  user: { id: string; name: string; email: string; deletionRequestedAt?: string | null; anonymisedAt?: string | null };
   classGroup?: { id: string; name: string } | null;
   statusReason?: string | null;
   previousRole?: MembershipRole | null;

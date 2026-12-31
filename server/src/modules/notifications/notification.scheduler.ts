@@ -19,6 +19,7 @@ import {
 } from './notification.events.js';
 import { expireDueContracts } from '../billing/contract.service.js';
 import { cleanupExpiredRecordings } from '../live/recording-retention.service.js';
+import { purgeDueAccounts } from '../privacy/account-deletion.service.js';
 import { deliverAnnouncement } from '../announcements/announcement.service.js';
 import { cleanupExpiredNotifications, notifyUsers } from './notification.service.js';
 
@@ -353,6 +354,7 @@ export async function scanNotificationWindows() {
     if (Date.now() - lastCleanup > DAY) {
       await cleanupExpiredNotifications().catch(() => undefined);
       await cleanupExpiredRecordings().catch(() => undefined);
+      await purgeDueAccounts().catch((error) => logger.error({ err: error }, 'Account deletion run failed'));
       lastCleanup = Date.now();
     }
   } catch (error) {

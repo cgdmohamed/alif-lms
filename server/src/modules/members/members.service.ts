@@ -287,7 +287,7 @@ export function listMembers(
         ...pageSkipTake(paging),
         orderBy: { createdAt: 'desc' },
         include: {
-          user: { select: { id: true, name: true, email: true } },
+          user: { select: { id: true, name: true, email: true, deletionRequestedAt: true, anonymisedAt: true } },
           classGroup: { select: { id: true, name: true } },
         },
       }),
@@ -723,6 +723,12 @@ async function setStudentStatusInTx(
   }
   if (membership.status === status) {
     throw badRequest('العضو على هذه الحالة بالفعل');
+  }
+  if (status === MembershipStatus.ACTIVE) {
+    const account = await tx.user.findUniqueOrThrow({ where: { id: membership.userId }, select: { anonymisedAt: true } });
+    if (account.anonymisedAt) throw badRequest('حُذفت بيانات هذا الحساب ولا يمكن تفعيله');
+    // Reactivating someone withdraws a pending deletion.
+    if (!dryRun) await tx.user.update({ where: { id: membership.userId }, data: { deletionRequestedAt: null } });
   }
 
   if (isStudent && status === MembershipStatus.ACTIVE) {

@@ -295,6 +295,10 @@ model User {
    * Set when platform staff are deactivated; role links are cleared but history stays listable.
    */
   staffDeactivatedAt        DateTime?
+  /// Deletion asked for; personal data is removed after the retention period.
+  deletionRequestedAt       DateTime?
+  /// Personal data has been removed; the row is kept so records stay consistent.
+  anonymisedAt              DateTime?
   /**
    * Preserves instructor identity after staff deactivation clears role links.
    */
@@ -1526,8 +1530,9 @@ model DirectCustomer {
   passwordHash     String
   /// Created by staff and has no password of its own yet; setup happens by emailed link.
   needsSetup       Boolean   @default(false)
-  /// Set by the customer asking for deletion; staff act on it manually.
+  /// Deletion asked for by the customer; removed automatically after the retention period.
   deletionRequestedAt DateTime?
+  anonymisedAt     DateTime?
   phone            String?
   emailVerifiedAt  DateTime?
   /// Terms + privacy acceptance snapshot at signup.
@@ -1683,6 +1688,8 @@ model DirectOrder {
   paymentConfirmedById String?             @db.Uuid
   /// Sequential invoice reference: DI-<year>-<seq>, set on first PAID.
   invoiceNumber        String?             @unique
+  /// Kept for invoices once the customer's account has been deleted.
+  billingName          String?
   refundedAt           DateTime?
   refundAmountHalalas  Int?
   refundReason        String?             @db.VarChar(500)

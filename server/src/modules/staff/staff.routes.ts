@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAuth, requirePlatformPermission } from '../../middleware/auth.js';
+import { requireAuth, requirePlatformOwner, requirePlatformPermission } from '../../middleware/auth.js';
 import { asyncHandler } from '../../middleware/error.js';
 import { validate } from '../../middleware/validate.js';
 import {
@@ -9,6 +9,7 @@ import {
   type ListStaffQuery,
 } from './staff.schemas.js';
 import { createStaff, deactivateStaff, listStaff, updateStaff } from './staff.service.js';
+import { setStaffDeletion } from '../privacy/account-deletion.service.js';
 
 export const staffRouter = Router();
 
@@ -42,6 +43,18 @@ staffRouter.patch(
     res.json(await updateStaff(req.params.userId, req.body, req.auth));
   }),
 );
+
+// Only the owner can schedule removal of a former staff member's personal data.
+for (const [method, requested] of [['post', true], ['delete', false]] as const) {
+  staffRouter[method](
+    '/:userId/deletion-request',
+    requirePlatformOwner,
+    asyncHandler(async (req, res) => {
+      if (!req.auth) return;
+      res.json(await setStaffDeletion(req.params.userId, requested, req.auth.userId));
+    }),
+  );
+}
 
 staffRouter.post(
   '/:userId/deactivate',
