@@ -79,11 +79,11 @@ function DeletionCard({ requestedAt, onSaved }: { requestedAt: string | null; on
   };
 
   return (
-    <Card title="حذف الحساب" subtitle="يراجع فريقنا الطلب وينفذه يدوياً؛ لا يُحذف شيء تلقائياً.">
+    <Card title="حذف الحساب" subtitle="تُحذف بياناتك الشخصية بعد 90 يوماً من الطلب. تبقى الفواتير، وتنتهي صلاحية الوصول إلى الدورات.">
       <div className="space-y-3">
         {requestedAt ? (
           <>
-            <SuccessBanner message={`استلمنا طلب حذف حسابك بتاريخ ${new Date(requestedAt).toLocaleDateString()}.`} />
+            <SuccessBanner message={`استلمنا طلب حذف حسابك بتاريخ ${new Date(requestedAt).toLocaleDateString()}. يُنفذ الحذف في ${new Date(new Date(requestedAt).getTime() + 90 * 86_400_000).toLocaleDateString()}.`} />
             <Button variant="outline" disabled={busy} onClick={() => void change('DELETE')}>إلغاء الطلب</Button>
           </>
         ) : (
@@ -95,7 +95,7 @@ function DeletionCard({ requestedAt, onSaved }: { requestedAt: string | null; on
         open={confirming}
         onOpenChange={setConfirming}
         title="طلب حذف الحساب؟"
-        description="سيصل الطلب إلى فريق منصة ألف. يمكنك إلغاؤه من هذه الصفحة قبل تنفيذه."
+        description="بعد 90 يوماً تُحذف بياناتك وبيانات أبنائك نهائياً ولا يمكن استعادتها. يمكنك إلغاء الطلب من هذه الصفحة قبل ذلك."
         confirmLabel="إرسال الطلب"
         busy={busy}
         error={error}

@@ -122,6 +122,8 @@ export const envSchema = z.object({
   VAPID_SUBJECT: z.string().default('mailto:admin@alif.local'),
   /** Optional Expo push access token; used for production push receipts. */
   EXPO_PUSH_ACCESS_TOKEN: z.string().optional(),
+  /** How long a deletion request waits before personal data is removed (one school term). */
+  ACCOUNT_DELETION_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   NOTIFICATION_RETENTION_DAYS: z.coerce.number().int().positive().default(90),
   NOTIFICATION_SCAN_MS: z.coerce.number().int().positive().default(60000),
   WS_HEARTBEAT_MS: z.coerce.number().int().positive().default(30000),

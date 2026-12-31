@@ -96,7 +96,7 @@ export function MembersPage({
   const [memberLoadError, setMemberLoadError] = useState<string | null>(null);
   const [classOptionsError, setClassOptionsError] = useState<string | null>(null);
   const [classOptions, setClassOptions] = useState<ClassGroup[]>([]);
-  const [pendingMemberAction, setPendingMemberAction] = useState<{ kind: 'status' | 'code'; member: Member } | null>(null);
+  const [pendingMemberAction, setPendingMemberAction] = useState<{ kind: 'status' | 'code' | 'deletion'; member: Member } | null>(null);
   const request = useRef(0);
   const { dirty, markSaved } = useFormChanges(
     modal === 'class' ? classForm : modal === 'member' ? memberForm
@@ -292,6 +292,24 @@ export function MembersPage({
     setNotice(null);
     setPromotingClass(item);
     setClassPromotionForm({ name: item.name, grade: item.grade ?? '', period: '', reason: '' });
+  };
+
+  const changeDeletion = async (member: Member) => {
+    setBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const cancel = Boolean(member.user.deletionRequestedAt);
+      await api(`/schools/${schoolId}/members/${member.id}/deletion-request`, { method: cancel ? 'DELETE' : 'POST' });
+      setNotice(cancel ? 'أُلغي طلب الحذف' : 'سُجل طلب حذف البيانات');
+      load();
+      return true;
+    } catch (err) {
+      setError(errorText(err));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
 
   const changeMemberStatus = async (member: Member): Promise<boolean> => {
@@ -845,7 +863,7 @@ export function MembersPage({
                         <TableCell>{member.classGroup?.name ?? '—'}</TableCell>
                         <TableCell><StatusBadge status={member.status} domain="member" /></TableCell>
                         <TableCell>
-                          {canManage && (
+                          {canManage && !member.user.anonymisedAt && (
                             <Button
                               type="button"
                               variant={member.status === 'ACTIVE' ? 'destructive' : 'default'}
@@ -855,6 +873,22 @@ export function MembersPage({
                             >
                               {member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'}
                             </Button>
+                          )}
+                          {canManage && member.status !== 'ACTIVE' && !member.user.anonymisedAt && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => setPendingMemberAction({ kind: 'deletion', member })}
+                            >
+                              {member.user.deletionRequestedAt ? 'إلغاء حذف البيانات' : 'حذف البيانات'}
+                            </Button>
+                          )}
+                          {member.user.deletionRequestedAt && (
+                            <small className="muted block">
+                              تُحذف في {new Date(new Date(member.user.deletionRequestedAt).getTime() + 90 * 86_400_000).toLocaleDateString()}
+                            </small>
                           )}
                         </TableCell>
                       </TableRow>
@@ -1083,9 +1117,13 @@ export function MembersPage({
       <ConfirmDialog
         open={Boolean(pendingMemberAction)}
         onOpenChange={(open) => { if (!open) setPendingMemberAction(null); }}
-        title={pendingMemberAction?.kind === 'code' ? 'تجديد رمز دخول الطالب' : 'تغيير حالة الطالب'}
+        title={pendingMemberAction?.kind === 'code' ? 'تجديد رمز دخول الطالب' : pendingMemberAction?.kind === 'deletion' ? 'حذف البيانات الشخصية' : 'تغيير حالة الطالب'}
         description={pendingMemberAction
-          ? pendingMemberAction.kind === 'code'
+          ? pendingMemberAction.kind === 'deletion'
+            ? pendingMemberAction.member.user.deletionRequestedAt
+              ? `سيُلغى طلب حذف بيانات «${pendingMemberAction.member.user.name}».`
+              : `بعد 90 يوماً تُحذف بيانات «${pendingMemberAction.member.user.name}» الشخصية وإجاباته وملفاته نهائياً. تبقى الدرجات. يمكن الإلغاء قبل ذلك.`
+            : pendingMemberAction.kind === 'code'
             ? `سيُولَّد رمز جديد للطالب «${pendingMemberAction.member.user.name}». سيحل محل رمز الدخول الحالي.`
             : `سيتم ${pendingMemberAction.member.status === 'ACTIVE' ? 'إيقاف' : 'تفعيل'} «${pendingMemberAction.member.user.name}». الإيقاف ينهي جلسات الدخول الحالية.`
           : undefined}
@@ -1096,7 +1134,9 @@ export function MembersPage({
           const { kind, member } = pendingMemberAction;
           const succeeded = kind === 'code'
             ? await regenerateCode(member)
-            : await changeMemberStatus(member);
+            : kind === 'deletion'
+              ? await changeDeletion(member)
+              : await changeMemberStatus(member);
           if (succeeded) setPendingMemberAction(null);
         }}
       />

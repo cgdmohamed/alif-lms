@@ -40,6 +40,7 @@ import {
   updateClass,
   updateMember,
 } from './members.service.js';
+import { setMemberDeletion } from '../privacy/account-deletion.service.js';
 
 export const membersRouter = Router();
 
@@ -178,6 +179,26 @@ membersRouter.patch(
     );
   }),
 );
+
+// Deletion of a deactivated member's personal data, after the retention period.
+for (const [method, requested] of [['post', true], ['delete', false]] as const) {
+  membersRouter[method](
+    '/:schoolId/members/:membershipId/deletion-request',
+    requireSchoolAdminOrPlatform,
+    asyncHandler(async (req, res) => {
+      if (!req.auth) return;
+      res.json(
+        await setMemberDeletion(
+          req.params.schoolId,
+          req.params.membershipId,
+          requested,
+          req.auth.userId,
+          req.auth.globalRole === 'PLATFORM_OWNER',
+        ),
+      );
+    }),
+  );
+}
 
 membersRouter.post(
   '/:schoolId/members/bulk',

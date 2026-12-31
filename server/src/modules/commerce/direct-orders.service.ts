@@ -729,8 +729,9 @@ function invoiceData(order: NonNullable<OrderDetail>) {
     invoiceNumber: order.invoiceNumber as string,
     status: order.status,
     paidAt: order.paidAt,
-    customerName: order.customer.name,
-    customerEmail: order.customer.email,
+    // A deleted account leaves only the billing name kept on the order.
+    customerName: order.billingName ?? order.customer.name,
+    customerEmail: order.billingName ? '—' : order.customer.email,
     courseTitle: order.course.title,
     quantity: order.quantity,
     // The invoice lists the seat price before VAT; derived so older orders stay correct too.
