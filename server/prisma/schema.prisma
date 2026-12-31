@@ -1523,6 +1523,12 @@ model PushSubscription {
  * `User` surface; customers authenticate with email/password through their
  * own endpoints and never log in with student codes.
  */
+/// Uploaded files still to be deleted from disk after their owner's data was removed.
+model PendingFileRemoval {
+  key       String   @id
+  createdAt DateTime @default(now())
+}
+
 model DirectCustomer {
   id               String    @id @default(uuid()) @db.Uuid
   email            String    @unique

@@ -102,12 +102,18 @@ export function setStaffDeletion(userId: string, requested: boolean, actorId: st
   });
 }
 
-/** Removes a person's details and own work. Returns uploaded files to delete after commit. */
-async function anonymiseUser(tx: Tx, userId: string): Promise<string[]> {
+/** Removes a person's details and own work, and records the uploaded files to delete. */
+async function anonymiseUser(tx: Tx, userId: string): Promise<void> {
   const memberships = await tx.schoolMembership.findMany({ where: { userId }, select: { id: true } });
   const files = await tx.submission.findMany({
     where: { studentId: userId, fileKey: { not: null } },
     select: { fileKey: true },
+  });
+
+  // Saved in the same transaction that forgets the keys, so no file can be lost track of.
+  await tx.pendingFileRemoval.createMany({
+    data: files.map((file) => ({ key: file.fileKey as string })),
+    skipDuplicates: true,
   });
 
   await tx.user.update({
@@ -137,8 +143,6 @@ async function anonymiseUser(tx: Tx, userId: string): Promise<string[]> {
   await tx.attempt.updateMany({ where: { studentId: userId }, data: { answer: Prisma.DbNull } });
   await tx.liveQuestion.updateMany({ where: { userId }, data: { body: 'محذوف', answer: null } });
   await scrubAudit(tx, [userId, ...memberships.map((membership) => membership.id)]);
-
-  return files.map((file) => file.fileKey as string);
 }
 
 /** Audit entries stay; names and addresses recorded inside them do not. */
@@ -152,10 +156,9 @@ async function scrubAudit(tx: Tx, targetIds: string[]): Promise<void> {
       AND (action LIKE '%EMAIL%' OR action LIKE '%NAME%')`;
 }
 
-async function anonymiseCustomer(tx: Tx, customerId: string, name: string): Promise<string[]> {
+async function anonymiseCustomer(tx: Tx, customerId: string, name: string): Promise<void> {
   const learners = await tx.learnerProfile.findMany({ where: { ownerId: customerId }, select: { id: true, userId: true } });
   const learnerIds = learners.map((learner) => learner.id);
-  const files: string[] = [];
 
   // Invoices are financial records: they keep the billing name, and nothing else.
   await tx.directOrder.updateMany({ where: { customerId, invoiceNumber: { not: null } }, data: { billingName: name } });
@@ -166,7 +169,7 @@ async function anonymiseCustomer(tx: Tx, customerId: string, name: string): Prom
   });
   await tx.refreshToken.deleteMany({ where: { learnerProfileId: { in: learnerIds } } });
   for (const learner of learners) {
-    if (learner.userId) files.push(...(await anonymiseUser(tx, learner.userId)));
+    if (learner.userId) await anonymiseUser(tx, learner.userId);
   }
   await tx.learnerProfile.updateMany({ where: { ownerId: customerId }, data: { name: DELETED_NAME, grade: null } });
   await tx.customerRefreshToken.deleteMany({ where: { customerId } });
@@ -185,52 +188,57 @@ async function anonymiseCustomer(tx: Tx, customerId: string, name: string): Prom
     },
   });
   await scrubAudit(tx, [customerId, ...learnerIds]);
-  return files;
 }
 
-async function removeFiles(keys: string[]): Promise<void> {
-  for (const key of keys) await unlink(path.join(mediaDirPath, key)).catch(() => undefined);
+/** Deletes owed files. One that cannot be deleted stays recorded for the next run. */
+async function removePendingFiles(): Promise<void> {
+  const pending = await withSystem((tx) => tx.pendingFileRemoval.findMany({ select: { key: true } }));
+  for (const { key } of pending) {
+    try {
+      await unlink(path.join(mediaDirPath, key));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        logger.error({ err: error, key }, 'Could not delete a removed account\'s file; will retry');
+        continue;
+      }
+    }
+    await withSystem((tx) => tx.pendingFileRemoval.deleteMany({ where: { key } }));
+  }
 }
 
 async function purgeUser(userId: string, cutoff: Date): Promise<boolean> {
-  const files = await withSystem(async (tx) => {
+  return withSystem(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "User" WHERE id = ${userId}::uuid FOR UPDATE`;
     const due = await tx.user.findFirst({
       where: { id: userId, anonymisedAt: null, deletionRequestedAt: { lte: cutoff } },
       select: { id: true },
     });
-    if (!due) return null;
+    if (!due) return false;
     // Back in use since the request, so the request no longer stands.
     const active = await tx.schoolMembership.count({ where: { userId, status: MembershipStatus.ACTIVE } });
     if (active > 0 || (await isPlatformAccount(tx, userId))) {
       await tx.user.update({ where: { id: userId }, data: { deletionRequestedAt: null } });
-      return null;
+      return false;
     }
-    const keys = await anonymiseUser(tx, userId);
+    await anonymiseUser(tx, userId);
     await writeAudit(tx, { action: 'ACCOUNT_ANONYMISED', targetType: 'User', targetId: userId });
-    return keys;
+    return true;
   });
-  if (!files) return false;
-  await removeFiles(files);
-  return true;
 }
 
 async function purgeCustomer(customerId: string, cutoff: Date): Promise<boolean> {
-  const files = await withSystem(async (tx) => {
+  return withSystem(async (tx) => {
     // The lock makes a cancellation arriving now either win or wait.
     await tx.$queryRaw`SELECT id FROM "DirectCustomer" WHERE id = ${customerId}::uuid FOR UPDATE`;
     const due = await tx.directCustomer.findFirst({
       where: { id: customerId, anonymisedAt: null, deletionRequestedAt: { lte: cutoff } },
       select: { name: true },
     });
-    if (!due) return null;
-    const keys = await anonymiseCustomer(tx, customerId, due.name);
+    if (!due) return false;
+    await anonymiseCustomer(tx, customerId, due.name);
     await writeAudit(tx, { action: 'ACCOUNT_ANONYMISED', targetType: 'DirectCustomer', targetId: customerId });
-    return keys;
+    return true;
   });
-  if (!files) return false;
-  await removeFiles(files);
-  return true;
 }
 
 /** Runs daily. One failing account never blocks the others. */
@@ -258,5 +266,7 @@ export async function purgeDueAccounts(now = new Date()): Promise<{ users: numbe
       logger.error({ err: error, customerId: id }, 'Account anonymisation failed');
     }
   }
+  // Includes files left over from earlier runs.
+  await removePendingFiles();
   return done;
 }

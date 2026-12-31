@@ -1,14 +1,20 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { LessonKind, MembershipRole, MembershipStatus } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createApp } from '../src/app.js';
 import { prisma, withSystem } from '../src/db.js';
 import { ensureDirectSchool } from '../src/modules/individuals/direct-school.js';
+import { mediaDirPath } from '../src/modules/library/video-upload.js';
 import { purgeDueAccounts } from '../src/modules/privacy/account-deletion.service.js';
 import { hashPassword } from '../src/utils/password.js';
 
 const unique = randomUUID().slice(0, 8);
+const fileKey = `erase-${randomUUID()}.png`;
+const filePath = path.join(mediaDirPath, fileKey);
 const app = createApp();
 const password = 'Password123!';
 const email = (name: string) => `erase-${name}-${unique}@test.local`;
@@ -25,6 +31,8 @@ let orderId: string;
 const days = (count: number) => new Date(Date.now() + count * 86_400_000);
 
 beforeAll(async () => {
+  // A directory where the upload should be, so deleting it fails like a real storage error.
+  await mkdir(filePath, { recursive: true });
   await withSystem(async (tx) => {
     await ensureDirectSchool(tx);
     const passwordHash = await hashPassword(password);
@@ -55,7 +63,7 @@ beforeAll(async () => {
     courseId = course.id;
     lessonId = course.modules[0].lessons[0].id;
     await tx.submission.create({
-      data: { schoolId, lessonId, studentId: users.student, text: 'my own words', points: 7, status: 'GRADED' },
+      data: { schoolId, lessonId, studentId: users.student, text: 'my own words', fileKey, fileName: 'me.png', points: 7, status: 'GRADED' },
     });
 
     const customer = await tx.directCustomer.create({
@@ -77,6 +85,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await rm(filePath, { recursive: true, force: true });
   await withSystem(async (tx) => {
     const learnerUsers = await tx.learnerProfile.findMany({ where: { ownerId: customerId }, select: { userId: true } });
     const ids = [...Object.values(users), ...learnerUsers.flatMap((l) => (l.userId ? [l.userId] : []))];
@@ -137,6 +146,23 @@ describe('account deletion', () => {
     expect(work).toMatchObject({ text: null, points: 7, status: 'GRADED' });
     expect((await user('returning')).email).toBe(email('returning'));
     expect((await setStatus('student', MembershipStatus.ACTIVE)).status).toBe(400);
+  });
+
+  it('keeps retrying an uploaded file until it is really deleted', async () => {
+    const pending = () => withSystem((tx) => tx.pendingFileRemoval.count({ where: { key: fileKey } }));
+    // The account was anonymised above, but the delete failed, so it is still owed.
+    expect(await pending()).toBe(1);
+
+    await rm(filePath, { recursive: true });
+    await writeFile(filePath, 'picture');
+    await purgeDueAccounts(days(92));
+    expect(existsSync(filePath)).toBe(false);
+    expect(await pending()).toBe(0);
+
+    // A file that is already gone counts as deleted.
+    await withSystem((tx) => tx.pendingFileRemoval.create({ data: { key: fileKey } }));
+    await purgeDueAccounts(days(92));
+    expect(await pending()).toBe(0);
   });
 
   it('removes a buyer and their children after 90 days, keeping the invoice', async () => {
