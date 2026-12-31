@@ -69,6 +69,8 @@ export default function IndividualsApp() {
   useEffect(() => {
     const handler = () => setRoute(parseRoute());
     window.addEventListener('popstate', handler);
+    // A page's own effect runs before this one, so it may already have redirected.
+    handler();
     return () => window.removeEventListener('popstate', handler);
   }, []);
 
